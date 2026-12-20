@@ -555,7 +555,7 @@ public sealed class StudioEditorSessionEditTests : StudioEditorSessionTestBase
     }
 
     [Fact]
-    public async Task SaveDefaultLook_StoresTheStylingWithoutCrops()
+    public async Task CurrentStyle_HoldsTheStylingWithoutCrops_AndApplyingItIsOneUndoStep()
     {
         var id = CreateProject(camera: true);
         Projects.Save(Projects.Load(id) with { Screen = new StudioScreenStyle { Crop = new StudioRect(0.1, 0.1, 0.5, 0.5) } });
@@ -564,19 +564,27 @@ public sealed class StudioEditorSessionEditTests : StudioEditorSessionTestBase
         session.SetBackgroundPreset(StudioBackgroundStyle.Solid, "coral", "#FF7A6B");
         session.SetScreenCornerRadius(0.05);
         session.SetCameraShape(StudioCameraShape.Squircle);
-        Assert.Null(Settings.StudioDefaultLook);
 
-        session.SaveDefaultLook();
+        var style = session.CurrentStyle;
 
-        var look = Settings.StudioDefaultLook;
-        Assert.NotNull(look);
-        Assert.Equal(0.12, look.Canvas.Padding, Precision);
-        Assert.Equal(StudioBackgroundStyle.Solid, look.Canvas.Background.Style);
-        Assert.Equal("coral", look.Canvas.Background.Preset);
-        Assert.Equal("#FF7A6B", look.Canvas.Background.Primary);
-        Assert.Equal(0.05, look.Screen.CornerRadius, Precision);
-        Assert.Null(look.Screen.Crop);
-        Assert.Equal(StudioCameraShape.Squircle, look.Camera.Shape);
+        Assert.NotNull(style);
+        Assert.Equal(0.12, style.Canvas.Padding, Precision);
+        Assert.Equal(StudioBackgroundStyle.Solid, style.Canvas.Background.Style);
+        Assert.Equal("#FF7A6B", style.Canvas.Background.Primary);
+        Assert.Equal(0.05, style.Screen.CornerRadius, Precision);
+        Assert.Equal(StudioCameraShape.Squircle, style.Camera.Shape);
         Assert.NotNull(session.Project!.Screen.Crop);
+
+        var result = session.ApplyStyle(new StudioStyle { Canvas = new StudioStyleCanvas { Padding = 0.3 } }, [StudioStyleSection.Background, StudioStyleSection.Screen]);
+
+        Assert.NotNull(result);
+        Assert.Equal([StudioStyleSection.Background, StudioStyleSection.Screen], result.Applied);
+        Assert.Equal(0.12, session.Project!.Canvas.Padding, Precision);
+        Assert.Equal(StudioBackgroundStyle.Gradient, session.Project.Canvas.Background.Style);
+        Assert.NotNull(session.Project.Screen.Crop);
+
+        session.Undo();
+        Assert.Equal(StudioBackgroundStyle.Solid, session.Project!.Canvas.Background.Style);
+        Assert.Equal(0.05, session.Project.Screen.CornerRadius, Precision);
     }
 }

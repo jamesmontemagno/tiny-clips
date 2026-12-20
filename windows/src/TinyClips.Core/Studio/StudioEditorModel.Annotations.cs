@@ -167,7 +167,7 @@ public sealed partial class StudioEditorModel
                 _ => StudioAnnotationStyle.Red,
             },
         };
-        Mutate(project => WithAnnotations(project, [.. project.Overlays.Annotations, annotation]));
+        Mutate(project => WithAnnotations(project, [.. project.Overlays.Annotations, project.Canvas.MarkDefaults?.ApplyTo(annotation) ?? annotation]));
         return new StudioAnnotationEditResult(true, Project.Overlays.Annotations.Length - 1);
     }
 

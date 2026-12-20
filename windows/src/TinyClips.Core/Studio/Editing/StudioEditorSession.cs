@@ -1172,13 +1172,20 @@ public sealed partial class StudioEditorSession
         Edit(model => model.SetTrimEnd(time));
     }
 
-    /// <summary>Makes the project's canvas, screen and camera styling the look new recordings start with.</summary>
-    public void SaveDefaultLook()
+    /// <summary>The look of the project as a style, for Save current as style. Null while no project is open.</summary>
+    public StudioStyle? CurrentStyle => Model?.CurrentStyle;
+
+    /// <summary>
+    /// Applies a style as one undoable edit that is saved with the project (see
+    /// <see cref="StudioEditorModel.ApplyStyle"/>). Null, with nothing changed, while the project
+    /// cannot be edited.
+    /// </summary>
+    public StudioStyleApplyResult? ApplyStyle(StudioStyle style, IEnumerable<StudioStyleSection>? sections = null)
     {
-        if (Model is { } model)
-        {
-            _settings.StudioDefaultLook = model.CurrentLook;
-        }
+        ArgumentNullException.ThrowIfNull(style);
+        StudioStyleApplyResult? result = null;
+        Edit(model => result = model.ApplyStyle(style, sections));
+        return result;
     }
 
     /// <summary>

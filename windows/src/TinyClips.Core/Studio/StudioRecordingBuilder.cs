@@ -245,7 +245,7 @@ internal static class StudioRecordingBuilder
         bool clickVisualsEnabled,
         bool branding,
         string appVersion,
-        StudioLook? look = null,
+        StudioStyle? style = null,
         IReadOnlyList<StudioCameraCornerEvent>? cameraCorners = null)
     {
         return new StudioProjectCreationRequest(
@@ -264,7 +264,7 @@ internal static class StudioRecordingBuilder
             },
             branding,
             appVersion,
-            look,
+            style,
             cameraCorners);
     }
 

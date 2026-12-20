@@ -237,7 +237,7 @@ the project and takes no pictures: what an annotation looks like is `StudioRende
   their mark alone, a faster and a slower one of each, over a zoom and a cut of the same
   length; and the same with the first speed change selected.
 - `out\project-section-light.png`, `-dark.png`: the window with the inspector's Project panel
-  on show, where Tiny Clips badge, Keep this project and Save as default look are.
+  on show, where Tiny Clips badge, Keep this project and Save project are.
   `out\cannot-be-shown-light.png`, `-dark.png`: the window of a project whose file cannot be
   read, with the button that saves its screen recording.
 - `out\timeline-row-without-glyphs-light.png`, `-dark.png`: the window at its smallest size
@@ -551,7 +551,7 @@ Someone may be working on the machine while the tool runs, so:
   zooms, cuts and speed changes, at both sizes: the ten items of the transport row are on one
   row in their order, the four lanes scroll above the fixed trim bar, all tracks align after
   the icon column and fit in the window, and the canvas is at least 400 × 225. For the Project
-  panel: Tiny Clips badge, Keep this project and Save as default look are whole in the picture,
+  panel: Tiny Clips badge, Keep this project and Save project are whole in the picture,
   one under the other. For each panel of the inspector: its name is over the inspector and a
   control it always has is in the window, which says the picture is of that panel and
   nothing about what it looks like. For a project that cannot be shown: the button is whole
@@ -1041,7 +1041,7 @@ In `Checks\KeepProject.cs`, in the `inspector` group. The check box is read thro
 Automation and the project file is read by the tool itself, as JSON, not through the store.
 
 - Its name, state, description and tooltip; its place in the Project panel, under a heading
-  Storage, after Tiny Clips badge and before Save as default look, in what a screen reader
+  Storage, after Tiny Clips badge and before Save project, in what a screen reader
   walks and among the tab stops, where the Project panel comes after Mute.
 - Switching it writes `keepSources` into the file within 0.4 s, which is before the editor's
   own save of an edit would (0.6 s after the edit), and leaves Undo and Redo as they were. One
@@ -1471,7 +1471,7 @@ walked as it is.
   With a cut and with a speed change selected: the panel comes before Mute, where it came
   before Click rings.
 - Keep this project (`KeepProject.cs`): its place is the Project panel, under a heading
-  Storage, after Tiny Clips badge and before Save as default look, and in the order of the
+  Storage, after Tiny Clips badge and before Save project, and in the order of the
   Tab key after Mute and Tiny Clips badge. The picture of it shows Tiny Clips badge above it,
   where it showed Mute audio.
 - A recording without zooms, without cuts and without speed changes: the Zoom, the Cut and

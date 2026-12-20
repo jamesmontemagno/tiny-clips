@@ -277,9 +277,17 @@ final class AutomationController: ObservableObject {
         if command == "studio.project.delete", let id = params["projectId"] as? String {
             details.append("Studio project: \(id)")
         }
+        if command.hasSuffix(".style.delete"), let id = params["styleId"] as? String {
+            details.append("Style: \(id)")
+        }
         let allowTitle: String
         switch contract.command(named: command)?.scope {
-        case "delete": allowTitle = command == "studio.project.delete" ? "Delete Project" : "Move to Trash"
+        case "delete":
+            switch command {
+            case "studio.project.delete": allowTitle = "Delete Project"
+            case "studio.style.delete", "screenshot.style.delete": allowTitle = "Delete Style"
+            default: allowTitle = "Move to Trash"
+            }
         case "discard": allowTitle = "Discard"
         default: allowTitle = "Allow"
         }

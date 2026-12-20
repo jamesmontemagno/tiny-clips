@@ -28,7 +28,6 @@ Every button keeps its words and gains a symbol in front of them. The names are 
 | Delete Scene, Zoom, Cut, Speed Change | their panels | `trash` |
 | Reset Crop | Screen and Camera panels | `arrow.counterclockwise` |
 | Show Scene | Camera panel, when the camera is hidden | the Scene panel's |
-| Save as Default Look | Project panel | `paintpalette` |
 | Save Screen Recording | a project that cannot be shown | `square.and.arrow.down` |
 | Arrow, Callout, Text | editor header, annotation blocks | `arrow.up.right`, `text.bubble`, `textformat`; on Windows `\uE72A`, `\uE8BD`, `\uE8D2` |
 | Rectangle, Ellipse, Redaction | Annotate panel, annotation blocks | on Windows `\uE71A`, `\uEA3A`, `\uED1A`, the screenshot editor's |
@@ -86,7 +85,6 @@ as well, as the rail's are.
 | Split, Merge, Delete on the selected caption | Captions panel | Split's U+E90C and Delete's bin; Merge U+E71B Link, the caption joined to the next | `scissors`, `arrow.triangle.merge`, `trash` | `SplitScene`, `MergeCaptions`, `Delete` |
 | Reset crop | Screen and Camera panels | U+E777 UpdateRestore, an arrow going round against the clock | `arrow.counterclockwise` | `ResetCrop` |
 | Show scene | Camera panel, when the camera is hidden | the Scene panel's, U+E8B2 Movies | the Scene panel's | `ShowScene` |
-| Save as default look | Project panel | U+E790 Color, a palette | `paintpalette` | `SaveDefaultLook` |
 | Save the screen recording | a project that cannot be shown | U+E74E Save, a disk | `square.and.arrow.down` | `SaveRecording` |
 
 Four more names are for the project commands of #429: `OpenProject` (U+E838 FolderOpen),

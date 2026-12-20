@@ -502,21 +502,10 @@ struct StudioEditorModel: Equatable, Sendable {
     /// camera always shows the screen alone.
     var effectiveLayout: StudioLayout { hasCamera ? currentScene.layout : .screen }
 
-    var currentLook: StudioLook {
-        var look = StudioLook(canvas: project.canvas, screen: project.screen, camera: project.camera).stylingOnly
-        look.canvas.background = Self.withoutImage(look.canvas.background)
-        return look
-    }
-
-    /// A default look can't carry a file from this project folder, so an image background falls back to its colors.
-    private static func withoutImage(_ background: StudioBackground) -> StudioBackground {
-        var copy = background
-        if copy.style == .image {
-            copy.style = copy.secondary == nil ? .solid : .gradient
-            copy.preset = nil
-        }
-        copy.image = nil
-        return copy
+    /// The look of this project, for saving it as a style. Captions are the ones that are drawn,
+    /// which are the finished track's when it is active.
+    var currentStyle: StudioStyle {
+        StudioStyle.snapshot(of: project, captions: editingCaptionOverlay)
     }
 
     // MARK: - Time
@@ -1929,21 +1918,33 @@ struct StudioEditorModel: Equatable, Sendable {
         return result.applied
     }
 
-    // MARK: - Looks
+    // MARK: - Styles
 
-    /// Applying a look changes styling, not the project resolution or source crops.
-    mutating func applyLook(_ look: StudioLook) {
+    /// Copies the chosen sections of a style into the project as one undo step, and says what was
+    /// applied and what was skipped. Nothing is recorded when nothing changes. The sections go
+    /// through the same paths as the inspector's controls: the canvas is project-wide, the others
+    /// belong to the selected clip, and captions to the finished track while it is active.
+    @discardableResult
+    mutating func applyStyle(
+        _ style: StudioStyle,
+        sections: Set<StudioStyleSection> = StudioStyleSection.defaultSections
+    ) -> StudioStyleApplyReport {
+        let style = style.normalized()
+        let ownsGroup = !isGroupingEdits
+        beginEditingGroup()
+        let appliesFinishedCaptions = usesFinishedCaptions && sections.contains(.captions)
+        var report = StudioStyleApplyReport()
         mutate {
-            let size = $0.canvas.size
-            let screenCrop = $0.screen.crop
-            let cameraCrop = $0.camera.crop
-            $0.canvas = look.canvas
-            $0.canvas.size = size
-            $0.screen = look.screen
-            $0.camera = look.camera
-            $0.screen.crop = screenCrop
-            $0.camera.crop = cameraCrop
+            report = style.apply(to: &$0, sections: appliesFinishedCaptions ? sections.subtracting([.captions]) : sections)
         }
+        if appliesFinishedCaptions {
+            editFinishedTrack { style.applyCaptions(to: &$0.overlay) }
+            report.applied = StudioStyleSection.allCases.filter { section in
+                section == .captions || report.applied.contains(section)
+            }
+        }
+        if ownsGroup { commitEditingGroup() }
+        return report
     }
 
     // MARK: - Bookkeeping

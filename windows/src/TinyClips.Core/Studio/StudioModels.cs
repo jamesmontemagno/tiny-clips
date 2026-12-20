@@ -360,6 +360,9 @@ public sealed record StudioCanvas
     public double Padding { get; init; } = 0.06;
     public StudioBackground Background { get; init; } = new();
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioMarkDefaults? MarkDefaults { get; init; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
 }
@@ -418,8 +421,6 @@ public sealed record StudioCameraStyle
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
 }
-
-public sealed record StudioLook(StudioCanvas Canvas, StudioScreenStyle Screen, StudioCameraStyle Camera);
 
 public sealed record StudioScene
 {

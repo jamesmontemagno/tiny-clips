@@ -100,7 +100,7 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   closes each of them, asking first unless **Confirm before closing editors with Esc** is turned
   off in General settings; in the editor it clears a crop or annotation selection first.
   Create, edit, rename or delete **[Styles](../README.md#screenshot-styles)** in
-  **Settings → Screenshot → Styles**. New starts from built-in defaults, not your screenshot.
+  **Settings → Styles → Screenshot**. New starts from built-in defaults, not your screenshot.
   Pick a tool to edit its defaults on a live sample; each of the nine shapes and four text
   variants has its own settings. You can also set the frame and canvas, arrow, line, pen,
   number, pointer, emoji, lens and redaction. **Save style** commits the name and all options;
@@ -212,6 +212,9 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   a rounded screen card, camera shape and four layouts, a draggable camera bubble, scenes that
   change the layout partway through, zooms (added by hand or suggested from your clicks), crops
   for the screen and the camera, cuts, speed changes, trim, and MP4 export.
+  **Studio styles** in **Settings → Styles → Studio** save a video's look (background, frame,
+  screen card, camera, click rings, captions and new-annotation colors); apply one from the
+  editor's **Styles** flyout in one undo, or start one from a screenshot style.
   The project stays editable afterward. See [Tiny Clips Studio](#tiny-clips-studio).
 - **Region outline** — a red outline frames the selected region during the countdown.
 - **Onboarding & Guide** — a first-run welcome wizard with six quick preferences: launch at

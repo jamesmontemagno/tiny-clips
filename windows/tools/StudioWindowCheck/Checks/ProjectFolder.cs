@@ -206,24 +206,24 @@ internal sealed partial class WindowChecks
         var save = Find(editor, SaveProjectId);
         var delete = Find(editor, DeleteProjectId);
         var walked = Content(editor).Select(entry => entry.Element).ToList();
-        var (look, heading, saveAt, deleteAt) = (
-            walked.FindIndex(e => e.Id == "StudioSaveDefaultLookButton"),
+        var (keep, heading, saveAt, deleteAt) = (
+            walked.FindIndex(e => e.Id == "StudioKeepProjectCheckBox"),
             walked.FindIndex(e => e.ControlType == ControlTypeNames.Text && e.Name == "Project folder"),
             walked.FindIndex(e => e.Id == SaveProjectId),
             walked.FindIndex(e => e.Id == DeleteProjectId));
-        var (lookStop, saveStop, deleteStop) = (stops.IndexOf("StudioSaveDefaultLookButton"), stops.IndexOf(SaveProjectId), stops.IndexOf(DeleteProjectId));
+        var (keepStop, saveStop, deleteStop) = (stops.IndexOf("StudioKeepProjectCheckBox"), stops.IndexOf(SaveProjectId), stops.IndexOf(DeleteProjectId));
         var insideButtons = (save?.Children().Count ?? -1) + (delete?.Children().Count ?? -1);
         _report.Check(
-            "the Project panel has Save project\u2026 under a heading Project folder, and Delete project\u2026 after it, each a button called by its words alone, with a note under it; Save project\u2026 names its keys; they come after Save as default look for a screen reader and for the Tab key, and are the panel's last two stops",
+            "the Project panel has Save project\u2026 under a heading Project folder, and Delete project\u2026 after it, each a button called by its words alone, with a note under it; Save project\u2026 names its keys; they come after Keep this project for a screen reader and for the Tab key, and are the panel's last two stops",
             save is { ControlType: ControlTypeNames.Button, Name: "Save project", IsEnabled: true, IsKeyboardFocusable: true, AcceleratorKey: "Ctrl+S" }
                 && delete is { ControlType: ControlTypeNames.Button, Name: "Delete project\u2026", IsEnabled: true, IsKeyboardFocusable: true } && delete.HelpText == "Deletes the recording and every edit. Asks first."
-                && insideButtons == 0 && look >= 0 && look < heading && heading < saveAt && saveAt < deleteAt
-                && lookStop >= 0 && saveStop == lookStop + 1 && deleteStop == saveStop + 2
+                && insideButtons == 0 && keep >= 0 && keep < heading && heading < saveAt && saveAt < deleteAt
+                && keepStop >= 0 && saveStop == keepStop + 1 && deleteStop == saveStop + 2
                 && Find(editor, "StudioSaveProjectAsButton") is { Name: "Save project as\u2026", IsEnabled: true }
                 && NameOf(editor, "StudioSaveProjectNote") == "Save includes copies of the recordings and a .tinyclips file in a project folder. Original videos are not moved or changed."
                 && NameOf(editor, "StudioDeleteProjectNote") == "Removes the recording and every edit from Studio. Exported videos and saved folders stay.",
-            $"{save}, key \"{save?.AcceleratorKey}\"; {delete}, described as \"{delete?.HelpText}\"; elements inside the two for a screen reader: {insideButtons}; walked: Save as default look {look}, the heading {heading}, Save {saveAt}, Delete {deleteAt}; "
-                + $"Tab: Save as default look {lookStop}, Save {saveStop}, Delete {deleteStop}; notes \"{NameOf(editor, "StudioSaveProjectNote", 0)}\" and \"{NameOf(editor, "StudioDeleteProjectNote", 0)}\"");
+            $"{save}, key \"{save?.AcceleratorKey}\"; {delete}, described as \"{delete?.HelpText}\"; elements inside the two for a screen reader: {insideButtons}; walked: Keep this project {keep}, the heading {heading}, Save {saveAt}, Delete {deleteAt}; "
+                + $"Tab: Keep this project {keepStop}, Save {saveStop}, Delete {deleteStop}; notes \"{NameOf(editor, "StudioSaveProjectNote", 0)}\" and \"{NameOf(editor, "StudioDeleteProjectNote", 0)}\"");
 
         ProjectPicture(editor, "panel");
 

@@ -95,7 +95,7 @@ final class StudioRecordingCoordinator {
         clickOverlayStyle: MouseClickOverlayStyle,
         branding: Bool,
         appVersion: String,
-        look: StudioLook?,
+        style: StudioStyle?,
         requiresCompleteLayers: Bool = false
     ) async throws -> StudioProject {
         stopCursorSampling()
@@ -150,7 +150,7 @@ final class StudioRecordingCoordinator {
             clickOverlay: Self.clickOverlay(from: clickOverlayStyle, enabled: clickVisualsEnabled),
             branding: branding,
             appVersion: appVersion,
-            look: look,
+            style: style,
             cameraCorners: cameraCorners
         )
 

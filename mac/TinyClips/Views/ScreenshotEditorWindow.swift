@@ -608,10 +608,10 @@ private struct ScreenshotLookPicker: View {
                 isPresented = false
                 let manager = SettingsWindowManager.shared
                 manager.styleFocusRequest = .init(styleID: active?.id)
-                manager.selectedTab = .screenshot
+                manager.selectedTab = .styles
                 openWindow(id: "settings-window")
             }
-            .help("Create and edit styles in Settings → Screenshot.")
+            .help("Create and edit styles in Settings → Styles.")
         }
     }
 

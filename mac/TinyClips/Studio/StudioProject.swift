@@ -796,6 +796,8 @@ struct StudioCanvas: Codable, Equatable, Sendable {
     var aspect: StudioCanvasAspect
     var padding: Double
     var background: StudioBackground
+    /// Colors the Annotate tools give a new annotation. Empty is the built-in styles.
+    var markDefaults: StudioMarkDefaults
     var extra: [String: StudioJSONValue]
 
     init(
@@ -803,12 +805,14 @@ struct StudioCanvas: Codable, Equatable, Sendable {
         aspect: StudioCanvasAspect = .auto,
         padding: Double = 0.06,
         background: StudioBackground = StudioBackground(),
+        markDefaults: StudioMarkDefaults = StudioMarkDefaults(),
         extra: [String: StudioJSONValue] = [:]
     ) {
         self.size = size
         self.aspect = aspect
         self.padding = padding
         self.background = background
+        self.markDefaults = markDefaults
         self.extra = extra
     }
 
@@ -818,7 +822,8 @@ struct StudioCanvas: Codable, Equatable, Sendable {
         aspect = try container.decodeEnum("aspect", default: .auto)
         padding = try container.decodeDouble("padding", default: 0.06)
         background = try container.decodeIfPresent(StudioBackground.self, forKey: StudioJSONKey("background")) ?? StudioBackground()
-        extra = try StudioJSON.decodeExtra(from: container, excluding: ["size", "aspect", "padding", "background"])
+        markDefaults = (try? container.decodeIfPresent(StudioMarkDefaults.self, forKey: StudioJSONKey("markDefaults"))) ?? StudioMarkDefaults()
+        extra = try StudioJSON.decodeExtra(from: container, excluding: ["size", "aspect", "padding", "background", "markDefaults"])
     }
 
     func encode(to encoder: Encoder) throws {
@@ -828,6 +833,187 @@ struct StudioCanvas: Codable, Equatable, Sendable {
         try container.encode(aspect, forKey: StudioJSONKey("aspect"))
         try container.encode(padding, forKey: StudioJSONKey("padding"))
         try container.encode(background, forKey: StudioJSONKey("background"))
+        if !markDefaults.isEmpty { try container.encode(markDefaults, forKey: StudioJSONKey("markDefaults")) }
+    }
+}
+
+/// `canvas.markDefaults` (docs/studio-style-format.md): the colors a new annotation starts with.
+/// Every value is optional; colors are `#RRGGBB` and anything else reads as not set.
+struct StudioMarkDefaults: Codable, Equatable, Sendable {
+    var arrow = Arrow()
+    var shape = Shape()
+    var callout = Callout()
+    var text = Text()
+    var extra: [String: StudioJSONValue] = [:]
+
+    var isEmpty: Bool { arrow.isEmpty && shape.isEmpty && callout.isEmpty && text.isEmpty && extra.isEmpty }
+
+    struct Arrow: Codable, Equatable, Sendable {
+        var fill: String?
+        var extra: [String: StudioJSONValue] = [:]
+
+        var isEmpty: Bool { fill == nil && extra.isEmpty }
+
+        init(fill: String? = nil, extra: [String: StudioJSONValue] = [:]) {
+            self.fill = StudioMarkDefaults.normalizedColor(fill)
+            self.extra = extra
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: StudioJSONKey.self)
+            fill = StudioMarkDefaults.color(container, "fill")
+            extra = try StudioJSON.decodeExtra(from: container, excluding: ["fill"])
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: StudioJSONKey.self)
+            try StudioJSON.encodeExtra(extra, to: &container)
+            try container.encodeIfPresent(StudioMarkDefaults.normalizedColor(fill), forKey: StudioJSONKey("fill"))
+        }
+    }
+
+    struct Shape: Codable, Equatable, Sendable {
+        var fill: String?
+        var shapeFill: String?
+        var shapeFillOpacity: Double?
+        var extra: [String: StudioJSONValue] = [:]
+
+        var isEmpty: Bool { fill == nil && shapeFill == nil && shapeFillOpacity == nil && extra.isEmpty }
+
+        init(fill: String? = nil, shapeFill: String? = nil, shapeFillOpacity: Double? = nil, extra: [String: StudioJSONValue] = [:]) {
+            self.fill = StudioMarkDefaults.normalizedColor(fill)
+            self.shapeFill = StudioMarkDefaults.normalizedColor(shapeFill)
+            self.shapeFillOpacity = StudioMarkDefaults.clampedOpacity(shapeFillOpacity)
+            self.extra = extra
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: StudioJSONKey.self)
+            fill = StudioMarkDefaults.color(container, "fill")
+            shapeFill = StudioMarkDefaults.color(container, "shapeFill")
+            shapeFillOpacity = StudioMarkDefaults.opacity(container, "shapeFillOpacity")
+            extra = try StudioJSON.decodeExtra(from: container, excluding: ["fill", "shapeFill", "shapeFillOpacity"])
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: StudioJSONKey.self)
+            try StudioJSON.encodeExtra(extra, to: &container)
+            try container.encodeIfPresent(StudioMarkDefaults.normalizedColor(fill), forKey: StudioJSONKey("fill"))
+            try container.encodeIfPresent(StudioMarkDefaults.normalizedColor(shapeFill), forKey: StudioJSONKey("shapeFill"))
+            try container.encodeIfPresent(StudioMarkDefaults.clampedOpacity(shapeFillOpacity), forKey: StudioJSONKey("shapeFillOpacity"))
+        }
+    }
+
+    struct Callout: Codable, Equatable, Sendable {
+        var fill: String?
+        var textColor: String?
+        var extra: [String: StudioJSONValue] = [:]
+
+        var isEmpty: Bool { fill == nil && textColor == nil && extra.isEmpty }
+
+        init(fill: String? = nil, textColor: String? = nil, extra: [String: StudioJSONValue] = [:]) {
+            self.fill = StudioMarkDefaults.normalizedColor(fill)
+            self.textColor = StudioMarkDefaults.normalizedColor(textColor)
+            self.extra = extra
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: StudioJSONKey.self)
+            fill = StudioMarkDefaults.color(container, "fill")
+            textColor = StudioMarkDefaults.color(container, "textColor")
+            extra = try StudioJSON.decodeExtra(from: container, excluding: ["fill", "textColor"])
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: StudioJSONKey.self)
+            try StudioJSON.encodeExtra(extra, to: &container)
+            try container.encodeIfPresent(StudioMarkDefaults.normalizedColor(fill), forKey: StudioJSONKey("fill"))
+            try container.encodeIfPresent(StudioMarkDefaults.normalizedColor(textColor), forKey: StudioJSONKey("textColor"))
+        }
+    }
+
+    struct Text: Codable, Equatable, Sendable {
+        var fill: String?
+        var textColor: String?
+        var fillOpacity: Double?
+        var extra: [String: StudioJSONValue] = [:]
+
+        var isEmpty: Bool { fill == nil && textColor == nil && fillOpacity == nil && extra.isEmpty }
+
+        init(fill: String? = nil, textColor: String? = nil, fillOpacity: Double? = nil, extra: [String: StudioJSONValue] = [:]) {
+            self.fill = StudioMarkDefaults.normalizedColor(fill)
+            self.textColor = StudioMarkDefaults.normalizedColor(textColor)
+            self.fillOpacity = StudioMarkDefaults.clampedOpacity(fillOpacity)
+            self.extra = extra
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: StudioJSONKey.self)
+            fill = StudioMarkDefaults.color(container, "fill")
+            textColor = StudioMarkDefaults.color(container, "textColor")
+            fillOpacity = StudioMarkDefaults.opacity(container, "fillOpacity")
+            extra = try StudioJSON.decodeExtra(from: container, excluding: ["fill", "textColor", "fillOpacity"])
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: StudioJSONKey.self)
+            try StudioJSON.encodeExtra(extra, to: &container)
+            try container.encodeIfPresent(StudioMarkDefaults.normalizedColor(fill), forKey: StudioJSONKey("fill"))
+            try container.encodeIfPresent(StudioMarkDefaults.normalizedColor(textColor), forKey: StudioJSONKey("textColor"))
+            try container.encodeIfPresent(StudioMarkDefaults.clampedOpacity(fillOpacity), forKey: StudioJSONKey("fillOpacity"))
+        }
+    }
+
+    init(
+        arrow: Arrow = Arrow(),
+        shape: Shape = Shape(),
+        callout: Callout = Callout(),
+        text: Text = Text(),
+        extra: [String: StudioJSONValue] = [:]
+    ) {
+        self.arrow = arrow
+        self.shape = shape
+        self.callout = callout
+        self.text = text
+        self.extra = extra
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: StudioJSONKey.self)
+        arrow = (try? container.decodeIfPresent(Arrow.self, forKey: StudioJSONKey("arrow"))) ?? Arrow()
+        shape = (try? container.decodeIfPresent(Shape.self, forKey: StudioJSONKey("shape"))) ?? Shape()
+        callout = (try? container.decodeIfPresent(Callout.self, forKey: StudioJSONKey("callout"))) ?? Callout()
+        text = (try? container.decodeIfPresent(Text.self, forKey: StudioJSONKey("text"))) ?? Text()
+        extra = try StudioJSON.decodeExtra(from: container, excluding: ["arrow", "shape", "callout", "text"])
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: StudioJSONKey.self)
+        try StudioJSON.encodeExtra(extra, to: &container)
+        if !arrow.isEmpty { try container.encode(arrow, forKey: StudioJSONKey("arrow")) }
+        if !shape.isEmpty { try container.encode(shape, forKey: StudioJSONKey("shape")) }
+        if !callout.isEmpty { try container.encode(callout, forKey: StudioJSONKey("callout")) }
+        if !text.isEmpty { try container.encode(text, forKey: StudioJSONKey("text")) }
+    }
+
+    /// `#RRGGBB` in uppercase, or nil for anything else, including a color with alpha.
+    static func normalizedColor(_ value: String?) -> String? {
+        guard let value, value.utf8.count == 7, value.hasPrefix("#"),
+              value.dropFirst().allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return nil }
+        return value.uppercased()
+    }
+
+    static func clampedOpacity(_ value: Double?) -> Double? {
+        guard let value, value.isFinite else { return nil }
+        return min(max(value, 0), 1)
+    }
+
+    fileprivate static func color(_ container: KeyedDecodingContainer<StudioJSONKey>, _ key: String) -> String? {
+        normalizedColor(try? container.decodeIfPresent(String.self, forKey: StudioJSONKey(key)))
+    }
+
+    fileprivate static func opacity(_ container: KeyedDecodingContainer<StudioJSONKey>, _ key: String) -> Double? {
+        clampedOpacity(try? container.decodeIfPresent(Double.self, forKey: StudioJSONKey(key)))
     }
 }
 

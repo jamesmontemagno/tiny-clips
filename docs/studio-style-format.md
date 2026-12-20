@@ -1,0 +1,250 @@
+# Tiny Clips Studio styles
+
+A Studio style is a named, reusable **look** for Studio videos: how the picture is framed, colored and
+decorated, never what it contains. Both apps read and write the same portable file, so a style exported
+on one platform imports on the other. Section numbers refer to
+[studio-project-format.md](studio-project-format.md).
+
+A style never holds media, crops, captions text, the project resolution, or whether something is on
+(`overlays.clicks.enabled`, `overlays.captions.enabled`, `overlays.branding`). It does not depend on a
+screenshot style: **Start from screenshot style** copies values once.
+
+## What a style holds
+
+Every part is optional in a file. A missing part or property takes the project default (section 2).
+
+| Part | Properties | Same as project.json |
+|---|---|---|
+| `canvas` | `aspect`, `padding`, `background` (`style` of `none`, `solid` or `gradient`, `primary`, `secondary`, `gradientDirectionDegrees`), `markDefaults` | `canvas` |
+| `screen` | `cornerRadius`, `shadow` | `screen` |
+| `camera` | `shape`, `cornerRadius`, `mirror`, `borderWidth`, `borderColor`, `shadow`, `cutout` | `camera` |
+| `clicks` | `color`, `size`, `strokeWidth`, `opacity`, `duration` | `overlays.clicks` without `enabled` |
+| `captions` | `size`, `position`, `appearance` | `overlays.captions` without `enabled` |
+
+Values use the clamps and defaults of the project format, and both apps enforce them everywhere a
+style is read, imported, saved or applied (a value that is not a finite number takes the default):
+
+| Value | Range |
+|---|---|
+| `canvas.padding` | 0 to 0.4 |
+| `canvas.background.gradientDirectionDegrees` | 0 to 360 |
+| `screen.cornerRadius` | 0 to 0.2 |
+| `screen.shadow`, `camera.shadow` | 0 to 1 |
+| `camera.cornerRadius` | 0 to 0.5 |
+| `camera.borderWidth` | 0 to 0.02 |
+| `clicks.size` | 10 to 200 |
+| `clicks.strokeWidth` | 1 to 12 |
+| `clicks.opacity` | 0.1 to 1 |
+| `clicks.duration` | 0.1 to 2 |
+
+Fixtures: [`style-file.json`](../shared/studio/fixtures/styles/style-file.json).
+
+**Never kept in a style:** `canvas.size`,
+`canvas.background.image` (an image background becomes `solid`, or `gradient` when it has a
+`secondary`, and `preset` is cleared), `screen.crop`, `camera.crop`, and `background.preset` (always
+written as absent). Unknown properties are ignored.
+
+### `canvas.markDefaults`
+
+Colors the Annotate tools give a **new** annotation. It is also a property of a project's `canvas`
+(section 3), so a project keeps the values after a style is applied.
+
+```json
+"markDefaults": {
+  "arrow":   { "fill": "#F97316" },
+  "shape":   { "fill": "#F97316", "shapeFill": "#FFD500", "shapeFillOpacity": 0.38 },
+  "callout": { "fill": "#0B1F3A", "textColor": "#FFFFFF" },
+  "text":    { "fill": "#0B1F3A", "textColor": "#FFFFFF", "fillOpacity": 0.9 }
+}
+```
+
+- Colors are `#RRGGBB` (read in either case, written in uppercase). Anything else, including a color
+  with alpha, reads as not set.
+- `shapeFillOpacity` and `fillOpacity` are 0 to 1, clamped. Not set means the annotation defaults
+  (0.35 and 1).
+- Each kind object and each property is optional. An absent or empty value means today's built-in
+  style: red arrows and shapes, a dark callout, a white text box. Writers omit empty objects, and omit
+  `markDefaults` itself when nothing is set.
+- When an annotation is **added** (a tool, a key, or an agent that adds through the editor model):
+  `arrow` for an arrow; `shape` for rectangle, ellipse, star, triangle, diamond, polygon and heart
+  (all three properties); `shape.fill` only for checkmark and xmark; `callout` for a callout; `text`
+  for a text box. Set properties become the new annotation's `fill`, `textColor`, `shapeFill`,
+  `shapeFillOpacity` and `fillOpacity`. Redactions, emoji and lenses ignore it. Existing annotations,
+  duplicates and pasted annotations are never changed. Editing `style` on an annotation clears its
+  custom colors, as it does today.
+- Unknown properties survive a save (section 2).
+
+## The portable file
+
+One UTF-8 JSON file named `<name>.tinyclips-style.json`, at most 1 MB.
+
+```json
+{
+  "format": "tinyclips-studio-style",
+  "version": 1,
+  "name": "Product docs",
+  "description": "Navy gradient, orange marks.",
+  "canvas": {
+    "aspect": "auto",
+    "padding": 0.06,
+    "background": { "style": "gradient", "primary": "#0B1F3A", "secondary": "#1D4ED8", "gradientDirectionDegrees": 45 },
+    "markDefaults": { "arrow": { "fill": "#F97316" } }
+  },
+  "screen": { "cornerRadius": 0.02, "shadow": 0.5 },
+  "camera": { "shape": "circle", "borderWidth": 0.004, "borderColor": "#FFFFFF" },
+  "clicks": { "color": "#F97316", "size": 40, "strokeWidth": 3, "opacity": 0.85, "duration": 0.45 },
+  "captions": { "size": "medium", "position": "bottom", "appearance": "contrastPanel" }
+}
+```
+
+| Property | Rules |
+|---|---|
+| `format` | Required. Must be `tinyclips-studio-style`. |
+| `version` | Required. Must be `1`. A larger value is rejected as "made by a newer version of Tiny Clips". |
+| `name` | Required, 1 to 100 characters after trimming, one line (no control characters). |
+| `description` | Optional, at most 500 characters. |
+| `canvas`, `screen`, `camera`, `clicks`, `captions` | Optional objects, read with the rules of section 2: missing properties take defaults, an unrecognized enumeration reads as its default, `null` counts as missing, unknown properties are ignored. |
+
+Readers are strict about what would change the meaning and tolerant of the rest:
+
+- A wrong `format`, a `version` other than 1, an invalid `name`, a file over 1 MB, or a property of the
+  wrong JSON type rejects the whole file with a message naming the field.
+- Writers write every part with every property in the order above, two-space indentation, `\n` line
+  endings, `markDefaults` only when something is set, and no properties outside the table.
+- Fixtures: [`shared/studio/fixtures/styles/style-file.json`](../shared/studio/fixtures/styles/style-file.json).
+
+## Local styles
+
+Each app keeps one catalog of local styles. The file is not shared between platforms; use the portable
+file to move a style.
+
+| Platform | File |
+|---|---|
+| Windows | `%LOCALAPPDATA%\TinyClips\StudioStyles.json` |
+| macOS | `~/Library/Application Support/<app folder>/StudioStyles.json` (inside the container for the App Store build), next to `ScreenshotLooks.json` |
+
+```json
+{ "version": 1, "styles": [ { "id": "6f1d…", "name": "Product docs", "description": "…", "style": { "canvas": {}, "screen": {}, "camera": {}, "clicks": {}, "captions": {} } } ] }
+```
+
+- `id` is a GUID in lowercase `D` format, assigned when the style is created and never changed by a
+  rename. Names are unique ignoring case and are 1 to 100 characters on one line.
+- Every write validates the whole list, writes a temporary file and replaces the catalog atomically. If
+  the file on disk differs from what the app last read, the write fails with "Saved Studio styles have
+  changed. Reopen Styles and try again." An unreadable, newer or invalid file is never repaired by
+  writing.
+- The default for new recordings is a setting, `studioDefaultStyleId`, holding one of these ids. With no
+  default, or a style that no longer exists, new recordings start from the built-in look. Deleting the
+  default style clears the setting.
+
+  Releases before Studio styles kept one "default look" in the `studioDefaultLook` setting: the
+  `canvas`, `screen` and `camera` objects as they appear in project.json. The first launch that finds
+  one reads it as a style file of those parts and saves it as a style named "Default look" (or the next
+  free name, such as "Default look 2"). The style carries the Mouse Clicks settings' video click ring
+  look, because the old look had none and new projects took theirs from those settings. It becomes the
+  default unless a default is already set, which is never changed. The old setting is then cleared. Text
+  that is not a look is dropped. If the saved styles cannot be written, the old look is kept and tried
+  again at the next launch.
+
+## Applying a style
+
+Applying copies values into a project; the project keeps no reference to the style. Renaming or
+deleting the style, or opening the project where the style does not exist, changes nothing.
+
+Apply works in **sections**. Without a choice, every section except `frame` is applied.
+
+| Section | Writes | Notes |
+|---|---|---|
+| `background` | `canvas.background` `style`, `primary`, `secondary`, `gradientDirectionDegrees`; `preset` cleared | Skipped with reason `image` when the project's background style is `image`. A `background.image` file name that is kept for switching back is never touched. |
+| `frame` | `canvas.aspect`, `canvas.padding` | Never `canvas.size`. |
+| `screen` | `screen.cornerRadius`, `screen.shadow` | `screen.crop` stays. |
+| `camera` | every camera style property | `camera.crop` stays. |
+| `marks` | `canvas.markDefaults`, replaced by the style's (cleared when the style has none) | Existing annotations are untouched. |
+| `clicks` | `overlays.clicks` `color`, `size`, `strokeWidth`, `opacity`, `duration` | `enabled` stays. |
+| `captions` | `overlays.captions` `size`, `position`, `appearance` | `enabled` and every cue stay. |
+
+Apply is one undoable edit that is saved with the project. It never changes sources, scenes, zooms,
+edits, audio, annotations, captions cues, exports or the layout of a scene. In a multi-clip project
+(section 16) `canvas` sections apply project-wide, and the others go through the same path as the
+inspector's controls for them.
+
+The result reports `applied` (section names, in the order of the table) and `skipped`
+(`{ "section", "reason" }`). Fixtures:
+[`shared/studio/fixtures/styles/apply.json`](../shared/studio/fixtures/styles/apply.json).
+
+## Start from screenshot style
+
+A screenshot style is a per-machine recipe for the screenshot editor. **Start from screenshot style**
+makes a Studio style draft from one. The draft starts as the built-in Studio style, then every value
+that maps is overwritten. Nothing is linked afterwards.
+
+The mapping reads a small set of swatches from the screenshot style (a platform adapter; a screenshot
+color is ARGB, with alpha), then maps them with the rules below. Fixtures:
+[`shared/studio/fixtures/styles/from-screenshot.json`](../shared/studio/fixtures/styles/from-screenshot.json).
+
+| Studio value | From | Rule | Bucket |
+|---|---|---|---|
+| `canvas.background` | canvas backdrop | Solid: `solid` with the color. Gradient: `gradient` from the primary to the secondary at the same direction (same convention: 0 is left to right, 90 top to bottom). Both colors must have alpha 255. | Exact |
+| `canvas.aspect` | frame preset | Original is `auto`; Square, 4:3, 16:9, 3:4 and 9:16 map to the matching enumeration. | Exact |
+| `canvas.markDefaults.arrow.fill` | arrow ink | The RGB of the ink. | Exact |
+| `canvas.markDefaults.shape` | rectangle stroke | `fill` is the ink. `shapeFill` and `shapeFillOpacity` are the fill's RGB and alpha/255 when the fill's alpha is above 0, otherwise not set. | Exact |
+| `canvas.markDefaults.callout` | rectangle callout label | `fill` is the box fill and `textColor` the label's text color, only when the box fill's alpha is above 0. | Exact |
+| `canvas.markDefaults.text` | plain text label | Same as callout, and `fillOpacity` is the box fill's alpha/255. | Exact |
+| `canvas.padding` | padding in pixels | `round(px / 1080, 4)`, clamped 0 to 0.4. | Approximate |
+| `screen.cornerRadius` | corners in pixels | `round(px / 1080, 4)`, clamped 0 to 0.2. | Approximate |
+| `screen.shadow` | shadow in pixels | `round(px / 40, 2)`, clamped 0 to 1. | Approximate |
+
+Pixel values use a reference canvas short side of 1080 pixels and a screenshot shadow of up to 40
+pixels. They are a starting point to tune in the style editor. Rounding is half away from zero.
+Opacities are rounded to two decimals. Colors are written as `#RRGGBB` in uppercase.
+
+**Not brought over**, always reported: `strokeWidths`, `outlines`, `fonts`, `counters`, `pointers`,
+`lines`, `pens`, `lens`, `emoji`, `redaction`. Reported only when they apply, with the Studio default
+kept: `backgroundNone` (a screenshot's transparent backdrop is not Studio's black), `backgroundKeep`,
+`backgroundTranslucent` (any backdrop color with alpha below 255), `calloutNoBox`, `textNoBox`.
+
+The result lists `exact`, `approximate` and `skipped` as the keys `background`, `aspect`, `arrow`,
+`shape`, `callout`, `text` (exact), `padding`, `corners`, `shadow` (approximate), and the conditional
+reasons above (skipped), in the order of this paragraph.
+
+## The sample
+
+The style editor shows a drawn illustration, not the video renderer: a backdrop, a screen card with a
+sample window, a placeholder camera bubble, one arrow, callout, text box and shape in the draft's mark
+colors, a click ring and a caption line, in the draft's aspect. Positions and sizes come from
+`StudioLayoutResolver` on a throwaway project with a 1920 by 1080 screen and a camera, and from the
+annotation geometry of section 6.10. Only the fills and strokes are platform drawing. Camera cutout is
+not drawn. The sample says it is an illustration.
+
+## Edge cases both apps follow
+
+- **Colors.** Style-file colors outside `markDefaults` read `#RRGGBB` or `#RRGGBBAA` and drop the
+  alpha; an invalid one takes the default. `markDefaults` colors are `#RRGGBB` only, and anything else
+  reads as unset. A wrong JSON type in a style file is rejected, and so is a wrong enum type, but an
+  unknown enum string reads as the default.
+- **`background.secondary`.** An explicit `null` means no secondary color; a missing key reads as the
+  default `#2EE0BF`. An image background in a file becomes `gradient` when a secondary color exists
+  and `solid` otherwise.
+- **Marks.** The `marks` section replaces `canvas.markDefaults` as a whole, so properties the project
+  had that a style cannot hold are dropped. They survive an ordinary project save.
+- **Background.** Applying `background` always clears `canvas.background.preset`, so a project with a
+  preset counts as changed on its first apply.
+- **Multi-clip projects.** `background`, `frame` and `marks` are project-wide. `screen`, `camera`,
+  `clicks` and `captions` go to the selected clip, as the inspector controls do. An agent's apply
+  reports those four as skipped with reason `multiClip`, which the core does not decide.
+- **Finished captions.** While a finished-caption track is active, `captions` writes the track's own
+  overlay (size, position, appearance), keeps its `enabled` and unknown properties, and leaves the
+  root `overlays.captions` alone.
+- **`applied`.** It lists every section that was processed, whether or not a value changed; skipped
+  sections are not in it. Nothing is added to the undo history when no value changes.
+- **New projects.** A new recording applies all seven sections, `frame` included. The click overlay's
+  `enabled` still comes from the settings. A missing or unreadable catalog means the built-in look.
+- **Catalog.** Ids are read in either case and written lowercase. Names in the file must already be
+  trimmed. Replacing a style keeps its id. Deleting the default style clears the setting in the same
+  write. A leading UTF-8 byte order mark is ignored when reading a file.
+- **Descriptions.** A description is trimmed before its 500-character limit is checked.
+
+## Agents
+
+`studio.style.*` and `screenshot.style.*` commands are described in
+[agent-integration.md](agent-integration.md#styles).

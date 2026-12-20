@@ -607,6 +607,29 @@ public partial class App : IAutomationAppActions
                 }
                 return StudioTimelineAutomation.ProjectResult(ApplyAutomationEdit(projectId, current, updated, store));
             }
+            case "studio.style.apply":
+            {
+                var projectId = RequiredStudioString(parameters, "projectId");
+                var expectedModifiedAt = RequiredStudioString(parameters, "expectedModifiedAt");
+                var expectedRevision = RequiredStudioString(parameters, "expectedRevision");
+                var styleId = RequiredStudioString(parameters, "styleId");
+                var current = ReadAutomationProject(projectId, store);
+                if (current.SchemaVersion >= 2)
+                {
+                    return await CreateTimelineAutomation().ExecuteAsync(TimelineRequest.From(context), null, cancellationToken);
+                }
+                if (!string.Equals(AutomationStudioTimeline.ModifiedAt(current), expectedModifiedAt, StringComparison.Ordinal)
+                    || !string.Equals(ProjectRevision(current), expectedRevision, StringComparison.Ordinal))
+                {
+                    throw new AutomationException(AutomationErrorCodes.Conflict,
+                        "The Studio project changed since it was read. Get it again before editing.");
+                }
+
+                var style = AutomationStudioStyles.Require(Services.GetRequiredService<StudioStyleCatalog>(), styleId).Style;
+                var outcome = AutomationStudioStyles.Apply(current, style, AutomationStudioStyles.ParseSections(parameters["sections"]));
+                var saved = ReferenceEquals(outcome.Project, current) ? current : ApplyAutomationEdit(projectId, current, outcome.Project, store);
+                return AutomationStudioStyles.ApplyResult(saved, outcome);
+            }
             case "studio.captions.check":
             {
                 var projectId = RequiredStudioString(parameters, "projectId");
@@ -1057,7 +1080,13 @@ public partial class App : IAutomationAppActions
             Services.GetRequiredService<IClipLibraryService>().GetLibraryDirectories(),
             Services.GetRequiredService<IRecentCaptureService>().GetRecentCaptures().Select(item => item.Path)),
         request => request.RequireAccess(!_isExiting && AgentControl.IsEnabled, AgentControl.Clients),
-        id => Services.GetRequiredService<StudioPlanTemplateStore>().Get(id).Template);
+        id => Services.GetRequiredService<StudioPlanTemplateStore>().Get(id).Template,
+        id => AutomationStudioStyles.Require(Services.GetRequiredService<StudioStyleCatalog>(), id).Style);
+
+    private StudioStyleAutomation CreateStyleAutomation() => new(
+        Services.GetRequiredService<IStudioProjectStore>(), Services.GetRequiredService<StudioStyleCatalog>(),
+        Services.GetRequiredService<ScreenshotLookCatalog>(), StudioWindows().FindOpenViewModel,
+        request => request.RequireAccess(!_isExiting && AgentControl.IsEnabled, AgentControl.Clients));
 
     private StudioPlanTemplateAutomation CreatePlanTemplateAutomation() => new(
         Services.GetRequiredService<IStudioProjectStore>(), Services.GetRequiredService<StudioPlanTemplateStore>(),
@@ -1069,6 +1098,8 @@ public partial class App : IAutomationAppActions
     Task<JsonNode> IAutomationAppActions.ExecuteTimelineCommandAsync(AutomationCommandContext context, CancellationToken cancellationToken)
     {
         var request = TimelineRequest.From(context);
+        if (StudioStyleAutomation.Handles(request))
+            return Task.FromResult(CreateStyleAutomation().Execute(request));
         return StudioPlanTemplateAutomation.Handles(request)
             ? Task.FromResult(CreatePlanTemplateAutomation().Execute(request))
             : CreateTimelineAutomation().ExecuteAsync(request, null, cancellationToken);

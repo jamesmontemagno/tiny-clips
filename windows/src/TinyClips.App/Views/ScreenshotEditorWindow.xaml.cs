@@ -142,7 +142,7 @@ public sealed partial class ScreenshotEditorWindow : Window
             Toolbar.Attach(_controller);
             Inspector.Attach(_controller);
             Inspector.ManageStylesRequested += (_, id) =>
-                (Application.Current as App)?.OpenSettingsWindow(Settings.SettingsSectionKind.Screenshot, focusStyles: true, styleId: id);
+                (Application.Current as App)?.OpenSettingsWindow(Settings.SettingsSectionKind.Styles, focusStyles: true, styleId: id);
             Inspector.ApplyCropRequested += OnApplyCrop;
             Inspector.SelectAllCropRequested += (_, _) => Canvas.SelectAllCrop();
             Canvas.ApplyCropRequested += OnApplyCrop;

@@ -36,8 +36,11 @@ public sealed record VideoRecordingOptions
 
     public string? AppVersion { get; init; }
 
-    /// <summary>The look a Studio project created from this recording starts with; null uses the built-in default.</summary>
-    public StudioLook? Look { get; init; }
+    /// <summary>
+    /// The style a Studio project created from this recording starts with, all seven sections of it;
+    /// null uses the built-in look.
+    /// </summary>
+    public StudioStyle? Style { get; init; }
 
     public VideoRecordingOptions ResolveDevices(ICaptureSettings settings) => this with
     {

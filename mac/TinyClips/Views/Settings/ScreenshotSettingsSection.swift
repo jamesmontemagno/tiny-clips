@@ -109,7 +109,11 @@ struct ScreenshotSettingsSection: View {
             )
         }
 
-        ScreenshotStyleSettings(catalog: .shared)
+        SettingsFormSection("Styles", icon: "paintpalette") {
+            SettingsActionRow(title: "Screenshot styles", description: "Create, edit, and delete the styles you choose in the screenshot editor.") {
+                Button("Manage styles…") { SettingsWindowManager.shared.selectedTab = .styles }
+            }
+        }
 
         SettingsAdvancedSection(startsExpanded: settings.excludeClickLightFromScreenshots) {
             SettingsToggleRow(

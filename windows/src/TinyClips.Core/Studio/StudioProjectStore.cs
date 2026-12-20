@@ -761,16 +761,13 @@ public sealed partial class StudioProjectStore : IStudioProjectStore, IStudioTim
         ArgumentNullException.ThrowIfNull(request);
 
         var hasCamera = request.Camera is not null;
-        var look = request.Look;
-        var screen = (look?.Screen ?? new StudioScreenStyle()) with { Crop = null };
-        var camera = (look?.Camera ?? new StudioCameraStyle()) with { Crop = null };
         var firstScene = new StudioScene
         {
             Layout = hasCamera ? StudioLayout.Bubble : StudioLayout.Screen,
             Bubble = new StudioBubble { Anchor = request.BubbleAnchor },
         };
 
-        return new StudioProject
+        var project = new StudioProject
         {
             Id = projectId,
             Name = request.Name ?? string.Empty,
@@ -800,9 +797,9 @@ public sealed partial class StudioProjectStore : IStudioProjectStore, IStudioTim
                     },
                 Events = EventsFileName,
             },
-            Canvas = (look?.Canvas ?? new StudioCanvas()) with { Size = StudioCanvasDimensions.FullHD },
-            Screen = screen,
-            Camera = camera,
+            Canvas = new StudioCanvas { Size = StudioCanvasDimensions.FullHD },
+            Screen = new StudioScreenStyle(),
+            Camera = new StudioCameraStyle(),
             // With a camera, what was changed while recording becomes scenes (section 9.1).
             Scenes = hasCamera
                 ? StudioRecordingBuilder.BuildScenes(firstScene, request.CameraCorners, request.LayoutMarkers, request.Screen.Duration)
@@ -814,6 +811,12 @@ public sealed partial class StudioProjectStore : IStudioProjectStore, IStudioTim
             },
             Overlays = new StudioOverlays { Clicks = request.ClickOverlay, Branding = request.Branding },
         };
+
+        // A default style gives the new project all seven sections, the frame included; sizes, crops
+        // and which layers are on come from the recording.
+        return request.Style is { } style
+            ? StudioStyleApplier.Apply(project, style, StudioStyleSections.All).Project
+            : project;
     }
 
     private StudioProjectPaths BuildPaths(string projectId, StudioProject? project)
@@ -1064,7 +1067,7 @@ public sealed record StudioProjectCreationRequest(
     StudioClickOverlay ClickOverlay,
     bool Branding,
     string AppVersion,
-    StudioLook? Look = null,
+    StudioStyle? Style = null,
     IReadOnlyList<StudioCameraCornerEvent>? CameraCorners = null,
     IReadOnlyList<StudioLayoutMarker>? LayoutMarkers = null);
 

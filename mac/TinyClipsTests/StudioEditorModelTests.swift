@@ -378,10 +378,10 @@ final class StudioEditorModelTests: XCTestCase {
         model.undo()
         XCTAssertEqual(model.project.camera.cutout, .none)
 
-        // It is part of the look, so a saved look brings it to the next recording.
+        // It is part of the style, so a saved style brings it to the next recording.
         model.redo()
         var next = StudioEditorModel(project: makeProject())
-        next.applyLook(StudioLook(canvas: model.project.canvas, screen: model.project.screen, camera: model.project.camera))
+        next.applyStyle(model.currentStyle)
         XCTAssertEqual(next.project.camera.cutout, .blur)
 
         XCTAssertEqual(
@@ -443,26 +443,20 @@ final class StudioEditorModelTests: XCTestCase {
         XCTAssertEqual(model.project.scenes[0].bubble.offsetY, 0)
     }
 
-    // MARK: - Looks
+    // MARK: - Styles
 
-    func testLooksNeverCarryCropsOrCanvasSize() {
+    func testApplyingAStyleNeverTouchesCropsOrCanvasSize() {
         var project = makeProject()
         project.canvas.size = .fullHD
         project.screen.crop = StudioRect(x: 0.1, y: 0.2, width: 0.5, height: 0.5)
         project.camera.crop = StudioRect(x: 0.2, y: 0.1, width: 0.4, height: 0.4)
         var model = StudioEditorModel(project: project)
 
-        var look = model.currentLook
-        XCTAssertNil(look.canvas.size)
-        XCTAssertNil(look.screen.crop)
-        XCTAssertNil(look.camera.crop)
-        look.screen.crop = StudioRect(x: 0, y: 0, width: 0.1, height: 0.1)
-        look.camera.crop = StudioRect(x: 0, y: 0, width: 0.1, height: 0.1)
-        look.canvas.padding = 0.25
-        look.canvas.size = StudioCanvasSize(width: 1080, height: 1080)
-        look.screen.cornerRadius = 0.1
-        look.camera.shape = .squircle
-        model.applyLook(look)
+        var style = model.currentStyle
+        style.canvas.padding = 0.25
+        style.screen.cornerRadius = 0.1
+        style.camera.shape = .squircle
+        model.applyStyle(style, sections: StudioStyleSection.allSections)
 
         XCTAssertEqual(model.project.canvas.padding, 0.25, accuracy: 1e-9)
         XCTAssertEqual(model.project.canvas.size, .fullHD)
@@ -1247,29 +1241,25 @@ final class StudioEditorModelTests: XCTestCase {
         XCTAssertEqual(natural.height, 270, accuracy: 1e-9)
     }
 
-    func testADefaultLookKeepsTheBackgroundColorsButNotTheImage() {
+    func testASavedStyleKeepsTheBackgroundColorsButNotTheImage() {
         var model = StudioEditorModel(project: makeProject(camera: false))
         model.setBackground(
             style: .image, preset: nil, primary: "#112233", secondary: "#445566",
             image: "background-0123456789abcdef.png", gradientDirectionDegrees: 90
         )
 
-        let background = model.currentLook.canvas.background
+        let background = model.currentStyle.canvas.background
 
         XCTAssertEqual(background.style, .gradient)
-        XCTAssertNil(background.image)
         XCTAssertEqual(background.primary, model.project.canvas.background.primary)
         XCTAssertEqual(background.secondary, model.project.canvas.background.secondary)
         XCTAssertEqual(model.project.canvas.background.image, "background-0123456789abcdef.png")
     }
 
-    func testCropsCanBeClearedAndUndoneAndStayOutOfASavedLook() {
+    func testCropsCanBeClearedAndUndone() {
         var model = StudioEditorModel(project: makeProject())
         model.setScreenCrop(StudioRect(x: 0.1, y: 0.1, width: 0.5, height: 0.5))
         model.setCameraCrop(StudioRect(x: 0.2, y: 0.2, width: 0.5, height: 0.5))
-
-        XCTAssertNil(model.currentLook.screen.crop)
-        XCTAssertNil(model.currentLook.camera.crop)
 
         model.clearScreenCrop()
         model.clearCameraCrop()

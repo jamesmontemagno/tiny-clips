@@ -10,7 +10,7 @@ namespace TinyClips.App;
 internal sealed class StudioTimelineAutomation(
     IStudioProjectStore store, Func<string, StudioViewModel?> editorFor,
     Func<string, string> resolveImportPath, Action<TimelineRequest> checkAccess,
-    Func<string, StudioPlanTemplate>? templateFor = null)
+    Func<string, StudioPlanTemplate>? templateFor = null, Func<string, StudioStyle>? styleFor = null)
 {
     private StudioProject CheckedTimelineProject(TimelineRequest request)
     {
@@ -82,11 +82,19 @@ internal sealed class StudioTimelineAutomation(
                 if (!landsTake) AutomationStudioPlan.RequireTake(segment, takeId = request.RequiredString("takeId"));
             }
             string[] addedSegmentIds = [], removedSourceIds = [];
+            AutomationStyleApplyOutcome? styleOutcome = null;
             StudioProject Edit(StudioProject project)
             {
                 if (command == "studio.project.edit")
                 {
                     return PatchProject(project, parameters["patch"]!.AsObject());
+                }
+                if (command == "studio.style.apply")
+                {
+                    styleOutcome = AutomationStudioStyles.Apply(project,
+                        (styleFor ?? throw new InvalidOperationException("Studio styles are not available."))(request.RequiredString("styleId")),
+                        AutomationStudioStyles.ParseSections(parameters["sections"]));
+                    return styleOutcome.Project;
                 }
                 if (command == "studio.plan.create")
                     return StudioPlanEditing.CreatePlan(StudioTimelineEditing.ToTimelineProject(project));
@@ -101,6 +109,7 @@ internal sealed class StudioTimelineAutomation(
             }
             JsonObject Result(StudioProject saved)
             {
+                if (command == "studio.style.apply") return AutomationStudioStyles.ApplyResult(saved, styleOutcome!);
                 if (!isPlan) return ProjectResult(saved);
                 var plan = AutomationStudioPlan.Describe(saved);
                 if (command == "studio.plan.create") plan["created"] = false;
@@ -319,10 +328,12 @@ internal sealed class StudioTimelineAutomation(
             or "edits" or "audio" or "overlays" or "captions")))
             throw Invalid("patch may contain editable Studio properties only.");
         AutomationStudioTimeline.ValidateAnnotationLenses(patch);
+        AutomationStudioStyles.ValidateMarkDefaults(patch);
         var root = JsonNode.Parse(StudioProjectJson.WriteProject(project))!.AsObject();
         if (project.SchemaVersion == 1 || (patch.Count == 1 && patch["canvas"] is JsonObject))
         {
             MergeEditableFields(patch, root);
+            AutomationStudioStyles.ClearEmptyMarkDefaults(patch, root);
         }
         else
         {
@@ -330,6 +341,7 @@ internal sealed class StudioTimelineAutomation(
             // requested properties become overrides; a canvas change stays project-wide.
             var local = ProjectNode(RequireRecording(project));
             MergeEditableFields(patch, local);
+            AutomationStudioStyles.ClearEmptyMarkDefaults(patch, local);
             _ = StudioProjectJson.ReadProject(local.ToJsonString());
             var clip = root["timeline"]!["clips"]![0]!.AsObject();
             foreach (var (key, _) in patch)

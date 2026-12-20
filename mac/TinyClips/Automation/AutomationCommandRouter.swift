@@ -25,6 +25,7 @@ final class AutomationCommandRouter {
         "studio.timeline.split", "studio.timeline.trim", "studio.timeline.transition", "studio.timeline.remove", "studio.timeline.record", "studio.timeline.audio",
         "studio.captions.check", "studio.captions.import", "studio.captions.fix", "studio.captions.export",
     ]).union(planCommands)
+        .union(styleCommands)
         .union(StudioAppleSpeech.isAvailable ? ["studio.captions.models", "studio.captions.generate"] : [])
 
     static let planCommands: Set<String> = [
@@ -34,18 +35,29 @@ final class AutomationCommandRouter {
         "studio.plan.template.import", "studio.plan.template.export", "studio.plan.template.delete",
     ]
 
+    static let styleCommands: Set<String> = [
+        "studio.style.list", "studio.style.get", "studio.style.save", "studio.style.apply", "studio.style.delete",
+        "screenshot.style.list", "screenshot.style.get", "screenshot.style.save", "screenshot.style.delete",
+    ]
+
     private unowned let controller: AutomationController
-    private let studioStore: StudioProjectStore
+    let studioStore: StudioProjectStore
     private let templateStore: StudioPlanTemplateStore
+    let studioStyles: StudioStyleCatalog
+    let screenshotStyles: ScreenshotLookCatalog
 
     init(
         controller: AutomationController,
         studioStore: StudioProjectStore = .shared,
-        templateStore: StudioPlanTemplateStore = .makeDefault()
+        templateStore: StudioPlanTemplateStore = .makeDefault(),
+        studioStyles: StudioStyleCatalog = .shared,
+        screenshotStyles: ScreenshotLookCatalog = .shared
     ) {
         self.controller = controller
         self.studioStore = studioStore
         self.templateStore = templateStore
+        self.studioStyles = studioStyles
+        self.screenshotStyles = screenshotStyles
     }
 
     private func captureManager() throws -> CaptureManager {
@@ -145,6 +157,8 @@ final class AutomationCommandRouter {
             } catch let error as StudioPlanTemplateInvalid {
                 throw AutomationError(.invalidParams, error.field.isEmpty ? error.message : "\(error.field): \(error.message)")
             }
+        case _ where Self.styleCommands.contains(command):
+            return try styleCommand(command, params, validateAccess: validateAccess)
         case "studio.project.edit": return try editStudioProject(params)
         case "studio.project.saveCopy":
             try validateAccess()
@@ -763,7 +777,7 @@ final class AutomationCommandRouter {
         return try studioStore.load(id: id)
     }
 
-    private func currentStudioProject(_ id: String) throws -> StudioProject {
+    func currentStudioProject(_ id: String) throws -> StudioProject {
         if let viewModel = StudioWindowRegistry.shared.automationViewModel(forProjectID: id) {
             guard let project = viewModel.automationProjectSnapshot() else {
                 throw AutomationError(.busy, "The Studio project is not ready for agent control.")
@@ -922,6 +936,7 @@ final class AutomationCommandRouter {
             throw AutomationError(.notSupported, "Only the project canvas can be patched globally on a multi-clip project; other fields are clip-local.")
         }
         try Self.validateAnnotationLenses(in: patch)
+        try Self.validateMarkDefaults(in: patch)
         let updated: StudioProject
         do {
             let edited = try applyingStudioPatch(patch, to: recording ?? current)
@@ -946,7 +961,7 @@ final class AutomationCommandRouter {
     }
 
     /// Saves an edit: through the undo history of an open editor, and directly otherwise.
-    private func saveStudioEdit(_ updated: StudioProject, replacing current: StudioProject) throws -> StudioProject {
+    func saveStudioEdit(_ updated: StudioProject, replacing current: StudioProject) throws -> StudioProject {
         guard let viewModel = StudioWindowRegistry.shared.automationViewModel(forProjectID: current.id) else {
             guard let saved = try studioStore.save(updated, replacing: current) else {
                 throw AutomationError(.conflict, "The Studio project changed while applying the edit. Read it again.")
@@ -961,7 +976,7 @@ final class AutomationCommandRouter {
     }
 
     /// The project an edit is to change, when it is still the one the agent read.
-    private func checkedStudioProject(_ params: [String: Any], id: String) throws -> StudioProject {
+    func checkedStudioProject(_ params: [String: Any], id: String) throws -> StudioProject {
         let expectedModifiedAt = try Self.requiredString(params, "expectedModifiedAt")
         let expectedRevision = try Self.requiredString(params, "expectedRevision")
         let current = try currentStudioProject(id)
@@ -1367,6 +1382,7 @@ final class AutomationCommandRouter {
 
     private func applyingStudioPatch(_ patch: [String: Any], to project: StudioProject) throws -> StudioProject {
         var object = try studioProjectObject(project)
+        Self.clearEmptyMarkDefaults(in: patch, from: &object)
         Self.mergeStudioJSON(patch, into: &object)
         let data = try JSONSerialization.data(withJSONObject: object)
         return try StudioJSON.makeDecoder().decode(StudioProject.self, from: data)
@@ -1389,7 +1405,7 @@ final class AutomationCommandRouter {
         return object
     }
 
-    private func studioProjectRevision(_ project: StudioProject) throws -> String {
+    func studioProjectRevision(_ project: StudioProject) throws -> String {
         let data = try StudioJSON.makeEncoder().encode(project)
         return SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
     }
@@ -1503,7 +1519,7 @@ final class AutomationCommandRouter {
         return outputURL
     }
 
-    private static func requiredString(_ params: [String: Any], _ key: String) throws -> String {
+    static func requiredString(_ params: [String: Any], _ key: String) throws -> String {
         guard let value = params[key] as? String, !value.isEmpty else {
             throw AutomationError(.invalidParams, "\(key) is required.")
         }
@@ -2167,7 +2183,7 @@ extension AutomationCommandRouter {
             let template = try Self.optionalPlanString(params, "templateId").map { try planTemplate($0).template }
             try validateAccess()
             let project = try studioStore.createPlannedProject(name: name, template: template,
-                                                               look: CaptureSettings.shared.studioDefaultLook,
+                                                               style: StudioStyleCatalog.shared.defaultStyle()?.style,
                                                                appVersion: AutomationController.appVersion)
             var result = try planPayload(project)
             result["created"] = true

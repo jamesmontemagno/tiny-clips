@@ -170,16 +170,22 @@ public sealed class StudioRecordingBuilderTests
         Assert.Equal("#FF0000", request.ClickOverlay.Color);
         Assert.True(request.Branding);
         Assert.Equal("1.2.3", request.AppVersion);
-        Assert.Null(request.Look);
+        Assert.Null(request.Style);
     }
 
     [Fact]
-    public void BuildCreationRequest_CarriesTheLookIntoTheNewProject()
+    public void BuildCreationRequest_CarriesTheStyleIntoTheNewProject()
     {
-        var look = new StudioLook(
-            new StudioCanvas { Padding = 0.1, Background = new StudioBackground { Style = StudioBackgroundStyle.Solid, Primary = "#101820" } },
-            new StudioScreenStyle { CornerRadius = 0.04, Shadow = 0.2 },
-            new StudioCameraStyle { Shape = StudioCameraShape.Rectangle, Mirror = false });
+        var style = new StudioStyle
+        {
+            Canvas = new StudioStyleCanvas
+            {
+                Padding = 0.1,
+                Background = new StudioStyleBackground { Style = StudioBackgroundStyle.Solid, Primary = "#101820", Secondary = null },
+            },
+            Screen = new StudioStyleScreen { CornerRadius = 0.04, Shadow = 0.2 },
+            Camera = new StudioStyleCamera { Shape = StudioCameraShape.Rectangle, Mirror = false },
+        };
 
         var request = StudioRecordingBuilder.BuildCreationRequest(
             "Clip",
@@ -190,9 +196,9 @@ public sealed class StudioRecordingBuilderTests
             clickVisualsEnabled: true,
             branding: false,
             appVersion: "1.2.3",
-            look: look);
+            style: style);
 
-        Assert.Same(look, request.Look);
+        Assert.Same(style, request.Style);
 
         var project = StudioProjectStore.BuildDefaultProjectForRecording(
             "3f0013cf-ba10-4453-af91-792b7882dae6",

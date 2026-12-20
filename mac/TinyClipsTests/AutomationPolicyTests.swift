@@ -663,6 +663,29 @@ final class AutomationPolicyTests: XCTestCase {
         }
     }
 
+    func testStudioAndScreenshotStyleCommandsAreSupportedWithLeastPrivilegeScopes() throws {
+        let contract = try loadContract()
+        let expected = [
+            "studio.style.list": "read",
+            "studio.style.get": "read",
+            "studio.style.save": "edit",
+            "studio.style.apply": "edit",
+            "studio.style.delete": "delete",
+            "screenshot.style.list": "read",
+            "screenshot.style.get": "read",
+            "screenshot.style.save": "edit",
+            "screenshot.style.delete": "delete"
+        ]
+        let declared = Set(contract.commands.map(\.name).filter { $0.contains(".style.") })
+        XCTAssertEqual(declared, Set(expected.keys))
+        for (name, scope) in expected {
+            XCTAssertEqual(contract.commands.first(where: { $0.name == name })?.scope, scope, name)
+            XCTAssertTrue(AutomationCommandRouter.supportedCommands.contains(name), name)
+            let decision = AutomationPolicy.decide(enabled: true, clientScopes: [scope], command: name, contract: contract)
+            XCTAssertEqual(decision, scope == "delete" ? .approve : .allow, name)
+        }
+    }
+
     private struct PlanHarness {
         var root: URL
         var store: StudioProjectStore

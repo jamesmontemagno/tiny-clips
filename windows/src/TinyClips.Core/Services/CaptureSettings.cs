@@ -8,7 +8,8 @@ public sealed class CaptureSettings : ICaptureSettings
 {
     public const double DefaultTeleprompterScrollSpeed = 20.0;
 
-    private const string StudioDefaultLookKey = "studioDefaultLook";
+    private const string StudioDefaultStyleIdKey = "studioDefaultStyleId";
+    private const string LegacyStudioDefaultLookKey = "studioDefaultLook";
     private const string ScreenshotEditorDefaultToolKey = "screenshotEditorDefaultTool";
     private const string ScreenshotEditorDefaultToolMigrationKey = "screenshotEditorDefaultToolBackgroundMigration";
 
@@ -386,10 +387,16 @@ public sealed class CaptureSettings : ICaptureSettings
             Math.Clamp(value, MinStudioStorageCapGigabytes, MaxStudioStorageCapGigabytes));
     }
 
-    public StudioLook? StudioDefaultLook
+    public string? StudioDefaultStyleId
     {
-        get => StudioLookText.Read(_settings.Get(StudioDefaultLookKey, string.Empty));
-        set => _settings.Set(StudioDefaultLookKey, value is null ? string.Empty : StudioLookText.Write(value));
+        get => _settings.Get(StudioDefaultStyleIdKey, string.Empty).Trim() is { Length: > 0 } id ? id : null;
+        set => _settings.Set(StudioDefaultStyleIdKey, value?.Trim() ?? string.Empty);
+    }
+
+    public string? LegacyStudioDefaultLook
+    {
+        get => _settings.Get(LegacyStudioDefaultLookKey, string.Empty) is { Length: > 0 } text ? text : null;
+        set => _settings.Set(LegacyStudioDefaultLookKey, value ?? string.Empty);
     }
 
     public string StudioProjectFolder
@@ -1075,7 +1082,8 @@ public sealed class CaptureSettings : ICaptureSettings
         StudioSourceRetentionDays = DefaultStudioSourceRetentionDays;
         StudioCaptionModelId = TinyClips.Core.Studio.Transcription.StudioCaptionModels.Default.Id;
         StudioStorageCapGigabytes = DefaultStudioStorageCapGigabytes;
-        StudioDefaultLook = null;
+        StudioDefaultStyleId = null;
+        LegacyStudioDefaultLook = null;
         StudioProjectFolder = string.Empty;
         StudioRevealAfterFirstSave = false;
         StudioAskHowToStart = true;

@@ -635,14 +635,17 @@ public sealed class StudioZoomTests
     }
 
     [Fact]
-    public void Crops_CanBeClearedAndUndone_AndStayOutOfASavedLook()
+    public void Crops_CanBeClearedAndUndone_AndAStyleNeverTakesOrChangesThem()
     {
         var model = new StudioEditorModel(MakeProject(camera: true));
         model.SetScreenCrop(new StudioRect(0.1, 0.1, 0.5, 0.5));
         model.SetCameraCrop(new StudioRect(0.2, 0.2, 0.5, 0.5));
 
-        Assert.Null(model.CurrentLook.Screen.Crop);
-        Assert.Null(model.CurrentLook.Camera.Crop);
+        model.ApplyStyle(model.CurrentStyle with { Screen = new StudioStyleScreen { CornerRadius = 0.07 } }, StudioStyleSections.All);
+
+        Assert.Equal(0.07, model.Project.Screen.CornerRadius);
+        AssertRect(model.Project.Screen.Crop, 0.1, 0.1, 0.5, 0.5);
+        AssertRect(model.Project.Camera.Crop, 0.2, 0.2, 0.5, 0.5);
 
         model.ClearScreenCrop();
         model.ClearCameraCrop();

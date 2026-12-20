@@ -964,28 +964,39 @@ public sealed class StudioProjectStoreTests : IDisposable
     }
 
     [Fact]
-    public void CompleteRecording_AppliesSavedLookWithoutCrops()
+    public void CompleteRecording_AppliesTheDefaultStyleWithoutCropsOrTheRecordingsSwitches()
     {
         var store = CreateStore();
         var paths = store.BeginRecording();
-        var look = new StudioLook(
-            new StudioCanvas
+        var style = new StudioStyle
+        {
+            Canvas = new StudioStyleCanvas
             {
+                Aspect = StudioCanvasAspect.Landscape16X9,
                 Padding = 0,
-                Background = new StudioBackground { Style = StudioBackgroundStyle.None, Preset = null, Secondary = null },
+                Background = new StudioStyleBackground { Style = StudioBackgroundStyle.None, Secondary = null },
             },
-            new StudioScreenStyle { CornerRadius = 0, Shadow = 0, Crop = new StudioRect(0.1, 0.1, 0.5, 0.5) },
-            new StudioCameraStyle { Shape = StudioCameraShape.Rectangle, Mirror = false, Shadow = 0, Crop = new StudioRect(0.2, 0.2, 0.5, 0.5) });
+            Screen = new StudioStyleScreen { CornerRadius = 0, Shadow = 0 },
+            Camera = new StudioStyleCamera { Shape = StudioCameraShape.Rectangle, Mirror = false, Shadow = 0 },
+            Clicks = new StudioStyleClicks { Color = "#ABCDEF", Size = 20 },
+            Captions = new StudioStyleCaptions { Position = StudioCaptionPosition.Top },
+        };
 
-        var project = store.CompleteRecording(paths.ProjectId, CreateRequest(look: look));
+        var project = store.CompleteRecording(paths.ProjectId, CreateRequest(style: style));
 
         Assert.Equal(StudioBackgroundStyle.None, project.Canvas.Background.Style);
+        Assert.Equal(StudioCanvasAspect.Landscape16X9, project.Canvas.Aspect);
         Assert.Equal(0, project.Canvas.Padding);
+        Assert.Equal(StudioCanvasDimensions.FullHD, project.Canvas.Size);
         Assert.Equal(0, project.Screen.CornerRadius);
         Assert.Equal(StudioCameraShape.Rectangle, project.Camera.Shape);
         Assert.False(project.Camera.Mirror);
         Assert.Null(project.Screen.Crop);
         Assert.Null(project.Camera.Crop);
+        Assert.Equal("#ABCDEF", project.Overlays.Clicks.Color);
+        Assert.Equal(20, project.Overlays.Clicks.Size);
+        Assert.True(project.Overlays.Clicks.Enabled);
+        Assert.Equal(StudioCaptionPosition.Top, project.Overlays.Captions.Position);
     }
 
     private StudioProjectStore CreateStore() => new(_directory, _time);
@@ -1048,7 +1059,7 @@ public sealed class StudioProjectStoreTests : IDisposable
             },
         };
 
-    private static StudioProjectCreationRequest CreateRequest(StudioLook? look = null) =>
+    private static StudioProjectCreationRequest CreateRequest(StudioStyle? style = null) =>
         new(
             "Recording",
             new StudioRecordingSourceInfo(1920, 1080, 10, 60),
@@ -1057,7 +1068,7 @@ public sealed class StudioProjectStoreTests : IDisposable
             new StudioClickOverlay { Enabled = true, Color = "#112233", Size = 30, StrokeWidth = 2, Opacity = 0.5, Duration = 0.3 },
             true,
             "1.9.0",
-            look);
+            style);
 
     public void Dispose()
     {
