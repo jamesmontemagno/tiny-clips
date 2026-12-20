@@ -177,6 +177,53 @@ public sealed partial class TrimBar : UserControl
         Canvas.SetTop(EndHandle, top);
 
         LayoutWaveform(w, top, sx, ex);
+        LayoutMoments(w, top);
+    }
+
+    // -- Optional marked moments (used by the video trimmer only) --------------
+
+    private double[] _moments = [];
+    private double _momentsBuiltWidth = -1;
+    private double _momentsBuiltTop = -1;
+
+    /// <summary>Pins moments, as fractions of the track, above the waveform. An empty list removes them.</summary>
+    public void SetMoments(IReadOnlyList<double> fractions)
+    {
+        _moments = fractions.Where(double.IsFinite).Select(Clamp01).ToArray();
+        _momentsBuiltWidth = -1;
+        MomentMarks.Visibility = _moments.Length > 0 ? Microsoft.UI.Xaml.Visibility.Visible : Microsoft.UI.Xaml.Visibility.Collapsed;
+        LayoutParts();
+    }
+
+    private void LayoutMoments(double width, double top)
+    {
+        if (_moments.Length == 0 || (_momentsBuiltWidth == width && _momentsBuiltTop == top))
+        {
+            return;
+        }
+
+        var half = HandleWidth / 2.0;
+        var usable = Math.Max(1.0, width - HandleWidth);
+        var group = new Microsoft.UI.Xaml.Media.GeometryGroup();
+        foreach (var moment in _moments)
+        {
+            var x = half + moment * usable;
+            // A small flag above the track and a thin line through it.
+            var flag = new Microsoft.UI.Xaml.Media.PathFigure { StartPoint = new Windows.Foundation.Point(x - 4, top - 4), IsClosed = true };
+            flag.Segments.Add(new Microsoft.UI.Xaml.Media.LineSegment { Point = new Windows.Foundation.Point(x + 4, top - 4) });
+            flag.Segments.Add(new Microsoft.UI.Xaml.Media.LineSegment { Point = new Windows.Foundation.Point(x, top + 2) });
+            var shape = new Microsoft.UI.Xaml.Media.PathGeometry();
+            shape.Figures.Add(flag);
+            group.Children.Add(shape);
+            group.Children.Add(new Microsoft.UI.Xaml.Media.RectangleGeometry
+            {
+                Rect = new Windows.Foundation.Rect(x - 0.75, top - 4, 1.5, TrackHeight + 8),
+            });
+        }
+
+        MomentMarks.Data = group;
+        _momentsBuiltWidth = width;
+        _momentsBuiltTop = top;
     }
 
     // -- Optional waveform (used by the video trimmer only) --------------------

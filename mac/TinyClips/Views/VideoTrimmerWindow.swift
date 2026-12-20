@@ -20,6 +20,8 @@ final class TrimmerMenuActions {
     var togglePlayback: (() -> Void)?
     var previousFrame: (() -> Void)?
     var nextFrame: (() -> Void)?
+    var previousMoment: (() -> Void)?
+    var nextMoment: (() -> Void)?
     var stopPlayback: (() -> Void)?
     /// Esc, or Command-Period, was pressed in the trimmer window.
     var closeWithEscape: (() -> Void)?
@@ -35,7 +37,9 @@ final class TrimmerMenuActions {
             NSSelectorFromString("trimmerSaveVideo:"),
             NSSelectorFromString("trimmerTogglePlayback:"),
             NSSelectorFromString("trimmerPreviousFrame:"),
-            NSSelectorFromString("trimmerNextFrame:"):
+            NSSelectorFromString("trimmerNextFrame:"),
+            NSSelectorFromString("trimmerPreviousMoment:"),
+            NSSelectorFromString("trimmerNextMoment:"):
             return true
         default:
             return false
@@ -65,6 +69,10 @@ final class TrimmerMenuActions {
             return previousFrame != nil
         case NSSelectorFromString("trimmerNextFrame:"):
             return nextFrame != nil
+        case NSSelectorFromString("trimmerPreviousMoment:"):
+            return previousMoment != nil
+        case NSSelectorFromString("trimmerNextMoment:"):
+            return nextMoment != nil
         default:
             return false
         }
@@ -83,6 +91,8 @@ final class TrimmerMenuActions {
         togglePlayback = nil
         previousFrame = nil
         nextFrame = nil
+        previousMoment = nil
+        nextMoment = nil
         stopPlayback = nil
         closeWithEscape = nil
     }
@@ -214,9 +224,12 @@ enum TrimmerMenuCommands {
         trimMenu.addItem(menuItem("Save All Source Frames", action: "trimmerSaveAllFrames:", tag: gifOnlyTag))
 
         let playbackMenu = NSMenu(title: "Playback")
+        playbackMenu.delegate = visibility
         playbackMenu.addItem(menuItem("Play/Pause Preview", action: "trimmerTogglePlayback:"))
         playbackMenu.addItem(menuItem("Previous Frame", action: "trimmerPreviousFrame:"))
         playbackMenu.addItem(menuItem("Next Frame", action: "trimmerNextFrame:"))
+        playbackMenu.addItem(menuItem("Previous Marked Moment", action: "trimmerPreviousMoment:", tag: videoOnlyTag))
+        playbackMenu.addItem(menuItem("Next Marked Moment", action: "trimmerNextMoment:", tag: videoOnlyTag))
 
         let playbackItem = NSMenuItem(title: "Playback", action: nil, keyEquivalent: "")
         playbackItem.submenu = playbackMenu
@@ -249,9 +262,11 @@ final class VideoTrimmerWindow: NSWindow, NSWindowDelegate {
 
     /// - Parameter isUnsavedTake: The recording is still a temporary file. It is lost unless the
     ///   trimmer saves it, so every way of closing confirms first.
+    /// - Parameter recordingMoments: Moments marked while recording, for jumping the playhead.
     convenience init(
         videoURL: URL,
         isUnsavedTake: Bool = false,
+        recordingMoments: [Double] = [],
         onComplete: @escaping (VideoTrimmerResult) -> Void
     ) {
         self.init(
@@ -271,6 +286,7 @@ final class VideoTrimmerWindow: NSWindow, NSWindowDelegate {
         let trimmerView = VideoTrimmerView(
             videoURL: videoURL,
             isUnsavedTake: isUnsavedTake,
+            recordingMoments: recordingMoments,
             menuActions: menuActions,
             window: self,
             onDone: { [weak self] result in
@@ -383,6 +399,8 @@ final class VideoTrimmerWindow: NSWindow, NSWindowDelegate {
     @objc func trimmerTogglePlayback(_ sender: Any?) { menuActions.togglePlayback?() }
     @objc func trimmerPreviousFrame(_ sender: Any?) { menuActions.previousFrame?() }
     @objc func trimmerNextFrame(_ sender: Any?) { menuActions.nextFrame?() }
+    @objc func trimmerPreviousMoment(_ sender: Any?) { menuActions.previousMoment?() }
+    @objc func trimmerNextMoment(_ sender: Any?) { menuActions.nextMoment?() }
 
     @objc func copy(_ sender: Any?) {
         menuActions.copyFrame?()
@@ -603,6 +621,7 @@ private struct VideoTrimmerView: View {
     init(
         videoURL: URL,
         isUnsavedTake: Bool,
+        recordingMoments: [Double],
         menuActions: TrimmerMenuActions,
         window: VideoTrimmerWindow,
         onDone: @escaping (VideoTrimmerResult) -> Void
@@ -611,7 +630,9 @@ private struct VideoTrimmerView: View {
         self.window = window
         self.handoff = window.handoff
         self.onDone = onDone
-        _viewModel = StateObject(wrappedValue: TrimmerViewModel(url: videoURL, isUnsavedTake: isUnsavedTake))
+        _viewModel = StateObject(wrappedValue: TrimmerViewModel(
+            url: videoURL, isUnsavedTake: isUnsavedTake, recordingMoments: recordingMoments
+        ))
     }
 
     private var plan: VideoTrimPlan { viewModel.plan }
@@ -806,6 +827,10 @@ private struct VideoTrimmerView: View {
             .accessibilityLabel("Next frame")
             .help("Move to the next frame (Right Arrow).")
 
+            if !viewModel.moments.isEmpty {
+                momentButtons
+            }
+
             Text("\(VideoTrimRange.formatTime(viewModel.currentTime)) / \(VideoTrimRange.formatTime(viewModel.duration))")
                 .font(.system(.callout, design: .monospaced))
                 .foregroundStyle(.secondary)
@@ -830,6 +855,31 @@ private struct VideoTrimmerView: View {
         .disabled(!isReady || viewModel.isSaving)
     }
 
+    /// Shown only for a take with marked moments. Jumping moves the playhead and nothing else.
+    private var momentButtons: some View {
+        HStack(spacing: 4) {
+            Divider().frame(height: 16).padding(.horizontal, 2)
+            Button { viewModel.jumpToMoment(forward: false) } label: {
+                Image(systemName: "backward.end")
+            }
+            .accessibilityLabel("Previous moment")
+            .help("Move the playhead to the previous marked moment (Up Arrow).")
+
+            Image(systemName: "flag.fill")
+                .foregroundStyle(.purple)
+                .help(viewModel.moments.count == 1 ? "1 moment marked while recording." : "\(viewModel.moments.count) moments marked while recording.")
+                .accessibilityHidden(true)
+
+            Button { viewModel.jumpToMoment(forward: true) } label: {
+                Image(systemName: "forward.end")
+            }
+            .accessibilityLabel("Next moment")
+            .help("Move the playhead to the next marked moment (Down Arrow).")
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(viewModel.moments.count == 1 ? "1 marked moment" : "\(viewModel.moments.count) marked moments")
+    }
+
     private var timeline: some View {
         TrimRangeSlider(
             trimStart: $viewModel.trimStart,
@@ -839,8 +889,10 @@ private struct VideoTrimmerView: View {
             waveform: viewModel.waveform,
             waveformSubdued: plan.removesAudio,
             frameStep: viewModel.frameStepDuration,
+            moments: viewModel.moments,
             onSeek: { viewModel.seek(to: $0) },
-            onLimit: { viewModel.announce($0.announcement) }
+            onLimit: { viewModel.announce($0.announcement) },
+            onJumpToMoment: { viewModel.jumpToMoment(forward: $0) }
         )
         .frame(height: 44)
         .disabled(!isReady || viewModel.isSaving)
@@ -1162,6 +1214,8 @@ private struct VideoTrimmerView: View {
             case NSSelectorFromString("trimmerCopyFrame:"), NSSelectorFromString("trimmerSaveFrame:"),
                  NSSelectorFromString("trimmerAnnotateFrame:"):
                 return viewModel.canReadFrame
+            case NSSelectorFromString("trimmerPreviousMoment:"), NSSelectorFromString("trimmerNextMoment:"):
+                return viewModel.isReady && !viewModel.moments.isEmpty
             default:
                 return viewModel.isReady
             }
@@ -1175,6 +1229,8 @@ private struct VideoTrimmerView: View {
         menuActions.togglePlayback = { [viewModel] in viewModel.togglePlayback() }
         menuActions.previousFrame = { [viewModel] in viewModel.stepFrame(by: -1) }
         menuActions.nextFrame = { [viewModel] in viewModel.stepFrame(by: 1) }
+        menuActions.previousMoment = { [viewModel] in viewModel.jumpToMoment(forward: false) }
+        menuActions.nextMoment = { [viewModel] in viewModel.jumpToMoment(forward: true) }
         menuActions.stopPlayback = { [viewModel] in viewModel.stopPlayback() }
     }
 
@@ -1201,6 +1257,11 @@ private struct VideoTrimmerView: View {
                 return nil
             case kVK_RightArrow:
                 viewModel.stepFrame(by: 1)
+                return nil
+            case kVK_UpArrow, kVK_DownArrow:
+                // A focused menu or stepper uses the arrows itself; a take without marks keeps them too.
+                if viewModel.moments.isEmpty || responder is NSPopUpButton || responder is NSStepper { return event }
+                viewModel.jumpToMoment(forward: Int(event.keyCode) == kVK_DownArrow)
                 return nil
             case kVK_Space:
                 // A focused button or menu uses Space to activate itself.
@@ -1242,8 +1303,11 @@ private struct TrimRangeSlider: View {
     let waveform: [Float]?
     let waveformSubdued: Bool
     let frameStep: Double
+    /// Moments marked while recording, drawn on the track. Decorative: the playhead reaches them.
+    let moments: [Double]
     let onSeek: (Double) -> Void
     let onLimit: (VideoTrimLimit) -> Void
+    let onJumpToMoment: (_ forward: Bool) -> Void
 
     @State private var dragStartValue: Double = 0
     @State private var dragEndValue: Double = 0
@@ -1290,6 +1354,17 @@ private struct TrimRangeSlider: View {
                     .offset(x: handleWidth)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)
+                }
+
+                if duration > 0 {
+                    ForEach(moments, id: \.self) { moment in
+                        TrimMomentMarker()
+                            .fill(.purple)
+                            .frame(width: 8, height: trackHeight + 8)
+                            .offset(x: handleWidth + (min(moment, duration) / duration) * usable - 4)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
                 }
 
                 trimHandle
@@ -1360,7 +1435,15 @@ private struct TrimRangeSlider: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Playhead")
         .accessibilityValue("\(VideoTrimRange.formatTime(currentTime)) of \(VideoTrimRange.formatTime(duration))")
-        .accessibilityHint("Adjust to move by one frame. Use Set In and Set Out to mark the selection.")
+        .accessibilityHint(moments.isEmpty
+            ? "Adjust to move by one frame. Use Set In and Set Out to mark the selection."
+            : "Adjust to move by one frame. Use the Previous and Next moment actions to jump between marked moments.")
+        .accessibilityActions {
+            if !moments.isEmpty {
+                Button("Previous moment") { onJumpToMoment(false) }
+                Button("Next moment") { onJumpToMoment(true) }
+            }
+        }
         .accessibilityAdjustableAction { direction in
             switch direction {
             case .increment:
@@ -1389,6 +1472,19 @@ private struct TrimRangeSlider: View {
                     .frame(width: 3, height: 14)
             }
             .cursor(.resizeLeftRight)
+    }
+}
+
+/// A pin for a marked moment: a small flag above the track and a thin line through it.
+private struct TrimMomentMarker: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.maxX, y: rect.minY))
+        path.addLine(to: CGPoint(x: rect.midX, y: rect.minY + 6))
+        path.closeSubpath()
+        path.addRect(CGRect(x: rect.midX - 0.75, y: rect.minY, width: 1.5, height: rect.height))
+        return path
     }
 }
 
@@ -1454,6 +1550,9 @@ private final class TrimmerViewModel: ObservableObject {
     @Published var statusMessage = ""
     @Published private(set) var saveError: String?
     @Published private(set) var frameStepDuration: Double = 1.0 / 30.0
+    /// Moments marked while recording, each on a frame this movie shows. Editing only.
+    @Published private(set) var moments: [Double] = []
+    private let recordingMoments: [Double]
     /// Permanent files written so far. Saving both keeps the full take even if the edit then fails.
     @Published private(set) var result = VideoTrimmerResult.none
 
@@ -1465,8 +1564,9 @@ private final class TrimmerViewModel: ObservableObject {
     private var waveformTask: Task<[Float], Error>?
     private let folderName: String
 
-    init(url: URL, isUnsavedTake: Bool) {
+    init(url: URL, isUnsavedTake: Bool, recordingMoments: [Double] = []) {
         assetURL = url
+        self.recordingMoments = recordingMoments
         studioSource = Result { try StudioProjectStore.shared.videoSourceIdentity(at: url) }
         openedSaved = !isUnsavedTake
         let asset = AVURLAsset(url: url)
@@ -1550,6 +1650,10 @@ private final class TrimmerViewModel: ObservableObject {
             }
             duration = loaded.seconds
             trimEnd = loaded.seconds
+            if !recordingMoments.isEmpty {
+                let videoEnd = (try? await RecordingMoments.videoEnd(of: asset)) ?? duration
+                moments = RecordingMoments.playable(recordingMoments, videoEnd: videoEnd, frame: frameStepDuration)
+            }
         } catch {
             loadError = sourceIsSaved
                 ? "Could not read this video: \(error.localizedDescription) It has not been changed."
@@ -1673,6 +1777,23 @@ private final class TrimmerViewModel: ObservableObject {
                 }
             }
         }
+    }
+
+    /// Moves only the playhead. In, Out, speed and sound stay as they are.
+    func jumpToMoment(forward: Bool) {
+        guard isReady, !holdingForEditor, !moments.isEmpty else { return }
+        let wasPlaying = isPlaying
+        stopPlayback()
+        if wasPlaying && !isSeeking { currentTime = player.currentTime().seconds }
+        let index = forward
+            ? RecordingMoments.next(after: currentTime, in: moments)
+            : RecordingMoments.previous(before: currentTime, in: moments)
+        guard let index else {
+            announce(forward ? "No later moment." : "No earlier moment.")
+            return
+        }
+        seek(to: moments[index])
+        announce(RecordingMoments.announcement(index: index, count: moments.count, at: moments[index]))
     }
 
     func stepFrame(by offset: Int) {

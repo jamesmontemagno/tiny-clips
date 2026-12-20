@@ -126,6 +126,11 @@ public partial class App : Application
     private bool _activeRecordingWasPickerInitiated;
     private bool _activeRecordingWasStartedByAutomation;
 
+    // Moments marked in the current ordinary video take, in seconds of playable recording time.
+    // Only the trimmer uses them; they never reach the saved video.
+    private readonly List<double> _recordingMoments = [];
+    private bool _canMarkRecordingMoments;
+
     // Whether the video recording being set up was asked for with Studio recording. Kept from
     // one recording to the next, so that a capture picker that comes back by itself is for the
     // kind of recording that was asked for last.
@@ -3493,6 +3498,7 @@ public partial class App : Application
         _dispatcher?.TryEnqueue(async () =>
         {
             CaptureFlowTrace.Mark("recording: completed event on UI thread");
+            double[] recordingMoments = sender is IGifRecordingService ? [] : TakeRecordingMoments();
             UpdateRecordingState();
             HideRecordingIndicator();
             HideProcessingIndicator();
@@ -3562,7 +3568,7 @@ public partial class App : Application
             var showTrimmer = type == CaptureType.Gif ? settings.ShowGifTrimmer : settings.ShowTrimmer;
             if (showTrimmer && !wasStartedByAutomation)
             {
-                OpenTrimmer(path, type, pickerInitiated: wasPickerInitiated);
+                OpenTrimmer(path, type, pickerInitiated: wasPickerInitiated, recordingMoments: recordingMoments);
             }
             else
             {
@@ -4308,6 +4314,7 @@ public partial class App : Application
         window.ResumeRequested = () => _ = ResumeActiveRecordingAsync();
         window.RestartRequested = () => _ = RestartActiveRecordingAsync();
         window.DiscardRequested = () => _ = DiscardActiveRecordingAsync();
+        window.MarkMomentRequested = MarkRecordingMoment;
         window.SystemAudioMuteChanged = muted =>
             Services.GetRequiredService<IVideoRecordingService>().SetSystemAudioMuted(muted);
         window.MicrophoneMuteChanged = muted =>
@@ -4365,6 +4372,7 @@ public partial class App : Application
         RecordingActivation.Run(
         [
             ("stop", () => _recordingIndicator?.SetStopEnabled(true)),
+            ("moments", () => ConfigureRecordingMoments(type)),
             ("clock", StartRecordingTimer),
             // Registers the recording hotkeys, including Stop.
             ("recording state", UpdateRecordingState),
@@ -4391,6 +4399,63 @@ public partial class App : Application
             }),
             ("announcement", () => AnnounceRecordingStarted(type)),
         ], CaptureFlowTrace.Mark);
+    }
+
+    /// <summary>A take offers Mark moment only when it is an ordinary video that opens in the trimmer.</summary>
+    private void ConfigureRecordingMoments(CaptureType type)
+    {
+        _recordingMoments.Clear();
+        var offered = type == CaptureType.Video &&
+            !_activeVideoRecordingOptions.RecordForStudio &&
+            !_activeRecordingWasStartedByAutomation &&
+            Services.GetRequiredService<ICaptureSettings>().ShowTrimmer;
+        // The panel is left out of the recording first; if that fails, no moment can be marked.
+        _canMarkRecordingMoments = _recordingIndicator?.SetMarkMomentVisible(offered) ?? false;
+        if (_canMarkRecordingMoments && _recordingIndicator is { } indicator)
+        {
+            // It is not in the picture, so pressing its buttons adds no click ring.
+            Services.GetRequiredService<IVideoRecordingService>().IgnoreClicksOnWindow(indicator.Handle);
+        }
+    }
+
+    /// <summary>
+    /// Notes the playable recording time for the trimmer. Nothing is added to the picture or sound,
+    /// and a mark before the first frame or while paused is ignored.
+    /// </summary>
+    private void MarkRecordingMoment()
+    {
+        if (!_canMarkRecordingMoments || _activeRecordingType != CaptureType.Video)
+        {
+            return;
+        }
+
+        var video = Services.GetRequiredService<IVideoRecordingService>();
+        if (video.IsPaused)
+        {
+            Announce(AutomationNotificationKind.ActionAborted, AutomationNotificationProcessing.MostRecent,
+                "Recording is paused. Moment not marked.", "RecordingMoment");
+            return;
+        }
+
+        if (video.PlayableRecordingTime is not { } time)
+        {
+            Announce(AutomationNotificationKind.ActionAborted, AutomationNotificationProcessing.MostRecent,
+                "Recording has not started yet. Moment not marked.", "RecordingMoment");
+            return;
+        }
+
+        _recordingMoments.Add(time.TotalSeconds);
+        _recordingIndicator?.ShowMomentCount(_recordingMoments.Count);
+        Announce(AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.MostRecent,
+            $"Moment {_recordingMoments.Count} marked at {VideoTrimRange.FormatTime(time.TotalSeconds)}.", "RecordingMoment");
+    }
+
+    private double[] TakeRecordingMoments()
+    {
+        double[] moments = _canMarkRecordingMoments ? _recordingMoments.ToArray() : [];
+        _recordingMoments.Clear();
+        _canMarkRecordingMoments = false;
+        return moments;
     }
 
     private void ShowWebcamPreviewForActiveRecording()
@@ -4768,7 +4833,8 @@ public partial class App : Application
         string path,
         CaptureType type,
         bool isRecentCapture = false,
-        bool pickerInitiated = false)
+        bool pickerInitiated = false,
+        IReadOnlyList<double>? recordingMoments = null)
     {
         if (type == CaptureType.Gif)
         {
@@ -4795,7 +4861,7 @@ public partial class App : Application
         }
         var finalizationTask = Task.CompletedTask;
 
-        var videoTrimmer = new VideoTrimmerWindow(path);
+        var videoTrimmer = new VideoTrimmerWindow(path, recordingMoments);
         _videoTrimmers.Add(videoTrimmer);
         videoTrimmer.Completed += (sender, result) =>
             finalizationTask = OnTrimmerCompleted(path, result, isRecentCapture);

@@ -2,6 +2,7 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using System.Runtime.InteropServices;
 using System.Threading.Channels;
 using TinyClips.Core.Automation;
+using TinyClips.Core.Editing;
 using TinyClips.Core.Models;
 using TinyClips.Core.Services;
 using TinyClips.Core.Studio;
@@ -96,6 +97,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
     private volatile bool _audioEnding;
     private volatile bool _audioDraining;
     private RecordingTimeline? _recordingTimeline;
+    private nint _ignoredClickWindow;
     private string _encoderPath = "unknown";
     private TimeSpan _activeUserOffset;
 
@@ -122,6 +124,20 @@ public sealed class VideoRecordingService : IVideoRecordingService
     public bool IsRecording { get; private set; }
 
     public bool IsPaused { get; private set; }
+
+    public TimeSpan? PlayableRecordingTime
+    {
+        get
+        {
+            // Frames carry this timeline's time, so the saved video shows each one at that moment.
+            var timeline = _recordingTimeline;
+            return RecordingMoments.PlayableTime(
+                IsRecording && timeline is not null,
+                IsPaused || timeline?.IsPaused == true,
+                _encoderWrites.HasWrittenVideo,
+                timeline?.Elapsed ?? TimeSpan.Zero);
+        }
+    }
 
     public bool CanMuteSystemAudio => _audio?.CanMuteSystemAudio == true;
 
@@ -1089,8 +1105,11 @@ public sealed class VideoRecordingService : IVideoRecordingService
         _studioCaptureScale = monitor.ScaleFactor;
     }
 
+    public void IgnoreClicksOnWindow(nint hwnd) => Volatile.Write(ref _ignoredClickWindow, hwnd);
+
     private void StartMouseClickOverlay(CaptureTarget target)
     {
+        Volatile.Write(ref _ignoredClickWindow, 0);
         if (!StudioRecordingBuilder.ShouldMonitorClicks(target, _activeOptions.RecordForStudio,
             _settings.ShouldShowMouseClickVisuals(CaptureType.Video)))
         {
@@ -1101,7 +1120,11 @@ public sealed class VideoRecordingService : IVideoRecordingService
         {
             // Studio data collection is independent of whether the editor initially shows rings.
             var pointer = _studioWindowPointer ?? throw new InvalidOperationException("Window pointer geometry has not been initialized.");
-            _clickMonitor = new MouseClickMonitor { TransformSample = pointer.CaptureClick };
+            _clickMonitor = new MouseClickMonitor
+            {
+                TransformSample = pointer.CaptureClick,
+                IgnoredWindow = () => Volatile.Read(ref _ignoredClickWindow),
+            };
             _clickMonitor.Start();
             return;
         }
@@ -1116,7 +1139,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
         var geometry = _perf?.Geometry ?? throw new InvalidOperationException("Capture geometry has not been initialized.");
         (_clickOriginX, _clickOriginY) = geometry.GetDesktopOrigin(monitor.X, monitor.Y);
         _clickStyle = _settings.MouseClickOverlayStyleFor(CaptureType.Video);
-        _clickMonitor = new MouseClickMonitor();
+        _clickMonitor = new MouseClickMonitor { IgnoredWindow = () => Volatile.Read(ref _ignoredClickWindow) };
         _clickMonitor.Start();
     }
 
@@ -1637,6 +1660,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
                         var sample = MediaStreamSample.CreateFromBuffer(frame.Pixels, frame.Pts);
                         sample.Duration = _frameDuration;
                         args.Request.Sample = sample;
+                        _encoderWrites.VideoWritten();
                     }
                     catch (Exception ex)
                     {
@@ -1700,6 +1724,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
                         };
                         args.Request.Sample = sample;
                         handedOff = true;
+                        _encoderWrites.VideoWritten();
                     }
                     catch (Exception ex)
                     {

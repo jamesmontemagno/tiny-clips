@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 
 /// Which edge of the selection stopped at a limit, so the trimmer can say why it did not move.
@@ -84,6 +85,57 @@ enum VideoTrimRange {
         let rest = tenths - Double(minutes * 60)
         let restText = rest == rest.rounded() ? String(Int(rest)) : String(format: "%.1f", rest)
         return minutes > 0 ? "\(minutes) min \(restText) s" : "\(restText) s"
+    }
+}
+
+/// Moments marked while recording, in seconds of playable recording time. They only guide the
+/// trimmer's playhead: nothing about them is written to a saved movie, GIF or Studio draft.
+enum RecordingMoments {
+    /// Marks closer together than this count once.
+    static let tolerance = 0.01
+
+    /// Sorted, distinct moments that each land on a frame the trimmer can show. A still screen
+    /// sends no new frames, so the picture can end well before Stop while the sound goes on;
+    /// pass where the video track ends, and a later mark moves back onto its last frame.
+    static func playable(_ marks: [Double], videoEnd: Double, frame: Double) -> [Double] {
+        guard videoEnd.isFinite, videoEnd > 0 else { return [] }
+        let latest = max(0, videoEnd - VideoTrimRange.frameDuration(frame))
+        var moments: [Double] = []
+        for mark in marks.filter({ $0.isFinite && $0 >= 0 }).sorted() {
+            let moment = min(mark, latest)
+            // The same comparison as `next` and `previous`, so every kept moment can be reached.
+            if let last = moments.last, moment <= last + tolerance { continue }
+            moments.append(moment)
+        }
+        return moments
+    }
+
+    /// Moves marks onto a movie that starts `leadingTrim` seconds into the recording, as the
+    /// webcam composite does. Marks in the removed lead-in are dropped.
+    static func rebased(_ marks: [Double], leadingTrim: Double) -> [Double] {
+        guard leadingTrim.isFinite, leadingTrim > 0 else { return marks }
+        return marks.filter { $0 >= leadingTrim }.map { $0 - leadingTrim }
+    }
+
+    /// Where the picture ends: the first video track's end, never past the asset's duration.
+    static func videoEnd(of asset: AVAsset) async throws -> Double {
+        let duration = try await asset.load(.duration).seconds
+        guard let track = try await asset.loadTracks(withMediaType: .video).first else { return duration }
+        let range = try await track.load(.timeRange)
+        guard range.isValid, range.end.isNumeric else { return duration }
+        return min(duration, range.end.seconds)
+    }
+
+    static func next(after position: Double, in moments: [Double]) -> Int? {
+        moments.firstIndex { $0 > position + tolerance }
+    }
+
+    static func previous(before position: Double, in moments: [Double]) -> Int? {
+        moments.lastIndex { $0 < position - tolerance }
+    }
+
+    static func announcement(index: Int, count: Int, at seconds: Double) -> String {
+        "Moment \(index + 1) of \(count), \(VideoTrimRange.formatTime(seconds))."
     }
 }
 
