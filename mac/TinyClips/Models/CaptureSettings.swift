@@ -65,14 +65,15 @@ struct CaptureRegion: Sendable {
         return config
     }
 
-    @MainActor
     func makeFilter(
         excludingApplicationBundleIdentifiers bundleIdentifiers: Set<String> = [],
-        alwaysExcluding windows: [SCWindow] = []
+        alwaysExcluding windows: [SCWindow] = [],
+        forStream: Bool = false
     ) async throws -> SCContentFilter {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-        return try makeFilter(
-            content: content, excludingApplicationBundleIdentifiers: bundleIdentifiers, alwaysExcluding: windows
+        return try await makeFilter(
+            content: content, excludingApplicationBundleIdentifiers: bundleIdentifiers,
+            alwaysExcluding: windows, forStream: forStream
         )
     }
 
@@ -80,27 +81,32 @@ struct CaptureRegion: Sendable {
     func makeFilter(
         content: SCShareableContent,
         excludingApplicationBundleIdentifiers bundleIdentifiers: Set<String>,
-        alwaysExcluding windows: [SCWindow] = []
+        alwaysExcluding windows: [SCWindow] = [],
+        forStream: Bool = false
     ) throws -> SCContentFilter {
         guard let display = content.displays.first(where: { $0.displayID == self.displayID }) else {
             throw CaptureError.displayNotFound
         }
         let includeTinyClips = CaptureSettings.shared.includeTinyClipsInCapture
-        let previewIDs = ScreenshotPreviewStack.shared.windowIDs
         let ownPID = ProcessInfo.processInfo.processIdentifier
-        let previews = content.windows.filter { previewIDs.contains($0.windowID) }
-        let excludeOwnWindows = !includeTinyClips || bundleIdentifiers.contains(Bundle.main.bundleIdentifier ?? "")
+        let privateOverlayIDs = ScreenshotPins.shared.windowIDs.union(ScreenshotPreviewStack.shared.windowIDs)
+        let excludedWindowIDs = privateOverlayIDs.union(windows.map(\.windowID))
+        // Streams keep their original filter, so allow only existing non-overlay Tiny Clips windows.
+        let excludeOwnWindows = !includeTinyClips || forStream
+            || (!excludedWindowIDs.isEmpty && !bundleIdentifiers.isEmpty)
         let excludedApps: [SCRunningApplication] = content.applications.filter {
-            ((excludeOwnWindows || !previewIDs.isEmpty) && $0.processID == ownPID)
+            (excludeOwnWindows && $0.processID == ownPID)
                 || bundleIdentifiers.contains($0.bundleIdentifier)
         }
         if excludedApps.isEmpty {
-            return SCContentFilter(display: display, excludingWindows: windows + previews)
+            return SCContentFilter(display: display, excludingWindows: content.windows.filter {
+                excludedWindowIDs.contains($0.windowID)
+            })
         }
-        let excludedIDs = previewIDs.union(windows.map(\.windowID))
-        let exceptions = !excludeOwnWindows && !previewIDs.isEmpty ? content.windows.filter {
-            $0.owningApplication?.processID == ownPID && !excludedIDs.contains($0.windowID)
-        } : []
+        let exceptions = content.windows.filter { window in
+            guard includeTinyClips, let app = window.owningApplication, app.processID == ownPID else { return false }
+            return !bundleIdentifiers.contains(app.bundleIdentifier) && !excludedWindowIDs.contains(window.windowID)
+        }
         return SCContentFilter(display: display, excludingApplications: excludedApps, exceptingWindows: exceptions)
     }
 }
@@ -121,7 +127,7 @@ struct CaptureTarget {
     }
 
     func prepare(alwaysExcluding windows: [SCWindow] = []) async throws -> PreparedCaptureTarget {
-        let filter = try await region.makeFilter(alwaysExcluding: windows)
+        let filter = try await region.makeFilter(alwaysExcluding: windows, forStream: true)
         let region = self.region.resolvingPixelScale(from: filter)
         return PreparedCaptureTarget(
             filter: filter,
@@ -862,6 +868,8 @@ class CaptureSettings: ObservableObject {
             return ("gifHotKeyCode", "gifHotKeyModifiers")
         case .copyTextFromRegion:
             return ("copyTextFromRegionHotKeyCode", "copyTextFromRegionHotKeyModifiers")
+        case .pickScreenColor:
+            return ("pickScreenColorHotKeyCode", "pickScreenColorHotKeyModifiers")
         case .screenshotRegion:
             return ("screenshotRegionHotKeyCode", "screenshotRegionHotKeyModifiers")
         case .screenshotWindow:
@@ -1123,6 +1131,7 @@ class CaptureSettings: ObservableObject {
         "gifHotKeyCode", "gifHotKeyModifiers",
         "stopRecordingHotKeyCode", "stopRecordingHotKeyModifiers",
         "copyTextFromRegionHotKeyCode", "copyTextFromRegionHotKeyModifiers",
+        "pickScreenColorHotKeyCode", "pickScreenColorHotKeyModifiers",
         "screenshotRegionHotKeyCode", "screenshotRegionHotKeyModifiers",
         "screenshotWindowHotKeyCode", "screenshotWindowHotKeyModifiers",
         "screenshotScreenHotKeyCode", "screenshotScreenHotKeyModifiers"

@@ -238,6 +238,8 @@ public interface ICaptureSettings
     int GifHotKeyModifiers { get; set; }
     int OcrHotKeyCode { get; set; }
     int OcrHotKeyModifiers { get; set; }
+    int PickScreenColorHotKeyCode { get; set; }
+    int PickScreenColorHotKeyModifiers { get; set; }
     int ScreenshotRegionHotKeyCode { get; set; }
     int ScreenshotRegionHotKeyModifiers { get; set; }
     int ScreenshotWindowHotKeyCode { get; set; }

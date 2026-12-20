@@ -39,6 +39,13 @@
             Background="{ThemeResource AccentFillColorDefaultBrush}"
             CornerRadius="4"
             Opacity="0.35" />
+        <!--  Moments marked while recording (video only). Decorative: the trimmer's buttons and keys reach them.  -->
+        <Path
+            x:Name="MomentMarks"
+            AutomationProperties.AccessibilityView="Raw"
+            Fill="{ThemeResource AccentTextFillColorPrimaryBrush}"
+            IsHitTestVisible="False"
+            Visibility="Collapsed" />
         <Rectangle
             x:Name="Playhead"
             Width="2"

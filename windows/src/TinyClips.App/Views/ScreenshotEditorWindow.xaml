@@ -147,6 +147,14 @@
                     Label="Copy"
                     ToolTipService.ToolTip="Copy to clipboard (Ctrl+C)" />
                 <AppBarButton
+                    x:Name="PinButton"
+                    AutomationProperties.AutomationId="EditorPinButton"
+                    Click="OnPin"
+                    Icon="Pin"
+                    IsEnabled="False"
+                    Label="Pin to screen"
+                    ToolTipService.ToolTip="Keep the edited screenshot floating above other windows" />
+                <AppBarButton
                     x:Name="SaveButton"
                     AutomationProperties.AutomationId="EditorSaveButton"
                     Click="OnSave"
@@ -276,6 +284,10 @@
                                                 AutomationProperties.AutomationId="EditorSensitiveTextDismiss"
                                                 AutomationProperties.Name="Dismiss this suggestion" />
                                     </StackPanel>
+                                    <Button x:Name="SensitiveTextApproveAll" Content="Approve all remaining"
+                                            Click="OnSensitiveTextApproveAll" IsEnabled="False"
+                                            AutomationProperties.AutomationId="EditorSensitiveTextApproveAll"
+                                            AutomationProperties.HelpText="Approves every suggestion you have not dismissed. Nothing changes until you apply." />
                                 </StackPanel>
                                 <Button x:Name="SensitiveTextApply" Content="Apply approved redactions" IsEnabled="False"
                                         Style="{ThemeResource AccentButtonStyle}" Click="OnSensitiveTextApply"

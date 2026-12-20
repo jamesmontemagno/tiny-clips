@@ -832,9 +832,9 @@
                         x:Name="FindSensitiveTextButton"
                         HorizontalAlignment="Stretch"
                         AutomationProperties.AutomationId="EditorFindSensitiveTextButton"
-                        AutomationProperties.HelpText="Find likely email addresses, phone numbers and IP addresses locally. Does not change the image until you apply."
+                        AutomationProperties.HelpText="Find likely email addresses, phone numbers, IP addresses, payment cards, and API keys or tokens on this device. Does not change the image until you apply."
                         Click="OnFindSensitiveTextClick"
-                        ToolTipService.ToolTip="Find likely email addresses, phone numbers and IP addresses locally">
+                        ToolTipService.ToolTip="Find likely sensitive text on this device">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <FontIcon FontSize="14" Glyph="&#xE721;" />
                             <TextBlock Text="Find sensitive text" />

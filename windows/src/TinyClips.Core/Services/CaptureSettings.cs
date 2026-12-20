@@ -960,6 +960,18 @@ public sealed class CaptureSettings : ICaptureSettings
         set => _settings.Set("ocrHotKeyModifiers", value);
     }
 
+    public int PickScreenColorHotKeyCode
+    {
+        get => _settings.Get("pickScreenColorHotKeyCode", 0);
+        set => _settings.Set("pickScreenColorHotKeyCode", value);
+    }
+
+    public int PickScreenColorHotKeyModifiers
+    {
+        get => _settings.Get("pickScreenColorHotKeyModifiers", 0);
+        set => _settings.Set("pickScreenColorHotKeyModifiers", value);
+    }
+
     public int ScreenshotRegionHotKeyCode
     {
         get => _settings.Get("screenshotRegionHotKeyCode", 0);
@@ -1211,6 +1223,8 @@ public sealed class CaptureSettings : ICaptureSettings
         StopRecordingHotKeyModifiers = 0;
         OcrHotKeyCode = 0;
         OcrHotKeyModifiers = 0;
+        PickScreenColorHotKeyCode = 0;
+        PickScreenColorHotKeyModifiers = 0;
         ScreenshotRegionHotKeyCode = 0;
         ScreenshotRegionHotKeyModifiers = 0;
         ScreenshotWindowHotKeyCode = 0;

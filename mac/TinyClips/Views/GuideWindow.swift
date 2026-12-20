@@ -197,7 +197,7 @@ private struct GuideWindowView: View {
             }
             sectionCard(title: "Hide sensitive details", icon: "eye.slash") {
                 feature("Solid means covered", "Redact offers blur, pixelate, and solid styles. Use solid for passwords, keys, and other secrets: blur and pixelation can leave the underlying text readable.")
-                feature("Find sensitive text", "In Redact, Find sensitive text suggests email addresses, phone numbers, and IP addresses. Find name or phrase searches the applied crop for whole words on one line, ignoring case and extra spaces. Lenses hide during phrase review. Approve or dismiss each match, then apply opaque covers in one undoable step. On-device OCR can miss text; inspect the entire image before sharing.")
+                feature("Find sensitive text", "In Redact, Find sensitive text suggests email addresses, phone numbers, IP addresses, likely payment cards, and common API keys or tokens. Find name or phrase searches the applied crop for whole phrases on one line, ignoring case and extra spaces. Lenses hide during phrase review. Approve matches individually or dismiss unwanted matches and choose Approve all remaining. Apply adds opaque covers in one undoable step. On-device OCR can miss text; inspect the entire image before sharing.")
                 feature("Review before sharing", "Detection can miss things. Check the whole image, including annotations and surrounding context, before copying, saving, or sharing it.")
             }
             sectionCard(title: "Frame the result", icon: "photo.on.rectangle") {
@@ -224,6 +224,7 @@ private struct GuideWindowView: View {
             }
             sectionCard(title: "Trim or take a frame", icon: "scissors") {
                 feature("Choose the range", "Enable the trimmer in Settings or reopen a video from the library. Press I and O to set In and Out at the playhead, or drag the handles over the waveform. Space resumes inside the selection. Selection → Play from In restarts it. Out is not included.")
+                feature("Jump to marked moments", "While recording a video, click the flag in the stop panel, or press M while the panel is in front, to mark a moment without pausing. The marks appear on the waveform. Use Previous Moment and Next Moment, Up and Down Arrow, or Trim → Playback to move the playhead between them; In, Out, speed and sound stay as they are. Marks are never saved in the video.")
                 feature("Use a frame or a short selection", "Above the video, choose Frame → Annotate This Frame to edit a still, or Selection → Make GIF from Selection for up to 30 seconds, silent at 1x. Close either editor to return to the paused video. The Frame menu also lets you copy or save a still directly.")
                 feature("Save a movie", "Check the MP4 length and sound in the footer. Output speed changes the saved movie. At other speeds the preview is muted, but saved sound plays at the chosen speed unless you select Remove audio. Save a Copy keeps the original. Delete Original… is separate and asks first.")
                 feature("Continue in Studio", "The other option in the footer saves an editable draft, not an MP4. If a project already uses the video, open it unchanged or start a new draft. Studio plays original audio only at 1x. To keep sound at another speed, save in the trimmer.")
@@ -326,7 +327,7 @@ private struct GuideWindowView: View {
                 feature("After capture", "Choose save folders, clipboard behavior, and whether the editor or trimmer opens for each capture type. Launch at login, notifications, theme, and local analytics live in Settings.")
                 feature("Nothing captures?", "Check System Settings → Privacy & Security → Screen Recording, grant access, and restart Tiny Clips. Microphone and camera also need OS permission and the recording option enabled.")
                 feature("Missing files or windows?", "Look in Recent Captures, Clips Library, and your configured save folder. Check the editor/trimmer preference if you expected a window; check Settings → Studio if Studio is unavailable.")
-                feature("Include Tiny Clips in captures", "Enable the capture-behavior preference when making a demo of the app itself. The teleprompter and live webcam preview stay excluded; the separately recorded camera is unchanged.")
+                feature("Include Tiny Clips in captures", "Enable the capture-behavior preference when making a demo of the app itself. The teleprompter, live webcam preview and the controls of a video that can mark moments stay excluded; the separately recorded camera is unchanged.")
             }
             sectionCard(title: "Updates and help", icon: "questionmark.circle") {
                 #if APPSTORE

@@ -329,3 +329,104 @@ final class VideoTrimPlanTests: XCTestCase {
         XCTAssertEqual(StudioSourceAudioPeaks(tracks: [], duration: 2).envelope(count: 3), [0, 0, 0])
     }
 }
+
+final class RecordingMomentsTests: XCTestCase {
+    func testPlayableMomentsAreSortedDistinctAndNeverPastTheLastFrame() {
+        let moments = RecordingMoments.playable(
+            [7, .nan, 2.004, -1, 2, 12, 30],
+            videoEnd: 10, frame: 0.5
+        )
+        // The picture stops at 10 s; marks at 12 and 30 both land on its last frame.
+        XCTAssertEqual(moments, [2, 7, 9.5])
+        XCTAssertEqual(RecordingMoments.playable([1], videoEnd: 0, frame: 0.5), [])
+        XCTAssertEqual(RecordingMoments.playable([0.01], videoEnd: 0.02, frame: 1.0 / 30), [0])
+    }
+
+    func testMomentsClampedOntoTheSameBoundaryStayReachable() {
+        // 3 s clamps to 1.01, one tolerance after 1 s: navigation could never tell them apart.
+        XCTAssertEqual(RecordingMoments.playable([1, 3], videoEnd: 1.51, frame: 0.5), [1])
+        XCTAssertEqual(RecordingMoments.playable([1, 3], videoEnd: 1.52, frame: 0.5), [1, 1.02])
+    }
+
+    func testJumpsSkipTheMomentAtThePlayhead() {
+        let moments = [2.0, 7.0, 9.5]
+        XCTAssertEqual(RecordingMoments.next(after: 0, in: moments), 0)
+        XCTAssertEqual(RecordingMoments.next(after: 2, in: moments), 1)
+        XCTAssertEqual(RecordingMoments.next(after: 9.5, in: moments), nil)
+        XCTAssertEqual(RecordingMoments.previous(before: 7, in: moments), 0)
+        XCTAssertEqual(RecordingMoments.previous(before: 2, in: moments), nil)
+        XCTAssertEqual(RecordingMoments.announcement(index: 1, count: 3, at: 7), "Moment 2 of 3, 0:07.000.")
+    }
+
+    func testWebcamLeadInMovesMarksAndDropsThoseBeforeIt() {
+        XCTAssertEqual(RecordingMoments.rebased([1, 2, 6], leadingTrim: 2), [0, 4])
+        XCTAssertEqual(RecordingMoments.rebased([1, 6], leadingTrim: 0), [1, 6])
+    }
+
+    func testNoPlayableTimeUntilAFrameIsWritten() throws {
+        let first = CMTime(seconds: 10, preferredTimescale: 600)
+        let now = CMTime(seconds: 13, preferredTimescale: 600)
+        XCTAssertNil(RecordingTimelineMath.playableTime(
+            now: now, firstSampleTime: first, hasWrittenVideoFrame: false,
+            totalPausedDuration: .zero, pauseStartedAt: nil
+        ))
+        XCTAssertNil(RecordingTimelineMath.playableTime(
+            now: now, firstSampleTime: nil, hasWrittenVideoFrame: true,
+            totalPausedDuration: .zero, pauseStartedAt: nil
+        ))
+        let time = try XCTUnwrap(RecordingTimelineMath.playableTime(
+            now: now, firstSampleTime: first, hasWrittenVideoFrame: true,
+            totalPausedDuration: CMTime(seconds: 1, preferredTimescale: 600), pauseStartedAt: nil
+        ))
+        XCTAssertEqual(time.seconds, 2, accuracy: 1e-9)
+    }
+
+    private var heldFrames: URL {
+        URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/StudioRendering/held-frames.mp4")
+    }
+
+    /// The fixture holds each frame until the screen changes, like a still screen, and its last
+    /// frame starts 0.1 s before the end. Marks made later, up to Stop, must still show a frame.
+    func testMarksDuringHeldFramesAndAfterTheLastFrameShowRecordedFrames() async throws {
+        let url = heldFrames
+        let asset = AVURLAsset(url: url)
+        let videoEnd = try await RecordingMoments.videoEnd(of: asset)
+        let tracks = try await asset.loadTracks(withMediaType: .video)
+        let track = try XCTUnwrap(tracks.first)
+        let frame = VideoTrimRange.frameDuration(try await track.load(.minFrameDuration).seconds)
+
+        let moments = RecordingMoments.playable([1.5, 3.65, 5, 60], videoEnd: videoEnd, frame: frame)
+        XCTAssertEqual(moments.count, 2)
+        XCTAssertEqual(moments[0], 1.5)
+        XCTAssertLessThanOrEqual(try XCTUnwrap(moments.last), videoEnd - frame + 1e-9)
+
+        let input = VideoEditorInput(url: url, identity: try StudioProjectStore.shared.videoSourceIdentity(at: url))
+        let held = try await input.frame(at: VideoEditorInput.time(moments[0]))
+        XCTAssertEqual(held.actualTime.seconds, 0.24, accuracy: 1e-6)
+        let last = try await input.frame(at: VideoEditorInput.time(moments[1]))
+        XCTAssertEqual(last.actualTime.seconds, 3.6, accuracy: 1e-6)
+    }
+
+    /// A still screen stops sending frames while the microphone goes on, so the movie lasts
+    /// longer than its picture. A mark in that sound-only tail opens on the last frame.
+    func testMarksInASoundOnlyTailLandBeforeThePictureEnds() async throws {
+        let source = AVURLAsset(url: heldFrames)
+        let composition = AVMutableComposition()
+        let videoTracks = try await source.loadTracks(withMediaType: .video)
+        let audioTracks = try await source.loadTracks(withMediaType: .audio)
+        let sourceVideo = try XCTUnwrap(videoTracks.first)
+        let sourceAudio = try XCTUnwrap(audioTracks.first)
+        let video = try XCTUnwrap(composition.addMutableTrack(withMediaType: .video, preferredTrackID: kCMPersistentTrackID_Invalid))
+        let audio = try XCTUnwrap(composition.addMutableTrack(withMediaType: .audio, preferredTrackID: kCMPersistentTrackID_Invalid))
+        let pictureEnd = CMTime(seconds: 2, preferredTimescale: 600)
+        try video.insertTimeRange(CMTimeRange(start: .zero, duration: pictureEnd), of: sourceVideo, at: .zero)
+        try audio.insertTimeRange(try await sourceAudio.load(.timeRange), of: sourceAudio, at: .zero)
+
+        let duration = try await composition.load(.duration).seconds
+        let videoEnd = try await RecordingMoments.videoEnd(of: composition)
+        XCTAssertEqual(duration, 3.7, accuracy: 1e-3)
+        XCTAssertEqual(videoEnd, 2, accuracy: 1e-3)
+        XCTAssertEqual(RecordingMoments.playable([1, 3], videoEnd: videoEnd, frame: 0.1), [1, 1.9])
+    }
+}

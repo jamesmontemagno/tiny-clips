@@ -126,6 +126,11 @@ public partial class App : Application
     private bool _activeRecordingWasPickerInitiated;
     private bool _activeRecordingWasStartedByAutomation;
 
+    // Moments marked in the current ordinary video take, in seconds of playable recording time.
+    // Only the trimmer uses them; they never reach the saved video.
+    private readonly List<double> _recordingMoments = [];
+    private bool _canMarkRecordingMoments;
+
     // Whether the video recording being set up was asked for with Studio recording. Kept from
     // one recording to the next, so that a capture picker that comes back by itself is for the
     // kind of recording that was asked for last.
@@ -166,7 +171,7 @@ public partial class App : Application
     private StudioRecentDrafts? _trayDrafts;
     private StudioProjectTracker? _trayProjectTracker;
     private AutomationNotificationAnnouncer? _automationNotificationAnnouncer;
-    private const double TrayPopupHeight = 242;
+    private const double TrayPopupHeight = 286;
     private const double TrayPopupFooterHeight = 48;
     private const double TrayPopupFooterButtonSize = 32;
     // Shell_NotifyIcon(NIM_ADD) fails while Explorer's taskbar is not yet up (fresh sign-in,
@@ -1056,6 +1061,19 @@ public partial class App : Application
         _recentCapturesButton = recent;
         content.Children.Add(quickAccess);
 
+        var tools = new Grid { ColumnSpacing = 6 };
+        tools.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        tools.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        tools.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        tools.Children.Add(CreatePrecisionToolsButton(Dismiss));
+        _pinnedScreenshotsButton = CreatePinnedScreenshotsButton(Dismiss);
+        Grid.SetColumn(_pinnedScreenshotsButton, 1);
+        tools.Children.Add(_pinnedScreenshotsButton);
+        _focusScreenshotPreviewButton = CreateScreenshotPreviewButton(Dismiss);
+        Grid.SetColumn(_focusScreenshotPreviewButton, 2);
+        tools.Children.Add(_focusScreenshotPreviewButton);
+        content.Children.Add(tools);
+
         var contentArea = new Border
         {
             Style = ResourceStyle("TrayPopupContentBorderStyle"),
@@ -1073,11 +1091,7 @@ public partial class App : Application
             Orientation = Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
-#if TINYCLIPS_STORE_BUILD
-            Spacing = 4,
-#else
             Spacing = 8,
-#endif
         };
         footerActions.Children.Add(CreateFooterButton(
             GlyphMediaGallery,
@@ -1093,8 +1107,6 @@ public partial class App : Application
             new AsyncRelayCommand(RecognizeTextAsync),
             Dismiss);
         footerActions.Children.Add(_trayTextButton);
-        _focusScreenshotPreviewButton = CreateScreenshotPreviewButton(Dismiss);
-        footerActions.Children.Add(_focusScreenshotPreviewButton);
 #if !TINYCLIPS_STORE_BUILD
 #if !TINYCLIPS_NIGHTLY_BUILD
         footerActions.Children.Add(CreateFooterButton(
@@ -1155,6 +1167,37 @@ public partial class App : Application
         return layout;
     }
 
+    private DropDownButton CreatePrecisionToolsButton(Action dismiss)
+    {
+        var flyout = new MenuFlyout();
+        var button = new DropDownButton
+        {
+            Content = QuickAccessContent("\uEF3C", "Precision tools"),
+            Flyout = flyout,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, "Precision tools");
+        Add("Pick color (HEX)", PrecisionTool.Color);
+        Add("Pick color (RGB)", PrecisionTool.Color, PrecisionColorFormat.Rgb);
+        Add("Pick color (HSL)", PrecisionTool.Color, PrecisionColorFormat.Hsl);
+        flyout.Items.Add(new MenuFlyoutSeparator());
+        Add("Measure area", PrecisionTool.Measure);
+        Add("Read QR or barcode", PrecisionTool.Barcode);
+        return button;
+
+        void Add(string label, PrecisionTool tool, PrecisionColorFormat format = PrecisionColorFormat.Hex)
+        {
+            var item = new MenuFlyoutItem { Text = label };
+            item.Click += async (_, _) =>
+            {
+                dismiss();
+                await RunPrecisionToolAsync(tool, format);
+            };
+            flyout.Items.Add(item);
+        }
+    }
+
     private ButtonBase CreateFolderButton(Action dismiss)
     {
         var storage = Services.GetRequiredService<IClipStorageService>();
@@ -1186,6 +1229,105 @@ public partial class App : Application
     }
 
     private DropDownButton? _recentCapturesButton;
+    private readonly List<ScreenshotPinWindow> _screenshotPins = new();
+    private DropDownButton? _pinnedScreenshotsButton;
+
+    private DropDownButton CreatePinnedScreenshotsButton(Action dismissTray)
+    {
+        var button = new DropDownButton
+        {
+            Content = new FontIcon { Glyph = "\uE718", FontSize = 16 },
+            Visibility = Visibility.Collapsed
+        };
+        ToolTipService.SetToolTip(button, "Pinned screenshots");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, "Pinned screenshots");
+        var flyout = new MenuFlyout();
+        flyout.Opening += (_, _) =>
+        {
+            flyout.Items.Clear();
+            foreach (var pin in _screenshotPins)
+            {
+                var item = new MenuFlyoutSubItem { Text = pin.Title };
+                var focus = new MenuFlyoutItem { Text = "Focus and enable interaction" };
+                focus.Click += (_, _) =>
+                {
+                    dismissTray();
+                    pin.RestoreInteraction();
+                };
+                var close = new MenuFlyoutItem { Text = "Close pin" };
+                close.Click += (_, _) => pin.Close();
+                item.Items.Add(focus);
+                item.Items.Add(close);
+                flyout.Items.Add(item);
+            }
+        };
+        button.Flyout = flyout;
+        return button;
+    }
+
+    internal async Task PinScreenshotAsync(string path)
+    {
+        try
+        {
+            ShowScreenshotPin(await ScreenshotPinWindow.CreateFromFileAsync(path));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException
+                                   or System.ComponentModel.Win32Exception or ArgumentException)
+        {
+            CrashDiagnostics.Log("Pin screenshot from file", ex, handled: true);
+            ShowMessageNotification("Couldn't pin the screenshot. It may have moved, or Windows couldn't exclude the pin from capture.");
+        }
+    }
+
+    internal async Task<bool> PinScreenshotAsync(Windows.Graphics.Imaging.SoftwareBitmap bitmap, string title,
+        Func<bool>? canPublish = null, CancellationToken cancellationToken = default)
+        => ShowScreenshotPin(await ScreenshotPinWindow.CreateAsync(bitmap, title, cancellationToken),
+            () => !cancellationToken.IsCancellationRequested && canPublish?.Invoke() != false);
+
+    private bool ShowScreenshotPin(ScreenshotPinWindow pin, Func<bool>? canPublish = null)
+    {
+        if (_isExiting || canPublish?.Invoke() == false)
+        {
+            pin.Close();
+            return false;
+        }
+        _screenshotPins.Add(pin);
+        pin.Closed += OnPinClosed;
+        if (_pinnedScreenshotsButton is { } button)
+            button.Visibility = Visibility.Visible;
+        pin.RestoreInteraction();
+        return true;
+
+        void OnPinClosed(object sender, WindowEventArgs args)
+        {
+            pin.Closed -= OnPinClosed;
+            _screenshotPins.Remove(pin);
+            if (_pinnedScreenshotsButton is { } trayButton && _screenshotPins.Count == 0)
+                trayButton.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    internal async Task OpenPinnedScreenshotAsync(byte[] png)
+    {
+        try
+        {
+            using var source = Services.GetRequiredService<ScreenshotTemporaryFileStore>().Reserve("png");
+            await using (var file = new FileStream(source.Path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+                await file.WriteAsync(png);
+            var editorLease = source.Retain();
+            if (OpenScreenshotEditorCore(() => new ScreenshotEditorWindow(editorLease.Path, editorLease),
+                    fallbackPath: null, reopenPickerAfterClose: false, onClosed: _ => { }) is null)
+            {
+                editorLease.Dispose();
+                ShowMessageNotification("Couldn't open the pinned screenshot in the editor.");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException)
+        {
+            CrashDiagnostics.Log("Open pinned screenshot", ex, handled: true);
+            ShowMessageNotification("Couldn't open the pinned screenshot in the editor.");
+        }
+    }
 
     private DropDownButton CreateRecentCapturesButton()
     {
@@ -1250,6 +1392,13 @@ public partial class App : Application
                 {
                     OpenStudioWindow(entry.StudioDraft!.Id);
                 }
+                return;
+            }
+
+            if (action == RecentCaptureCardAction.Pin && entry.Capture is { Type: CaptureType.Screenshot } screenshot)
+            {
+                _trayPopup?.Hide();
+                await PinScreenshotAsync(screenshot.Path);
                 return;
             }
 
@@ -1467,6 +1616,72 @@ public partial class App : Application
     private Task CaptureScreenshotScreenAsync() => BeginCaptureAsync(CaptureType.Screenshot, CapturePickerMode.Screen);
 
     private Task RecognizeTextAsync() => BeginCaptureAsync(CaptureType.Screenshot, CapturePickerMode.RecognizeText);
+
+    private async Task RunPrecisionToolAsync(PrecisionTool tool, PrecisionColorFormat format = PrecisionColorFormat.Hex)
+    {
+        _trayPopup?.Hide();
+        if (!CanStartEditorCapture())
+        {
+            ShowMessageNotification("Finish the current capture before using precision tools.");
+            return;
+        }
+
+        using var flow = new CancellationTokenSource();
+        _captureFlowCts = flow;
+        CancelUpdateChecks();
+        try
+        {
+            var monitorService = Services.GetRequiredService<IMonitorService>();
+            var monitors = monitorService.GetMonitors();
+            var frames = await RegionSelectController.CaptureFrozenMonitorFramesAsync(
+                monitors, RegionSelectWindow.ShowCaptureHelper, flow.Token);
+            var selection = await RegionSelectController.RunAsync(
+                monitors, flow.Token, requireFrozenBackdrop: true, frozenBackdrops: frames, precisionTool: tool);
+            flow.Token.ThrowIfCancellationRequested();
+            if (selection is not { } result)
+                return;
+            if (!monitors.All(monitorService.GetMonitors().Contains))
+                throw new FreezeCaptureException();
+
+            if (tool == PrecisionTool.Measure)
+            {
+                var scale = monitors.First(m => m.HMonitor == result.HMonitor).ScaleFactor;
+                ActivateWindowToForeground(new PrecisionResultWindow(PrecisionCapture.Measure(result.Region, scale)));
+                return;
+            }
+
+            var frame = result.CropFrozen();
+            if (tool == PrecisionTool.Color)
+            {
+                await ClipboardService.CopyPrivateTextAsync(PrecisionCapture.ReadColor(frame, format));
+                ShowMessageNotification("Color copied to clipboard.");
+                return;
+            }
+
+            var values = await Task.Run(() => PrecisionCapture.ReadBarcodes(frame), flow.Token);
+            flow.Token.ThrowIfCancellationRequested();
+            if (values.Length == 0)
+                ShowMessageNotification("No readable QR code or barcode was found in the selected area.");
+            else
+                ActivateWindowToForeground(new PrecisionResultWindow(values));
+        }
+        catch (OperationCanceledException) when (flow.IsCancellationRequested)
+        {
+        }
+        catch (FreezeCaptureException ex)
+        {
+            ShowMessageNotification(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Precision tool {tool} failed: {ex.GetType().Name}");
+            ShowMessageNotification("The precision tool couldn't finish. Please try again.");
+        }
+        finally
+        {
+            _captureFlowCts = null;
+        }
+    }
 
     /// <summary>
     /// Shows the capture picker bar (Region / Screen / Window + countdown), resolves the
@@ -3513,6 +3728,7 @@ public partial class App : Application
         _dispatcher?.TryEnqueue(async () =>
         {
             CaptureFlowTrace.Mark("recording: completed event on UI thread");
+            double[] recordingMoments = sender is IGifRecordingService ? [] : TakeRecordingMoments();
             UpdateRecordingState();
             HideRecordingIndicator();
             HideProcessingIndicator();
@@ -3582,7 +3798,7 @@ public partial class App : Application
             var showTrimmer = type == CaptureType.Gif ? settings.ShowGifTrimmer : settings.ShowTrimmer;
             if (showTrimmer && !wasStartedByAutomation)
             {
-                OpenTrimmer(path, type, pickerInitiated: wasPickerInitiated);
+                OpenTrimmer(path, type, pickerInitiated: wasPickerInitiated, recordingMoments: recordingMoments);
             }
             else
             {
@@ -4328,6 +4544,7 @@ public partial class App : Application
         window.ResumeRequested = () => _ = ResumeActiveRecordingAsync();
         window.RestartRequested = () => _ = RestartActiveRecordingAsync();
         window.DiscardRequested = () => _ = DiscardActiveRecordingAsync();
+        window.MarkMomentRequested = MarkRecordingMoment;
         window.SystemAudioMuteChanged = muted =>
             Services.GetRequiredService<IVideoRecordingService>().SetSystemAudioMuted(muted);
         window.MicrophoneMuteChanged = muted =>
@@ -4385,6 +4602,7 @@ public partial class App : Application
         RecordingActivation.Run(
         [
             ("stop", () => _recordingIndicator?.SetStopEnabled(true)),
+            ("moments", () => ConfigureRecordingMoments(type)),
             ("clock", StartRecordingTimer),
             // Registers the recording hotkeys, including Stop.
             ("recording state", UpdateRecordingState),
@@ -4411,6 +4629,63 @@ public partial class App : Application
             }),
             ("announcement", () => AnnounceRecordingStarted(type)),
         ], CaptureFlowTrace.Mark);
+    }
+
+    /// <summary>A take offers Mark moment only when it is an ordinary video that opens in the trimmer.</summary>
+    private void ConfigureRecordingMoments(CaptureType type)
+    {
+        _recordingMoments.Clear();
+        var offered = type == CaptureType.Video &&
+            !_activeVideoRecordingOptions.RecordForStudio &&
+            !_activeRecordingWasStartedByAutomation &&
+            Services.GetRequiredService<ICaptureSettings>().ShowTrimmer;
+        // The panel is left out of the recording first; if that fails, no moment can be marked.
+        _canMarkRecordingMoments = _recordingIndicator?.SetMarkMomentVisible(offered) ?? false;
+        if (_canMarkRecordingMoments && _recordingIndicator is { } indicator)
+        {
+            // It is not in the picture, so pressing its buttons adds no click ring.
+            Services.GetRequiredService<IVideoRecordingService>().IgnoreClicksOnWindow(indicator.Handle);
+        }
+    }
+
+    /// <summary>
+    /// Notes the playable recording time for the trimmer. Nothing is added to the picture or sound,
+    /// and a mark before the first frame or while paused is ignored.
+    /// </summary>
+    private void MarkRecordingMoment()
+    {
+        if (!_canMarkRecordingMoments || _activeRecordingType != CaptureType.Video)
+        {
+            return;
+        }
+
+        var video = Services.GetRequiredService<IVideoRecordingService>();
+        if (video.IsPaused)
+        {
+            Announce(AutomationNotificationKind.ActionAborted, AutomationNotificationProcessing.MostRecent,
+                "Recording is paused. Moment not marked.", "RecordingMoment");
+            return;
+        }
+
+        if (video.PlayableRecordingTime is not { } time)
+        {
+            Announce(AutomationNotificationKind.ActionAborted, AutomationNotificationProcessing.MostRecent,
+                "Recording has not started yet. Moment not marked.", "RecordingMoment");
+            return;
+        }
+
+        _recordingMoments.Add(time.TotalSeconds);
+        _recordingIndicator?.ShowMomentCount(_recordingMoments.Count);
+        Announce(AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.MostRecent,
+            $"Moment {_recordingMoments.Count} marked at {VideoTrimRange.FormatTime(time.TotalSeconds)}.", "RecordingMoment");
+    }
+
+    private double[] TakeRecordingMoments()
+    {
+        double[] moments = _canMarkRecordingMoments ? _recordingMoments.ToArray() : [];
+        _recordingMoments.Clear();
+        _canMarkRecordingMoments = false;
+        return moments;
     }
 
     private void ShowWebcamPreviewForActiveRecording()
@@ -4788,7 +5063,8 @@ public partial class App : Application
         string path,
         CaptureType type,
         bool isRecentCapture = false,
-        bool pickerInitiated = false)
+        bool pickerInitiated = false,
+        IReadOnlyList<double>? recordingMoments = null)
     {
         if (type == CaptureType.Gif)
         {
@@ -4815,7 +5091,7 @@ public partial class App : Application
         }
         var finalizationTask = Task.CompletedTask;
 
-        var videoTrimmer = new VideoTrimmerWindow(path);
+        var videoTrimmer = new VideoTrimmerWindow(path, recordingMoments);
         _videoTrimmers.Add(videoTrimmer);
         videoTrimmer.Completed += (sender, result) =>
             finalizationTask = OnTrimmerCompleted(path, result, isRecentCapture);
@@ -5368,6 +5644,7 @@ public partial class App : Application
                     HotKeyAction.StudioRecording => () => _ = StartStudioRecordingAsync(),
                     HotKeyAction.RecordGif => () => _ = ToggleGifAsync(),
                     HotKeyAction.RecognizeText => () => _ = RecognizeTextAsync(),
+                    HotKeyAction.PickScreenColor => () => _ = RunPrecisionToolAsync(PrecisionTool.Color),
                     HotKeyAction.StopRecording => () =>
                     {
                         if (IsAnyRecordingActive())
@@ -6003,6 +6280,8 @@ public partial class App : Application
         _clipsManagerWindow?.Close();
         _onboardingWindow?.Close();
         _whatsNewWindow?.Close();
+        foreach (var pin in _screenshotPins.ToArray())
+            pin.Close();
         foreach (var editor in _editorWindows.ToArray())
         {
             editor.Close();

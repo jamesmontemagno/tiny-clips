@@ -49,6 +49,10 @@ public sealed class HotKeyService : IHotKeyService
                 _settings.OcrHotKeyModifiers = (int)binding.Modifiers;
                 _settings.OcrHotKeyCode = (int)binding.VirtualKey;
                 break;
+            case HotKeyAction.PickScreenColor:
+                _settings.PickScreenColorHotKeyModifiers = (int)binding.Modifiers;
+                _settings.PickScreenColorHotKeyCode = (int)binding.VirtualKey;
+                break;
             case HotKeyAction.ScreenshotRegion:
                 _settings.ScreenshotRegionHotKeyModifiers = (int)binding.Modifiers;
                 _settings.ScreenshotRegionHotKeyCode = (int)binding.VirtualKey;
@@ -81,6 +85,7 @@ public sealed class HotKeyService : IHotKeyService
         HotKeyAction.StudioRecording => new HotKeyDefinition(HotKeyModifiers.None, 0),
         HotKeyAction.RecordGif => new HotKeyDefinition(HotKeyModifiers.None, 0),
         HotKeyAction.RecognizeText => new HotKeyDefinition(HotKeyModifiers.None, 0),
+        HotKeyAction.PickScreenColor => new HotKeyDefinition(HotKeyModifiers.None, 0),
         HotKeyAction.ScreenshotRegion => new HotKeyDefinition(HotKeyModifiers.None, 0),
         HotKeyAction.ScreenshotWindow => new HotKeyDefinition(HotKeyModifiers.None, 0),
         HotKeyAction.ScreenshotScreen => new HotKeyDefinition(HotKeyModifiers.None, 0),
@@ -107,6 +112,7 @@ public sealed class HotKeyService : IHotKeyService
         HotKeyAction.StudioRecording => _settings.StudioRecordingHotKeyModifiers,
         HotKeyAction.RecordGif => _settings.GifHotKeyModifiers,
         HotKeyAction.RecognizeText => _settings.OcrHotKeyModifiers,
+        HotKeyAction.PickScreenColor => _settings.PickScreenColorHotKeyModifiers,
         HotKeyAction.ScreenshotRegion => _settings.ScreenshotRegionHotKeyModifiers,
         HotKeyAction.ScreenshotWindow => _settings.ScreenshotWindowHotKeyModifiers,
         HotKeyAction.ScreenshotScreen => _settings.ScreenshotScreenHotKeyModifiers,
@@ -121,6 +127,7 @@ public sealed class HotKeyService : IHotKeyService
         HotKeyAction.StudioRecording => (uint)_settings.StudioRecordingHotKeyCode,
         HotKeyAction.RecordGif => (uint)_settings.GifHotKeyCode,
         HotKeyAction.RecognizeText => (uint)_settings.OcrHotKeyCode,
+        HotKeyAction.PickScreenColor => (uint)_settings.PickScreenColorHotKeyCode,
         HotKeyAction.ScreenshotRegion => (uint)_settings.ScreenshotRegionHotKeyCode,
         HotKeyAction.ScreenshotWindow => (uint)_settings.ScreenshotWindowHotKeyCode,
         HotKeyAction.ScreenshotScreen => (uint)_settings.ScreenshotScreenHotKeyCode,

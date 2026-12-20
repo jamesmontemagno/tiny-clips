@@ -30,6 +30,12 @@ public sealed class MouseClickMonitor : IDisposable
 
     internal Func<MouseClickSample, MouseClickSample?>? TransformSample { get; init; }
 
+    /// <summary>
+    /// Leaves out a press on this top-level window, such as recording controls that are not in
+    /// the picture. Read on the hook thread for every press, so it can change while recording.
+    /// </summary>
+    internal Func<nint>? IgnoredWindow { get; init; }
+
     /// <summary>Begins listening for mouse clicks. Idempotent while running.</summary>
     public void Start()
     {
@@ -78,6 +84,12 @@ public sealed class MouseClickMonitor : IDisposable
             if (message is WM_LBUTTONDOWN or WM_RBUTTONDOWN or WM_MBUTTONDOWN)
             {
                 var data = Marshal.PtrToStructure<MSLLHOOKSTRUCT>(lParam);
+                if (IgnoredWindow?.Invoke() is { } ignored && ignored != 0 &&
+                    GetAncestor(WindowFromPoint(data.pt), GaRoot) == ignored)
+                {
+                    return CallNextHookEx(0, nCode, wParam, lParam);
+                }
+
                 double t = _clock.Elapsed.TotalSeconds;
                 var button = message switch
                 {
@@ -210,4 +222,12 @@ public sealed class MouseClickMonitor : IDisposable
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool PostThreadMessage(uint idThread, uint Msg, nint wParam, nint lParam);
+
+    private const uint GaRoot = 2;
+
+    [DllImport("user32.dll")]
+    private static extern nint WindowFromPoint(POINT point);
+
+    [DllImport("user32.dll")]
+    private static extern nint GetAncestor(nint hwnd, uint flags);
 }

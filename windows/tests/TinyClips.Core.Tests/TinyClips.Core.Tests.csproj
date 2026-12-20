@@ -44,6 +44,7 @@
     <Content Include="..\..\..\mac\TinyClipsTests\Fixtures\StudioRendering\*.mp4" CopyToOutputDirectory="PreserveNewest" LinkBase="StudioMediaFixtures" />
     <Content Include="..\..\..\shared\automation\fixtures\**\*.json" CopyToOutputDirectory="PreserveNewest" LinkBase="AutomationFixtures" />
     <Content Include="..\..\..\shared\screenshot\fixtures\**\*.json" CopyToOutputDirectory="PreserveNewest" LinkBase="ScreenshotFixtures" />
+    <Content Include="..\..\..\shared\screenshot\sensitive-text-cases.json" CopyToOutputDirectory="PreserveNewest" Link="ScreenshotFixtures\sensitive-text-cases.json" />
   </ItemGroup>
 
   <ItemGroup>

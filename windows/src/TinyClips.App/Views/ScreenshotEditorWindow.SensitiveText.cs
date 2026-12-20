@@ -134,7 +134,7 @@ public sealed partial class ScreenshotEditorWindow
         _sensitiveTextCancellation = cancellation;
         var token = cancellation.Token;
         SetSensitiveTextStatus(phrase is null
-            ? "Finding likely email addresses, phone numbers and IP addresses…"
+            ? "Finding likely sensitive text on this device…"
             : "Finding matches on this device…");
         SensitiveTextProgress.Visibility = Visibility.Visible;
         SensitiveTextFindAgain.IsEnabled = false;
@@ -189,7 +189,9 @@ public sealed partial class ScreenshotEditorWindow
         var hasSuggestions = _sensitiveTextSuggestions.Count > 0;
         SensitiveTextReviewPanel.Visibility = hasSuggestions ? Visibility.Visible : Visibility.Collapsed;
         var approved = _sensitiveTextDecisions.Count(d => d == SensitiveTextReviewDecision.Approved);
-        SensitiveTextApply.IsEnabled = approved > 0 && _controller.IsCurrent(_sensitiveTextRevision);
+        var isCurrent = _controller.IsCurrent(_sensitiveTextRevision);
+        SensitiveTextApply.IsEnabled = approved > 0 && isCurrent;
+        SensitiveTextApproveAll.IsEnabled = isCurrent && _sensitiveTextDecisions.Contains(SensitiveTextReviewDecision.Unreviewed);
         SensitiveTextApply.Content = $"Apply approved redactions ({approved})";
         if (!hasSuggestions) return;
         var suggestion = _sensitiveTextSuggestions[_sensitiveTextIndex];
@@ -232,6 +234,17 @@ public sealed partial class ScreenshotEditorWindow
 
     private void OnSensitiveTextApprove(object sender, RoutedEventArgs e) => DecideSensitiveText(SensitiveTextReviewDecision.Approved);
     private void OnSensitiveTextDismiss(object sender, RoutedEventArgs e) => DecideSensitiveText(SensitiveTextReviewDecision.Dismissed);
+
+    private void OnSensitiveTextApproveAll(object sender, RoutedEventArgs e)
+    {
+        if (!_isSensitiveTextReviewOpen || !_controller.IsCurrent(_sensitiveTextRevision)) return;
+        for (var i = 0; i < _sensitiveTextDecisions.Length; i++)
+        {
+            if (_sensitiveTextDecisions[i] == SensitiveTextReviewDecision.Unreviewed)
+                _sensitiveTextDecisions[i] = SensitiveTextReviewDecision.Approved;
+        }
+        UpdateSensitiveTextReview();
+    }
 
     private void DecideSensitiveText(SensitiveTextReviewDecision decision)
     {

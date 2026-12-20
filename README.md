@@ -201,6 +201,21 @@ and capture. Turn on **Freeze before selecting** in the countdown dropdown or Sc
 settings to count down first, freeze, then select a region, screen, or window area. This option
 is off by default and does not apply to Window only, Scrolling, video, or GIF captures.
 
+## Finding sensitive text in screenshots
+
+On macOS and Windows, choose **Redact → Find sensitive text** to scan the applied crop on
+your device. It suggests email addresses, formatted phone numbers, IPv4/IPv6 addresses,
+likely payment card numbers, and common API keys or tokens. Use **Find name or phrase**
+for specific text. Approve matches individually or choose **Approve all remaining**;
+dismissed matches stay excluded. Nothing changes until **Apply approved redactions**
+adds solid black masks in one undoable step. OCR and pattern matching can miss text, so
+inspect the entire image before copying or saving. Suggestions are only available in the editor.
+
+Both apps use the same matching rules, but the operating systems can recognize different text
+or split it into different lines. macOS Vision can provide bounds for the matched text;
+Windows OCR provides whole-word bounds, so a Windows mask can also cover adjacent characters
+in the same word. Windows requires an installed OCR language.
+
 ## Replacing an image while editing
 
 On macOS or Windows, finish any text or crop edit, then choose **Replace Image**. Pick a
@@ -343,6 +358,7 @@ On macOS, opening the same unchanged video from Finder or Clips Library returns 
 |--------|-------------|
 | Save Directory | Where captures are saved (default: Pictures/TinyClips) |
 | Screenshot outputs | Save to disk, copy to clipboard, and open the editor independently; at least one must remain on. Saving defaults to on. |
+| Pin to screen | Float one or more screenshots from the editor, Recent captures, or Clips Library. Right-click or press Space for pin actions; press Esc to close. Use **Pinned screenshots** in the menu bar or tray to re-enable interaction after turning on click-through. Pins are excluded from Tiny Clips captures, disappear on quit, and are UI-only (not available through Agent Control). Pinning doesn't save the screenshot or change your output settings. |
 | Copy to Clipboard | Auto-copy captures to clipboard |
 | Reveal in Finder / Explorer | Reveal the saved file after capture |
 | GIF Frame Rate | 5–30 fps (default: 10) |

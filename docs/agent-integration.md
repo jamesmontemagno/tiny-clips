@@ -310,7 +310,7 @@ The corresponding MCP tools are `tinyclips_notifications_status`, `tinyclips_not
 
 ### Autonomous capture and annotation
 
-**Redact → Find name or phrase** is local to the interactive screenshot editor on both platforms. Agent Control, the CLI and MCP cannot submit a phrase or retrieve review results. Use `editor.annotate` with known bounds and `redactionStyle: "solid"` instead.
+**Redact → Find sensitive text** and **Find name or phrase** run locally in the interactive screenshot editor on both platforms. Agent Control, the CLI and MCP cannot request suggestions, retrieve matched text or approve results. Use `editor.annotate` with known bounds and `redactionStyle: "solid"` instead.
 
 `capture.targets` lists display and visible-window targets. IDs are opaque and valid only for the current app session; refresh the list before using an ID after a restart. Display-relative regions use physical pixels with `(0,0)` at that display's top-left. `capture.screenshot` accepts `mode=window` for window-only capture or `mode=windowArea` for a fixed crop of the window's visible bounds on the display with the largest overlap. Window area is clipped to that display, does not follow later window movement, and can include unrelated overlays inside the bounds; its result includes `windowArea: {displayId, region, fixed, clipped}`. OCR remains limited to screen, region, and window-only targets. No picker is shown, and OCR returns recognized text without changing the clipboard.
 

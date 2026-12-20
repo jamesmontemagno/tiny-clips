@@ -65,6 +65,11 @@ final class MouseClickMonitor {
         if timelineTimeProvider != nil, event.window != nil, !CaptureSettings.shared.includeTinyClipsInCapture {
             return
         }
+        // The recording controls are never a click in the picture when they are left out of it,
+        // so Mark moment, Pause and Stop add no ring to an ordinary recording either.
+        if let panel = event.window as? StopRecordingPanel, panel.isOutsideCapture {
+            return
+        }
 
         let offset: TimeInterval
         if let timelineTimeProvider {

@@ -248,6 +248,7 @@ public sealed class SettingsViewModelTests
         Assert.Equal(hotKeys.DefaultFor(HotKeyAction.RecordGif).DisplayString, vm.GifHotKeyDisplay);
         Assert.Equal(
             ["ScreenshotHotKeyDisplay", "VideoHotKeyDisplay", "StudioRecordingHotKeyDisplay", "GifHotKeyDisplay", "OcrHotKeyDisplay",
+                "PickScreenColorHotKeyDisplay",
                 "ScreenshotRegionHotKeyDisplay", "ScreenshotWindowHotKeyDisplay", "ScreenshotScreenHotKeyDisplay",
                 "StopRecordingHotKeyDisplay"],
             notifications);

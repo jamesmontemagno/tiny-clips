@@ -1,8 +1,16 @@
 Tiny Clips for Windows: third-party notices
 ===========================================
 
-Tiny Clips for Windows passes on the file named below, which others made. It comes under its
-own licence, and that licence is reproduced in full after the notice.
+Tiny Clips for Windows passes on the components named below, which others made. The
+Apache License 2.0 is reproduced in full after the notices.
+
+ZXing.Net barcode decoder
+------------------------
+
+ZXing.Net 0.16.11, https://github.com/micjahn/ZXing.Net
+Copyright ZXing authors and ZXing.Net contributors.
+Licensed under the Apache License, Version 2.0.
+Tiny Clips distributes the unmodified NuGet library for local QR and barcode decoding.
 
 
 MediaPipe Selfie Segmentation model
