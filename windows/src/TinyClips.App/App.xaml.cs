@@ -234,7 +234,10 @@ public partial class App : Application
         RunStartupStep(nameof(CreateTrayIcon), CreateTrayIcon);
         RunStartupStep(nameof(RegisterGlobalHotKeys), () => RegisterGlobalHotKeys());
         RunStartupStep(nameof(ShowOnboardingIfNeeded), ShowOnboardingIfNeeded);
-        RunStartupStep(nameof(HandleFileActivation), HandleFileActivation);
+        // Register before reading launch arguments, even on ordinary launches. Otherwise a
+        // previous session's toast can launch a second process before we show our first toast.
+        RunStartupStep(nameof(EnsureNotificationsRegistered), EnsureNotificationsRegistered);
+        RunStartupStep(nameof(HandleLaunchActivation), HandleLaunchActivation);
         // From here on, later launches are forwarded to this process instead of starting another.
         RunStartupStep(nameof(SingleInstance), () => SingleInstance.SetActivationHandler(OnRedirectedActivation));
         // Create the shared D3D capture device off the UI thread so the first capture is instant.
@@ -536,19 +539,12 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// If the app was launched via "Open with → Tiny Clips" on an image file, open that image
-    /// in the screenshot editor. Mirrors the macOS open-in-editor file-activation behaviour.
-    /// A <c>.tinyclips</c> project or a supported video opens in Studio instead.
+    /// Handle a notification click or a file opened with Tiny Clips at launch.
     /// </summary>
-    private void HandleFileActivation()
+    private void HandleLaunchActivation()
     {
         try
         {
-            // Only a COM toast launch needs registration before GetActivatedEventArgs.
-            // Saved clip IDs never survive a restart; Studio projects can still reopen.
-            if (Environment.GetCommandLineArgs().Contains("----AppNotificationActivated:"))
-                EnsureNotificationsRegistered();
-
             var args = Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs();
             if (args?.Kind == Microsoft.Windows.AppLifecycle.ExtendedActivationKind.AppNotification
                 && args.Data is AppNotificationActivatedEventArgs notification)
@@ -565,7 +561,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"File activation handling failed: {ex}");
+            Debug.WriteLine($"Launch activation handling failed: {ex}");
         }
     }
 
@@ -4628,8 +4624,7 @@ public partial class App : Application
         }
     }
 
-    // Register app notifications only when a toast is actually needed. That keeps packaged
-    // process launch lighter and avoids eagerly activating extra Windows App Runtime plumbing.
+    // A later toast can retry if registration failed during startup.
     private static void EnsureNotificationsRegistered()
     {
         if (_notificationsRegistered)
