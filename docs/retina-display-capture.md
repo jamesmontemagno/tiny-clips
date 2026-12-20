@@ -14,6 +14,18 @@ macOS uses a **point-based coordinate system** for window layout. On a standard 
 
 All AppKit/SwiftUI layout, `NSScreen.frame`, `NSWindow.frame`, and `SCWindow.frame` are in **point coordinates**. Pixel coordinates only matter when configuring capture output buffers and writing image/video files.
 
+## Pinned screenshots
+
+At **1:1**, a pin maps each image pixel to one backing pixel on the current display. Large
+images scroll at native size instead of shrinking to fit.
+
+TinyClips always excludes pinned screenshots from its capture filters. With **Include Tiny Clips in
+capture** enabled, a live macOS display stream includes only the eligible TinyClips windows known
+when the stream starts. ScreenCaptureKit's application-exclusion filter takes explicit window
+exceptions; TinyClips uses that list so that a pin opened after recording starts stays out of the
+stream. Other new TinyClips windows won't enter that running stream either. Windows applies capture
+exclusion to each pin's window instead.
+
 ## ScreenCaptureKit Coordinate Spaces
 
 `SCStreamConfiguration` has four key properties:

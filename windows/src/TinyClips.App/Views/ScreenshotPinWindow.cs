@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using TinyClips.Core.Editing;
 using TinyClips.Core.Services;
 using Windows.Graphics;
 using Windows.Graphics.Imaging;
@@ -267,10 +268,8 @@ internal sealed class ScreenshotPinWindow : Window
 
     private void ShowNativePixels()
     {
-        var work = WorkArea(DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest));
         _nativeSize = true;
-        MoveAndFit(work, Math.Min(_pixelWidth, work.Width), Math.Min(_pixelHeight, work.Height));
-        UpdateImageLayout();
+        UpdateImageLayout(fitNativeViewport: true);
     }
 
     private void MoveAndFit(RectInt32 work, int width, int height)
@@ -279,13 +278,34 @@ internal sealed class ScreenshotPinWindow : Window
         AppWindow.MoveAndResize(AppWindowPlacement.ClampToWorkArea(work, origin.X, origin.Y, width, height));
     }
 
-    private void OnRasterizationChanged(XamlRoot sender, XamlRootChangedEventArgs args) => UpdateImageLayout();
-
-    private void UpdateImageLayout()
+    private void OnRasterizationChanged(XamlRoot sender, XamlRootChangedEventArgs args)
     {
-        var scale = _xamlRoot?.RasterizationScale ?? 1;
-        _image.Width = _nativeSize ? _pixelWidth / scale : double.NaN;
-        _image.Height = _nativeSize ? _pixelHeight / scale : double.NaN;
+        if (_nativeSize && _image.Width != _pixelWidth / sender.RasterizationScale)
+            UpdateImageLayout(fitNativeViewport: true);
+    }
+
+    private void UpdateImageLayout(bool fitNativeViewport = false)
+    {
+        if (_nativeSize)
+        {
+            var work = WorkArea(DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest));
+            var origin = AppWindow.Position;
+            var layout = ScreenshotPinNativeLayout.Create(
+                _pixelWidth, _pixelHeight, _xamlRoot?.RasterizationScale ?? AppWindowPlacement.GetScaleForWindow(_hwnd),
+                new(work.X, work.Y, work.Width, work.Height), origin.X, origin.Y);
+            _image.Width = layout.ImageWidthDip;
+            _image.Height = layout.ImageHeightDip;
+            var viewport = layout.Viewport;
+            if (fitNativeViewport && (origin.X != viewport.X || origin.Y != viewport.Y ||
+                                      AppWindow.Size.Width != viewport.Width || AppWindow.Size.Height != viewport.Height))
+            {
+                AppWindow.MoveAndResize(new RectInt32(viewport.X, viewport.Y, viewport.Width, viewport.Height));
+            }
+        }
+        else
+        {
+            _image.Width = _image.Height = double.NaN;
+        }
         _image.Stretch = _nativeSize ? Stretch.Fill : Stretch.Uniform;
         _viewport.HorizontalScrollMode = _viewport.VerticalScrollMode = _nativeSize ? ScrollMode.Enabled : ScrollMode.Disabled;
         _viewport.HorizontalScrollBarVisibility = _viewport.VerticalScrollBarVisibility =
