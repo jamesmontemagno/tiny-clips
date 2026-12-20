@@ -5,6 +5,19 @@ import XCTest
 @testable import TinyClips
 
 final class CaptureMathTests: XCTestCase {
+    func testPrecisionColorFormatsIncludeSrgbChannelsAndWrappedHue() {
+        XCTAssertEqual(PrecisionColorFormat.hex.string(red: 1, green: 15, blue: 255), "#010FFF")
+        XCTAssertEqual(PrecisionColorFormat.rgb.string(red: 1, green: 15, blue: 255), "rgb(1, 15, 255)")
+        XCTAssertEqual(PrecisionColorFormat.hsl.string(red: 255, green: 0, blue: 1), "hsl(0, 100%, 50%)")
+        XCTAssertEqual(PrecisionColorFormat.hsl.string(red: 0, green: 0, blue: 0), "hsl(0, 0%, 0%)")
+    }
+
+    func testPrecisionMeasurementScalesAreaQuadraticallyOnRetina() {
+        let region = CaptureRegion(sourceRect: CGRect(x: 10, y: 10, width: 3, height: 4), displayID: 7, scaleFactor: 2)
+        XCTAssertEqual(region.precisionMeasurement,
+                       "6 × 8 px · 48 px²\n3.00 × 4.00 pt · 12.00 pt²\nDiagonal: 10.00 px · 5.00 pt")
+    }
+
     func testFrozenCropUsesOriginalRetinaPixelsAndRejectsStaleSelection() throws {
         let context = try XCTUnwrap(CGContext(
             data: nil, width: 8, height: 4, bitsPerComponent: 8, bytesPerRow: 0,
@@ -29,6 +42,7 @@ final class CaptureMathTests: XCTestCase {
         XCTAssertEqual(crop.width, 1)
         XCTAssertEqual(crop.height, 1)
         XCTAssertEqual(redValue(in: crop, x: 0, y: 0), 255)
+        XCTAssertEqual(try PrecisionColorFormat.hex.string(from: crop), "#FF0000")
         XCTAssertThrowsError(try frame.crop(region.withScaleFactor(1), currentScreenFrame: screen))
         XCTAssertThrowsError(try frame.crop(CaptureRegion(
             sourceRect: region.sourceRect, displayID: 8, scaleFactor: 2

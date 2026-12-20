@@ -166,7 +166,7 @@ public partial class App : Application
     private StudioRecentDrafts? _trayDrafts;
     private StudioProjectTracker? _trayProjectTracker;
     private AutomationNotificationAnnouncer? _automationNotificationAnnouncer;
-    private const double TrayPopupHeight = 242;
+    private const double TrayPopupHeight = 286;
     private const double TrayPopupFooterHeight = 48;
     private const double TrayPopupFooterButtonSize = 32;
     // Shell_NotifyIcon(NIM_ADD) fails while Explorer's taskbar is not yet up (fresh sign-in,
@@ -1055,6 +1055,7 @@ public partial class App : Application
         quickAccess.Children.Add(recent);
         _recentCapturesButton = recent;
         content.Children.Add(quickAccess);
+        content.Children.Add(CreatePrecisionToolsButton(Dismiss));
 
         var contentArea = new Border
         {
@@ -1147,6 +1148,37 @@ public partial class App : Application
         layout.Children.Add(footer);
 
         return layout;
+    }
+
+    private DropDownButton CreatePrecisionToolsButton(Action dismiss)
+    {
+        var flyout = new MenuFlyout();
+        var button = new DropDownButton
+        {
+            Content = QuickAccessContent("\uEF3C", "Precision tools"),
+            Flyout = flyout,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Center,
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, "Precision tools");
+        Add("Pick color (HEX)", PrecisionTool.Color);
+        Add("Pick color (RGB)", PrecisionTool.Color, PrecisionColorFormat.Rgb);
+        Add("Pick color (HSL)", PrecisionTool.Color, PrecisionColorFormat.Hsl);
+        flyout.Items.Add(new MenuFlyoutSeparator());
+        Add("Measure area", PrecisionTool.Measure);
+        Add("Read QR or barcode", PrecisionTool.Barcode);
+        return button;
+
+        void Add(string label, PrecisionTool tool, PrecisionColorFormat format = PrecisionColorFormat.Hex)
+        {
+            var item = new MenuFlyoutItem { Text = label };
+            item.Click += async (_, _) =>
+            {
+                dismiss();
+                await RunPrecisionToolAsync(tool, format);
+            };
+            flyout.Items.Add(item);
+        }
     }
 
     private ButtonBase CreateFolderButton(Action dismiss)
@@ -1461,6 +1493,72 @@ public partial class App : Application
     private Task CaptureScreenshotScreenAsync() => BeginCaptureAsync(CaptureType.Screenshot, CapturePickerMode.Screen);
 
     private Task RecognizeTextAsync() => BeginCaptureAsync(CaptureType.Screenshot, CapturePickerMode.RecognizeText);
+
+    private async Task RunPrecisionToolAsync(PrecisionTool tool, PrecisionColorFormat format = PrecisionColorFormat.Hex)
+    {
+        _trayPopup?.Hide();
+        if (!CanStartEditorCapture())
+        {
+            ShowMessageNotification("Finish the current capture before using precision tools.");
+            return;
+        }
+
+        using var flow = new CancellationTokenSource();
+        _captureFlowCts = flow;
+        CancelUpdateChecks();
+        try
+        {
+            var monitorService = Services.GetRequiredService<IMonitorService>();
+            var monitors = monitorService.GetMonitors();
+            var frames = await RegionSelectController.CaptureFrozenMonitorFramesAsync(
+                monitors, RegionSelectWindow.ShowCaptureHelper, flow.Token);
+            var selection = await RegionSelectController.RunAsync(
+                monitors, flow.Token, requireFrozenBackdrop: true, frozenBackdrops: frames, precisionTool: tool);
+            flow.Token.ThrowIfCancellationRequested();
+            if (selection is not { } result)
+                return;
+            if (!monitors.All(monitorService.GetMonitors().Contains))
+                throw new FreezeCaptureException();
+
+            if (tool == PrecisionTool.Measure)
+            {
+                var scale = monitors.First(m => m.HMonitor == result.HMonitor).ScaleFactor;
+                ActivateWindowToForeground(new PrecisionResultWindow(PrecisionCapture.Measure(result.Region, scale)));
+                return;
+            }
+
+            var frame = result.CropFrozen();
+            if (tool == PrecisionTool.Color)
+            {
+                await ClipboardService.CopyPrivateTextAsync(PrecisionCapture.ReadColor(frame, format));
+                ShowMessageNotification("Color copied to clipboard.");
+                return;
+            }
+
+            var values = await Task.Run(() => PrecisionCapture.ReadBarcodes(frame), flow.Token);
+            flow.Token.ThrowIfCancellationRequested();
+            if (values.Length == 0)
+                ShowMessageNotification("No readable QR code or barcode was found in the selected area.");
+            else
+                ActivateWindowToForeground(new PrecisionResultWindow(values));
+        }
+        catch (OperationCanceledException) when (flow.IsCancellationRequested)
+        {
+        }
+        catch (FreezeCaptureException ex)
+        {
+            ShowMessageNotification(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Precision tool {tool} failed: {ex.GetType().Name}");
+            ShowMessageNotification("The precision tool couldn't finish. Please try again.");
+        }
+        finally
+        {
+            _captureFlowCts = null;
+        }
+    }
 
     /// <summary>
     /// Shows the capture picker bar (Region / Screen / Window + countdown), resolves the
@@ -5348,6 +5446,7 @@ public partial class App : Application
                     HotKeyAction.StudioRecording => () => _ = StartStudioRecordingAsync(),
                     HotKeyAction.RecordGif => () => _ = ToggleGifAsync(),
                     HotKeyAction.RecognizeText => () => _ = RecognizeTextAsync(),
+                    HotKeyAction.PickScreenColor => () => _ = RunPrecisionToolAsync(PrecisionTool.Color),
                     HotKeyAction.StopRecording => () =>
                     {
                         if (IsAnyRecordingActive())

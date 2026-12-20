@@ -12,6 +12,7 @@ enum HotKeyAction: UInt32, CaseIterable, Hashable {
     case screenshotScreen = 7
     case stopRecording = 8
     case studioRecording = 9
+    case pickScreenColor = 10
 
     var displayName: String {
         switch self {
@@ -25,6 +26,8 @@ enum HotKeyAction: UInt32, CaseIterable, Hashable {
             return "Record GIF"
         case .copyTextFromRegion:
             return "Copy Text from Region"
+        case .pickScreenColor:
+            return "Pick Screen Color"
         case .screenshotRegion:
             return "Screenshot Region"
         case .screenshotWindow:
@@ -48,6 +51,8 @@ enum HotKeyAction: UInt32, CaseIterable, Hashable {
             return "photo.on.rectangle.angled"
         case .copyTextFromRegion:
             return "text.viewfinder"
+        case .pickScreenColor:
+            return "eyedropper"
         case .screenshotRegion:
             return "viewfinder.rectangular"
         case .screenshotWindow:
@@ -70,7 +75,7 @@ enum HotKeyAction: UInt32, CaseIterable, Hashable {
         case .recordVideo: return .video
         case .studioRecording: return .studio
         case .recordGif: return .gif
-        case .copyTextFromRegion, .screenshotRegion, .screenshotWindow, .screenshotScreen, .stopRecording:
+        case .copyTextFromRegion, .pickScreenColor, .screenshotRegion, .screenshotWindow, .screenshotScreen, .stopRecording:
             return nil
         }
     }
@@ -104,7 +109,7 @@ struct HotKeyBinding: Hashable {
         switch action {
         case .screenshot:
             return HotKeyBinding(keyCode: 23, carbonModifiers: defaultCaptureModifiers) // ⌃⌥⌘5
-        case .recordVideo, .studioRecording, .recordGif, .copyTextFromRegion,
+        case .recordVideo, .studioRecording, .recordGif, .copyTextFromRegion, .pickScreenColor,
              .screenshotRegion, .screenshotWindow, .screenshotScreen, .stopRecording:
             return .unbound
         }

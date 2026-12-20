@@ -253,10 +253,16 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   Preferences live in **Settings → Clips Library** (defaults, density, quick actions, confirm delete,
   auto-refresh, archive-old-clips). Metadata is stored in `clip-metadata.json` in the app's local
   data folder; the files themselves are never modified.
+- **Precision tools** — open the tray's **Precision tools** flyout. Click a highlighted pixel, or
+  use the arrow keys and Enter, to copy its color. Drag an area to measure its width, height,
+  area and diagonal in capture pixels and DIPs; use **S** to snap to an existing target.
+  Scan a selected region to read QR codes and barcodes locally. Review the decoded text
+  before copying it or confirming a web link. These tools do not save clips or expose results
+  through Agent Control.
 - **Global hotkeys** — only Screenshot (`Ctrl+Shift+5`) is assigned by default. Record video, Studio recording,
-  Record GIF, Stop recording, Recognize Text (OCR), and direct Screenshot region, screen, and
+  Record GIF, Stop recording, Recognize Text (OCR), Pick screen color (HEX), and direct Screenshot region, screen, and
   window shortcuts start unassigned. All can be edited, cleared, or reset in
-  **Settings → Keyboard shortcuts**, grouped into Screenshots, Recording, and Text recognition.
+  **Settings → Keyboard shortcuts**, grouped into Screenshots, Recording, and Precision tools and text recognition.
   Existing saved choices are preserved. An assigned Stop recording shortcut is registered only
   during recording and released afterward; it never reserves a key while idle. The floating
   Stop button and tray remain available without a shortcut. Record video always makes an ordinary
