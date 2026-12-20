@@ -320,7 +320,7 @@ public sealed partial class VideoTrimmerWindow : Window
         OutValue.IsEnabled = idle;
         TrimBar.IsEnabled = idle;
         PlayToggle.IsEnabled = PrevFrameButton.IsEnabled = NextFrameButton.IsEnabled = idle;
-        MomentControls.IsEnabled = idle;
+        PreviousMomentButton.IsEnabled = NextMomentButton.IsEnabled = idle;
         SpeedButton.IsEnabled = FrameMenuButton.IsEnabled = RetryButton.IsEnabled = idle;
         SelectionMenuButton.IsEnabled = idle;
         DeleteVideoButton.IsEnabled = idle;
@@ -591,7 +591,7 @@ public sealed partial class VideoTrimmerWindow : Window
     private void JumpToMoment(bool forward)
     {
         // The same busy rule as the transport buttons, for the keys too.
-        if (!_ready || !MomentControls.IsEnabled || _moments.Count == 0)
+        if (!_ready || !NextMomentButton.IsEnabled || _moments.Count == 0)
         {
             return;
         }
