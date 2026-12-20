@@ -140,6 +140,8 @@ internal sealed class ScreenshotPreviewWindow : Window
         _subclassInstalled = SetWindowSubclass(_hwnd, _subclass, 1, 0);
         if (!_subclassInstalled)
             throw new Win32Exception("Couldn't set nonactivating behavior for the screenshot preview.");
+        if (!OverlayWindowHelpers.ExcludeFromCapture(_hwnd))
+            throw new CaptureVisibilityException(Marshal.GetLastWin32Error(), excluded: true);
         WindowCaptureVisibility.Register(this, alwaysExcluded: true);
 
         using var lease = _lease?.Retain();

@@ -11,6 +11,7 @@ namespace TinyClips.App;
 public partial class App
 {
     private readonly List<ScreenshotPreviewWindow> _screenshotPreviews = [];
+    private readonly SemaphoreSlim _screenshotPreviewPreparation = new(1);
     private Button? _focusScreenshotPreviewButton;
     private AppWindowTarget _screenshotPreviewTarget;
 
@@ -50,12 +51,21 @@ public partial class App
         var existingEditor = editor is null ? null : new WeakReference<ScreenshotEditorWindow>(editor);
         ScreenshotPreviewWindow? preview = null;
         ScreenshotTemporaryFileLease? lease = null;
+        var preparing = false;
         try
         {
             lease = source?.Retain();
+            var monitor = Services.GetRequiredService<IMonitorService>().GetMonitorUnderCursor();
+            // Queue before thumbnail decoding so an older preview can never evict a newer one.
+            await _screenshotPreviewPreparation.WaitAsync();
+            preparing = true;
+            if (_isExiting || !settings.ShowScreenshotPreview)
+            {
+                lease?.Dispose();
+                return;
+            }
             preview = new ScreenshotPreviewWindow(path, lease, settings,
                 canAnnotate ? AnnotateAsync : null, SaveOrShowAsync);
-            var monitor = Services.GetRequiredService<IMonitorService>().GetMonitorUnderCursor();
             var target = preview.PreparePosition(monitor);
             await preview.PrepareAsync();
             if (_isExiting || !settings.ShowScreenshotPreview)
@@ -98,6 +108,10 @@ public partial class App
             if (preview is null) lease?.Dispose();
             else preview.Dismiss();
             CrashDiagnostics.Log("Show screenshot preview", ex, handled: true);
+        }
+        finally
+        {
+            if (preparing) _screenshotPreviewPreparation.Release();
         }
 
         Task AnnotateAsync()

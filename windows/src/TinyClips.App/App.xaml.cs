@@ -1073,7 +1073,11 @@ public partial class App : Application
             Orientation = Orientation.Horizontal,
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Center,
+#if TINYCLIPS_STORE_BUILD
+            Spacing = 4,
+#else
             Spacing = 8,
+#endif
         };
         footerActions.Children.Add(CreateFooterButton(
             GlyphMediaGallery,
