@@ -25,9 +25,11 @@ struct MenuBarContentView: View {
     @ObservedObject var sparkleController: SparkleController
     @ObservedObject private var settings = CaptureSettings.shared
     @ObservedObject private var recentCaptures = RecentCaptureStore.shared
+    @ObservedObject private var screenshotPins = ScreenshotPins.shared
     @ObservedObject private var studioDrafts = StudioRecentDrafts.shared
     @ObservedObject private var automation = AutomationController.shared
     @ObservedObject private var screenshotEditors = ScreenshotEditorRegistry.shared
+    @ObservedObject private var screenshotPreviews = ScreenshotPreviewStack.shared
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -105,6 +107,18 @@ struct MenuBarContentView: View {
 
         folderActions
 
+        if settings.showScreenshotPreview, !screenshotPreviews.previewIDs.isEmpty {
+            Menu("Focus Screenshot Preview", systemImage: "photo") {
+                ForEach(Array(screenshotPreviews.previewIDs.enumerated()), id: \.element) { index, id in
+                    Button {
+                        DispatchQueue.main.async { screenshotPreviews.focus(id) }
+                    } label: {
+                        if index == 0 { Text("Newest Preview") } else { Text("Preview \(index + 1)") }
+                    }
+                }
+            }
+        }
+
         let recentEntries = RecentMenuEntry.merged(
             captures: Array(recentCaptures.items.prefix(RecentCaptureStore.menuDisplayLimit)),
             drafts: studioDrafts.drafts,
@@ -119,6 +133,17 @@ struct MenuBarContentView: View {
                 Label("Recent Captures", systemImage: "clock.arrow.circlepath")
             }
             .accessibilityHint("Opens recent captures as a horizontally scrolling thumbnail popover.")
+        }
+
+        if !screenshotPins.panels.isEmpty {
+            Menu("Pinned Screenshots") {
+                ForEach(screenshotPins.panels, id: \.windowNumber) { panel in
+                    Menu(panel.title) {
+                        Button("Focus and Enable Interaction") { panel.restoreInteraction() }
+                        Button("Close Pin") { panel.close() }
+                    }
+                }
+            }
         }
 
         Divider()
@@ -654,6 +679,12 @@ private struct RecentCapturesPopoverView: View {
             quickAction("pencil", "Edit \(item.url.lastPathComponent)", "Edit", entryID: entry.id) {
                 dismiss()
                 open(entry)
+            }
+            if item.type == .screenshot {
+                quickAction("pin", "Pin \(item.url.lastPathComponent) to Screen", "Pin to Screen", entryID: entry.id) {
+                    dismiss()
+                    ScreenshotPins.shared.pin(url: item.url)
+                }
             }
             quickAction("folder", "Show \(item.url.lastPathComponent) in Finder", "Reveal", entryID: entry.id) {
                 dismiss()

@@ -147,6 +147,14 @@
                     Label="Copy"
                     ToolTipService.ToolTip="Copy to clipboard (Ctrl+C)" />
                 <AppBarButton
+                    x:Name="PinButton"
+                    AutomationProperties.AutomationId="EditorPinButton"
+                    Click="OnPin"
+                    Icon="Pin"
+                    IsEnabled="False"
+                    Label="Pin to screen"
+                    ToolTipService.ToolTip="Keep the edited screenshot floating above other windows" />
+                <AppBarButton
                     x:Name="SaveButton"
                     AutomationProperties.AutomationId="EditorSaveButton"
                     Click="OnSave"

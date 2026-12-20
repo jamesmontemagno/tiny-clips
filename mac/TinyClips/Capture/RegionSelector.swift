@@ -318,7 +318,9 @@ private final class RegionMagnifierSampler: NSObject, SCStreamOutput, SCStreamDe
             ownIdentifier: ownIdentifier,
             excludedBundleIdentifiers: excludedBundleIdentifiers,
             includeTinyClips: includeTinyClips,
-            overlayWindowIDs: overlayWindowIDs
+            overlayWindowIDs: overlayWindowIDs.union(await MainActor.run {
+                ScreenshotPins.shared.windowIDs.union(ScreenshotPreviewStack.shared.windowIDs)
+            })
         )
         let excludedApps = content.applications.filter { policy.excludesApplication($0.bundleIdentifier) }
         let includedOwnWindows = content.windows.filter {
@@ -1015,7 +1017,8 @@ private class RegionSelectorController {
             ownIdentifier: ownIdentifier,
             excludedBundleIdentifiers: excludedBundleIdentifiers,
             includeTinyClips: includeTinyClips,
-            overlayWindowIDs: overlayWindowIDs
+            overlayWindowIDs: overlayWindowIDs.union(ScreenshotPins.shared.windowIDs)
+                .union(ScreenshotPreviewStack.shared.windowIDs)
         )
         let filter = SCContentFilter(
             display: display,

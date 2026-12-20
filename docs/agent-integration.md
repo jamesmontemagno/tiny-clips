@@ -136,6 +136,11 @@ interactive saving is off. Existing `settings.set` changes to `copyScreenshotToC
 `showScreenshotEditor` return `conflict` without changing the setting if they would disable the
 last screenshot output. Enable another output before retrying.
 
+The floating screenshot preview, its timeout, and its drag, pin, and dismiss actions are
+UI-only on macOS and Windows. Agent captures do not show a preview, and no preview or
+temporary screenshot path is exposed through Agent Control. Use existing capture, editor,
+and library commands for persistent files instead.
+
 Supporter plans are intentionally not available to agents, on either platform: spending money needs a person, and the store's purchase dialog is theirs to confirm. No command buys a plan or reports supporter status.
 
 Keyboard shortcut configuration is also intentionally UI-only on both platforms. Assign, clear,

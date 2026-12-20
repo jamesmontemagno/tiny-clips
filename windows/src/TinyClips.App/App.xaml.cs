@@ -1060,7 +1060,19 @@ public partial class App : Application
         quickAccess.Children.Add(recent);
         _recentCapturesButton = recent;
         content.Children.Add(quickAccess);
-        content.Children.Add(CreatePrecisionToolsButton(Dismiss));
+
+        var tools = new Grid { ColumnSpacing = 6 };
+        tools.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        tools.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        tools.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        tools.Children.Add(CreatePrecisionToolsButton(Dismiss));
+        _pinnedScreenshotsButton = CreatePinnedScreenshotsButton(Dismiss);
+        Grid.SetColumn(_pinnedScreenshotsButton, 1);
+        tools.Children.Add(_pinnedScreenshotsButton);
+        _focusScreenshotPreviewButton = CreateScreenshotPreviewButton(Dismiss);
+        Grid.SetColumn(_focusScreenshotPreviewButton, 2);
+        tools.Children.Add(_focusScreenshotPreviewButton);
+        content.Children.Add(tools);
 
         var contentArea = new Border
         {
@@ -1217,6 +1229,105 @@ public partial class App : Application
     }
 
     private DropDownButton? _recentCapturesButton;
+    private readonly List<ScreenshotPinWindow> _screenshotPins = new();
+    private DropDownButton? _pinnedScreenshotsButton;
+
+    private DropDownButton CreatePinnedScreenshotsButton(Action dismissTray)
+    {
+        var button = new DropDownButton
+        {
+            Content = new FontIcon { Glyph = "\uE718", FontSize = 16 },
+            Visibility = Visibility.Collapsed
+        };
+        ToolTipService.SetToolTip(button, "Pinned screenshots");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, "Pinned screenshots");
+        var flyout = new MenuFlyout();
+        flyout.Opening += (_, _) =>
+        {
+            flyout.Items.Clear();
+            foreach (var pin in _screenshotPins)
+            {
+                var item = new MenuFlyoutSubItem { Text = pin.Title };
+                var focus = new MenuFlyoutItem { Text = "Focus and enable interaction" };
+                focus.Click += (_, _) =>
+                {
+                    dismissTray();
+                    pin.RestoreInteraction();
+                };
+                var close = new MenuFlyoutItem { Text = "Close pin" };
+                close.Click += (_, _) => pin.Close();
+                item.Items.Add(focus);
+                item.Items.Add(close);
+                flyout.Items.Add(item);
+            }
+        };
+        button.Flyout = flyout;
+        return button;
+    }
+
+    internal async Task PinScreenshotAsync(string path)
+    {
+        try
+        {
+            ShowScreenshotPin(await ScreenshotPinWindow.CreateFromFileAsync(path));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException
+                                   or System.ComponentModel.Win32Exception or ArgumentException)
+        {
+            CrashDiagnostics.Log("Pin screenshot from file", ex, handled: true);
+            ShowMessageNotification("Couldn't pin the screenshot. It may have moved, or Windows couldn't exclude the pin from capture.");
+        }
+    }
+
+    internal async Task<bool> PinScreenshotAsync(Windows.Graphics.Imaging.SoftwareBitmap bitmap, string title,
+        Func<bool>? canPublish = null, CancellationToken cancellationToken = default)
+        => ShowScreenshotPin(await ScreenshotPinWindow.CreateAsync(bitmap, title, cancellationToken),
+            () => !cancellationToken.IsCancellationRequested && canPublish?.Invoke() != false);
+
+    private bool ShowScreenshotPin(ScreenshotPinWindow pin, Func<bool>? canPublish = null)
+    {
+        if (_isExiting || canPublish?.Invoke() == false)
+        {
+            pin.Close();
+            return false;
+        }
+        _screenshotPins.Add(pin);
+        pin.Closed += OnPinClosed;
+        if (_pinnedScreenshotsButton is { } button)
+            button.Visibility = Visibility.Visible;
+        pin.RestoreInteraction();
+        return true;
+
+        void OnPinClosed(object sender, WindowEventArgs args)
+        {
+            pin.Closed -= OnPinClosed;
+            _screenshotPins.Remove(pin);
+            if (_pinnedScreenshotsButton is { } trayButton && _screenshotPins.Count == 0)
+                trayButton.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    internal async Task OpenPinnedScreenshotAsync(byte[] png)
+    {
+        try
+        {
+            using var source = Services.GetRequiredService<ScreenshotTemporaryFileStore>().Reserve("png");
+            await using (var file = new FileStream(source.Path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+                await file.WriteAsync(png);
+            var editorLease = source.Retain();
+            if (OpenScreenshotEditorCore(() => new ScreenshotEditorWindow(editorLease.Path, editorLease),
+                    fallbackPath: null, reopenPickerAfterClose: false, onClosed: _ => { }) is null)
+            {
+                editorLease.Dispose();
+                ShowMessageNotification("Couldn't open the pinned screenshot in the editor.");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException)
+        {
+            CrashDiagnostics.Log("Open pinned screenshot", ex, handled: true);
+            ShowMessageNotification("Couldn't open the pinned screenshot in the editor.");
+        }
+    }
 
     private DropDownButton CreateRecentCapturesButton()
     {
@@ -1281,6 +1392,13 @@ public partial class App : Application
                 {
                     OpenStudioWindow(entry.StudioDraft!.Id);
                 }
+                return;
+            }
+
+            if (action == RecentCaptureCardAction.Pin && entry.Capture is { Type: CaptureType.Screenshot } screenshot)
+            {
+                _trayPopup?.Hide();
+                await PinScreenshotAsync(screenshot.Path);
                 return;
             }
 
@@ -1467,8 +1585,8 @@ public partial class App : Application
         string glyph,
         string tooltip,
         string automationId,
-        ICommand command,
-        Action dismiss)
+        ICommand? command,
+        Action? dismiss)
     {
         var button = new Button
         {
@@ -1482,7 +1600,7 @@ public partial class App : Application
         ToolTipService.SetToolTip(button, tooltip);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(button, automationId);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, tooltip);
-        button.Click += (_, _) => dismiss();
+        if (dismiss is not null) button.Click += (_, _) => dismiss();
         return button;
     }
 
@@ -2309,6 +2427,7 @@ public partial class App : Application
         public bool IsRouting { get; set; }
         public bool IsRecoveryOpen { get; set; }
         public bool IsFinished { get; set; }
+        public bool PreviewPresented { get; set; }
     }
 
     private async Task TrackScreenshotPresentationAsync(Task presentation)
@@ -2324,7 +2443,13 @@ public partial class App : Application
         state.IsRouting = true;
         try
         {
-            var (result, editor) = await RouteScreenshotAsync(state, selection);
+            ScreenshotTemporaryFileLease? previewSource = null;
+            var settings = Services.GetRequiredService<ICaptureSettings>();
+            Action<ScreenshotTemporaryFileLease>? retainPreviewSource = settings.ShowScreenshotPreview && !state.PreviewPresented
+                ? source => previewSource = source.Retain()
+                : null;
+            var (result, editor) = await RouteScreenshotAsync(state, selection, retainPreviewSource);
+            using var source = previewSource;
             if (result.Editor == ScreenshotEditorOutcome.Loaded && editor is { HasImageLoadFailure: true })
                 result = result with { Editor = ScreenshotEditorOutcome.Failed };
             else if (result.Editor == ScreenshotEditorOutcome.Loaded && editor is { IsClosed: true })
@@ -2335,6 +2460,12 @@ public partial class App : Application
             state.AnalyticsRecorded |= result.AnalyticsRecorded;
             state.Progress.RecordResult(selection, result);
             var editorIsOpen = result.Editor == ScreenshotEditorOutcome.Loaded && editor is { IsClosed: false };
+            if (!state.PreviewPresented && result.HasOutput && result.Path is not null &&
+                (result.IsPermanent || source is not null))
+            {
+                state.PreviewPresented = true;
+                _ = PresentScreenshotPreviewAsync(result, editor, state.FitsEditor, source);
+            }
             if (state.Progress.RequiresRecovery(result, editorIsOpen, editor?.HasPermanentSave == true))
             {
                 LogScreenshotRoutingFailures(result);
@@ -2350,7 +2481,8 @@ public partial class App : Application
     }
 
     private async Task<(ScreenshotRoutingResult Result, ScreenshotEditorWindow? Editor)> RouteScreenshotAsync(
-        ScreenshotPresentationState state, ScreenshotOutputSelection selection)
+        ScreenshotPresentationState state, ScreenshotOutputSelection selection,
+        Action<ScreenshotTemporaryFileLease>? retainPreviewSource)
     {
         var completion = new TaskCompletionSource<ScreenshotRoutingResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var settings = Services.GetRequiredService<ICaptureSettings>();
@@ -2366,7 +2498,7 @@ public partial class App : Application
                     : ClipboardService.CopyTemporaryScreenshotAsync(path),
                 request => OpenRoutedScreenshotEditorAsync(request, state, completion.Task,
                     window => { editor = window; state.Editor = window; }),
-                recordCapture: !state.AnalyticsRecorded);
+                recordCapture: !state.AnalyticsRecorded, retainPreviewSource: retainPreviewSource);
         }
         catch (Exception ex)
         {
@@ -5676,6 +5808,11 @@ public partial class App : Application
             _settingsWindow = new SettingsWindow();
             _settingsWindow.ViewModel.TeleprompterDisplayChanged += () => _teleprompter?.ApplyDisplaySettings();
             _settingsWindow.ViewModel.ClipsLibrarySettingsChanged += () => _clipsManagerWindow?.ReloadSettings();
+            _settingsWindow.ViewModel.ScreenshotPreviewChanged += () =>
+            {
+                if (!Services.GetRequiredService<ICaptureSettings>().ShowScreenshotPreview)
+                    DismissScreenshotPreviews();
+            };
             _settingsWindow.ViewModel.ThemeChanged += ApplyTrayTheme;
             _settingsWindow.Closed += (sender, _) =>
             {
@@ -6052,6 +6189,7 @@ public partial class App : Application
         }
 
         _isExiting = true;
+        DismissScreenshotPreviews();
         var editorOperations = _videoTrimmers.Select(trimmer => trimmer.BeginExit()).ToArray();
         if (_trayRefreshTimer is { } refreshTimer)
         {
@@ -6142,6 +6280,8 @@ public partial class App : Application
         _clipsManagerWindow?.Close();
         _onboardingWindow?.Close();
         _whatsNewWindow?.Close();
+        foreach (var pin in _screenshotPins.ToArray())
+            pin.Close();
         foreach (var editor in _editorWindows.ToArray())
         {
             editor.Close();

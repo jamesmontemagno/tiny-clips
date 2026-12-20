@@ -241,6 +241,7 @@ enum AutomationCaptureEnvironment {
             throw AutomationError(.permissionRequired, "Could not list windows: \(error.localizedDescription)")
         }
         let includeTinyClips = CaptureSettings.shared.includeTinyClipsInCapture
+        let pinIDs = ScreenshotPins.shared.windowIDs
         let candidates = content.windows.filter { window in
             guard let bundleIdentifier = window.owningApplication?.bundleIdentifier else { return false }
             let isTinyClipsWindow = bundleIdentifier == Bundle.main.bundleIdentifier
@@ -248,6 +249,7 @@ enum AutomationCaptureEnvironment {
                 && window.windowLayer == 0
                 && window.isOnScreen
                 && (includeTinyClips || !isTinyClipsWindow)
+                && !pinIDs.contains(window.windowID)
                 && !WindowSelector.systemChromeBundleIdentifiers.contains(bundleIdentifier)
         }
         return WindowPickerHitTesting.frontToBack(

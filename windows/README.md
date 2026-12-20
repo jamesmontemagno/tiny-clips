@@ -41,6 +41,12 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   boundaries, but the crop and magnifier always use the frozen image. With the countdown on,
   selection normally comes first, then the countdown and capture. These interactive options
   do not change Agent Control captures.
+- **Floating screenshot preview** — drag the thumbnail into another app, or copy, annotate, pin, or close it.
+  Show a saved screenshot in File Explorer or use **Save As** to export an unsaved copy without adding it
+  to Library or Recent. Choose a thumbnail under **Focus screenshot preview** in the tray for keyboard access.
+  Set the timeout or turn the preview off under **Settings → Screenshot**. Scrolling screenshots above the
+  Windows editor's 16,384-pixel dimension limit can still be shared from the preview after a successful
+  save or copy, but cannot be annotated there.
 - **Freeze before selecting** — an off-by-default Screenshot setting that runs the countdown first,
   then freezes the displays before Region, Screen, or Window area selection. Toggle it in the
   countdown flyout or Screenshot settings. Window only, Scrolling, video, and GIF captures are unchanged.
@@ -101,6 +107,12 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   with short, non-blocking waits (50, 100, 200, and 400 ms). If the clipboard stays busy,
   Tiny Clips still reports the failure; use **Copy** again or save the screenshot.
   Delayed retries stop if a newer copy replaces the content.
+- **Pin to screen** — keep screenshots from the editor, Recent captures, or Clips Library above
+  other windows. Drag to move, Shift-drag to resize with the aspect ratio locked, or right-click
+  (Space from the keyboard) for size, 1:1 pixels, opacity, click-through, and other actions.
+  Press **Esc** to close a focused pin. Choose **Pinned screenshots** in the tray to restore
+  interaction with a click-through pin. Pins don't appear in Tiny Clips captures, aren't kept
+  after quitting, and aren't exposed through Agent Control.
 - **Editor & trimmers** — an optional post-capture **screenshot editor** (crop, copy, save / save-a-copy),
   a **video trimmer**, and a **GIF trimmer**, each openable automatically after capture. `Esc`
   closes each of them, asking first unless **Confirm before closing editors with Esc** is turned

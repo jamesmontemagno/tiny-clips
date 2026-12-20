@@ -122,6 +122,7 @@
 		B10000000000000000000002 /* CaptureSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000002 /* CaptureSettings.swift */; };
 		B10000000000000000000003 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000003 /* SettingsView.swift */; };
 		B10000000000000000000004 /* StopRecordingPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000004 /* StopRecordingPanel.swift */; };
+		D031F681CEF147D3AC16DD01 /* ScreenshotPreviewPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D031F681CEF147D3AC16DD03 /* ScreenshotPreviewPanel.swift */; };
 		B10000000000000000000005 /* RegionSelector.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000005 /* RegionSelector.swift */; };
 		B10000000000000000000006 /* ScreenshotCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000006 /* ScreenshotCapture.swift */; };
 		B10000000000000000000007 /* VideoRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000007 /* VideoRecorder.swift */; };
@@ -147,6 +148,7 @@
 		B1000000000000000000000D /* VideoTrimmerWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000010 /* VideoTrimmerWindow.swift */; };
 		D62000000000000000000001 /* VideoTrimPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = D62000000000000000000003 /* VideoTrimPlan.swift */; };
 		B1000000000000000000000E /* ScreenshotEditorWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000011 /* ScreenshotEditorWindow.swift */; };
+		98DA261A39164AE09229BB01 /* ScreenshotPinPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98DA261A39164AE09229BB00 /* ScreenshotPinPanel.swift */; };
 		B1000000000000000000000F /* GifTrimmerWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000012 /* GifTrimmerWindow.swift */; };
 		B10000000000000000000010 /* StartRecordingPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000013 /* StartRecordingPanel.swift */; };
 		B10000000000000000000011 /* CountdownWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000014 /* CountdownWindow.swift */; };
@@ -196,6 +198,7 @@
 		B20000000000000000000002 /* CaptureSettings.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000002 /* CaptureSettings.swift */; };
 		B20000000000000000000003 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000003 /* SettingsView.swift */; };
 		B20000000000000000000004 /* StopRecordingPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000004 /* StopRecordingPanel.swift */; };
+		D031F681CEF147D3AC16DD02 /* ScreenshotPreviewPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D031F681CEF147D3AC16DD03 /* ScreenshotPreviewPanel.swift */; };
 		B20000000000000000000005 /* RegionSelector.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000005 /* RegionSelector.swift */; };
 		B20000000000000000000006 /* ScreenshotCapture.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000006 /* ScreenshotCapture.swift */; };
 		B20000000000000000000007 /* VideoRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000007 /* VideoRecorder.swift */; };
@@ -211,6 +214,7 @@
 		B2000000000000000000000D /* VideoTrimmerWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000010 /* VideoTrimmerWindow.swift */; };
 		D62000000000000000000002 /* VideoTrimPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = D62000000000000000000003 /* VideoTrimPlan.swift */; };
 		B2000000000000000000000E /* ScreenshotEditorWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000011 /* ScreenshotEditorWindow.swift */; };
+		98DA261A39164AE09229BB02 /* ScreenshotPinPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 98DA261A39164AE09229BB00 /* ScreenshotPinPanel.swift */; };
 		B2000000000000000000000F /* GifTrimmerWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000012 /* GifTrimmerWindow.swift */; };
 		D6170000000000000000F301 /* GifTrimmerViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6170000000000000000F303 /* GifTrimmerViewModel.swift */; };
 		D6170000000000000000F302 /* GifTrimmerViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = D6170000000000000000F303 /* GifTrimmerViewModel.swift */; };
@@ -497,6 +501,7 @@
 		A10000000000000000000002 /* CaptureSettings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureSettings.swift; sourceTree = "<group>"; };
 		A10000000000000000000003 /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
 		A10000000000000000000004 /* StopRecordingPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StopRecordingPanel.swift; sourceTree = "<group>"; };
+		D031F681CEF147D3AC16DD03 /* ScreenshotPreviewPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotPreviewPanel.swift; sourceTree = "<group>"; };
 		A10000000000000000000005 /* RegionSelector.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegionSelector.swift; sourceTree = "<group>"; };
 		A10000000000000000000006 /* ScreenshotCapture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotCapture.swift; sourceTree = "<group>"; };
 		A10000000000000000000007 /* VideoRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoRecorder.swift; sourceTree = "<group>"; };
@@ -527,6 +532,7 @@
 		A10000000000000000000010 /* VideoTrimmerWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoTrimmerWindow.swift; sourceTree = "<group>"; };
 		D62000000000000000000003 /* VideoTrimPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoTrimPlan.swift; sourceTree = "<group>"; };
 		A10000000000000000000011 /* ScreenshotEditorWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotEditorWindow.swift; sourceTree = "<group>"; };
+		98DA261A39164AE09229BB00 /* ScreenshotPinPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScreenshotPinPanel.swift; sourceTree = "<group>"; };
 		A10000000000000000000012 /* GifTrimmerWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifTrimmerWindow.swift; sourceTree = "<group>"; };
 		D6170000000000000000F303 /* GifTrimmerViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GifTrimmerViewModel.swift; sourceTree = "<group>"; };
 		A10000000000000000000013 /* StartRecordingPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StartRecordingPanel.swift; sourceTree = "<group>"; };
@@ -766,9 +772,11 @@
 				C10000000000000000000008 /* Settings */,
 				A10000000000000000000003 /* SettingsView.swift */,
 				A10000000000000000000004 /* StopRecordingPanel.swift */,
+				D031F681CEF147D3AC16DD03 /* ScreenshotPreviewPanel.swift */,
 				A10000000000000000000010 /* VideoTrimmerWindow.swift */,
 				D62000000000000000000003 /* VideoTrimPlan.swift */,
 				A10000000000000000000011 /* ScreenshotEditorWindow.swift */,
+				98DA261A39164AE09229BB00 /* ScreenshotPinPanel.swift */,
 				A10000000000000000000034 /* ScreenshotEditorScene.swift */,
 				A10000000000000000000035 /* ScreenshotEditorModels.swift */,
 				A10000000000000000000837 /* ScreenshotEditorReplacement.swift */,
@@ -1198,6 +1206,7 @@
 				B10000000000000000000002 /* CaptureSettings.swift in Sources */,
 				B10000000000000000000003 /* SettingsView.swift in Sources */,
 				B10000000000000000000004 /* StopRecordingPanel.swift in Sources */,
+				D031F681CEF147D3AC16DD01 /* ScreenshotPreviewPanel.swift in Sources */,
 				B10000000000000000000005 /* RegionSelector.swift in Sources */,
 				B10000000000000000000006 /* ScreenshotCapture.swift in Sources */,
 				B10000000000000000000007 /* VideoRecorder.swift in Sources */,
@@ -1218,6 +1227,7 @@
 				B1000000000000000000000D /* VideoTrimmerWindow.swift in Sources */,
 				D62000000000000000000001 /* VideoTrimPlan.swift in Sources */,
 				B1000000000000000000000E /* ScreenshotEditorWindow.swift in Sources */,
+				98DA261A39164AE09229BB01 /* ScreenshotPinPanel.swift in Sources */,
 				B10000000000000000000034 /* ScreenshotEditorScene.swift in Sources */,
 				B10000000000000000000035 /* ScreenshotEditorModels.swift in Sources */,
 				B10000000000000000000837 /* ScreenshotEditorReplacement.swift in Sources */,
@@ -1378,6 +1388,7 @@
 				B20000000000000000000002 /* CaptureSettings.swift in Sources */,
 				B20000000000000000000003 /* SettingsView.swift in Sources */,
 				B20000000000000000000004 /* StopRecordingPanel.swift in Sources */,
+				D031F681CEF147D3AC16DD02 /* ScreenshotPreviewPanel.swift in Sources */,
 				B20000000000000000000005 /* RegionSelector.swift in Sources */,
 				B20000000000000000000006 /* ScreenshotCapture.swift in Sources */,
 				B20000000000000000000007 /* VideoRecorder.swift in Sources */,
@@ -1398,6 +1409,7 @@
 				B2000000000000000000000D /* VideoTrimmerWindow.swift in Sources */,
 				D62000000000000000000002 /* VideoTrimPlan.swift in Sources */,
 				B2000000000000000000000E /* ScreenshotEditorWindow.swift in Sources */,
+				98DA261A39164AE09229BB02 /* ScreenshotPinPanel.swift in Sources */,
 				B20000000000000000000034 /* ScreenshotEditorScene.swift in Sources */,
 				B20000000000000000000035 /* ScreenshotEditorModels.swift in Sources */,
 				B20000000000000000000837 /* ScreenshotEditorReplacement.swift in Sources */,

@@ -520,6 +520,17 @@ final class ScreenshotEditorRegistry: ObservableObject {
         !sessions.isEmpty
     }
 
+    func focusEditor(for url: URL) -> Bool {
+        let identity = url.standardizedFileURL.resolvingSymlinksInPath()
+        guard let session = sessions.values.first(where: {
+            $0.identity == identity && !$0.lifecycle.isFinishing
+        }) else { return false }
+        if !session.lifecycle.isReplacingImage, let window = session.lifecycle.window {
+            presentWindow(window)
+        }
+        return true
+    }
+
     func installOpener(_ opener: @escaping (UUID) -> Void) {
         self.opener = opener
         let pending = pendingOpens

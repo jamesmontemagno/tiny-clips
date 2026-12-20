@@ -120,7 +120,8 @@ public sealed class ScreenshotCaptureRouter
         bool alreadyBranded,
         Func<string, Task> copy,
         Func<ScreenshotEditorRequest, Task<ScreenshotEditorOutcome>> openEditor,
-        bool recordCapture = true)
+        bool recordCapture = true,
+        Action<ScreenshotTemporaryFileLease>? retainPreviewSource = null)
     {
         ArgumentNullException.ThrowIfNull(frame);
         ArgumentNullException.ThrowIfNull(copy);
@@ -181,6 +182,9 @@ public sealed class ScreenshotCaptureRouter
                 ((selection.SaveToDisk && path is not null) || copied ||
                     editor is ScreenshotEditorOutcome.Loaded or ScreenshotEditorOutcome.Closed);
             if (analyticsRecorded) _analytics.RecordCapture(CaptureType.Screenshot);
+            // The callback borrows the routing lease. A preview that outlives this call must retain it.
+            if (work is not null && path is not null && (copied || editor == ScreenshotEditorOutcome.Loaded))
+                retainPreviewSource?.Invoke(work);
             return new(selection.SaveToDisk, path, copied, editor, plan.EditorUnavailable,
                 analyticsRecorded, writeError, copyError, editorError);
         }
