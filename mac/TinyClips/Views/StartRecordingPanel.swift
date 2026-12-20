@@ -28,12 +28,15 @@ class StartRecordingPanel: NSPanel {
         var notices: [String]
     }
 
-    /// The arguments are: output audio, microphone, webcam, mouse click visuals, the video
+    /// The arguments are: output audio, microphone, webcam, mouse click visuals, shortcuts, the video
     /// time limit in minutes, and the GIF take duration.
-    private var onStart: ((Bool, MicrophoneSelection, WebcamSelection, Bool, Int, GifTakeDuration) -> Void)?
+    private var onStart: ((Bool, MicrophoneSelection, WebcamSelection, Bool, Bool, Int, GifTakeDuration) -> Void)?
     private var onCancel: (() -> Void)?
     private let microphonePreview = MicrophoneSetupMonitor()
     private var isDismissed = false
+    private var allowsKeyFocus = false
+
+    override var canBecomeKey: Bool { allowsKeyFocus }
 
     /// `forStudio` says the recording was started with Studio Recording. The panel shows that
     /// and does not change it.
@@ -44,7 +47,7 @@ class StartRecordingPanel: NSPanel {
         segment: SegmentSetup? = nil,
         gifCapacity: GifCapacity? = nil,
         gifNotice: String? = nil,
-        onStart: @escaping (Bool, MicrophoneSelection, WebcamSelection, Bool, Int, GifTakeDuration) -> Void,
+        onStart: @escaping (Bool, MicrophoneSelection, WebcamSelection, Bool, Bool, Int, GifTakeDuration) -> Void,
         onCancel: @escaping () -> Void
     ) {
         self.init(
@@ -55,6 +58,7 @@ class StartRecordingPanel: NSPanel {
         )
         self.onStart = onStart
         self.onCancel = onCancel
+        self.allowsKeyFocus = captureType == .video && forStudio
         self.isReleasedWhenClosed = false
         self.level = .floating
         self.isOpaque = false
@@ -118,7 +122,7 @@ class StartRecordingPanel: NSPanel {
             segmentNotices: segment?.notices ?? [],
             gifCapacity: captureType == .gif ? gifCapacity : nil,
             gifNotice: gifNotice,
-            onStart: { [weak self] systemAudio, microphone, webcam, mouseClicksEnabled, videoTimeLimitMinutes, gifDuration in
+            onStart: { [weak self] systemAudio, microphone, webcam, mouseClicksEnabled, shortcuts, videoTimeLimitMinutes, gifDuration in
                 guard let panel = self, let onStart = panel.onStart else { return }
                 panel.onStart = nil
                 panel.onCancel = nil
@@ -126,7 +130,7 @@ class StartRecordingPanel: NSPanel {
                 Task { @MainActor in
                     await panel.microphonePreview.finish()
                     guard !panel.isDismissed else { return }
-                    onStart(systemAudio, microphone, webcam, mouseClicksEnabled, videoTimeLimitMinutes, gifDuration)
+                    onStart(systemAudio, microphone, webcam, mouseClicksEnabled, shortcuts, videoTimeLimitMinutes, gifDuration)
                 }
             },
             onCancel: { [weak self] in
@@ -154,7 +158,11 @@ class StartRecordingPanel: NSPanel {
             let y = screen.frame.maxY - frame.height - 60
             setFrameOrigin(NSPoint(x: x, y: y))
         }
-        orderFront(nil)
+        if allowsKeyFocus {
+            makeKeyAndOrderFront(nil)
+        } else {
+            orderFront(nil)
+        }
     }
 
     func dismiss() {
@@ -195,7 +203,7 @@ private struct StartRecordingView: View {
     let gifCapacity: GifCapacity?
     /// Why the last Record was refused because the GIF no longer fit.
     let gifNotice: String?
-    let onStart: (Bool, StartRecordingPanel.MicrophoneSelection, StartRecordingPanel.WebcamSelection, Bool, Int, GifTakeDuration) -> Void
+    let onStart: (Bool, StartRecordingPanel.MicrophoneSelection, StartRecordingPanel.WebcamSelection, Bool, Bool, Int, GifTakeDuration) -> Void
     let onCancel: () -> Void
 
     /// Tracks that the user tried to enable an input but was blocked by a denied
@@ -204,6 +212,8 @@ private struct StartRecordingView: View {
     @State private var pendingMicrophoneEnable = false
     @State private var pendingWebcamEnable = false
     @State private var gifDuration: GifTakeDuration = .manual
+    @State private var recordShortcuts = false
+    @State private var shortcutPermissionMissing = false
 
     private var canStart: Bool {
         guard let gifCapacity else { return true }
@@ -301,6 +311,32 @@ private struct StartRecordingView: View {
                     .accessibilityLabel("Unavailable: \(notice)")
             }
             controls
+            if isStudioRecording {
+                HStack {
+                    Toggle("Show keyboard shortcuts", isOn: Binding(
+                        get: { recordShortcuts },
+                        set: { enabled in
+                            recordShortcuts = enabled && (CGPreflightListenEventAccess() || CGRequestListenEventAccess())
+                            shortcutPermissionMissing = enabled && !recordShortcuts
+                        }
+                    ))
+                    .accessibilityHint("For this take only. Requires Input Monitoring. Regular typing is not captured.")
+                    if shortcutPermissionMissing {
+                        Button("Open Input Monitoring Settings") {
+                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") {
+                                NSWorkspace.shared.open(url)
+                            }
+                        }
+                    }
+                }
+                Text(shortcutPermissionMissing
+                     ? "Input Monitoring is off. You can record without shortcuts."
+                     : "This take only. Requires Input Monitoring for system-wide shortcuts, not regular typing.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: 440, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
@@ -550,6 +586,7 @@ private struct StartRecordingView: View {
                         size: webcamSize
                     ),
                     mouseClicksEnabled,
+                    isStudioRecording && recordShortcuts,
                     CaptureSettings.shared.videoRecordingTimeLimitMinutes,
                     gifDuration
                 )

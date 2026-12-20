@@ -1,5 +1,6 @@
 import AppKit
 import AVFoundation
+import Carbon.HIToolbox
 import CoreMedia
 
 // MARK: - Studio Recording Coordinator
@@ -24,6 +25,10 @@ final class StudioRecordingCoordinator {
     private let cursorShapes = StudioCursorShapeRecorder()
     private(set) var cursorTimer: Timer?
     private var cursorSamples: [StudioCaptureCursorSampleInput] = []
+    private var shortcutTap: CFMachPort?
+    private var shortcutSource: CFRunLoopSource?
+    private var shortcutSamples: [StudioShortcutSample] = []
+    private var shortcutTime: (() -> Double?)?
     private var completedProjectID: String?
     private var keepsUnfinishedFolder = false
 
@@ -94,6 +99,80 @@ final class StudioRecordingCoordinator {
         cursorTimer = nil
     }
 
+    // The listen-only tap runs on the main run loop and is invalidated before its owner is released.
+    func startShortcutCapture(time: @escaping () -> Double?) -> Bool {
+        guard CGPreflightListenEventAccess(), let tap = CGEvent.tapCreate(
+            tap: .cgSessionEventTap, place: .tailAppendEventTap, options: .listenOnly,
+            eventsOfInterest: CGEventMask(1) << CGEventType.keyDown.rawValue,
+            callback: { _, type, event, context in
+                guard let context else { return Unmanaged.passUnretained(event) }
+                MainActor.assumeIsolated {
+                    let coordinator = Unmanaged<StudioRecordingCoordinator>.fromOpaque(context).takeUnretainedValue()
+                    if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                        coordinator.stopShortcutCapture()
+                        SaveService.shared.showNotice("Shortcut capture stopped. The Studio recording will continue.")
+                    } else if type == .keyDown {
+                        coordinator.collectShortcut(event)
+                    }
+                }
+                return Unmanaged.passUnretained(event)
+            },
+            userInfo: Unmanaged.passUnretained(self).toOpaque()
+        ) else { return false }
+        guard let source = CFMachPortCreateRunLoopSource(nil, tap, 0) else {
+            CFMachPortInvalidate(tap)
+            return false
+        }
+        shortcutTime = time
+        shortcutTap = tap
+        shortcutSource = source
+        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+        return true
+    }
+
+    func stopShortcutCapture() {
+        if let source = shortcutSource {
+            CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
+        }
+        if let tap = shortcutTap { CFMachPortInvalidate(tap) }
+        shortcutSource = nil
+        shortcutTap = nil
+        shortcutTime = nil
+    }
+
+    private func collectShortcut(_ event: CGEvent) {
+        guard !IsSecureEventInputEnabled(), event.getIntegerValueField(.keyboardEventAutorepeat) == 0,
+              let label = Self.shortcutLabel(
+                keyCode: Int(event.getIntegerValueField(.keyboardEventKeycode)), flags: event.flags
+              ), let time = shortcutTime?(), time.isFinite, time >= 0 else { return }
+        shortcutSamples.append(StudioShortcutSample(time: time, label: label))
+    }
+
+    static func shortcutLabel(keyCode: Int, flags: CGEventFlags) -> String? {
+        let key: String
+        switch keyCode {
+        case kVK_Escape: key = "Esc"
+        case kVK_Return, kVK_ANSI_KeypadEnter: key = "Return"
+        case kVK_Tab: key = "Tab"
+        case kVK_LeftArrow: key = "Left"
+        case kVK_RightArrow: key = "Right"
+        case kVK_UpArrow: key = "Up"
+        case kVK_DownArrow: key = "Down"
+        default:
+            // Shift and Option can produce ordinary text, even in combination.
+            guard flags.contains(.maskCommand) || flags.contains(.maskControl),
+                  let name = HotKeyBinding.keyCodeToDisplayString(keyCode),
+                  name.count == 1 || name == "Space" || name.hasPrefix("F") else { return nil }
+            key = name
+        }
+        var parts: [String] = []
+        if flags.contains(.maskControl) { parts.append("Control") }
+        if flags.contains(.maskAlternate) { parts.append("Option") }
+        if flags.contains(.maskShift) { parts.append("Shift") }
+        if flags.contains(.maskCommand) { parts.append("Command") }
+        return (parts + [key]).joined(separator: "+")
+    }
+
     func completeRecording(
         screenURL: URL,
         cameraURL: URL?,
@@ -109,6 +188,9 @@ final class StudioRecordingCoordinator {
         requiresCompleteLayers: Bool = false
     ) async throws -> StudioProject {
         stopCursorSampling()
+        stopShortcutCapture()
+        let shortcuts = shortcutSamples
+        shortcutSamples.removeAll()
 
         var screenInfo = try await Self.mediaInfo(for: screenURL, requiresAudioInfo: requiresCompleteLayers)
         screenInfo.frameRate = StudioCaptureEvents.projectFrameRate(
@@ -157,7 +239,7 @@ final class StudioRecordingCoordinator {
         if requiresCompleteLayers, screenInfo.audioTrackCount > 0, audioTracks == nil {
             throw StudioEditorInputError("The sound tracks could not be matched to the microphone and system audio inputs.")
         }
-        let request = StudioCaptureEvents.makeProjectCreationRequest(
+        var request = StudioCaptureEvents.makeProjectCreationRequest(
             name: Self.recordingName(),
             screen: screenInfo,
             screenAudioTracks: audioTracks,
@@ -170,6 +252,7 @@ final class StudioRecordingCoordinator {
             style: style,
             cameraCorners: cameraCorners
         )
+        request.annotations = StudioShortcutSample.annotations(shortcuts, duration: screenInfo.duration)
 
         // An events file listed in the timeline registry is required on reopen. A recording made
         // without the pointer keeps its only copy of the pointer there, so it needs one too.
@@ -205,6 +288,8 @@ final class StudioRecordingCoordinator {
     /// Safe to call more than once.
     func deleteUnfinishedProject() {
         stopCursorSampling()
+        stopShortcutCapture()
+        shortcutSamples.removeAll()
         StudioMaintenance.recordingDidEnd(projectID: paths.id)
         guard completedProjectID == nil, !keepsUnfinishedFolder else { return }
         try? store.delete(id: paths.id)

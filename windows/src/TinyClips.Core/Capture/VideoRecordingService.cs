@@ -62,6 +62,8 @@ public sealed class VideoRecordingService : IVideoRecordingService
     private readonly object _studioCursorGate = new();
     private readonly List<StudioPointSample> _studioCursorSamples = [];
     private IReadOnlyList<MouseClickSample> _studioClickSamples = [];
+    private StudioShortcutMonitor? _studioShortcutMonitor;
+    private IReadOnlyList<StudioShortcutSample> _studioShortcutSamples = [];
     private int _studioCaptureOriginX;
     private int _studioCaptureOriginY;
     private double _studioCaptureScale = 1;
@@ -653,6 +655,19 @@ public sealed class VideoRecordingService : IVideoRecordingService
         }
 
         IsRecording = true;
+        if (_activeOptions.RecordForStudio && _activeOptions.RecordStudioShortcuts && _activeOptions.ValidateDeviceAccess is null)
+        {
+            var monitor = new StudioShortcutMonitor(() =>
+            {
+                var emitted = _gpuCapture?.LastEmittedPts ?? _capture?.LastEmittedPts ?? TimeSpan.MinValue;
+                return emitted >= TimeSpan.Zero && _recordingTimeline is { } timeline &&
+                    timeline.TryNormalizeActive(RecordingTimeline.SystemRelativeNow(), out var time)
+                    ? time.TotalSeconds : null;
+            });
+            _studioShortcutMonitor = monitor;
+            if (!await monitor.StartAsync().ConfigureAwait(false))
+                _activeOptions.ReportShortcutCaptureUnavailable?.Invoke();
+        }
         CaptureFlowTrace.Mark($"video: recording started (emitting, pipeline={_perf?.Pipeline ?? "cpu"}, encoder={_encoderPath})");
 
         var limitMinutes = timeLimitMinutesOverride ?? _settings.VideoRecordingTimeLimitMinutes;
@@ -1300,6 +1315,9 @@ public sealed class VideoRecordingService : IVideoRecordingService
         _limitTimer = null;
         _clickMonitor?.Dispose();
         _clickMonitor = null;
+        _studioShortcutMonitor?.Dispose();
+        _studioShortcutMonitor = null;
+        _studioShortcutSamples = [];
         _branding = null;
         await StopWebcamOverlayAsync().ConfigureAwait(false);
         _capture?.Dispose();
@@ -2211,6 +2229,11 @@ public sealed class VideoRecordingService : IVideoRecordingService
 
             _limitTimer?.Dispose();
             _limitTimer = null;
+            if (_studioShortcutMonitor is { } shortcuts)
+            {
+                _studioShortcutSamples = shortcuts.Stop();
+                _studioShortcutMonitor = null;
+            }
             IsPaused = false;
 
             // A stop that failed part of the way comes through here a second time, and the click
@@ -2521,7 +2544,10 @@ public sealed class VideoRecordingService : IVideoRecordingService
                 _settings.ShowBrandingOverlay,
                 _activeOptions.AppVersion ?? typeof(VideoRecordingService).Assembly.GetName().Version?.ToString() ?? string.Empty,
                 _activeOptions.Style,
-                cameraCorners);
+                cameraCorners) with
+            {
+                Annotations = StudioShortcutMonitor.BuildAnnotations(_studioShortcutSamples, screen.Duration),
+            };
 
             // A named timeline event file is required on reopen. Publish only layers we saved.
             SaveStudioEvents(paths.ProjectId, screen, timeline, cameraCorners);
@@ -2707,6 +2733,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
         }
 
         _studioClickSamples = [];
+        _studioShortcutSamples = [];
         _studioWindowPointer = null;
     }
 

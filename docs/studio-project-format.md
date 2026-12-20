@@ -191,6 +191,10 @@ A crop is **valid** when `x >= 0`, `y >= 0`, `width >= 0.05`, `height >= 0.05`, 
 
 ### Annotation
 
+When you turn on **Show keyboard shortcuts** in Studio recording setup, the app monitors system-wide shortcut key-downs for that take, including an interactive restart. It ignores ordinary typing and includes Esc, Return/Enter, Tab and the arrow keys even without a modifier. macOS requires Input Monitoring and skips key-downs during Secure Event Input. Recording still works if the permission is denied. Windows excludes AltGr combinations; modified keys can still have application-specific meanings. Review the annotations before exporting or sharing a project.
+
+The recorder saves only display labels and their playable ranges as existing `timeline.clips[].overlays.annotations` text boxes attached to the canvas. A label ends at the next label, after 1.5 seconds, or at the screen track's end, whichever comes first. You can move, restyle, retime, or delete it in the Annotations lane. Paused input is not captured. No raw key codes, typed-text stream, or shortcut entries are written to `events.json`. The format is unchanged, and ordinary video and GIF recordings never burn in these labels.
+
 | Property | Type | Default | Clamp | Notes |
 |---|---|---|---|---|
 | `id` | string | `""` | | Names the annotation for an editor between edits. It has no effect on the picture |

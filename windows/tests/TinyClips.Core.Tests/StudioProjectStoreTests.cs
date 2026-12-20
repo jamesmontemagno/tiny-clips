@@ -101,6 +101,29 @@ public sealed class StudioProjectStoreTests : IDisposable
     }
 
     [Fact]
+    public void RecordingShortcuts_AreSavedOnlyAsClipAnnotations()
+    {
+        var store = CreateStore();
+        var paths = store.BeginRecording();
+        var shortcut = new StudioAnnotation
+        {
+            Id = Guid.NewGuid().ToString(),
+            Kind = StudioAnnotationKinds.Text,
+            Attach = StudioAnnotationAttach.Frame,
+            Start = 1,
+            End = 2.5,
+            Text = "Ctrl+C",
+        };
+
+        store.CompleteRecording(paths.ProjectId, CreateRequest() with { Annotations = [shortcut] });
+
+        var reopened = store.Load(paths.ProjectId);
+        Assert.Equal(shortcut.Text, Assert.Single(Assert.Single(reopened.Timeline!.Clips).Overlays!.Annotations).Text);
+        Assert.Empty(reopened.Overlays.Annotations);
+        Assert.False(File.Exists(paths.EventsPath));
+    }
+
+    [Fact]
     public void LateCameraWithoutSavedEventsLeavesAPlayableScreenRecording()
     {
         var store = CreateStore();

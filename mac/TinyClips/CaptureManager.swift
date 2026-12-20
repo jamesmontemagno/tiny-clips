@@ -654,6 +654,7 @@ private enum ActiveRecordingRequest {
         mouseClicksEnabled: Bool,
         timeLimitMinutes: Int,
         studioModeEnabled: Bool,
+        recordShortcuts: Bool,
         automationDevices: AutomationRecordingDevices?
     )
     case gif(target: CaptureTarget, mouseClicksEnabled: Bool, duration: GifTakeDuration)
@@ -2830,6 +2831,7 @@ class CaptureManager: ObservableObject {
         countdownEnabled: Bool,
         countdownDuration: Int,
         studioModeEnabled: Bool = false,
+        recordShortcuts: Bool = false,
         automationDevices: AutomationRecordingDevices? = nil
     ) {
         let settings = CaptureSettings.shared
@@ -2999,6 +3001,7 @@ class CaptureManager: ObservableObject {
                         mouseClicksEnabled: mouseClicksEnabled,
                         timeLimitMinutes: timeLimitMinutes,
                         studioModeEnabled: isStudioRecording,
+                        recordShortcuts: recordShortcuts && automationDevices == nil,
                         automationDevices: automationDevices
                     )
                     self.activeMouseClickCaptureEnabledOverride = isStudioRecording || mouseClicksEnabled
@@ -3007,6 +3010,13 @@ class CaptureManager: ObservableObject {
                         timeProvider: { recorder.currentTimelineTimeIfStarted() },
                         isPaused: { [weak self = self] in self?.isRecordingPaused ?? true }
                     )
+                    if recordShortcuts, automationDevices == nil, let studioCoordinator,
+                       !studioCoordinator.startShortcutCapture(time: { [weak self = self, weak recorder] in
+                           guard let self, self.isRecording, !self.isRecordingPaused else { return nil }
+                           return recorder?.currentTimelineTimeIfStarted()?.seconds
+                       }) {
+                        SaveService.shared.showNotice("Shortcut capture is unavailable. The Studio recording will continue.")
+                    }
                     self.recordingMicrophoneEnabled = false
                     self.recordingSystemAudioEnabled = false
                     self.isRecordingSystemAudioMuted = false
@@ -3364,11 +3374,12 @@ class CaptureManager: ObservableObject {
         dismissTeleprompter()
         resetRecordingAudioStatus()
         if studioSegmentReceiver != nil, studioSegmentInputError == nil,
-           case .video(_, _, _, _, let webcam, _, _, _, _) = activeRecordingRequest,
+           case .video(_, _, _, _, let webcam, _, _, _, _, _) = activeRecordingRequest,
            webcam.enabled && webcamRecorder == nil {
             studioSegmentInputError = StudioEditorInputError("Recording stopped before the camera was ready.")
         }
         isRecording = false
+        studioRecordingCoordinator?.stopShortcutCapture()
         isRecordingPaused = false
         activeRecordingRequest = nil
         endIdleSleepAssertion()
@@ -3422,7 +3433,7 @@ class CaptureManager: ObservableObject {
     }
 
     private func authorizedContinuationDevices(forAutomation: Bool) throws -> AutomationRecordingDevices? {
-        guard case let .video(_, _, mic, _, webcam, _, _, _, original) = activeRecordingRequest else { return nil }
+        guard case let .video(_, _, mic, _, webcam, _, _, _, _, original) = activeRecordingRequest else { return nil }
         do {
             return try AutomationRecordingDevices.forContinuation(
                 original: original, initiatedByAgent: forAutomation,
@@ -3506,7 +3517,7 @@ class CaptureManager: ObservableObject {
             activeRecordingWasStartedByAutomation = true
         }
         switch request {
-        case let .video(target, systemAudio, microphone, selectedMicrophoneID, webcamSelection, mouseClicksEnabled, timeLimitMinutes, studioModeEnabled, _):
+        case let .video(target, systemAudio, microphone, selectedMicrophoneID, webcamSelection, mouseClicksEnabled, timeLimitMinutes, studioModeEnabled, recordShortcuts, _):
             automationRecordingError = nil
             automationStudioTake = nil
             if let segment = automationStudioTakeSegment {
@@ -3523,6 +3534,7 @@ class CaptureManager: ObservableObject {
                 countdownEnabled: false,
                 countdownDuration: 0,
                 studioModeEnabled: studioModeEnabled,
+                recordShortcuts: recordShortcuts && !forAutomation,
                 automationDevices: devices
             )
         case let .gif(target, mouseClicksEnabled, duration):
@@ -3569,6 +3581,7 @@ class CaptureManager: ObservableObject {
         self.webcamPositionEvents = []
         resetRecordingAudioStatus()
         isRecording = false
+        studioRecordingCoordinator?.stopShortcutCapture()
         isRecordingPaused = false
         _ = takeRecordingMoments()
         activeRecordingSessionID = nil
@@ -4637,7 +4650,7 @@ class CaptureManager: ObservableObject {
             segment: pendingVideoIsForStudio ? studioSegmentSetup : nil,
             gifCapacity: pendingGifCapacity(),
             gifNotice: gifNotice,
-            onStart: { [weak self] systemAudio, microphoneSelection, webcamSelection, mouseClicksEnabled, _, gifDuration in
+            onStart: { [weak self] systemAudio, microphoneSelection, webcamSelection, mouseClicksEnabled, recordShortcuts, _, gifDuration in
                 guard
                     let self,
                     let target = self.pendingRecordingTarget,
@@ -4674,7 +4687,8 @@ class CaptureManager: ObservableObject {
                         timeLimitMinutes: videoTimeLimitMinutes,
                         countdownEnabled: countdownEnabled,
                         countdownDuration: countdownDuration,
-                        studioModeEnabled: self.pendingVideoIsForStudio
+                        studioModeEnabled: self.pendingVideoIsForStudio,
+                        recordShortcuts: recordShortcuts
                     )
                 case .gif:
                     self.beginGifRecording(

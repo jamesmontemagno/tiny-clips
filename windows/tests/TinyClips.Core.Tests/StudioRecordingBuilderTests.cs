@@ -6,6 +6,34 @@ namespace TinyClips.Core.Tests;
 
 public sealed class StudioRecordingBuilderTests
 {
+    [Theory]
+    [InlineData(0x41u, false, false, false, false, null)]
+    [InlineData(0x41u, false, false, true, false, null)]
+    [InlineData(0x45u, true, true, false, true, null)]
+    [InlineData(0x43u, true, false, false, false, "Ctrl+C")]
+    [InlineData(0x28u, false, false, false, false, "Down")]
+    [InlineData(0x09u, false, true, true, false, "Alt+Shift+Tab")]
+    public void ShortcutLabels_ExcludeNormalTypingAndAltGr(
+        uint key, bool control, bool alt, bool shift, bool rightAlt, string? expected) =>
+        Assert.Equal(expected, StudioShortcutMonitor.FormatLabel(key, control, alt, shift, false, rightAlt));
+
+    [Fact]
+    public void ShortcutAnnotations_EndAtNextShortcutTimeoutOrPlayableEnd()
+    {
+        var marks = StudioShortcutMonitor.BuildAnnotations(
+            [new(-1, "Esc"), new(0.5, "Ctrl+C"), new(1, "Ctrl+V"), new(3.75, "Tab"), new(4, "Enter")],
+            4);
+
+        Assert.Equal(["Ctrl+C", "Ctrl+V", "Tab"], marks.Select(mark => mark.Text));
+        Assert.Equal([0.5, 1, 3.75], marks.Select(mark => mark.Start));
+        Assert.Equal([1, 2.5, 4], marks.Select(mark => mark.End));
+        Assert.All(marks, mark =>
+        {
+            Assert.Equal(StudioAnnotationKinds.Text, mark.Kind);
+            Assert.Equal(StudioAnnotationAttach.Frame, mark.Attach);
+        });
+    }
+
     [Fact]
     public void TryNormalizePoint_DropsOutsideCapturedRectangle()
     {

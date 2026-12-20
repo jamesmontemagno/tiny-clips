@@ -1,7 +1,43 @@
+import Carbon.HIToolbox
 import XCTest
 @testable import TinyClips
 
 final class StudioCaptureEventsTests: XCTestCase {
+    @MainActor
+    func testShortcutFilterNeverTreatsShiftAndOptionTypingAsShortcuts() {
+        XCTAssertNil(StudioRecordingCoordinator.shortcutLabel(keyCode: kVK_ANSI_A, flags: []))
+        XCTAssertNil(StudioRecordingCoordinator.shortcutLabel(keyCode: kVK_ANSI_A, flags: [.maskShift, .maskAlternate]))
+        XCTAssertEqual(StudioRecordingCoordinator.shortcutLabel(keyCode: kVK_Escape, flags: []), "Esc")
+        XCTAssertEqual(StudioRecordingCoordinator.shortcutLabel(keyCode: kVK_Tab, flags: [.maskCommand]), "Command+Tab")
+        XCTAssertEqual(StudioRecordingCoordinator.shortcutLabel(keyCode: kVK_LeftArrow, flags: [.maskShift]), "Shift+Left")
+    }
+
+    func testShortcutsBecomeEditableAnnotationsClippedToThePlayableScreen() throws {
+        let marks = StudioShortcutSample.annotations([
+            .init(time: -1, label: "Esc"),
+            .init(time: 0.5, label: "Command+C"),
+            .init(time: 1, label: "Command+V"),
+            .init(time: 3.75, label: "Tab"),
+            .init(time: 4, label: "Return")
+        ], duration: 4)
+        XCTAssertEqual(marks.map(\.text), ["Command+C", "Command+V", "Tab"])
+        XCTAssertEqual(marks.map(\.start), [0.5, 1, 3.75])
+        XCTAssertEqual(marks.map(\.end), [1, 2.5, 4])
+        XCTAssertTrue(marks.allSatisfy { $0.kind == StudioAnnotationKind.text && $0.attach == .frame })
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = StudioProjectStore(rootURL: directory)
+        let paths = try store.beginRecording()
+        var request = StudioProjectCreationRequest(screenWidth: 1920, screenHeight: 1080, screenDuration: 4, appVersion: "test")
+        request.annotations = marks
+        _ = try store.completeRecording(id: paths.id, request: request)
+        let project = try store.load(id: paths.id)
+        XCTAssertEqual(project.timeline?.clips.first?.overlays?.annotations, marks)
+        XCTAssertTrue(project.overlays.annotations.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: paths.eventsURL.path))
+    }
+
     @MainActor
     func testSegmentRefusesToReplaceAnInFlightCapture() async throws {
         let manager = CaptureManager()
