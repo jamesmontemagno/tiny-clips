@@ -1,10 +1,52 @@
 import AVFoundation
+import CoreImage.CIFilterBuiltins
 import CoreMedia
 import SwiftUI
 import XCTest
 @testable import TinyClips
 
 final class CaptureMathTests: XCTestCase {
+    func testPrecisionColorFormatsIncludeSrgbChannelsAndWrappedHue() {
+        XCTAssertEqual(PrecisionColorFormat.hex.string(red: 1, green: 15, blue: 255), "#010FFF")
+        XCTAssertEqual(PrecisionColorFormat.rgb.string(red: 1, green: 15, blue: 255), "rgb(1, 15, 255)")
+        XCTAssertEqual(PrecisionColorFormat.hsl.string(red: 255, green: 0, blue: 1), "hsl(0, 100%, 50%)")
+        XCTAssertEqual(PrecisionColorFormat.hsl.string(red: 0, green: 0, blue: 0), "hsl(0, 0%, 0%)")
+    }
+
+    func testPrecisionMeasurementScalesAreaQuadraticallyOnRetina() {
+        let region = CaptureRegion(sourceRect: CGRect(x: 10, y: 10, width: 3, height: 4), displayID: 7, scaleFactor: 2)
+        XCTAssertEqual(region.precisionMeasurement,
+                       "6 × 8 px · 48 px²\n3.00 × 4.00 pt · 12.00 pt²\nDiagonal: 10.00 px · 5.00 pt")
+    }
+
+    func testPrecisionBarcodeReadsQRAndLinearCodes() throws {
+        let qr = CIFilter.qrCodeGenerator()
+        qr.message = Data("https://example.com/".utf8)
+        let linear = CIFilter.code128BarcodeGenerator()
+        linear.message = Data("Tiny Clips".utf8)
+        linear.quietSpace = 12
+        let context = CIContext()
+
+        for (output, expected) in [(qr.outputImage, "https://example.com/"), (linear.outputImage, "Tiny Clips")] {
+            let code = try XCTUnwrap(output).transformed(by: CGAffineTransform(scaleX: 4, y: 4))
+            let bounds = code.extent.insetBy(dx: -16, dy: -16)
+            let background = CIImage(color: CIColor(red: 1, green: 1, blue: 1)).cropped(to: bounds)
+            let blank = try XCTUnwrap(context.createCGImage(background, from: bounds))
+            let image = try XCTUnwrap(context.createCGImage(code.composited(over: background), from: bounds))
+            XCTAssertEqual(try PrecisionBarcode.read(from: blank), [])
+            XCTAssertEqual(try PrecisionBarcode.read(from: image), [expected])
+        }
+    }
+
+    func testPrecisionBarcodeOffersOnlyCredentialFreeWebLinks() {
+        for text in ["https://example.com/path", "http://example.org/"] {
+            XCTAssertEqual(PrecisionBarcode.webLink(in: text)?.absoluteString, text)
+        }
+        for text in ["example.com", "https:///path", "https://user:password@example.com", "file:///tmp/test", "mailto:hello@example.com"] {
+            XCTAssertNil(PrecisionBarcode.webLink(in: text), text)
+        }
+    }
+
     func testFrozenCropUsesOriginalRetinaPixelsAndRejectsStaleSelection() throws {
         let context = try XCTUnwrap(CGContext(
             data: nil, width: 8, height: 4, bitsPerComponent: 8, bytesPerRow: 0,
@@ -29,6 +71,7 @@ final class CaptureMathTests: XCTestCase {
         XCTAssertEqual(crop.width, 1)
         XCTAssertEqual(crop.height, 1)
         XCTAssertEqual(redValue(in: crop, x: 0, y: 0), 255)
+        XCTAssertEqual(try PrecisionColorFormat.hex.string(from: crop), "#FF0000")
         XCTAssertThrowsError(try frame.crop(region.withScaleFactor(1), currentScreenFrame: screen))
         XCTAssertThrowsError(try frame.crop(CaptureRegion(
             sourceRect: region.sourceRect, displayID: 8, scaleFactor: 2
@@ -130,6 +173,19 @@ final class CaptureMathTests: XCTestCase {
         selection.aim(at: start)
         XCTAssertEqual(selection.region, .init(x: 20, y: 20, width: 179, height: 79))
         XCTAssertEqual(selection.previewRegion, selection.region)
+    }
+
+    func testColorKeyboardAimStartsOnHighlightedPixelInsteadOfNearestRegionEdge() {
+        let geometry = RegionMagnifierGeometry(
+            screenFrame: CGRect(x: -100, y: 0, width: 100, height: 50),
+            contentRect: CGRect(x: 2, y: 3, width: 96, height: 44),
+            scale: 2
+        )
+        let pointer = CGPoint(x: 10.4, y: 39.6)
+
+        XCTAssertEqual(geometry.imagePixel(forViewPoint: pointer), CGPoint(x: 16, y: 14))
+        XCTAssertEqual(geometry.selectionPoint(forViewPoint: pointer, picksPixel: true), RegionPixelPoint(x: 20, y: 20))
+        XCTAssertEqual(geometry.selectionPoint(forViewPoint: pointer), RegionPixelPoint(x: 21, y: 21))
     }
 
     func testMagnifierSamplesKeyboardEdgeWithoutPointerEdgeSnapping() {

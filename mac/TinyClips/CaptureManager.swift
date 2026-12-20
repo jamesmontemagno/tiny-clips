@@ -3,6 +3,24 @@ import ScreenCaptureKit
 import AVFoundation
 import Combine
 import Darwin
+import Vision
+
+enum PrecisionBarcode {
+    static func read(from image: CGImage) throws -> [String] {
+        let request = VNDetectBarcodesRequest()
+        try VNImageRequestHandler(cgImage: image).perform([request])
+        var seen = Set<String>()
+        return (request.results ?? []).compactMap(\.payloadStringValue)
+            .filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    static func webLink(in text: String) -> URL? {
+        guard let url = URL(string: text), let scheme = url.scheme?.lowercased(),
+              scheme == "http" || scheme == "https", let host = url.host, !host.isEmpty,
+              url.user == nil, url.password == nil else { return nil }
+        return url
+    }
+}
 
 struct ScreenshotOutputPolicy: Equatable {
     enum Destination: Equatable {
@@ -1079,6 +1097,8 @@ class CaptureManager: ObservableObject {
                         self.startGifRecording()
                     case .copyTextFromRegion:
                         self.copyTextFromRegion()
+                    case .pickScreenColor:
+                        self.runPrecisionTool(.color(.hex))
                     case .screenshotRegion:
                         self.takeScreenshotInMode(.region)
                     case .screenshotWindow:
@@ -1177,6 +1197,114 @@ class CaptureManager: ObservableObject {
                 }
             } catch {
                 SaveService.shared.showError("Text recognition failed: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    func runPrecisionTool(_ tool: PrecisionTool) {
+        closeCapturePickerIfReplaced(by: nil)
+        guard !isRecording, !isCaptureActionInProgress else { return }
+
+        isCapturePreparationInProgress = true
+        Task {
+            defer {
+                isCapturePreparationInProgress = false
+                scheduleStoreReviewWhenCaptureIsIdle()
+            }
+            guard await prepareForNewCaptureRequest(), await PermissionManager.shared.checkPermission() else { return }
+            do {
+                let frames = try await ScreenshotCapture.freezeDisplays()
+                guard let region = await RegionSelector.selectRegion(
+                    on: nil, excludingApplications: CaptureSettings.shared.screenshotExcludedApplicationBundleIdentifiers,
+                    frozenFrames: frames, precisionTool: tool
+                ) else { return }
+
+                guard let frame = frames[region.displayID] else { throw CaptureError.displayNotFound }
+                let screen = NSScreen.screens.first { CaptureRegion.fullScreen(for: $0)?.displayID == region.displayID }
+                if case .measure = tool {
+                    try frame.validate(region, currentScreenFrame: screen?.frame)
+                    let alert = NSAlert()
+                    alert.messageText = "Screen Measurement"
+                    alert.informativeText = region.precisionMeasurement
+                    alert.addButton(withTitle: "Done")
+                    alert.runModal()
+                    return
+                }
+
+                let image = try frame.crop(region, currentScreenFrame: screen?.frame)
+                switch tool {
+                case .color(let format):
+                    copyPrecisionText(try format.string(from: image), announcement: "Color copied.")
+                case .barcode:
+                    let values = try await Task.detached(priority: .userInitiated) {
+                        try PrecisionBarcode.read(from: image)
+                    }.value
+                    if values.isEmpty {
+                        SaveService.shared.showError("No readable QR code or barcode was found in the selected area.")
+                    } else {
+                        showPrecisionBarcodes(values)
+                    }
+                case .measure:
+                    break
+                }
+            } catch {
+                SaveService.shared.showError("The precision tool couldn't finish. \(error.localizedDescription)")
+            }
+        }
+    }
+
+    private func copyPrecisionText(_ text: String, announcement: String) {
+        guard SaveService.shared.copyTextToClipboard(text, privateCopy: true) else {
+            SaveService.shared.showError("Could not copy to the clipboard.")
+            return
+        }
+        AccessibilityAnnouncementService.shared.announce(announcement, priority: .medium)
+    }
+
+    private func showPrecisionBarcodes(_ values: [String]) {
+        var index = 0
+        while values.indices.contains(index) {
+            let text = values[index]
+            let alert = NSAlert()
+            alert.messageText = values.count == 1 ? "Code Found" : "Code \(index + 1) of \(values.count)"
+            let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 320, height: 98))
+            scroll.hasVerticalScroller = true
+            let payload = NSTextView(frame: scroll.bounds)
+            payload.string = text
+            payload.isEditable = false
+            payload.isAutomaticLinkDetectionEnabled = false
+            payload.isVerticallyResizable = true
+            payload.autoresizingMask = [.width]
+            payload.setAccessibilityLabel("Decoded text")
+            scroll.documentView = payload
+            alert.accessoryView = scroll
+            let done = alert.addButton(withTitle: "Done")
+            done.keyEquivalent = "\u{1b}"
+            alert.addButton(withTitle: "Copy")
+            let link = PrecisionBarcode.webLink(in: text)
+            let open = link.map { _ in alert.addButton(withTitle: "Open Link…") }
+            let previous = index > 0 ? alert.addButton(withTitle: "Previous Code") : nil
+            let next = index + 1 < values.count ? alert.addButton(withTitle: "Next Code") : nil
+            while true {
+                let response = alert.runModal()
+                let buttonIndex = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
+                guard alert.buttons.indices.contains(buttonIndex) else { return }
+                let button = alert.buttons[buttonIndex]
+                if button === previous { index -= 1; break }
+                if button === next { index += 1; break }
+                if response == .alertSecondButtonReturn {
+                    copyPrecisionText(text, announcement: "Decoded text copied.")
+                    continue
+                }
+                guard button === open, let link else { return }
+                let confirmation = NSAlert()
+                confirmation.messageText = "Open Link in Your Browser?"
+                confirmation.informativeText = link.absoluteString
+                confirmation.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
+                confirmation.addButton(withTitle: "Open Link")
+                if confirmation.runModal() == .alertSecondButtonReturn, !NSWorkspace.shared.open(link) {
+                    SaveService.shared.showError("Could not open the link.")
+                }
             }
         }
     }
