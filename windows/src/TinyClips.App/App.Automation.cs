@@ -895,7 +895,9 @@ public partial class App : IAutomationAppActions
                         "This project has nothing recorded yet. Record a segment before exporting.");
                 }
 
-                if (StudioFinishedCaptionTrack.WouldDrawStale(project))
+                var step = AutomationStep(project, parameters);
+                var movie = step?.Movie ?? project;
+                if (StudioFinishedCaptionTrack.WouldDrawStale(movie))
                     throw new AutomationException(AutomationErrorCodes.Conflict, StudioFinishedCaptionTrack.ReviewMessage);
 
                 var paths = store.GetPaths(project);
@@ -915,7 +917,7 @@ public partial class App : IAutomationAppActions
                 try
                 {
                     await Services.GetRequiredService<IStudioExportService>().ExportAsync(
-                        project,
+                        movie,
                         project.SchemaVersion >= 2 ? new StudioEvents() : store.LoadEvents(projectId),
                         paths,
                         temporaryPath,
@@ -933,13 +935,17 @@ public partial class App : IAutomationAppActions
                             "The export destination was created by another process; choose a new filename.");
                     }
 
-                    var saved = store.RecordExport(projectId, outputPath);
-                    StudioWindows().FindOpenViewModel(projectId)?.RefreshExportBookkeeping(saved);
+                    // A step is not an export of the project's edit (studio-project-format.md section 17.7).
+                    if (step is null)
+                    {
+                        var saved = store.RecordExport(projectId, outputPath);
+                        StudioWindows().FindOpenViewModel(projectId)?.RefreshExportBookkeeping(saved);
+                    }
                     Services.GetRequiredService<IRecentCaptureService>().Record(outputPath, CaptureType.Video);
                     ShowSaveToast(outputPath);
-                    var natural = StudioCanvasMath.NaturalSize(project);
+                    var natural = StudioCanvasMath.NaturalSize(movie);
                     var exported = StudioExportPresets.GetSize(natural, choice.Resolution);
-                    return new JsonObject
+                    var result = new JsonObject
                     {
                         ["projectId"] = projectId,
                         ["path"] = outputPath,
@@ -949,6 +955,12 @@ public partial class App : IAutomationAppActions
                         ["height"] = (int)exported.Height,
                         ["codec"] = codec == VideoCodec.Hevc ? "hevc" : "h264",
                     };
+                    if (step is { } exportedStep)
+                    {
+                        result["segmentId"] = exportedStep.SegmentId;
+                        result["narration"] = new JsonArray(exportedStep.NarrationIds.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray());
+                    }
+                    return result;
                 }
                 catch (OperationCanceledException)
                 {
@@ -1064,6 +1076,33 @@ public partial class App : IAutomationAppActions
         }
 
         return new StudioExportChoice(resolution, quality);
+    }
+
+    // The movie for studio.export with a segmentId, or null for the whole project.
+    private static (string SegmentId, string[] NarrationIds, StudioProject Movie)? AutomationStep(StudioProject project, JsonObject parameters)
+    {
+        if (!parameters.ContainsKey("segmentId"))
+        {
+            if (parameters.ContainsKey("captions") || parameters.ContainsKey("includeNarration"))
+                throw new AutomationException(AutomationErrorCodes.InvalidParams, "includeNarration and captions are only used with segmentId.");
+            return null;
+        }
+
+        var segmentId = RequiredStudioString(parameters, "segmentId");
+        var found = StudioSegmentExport.Find(project, segmentId)
+            ?? throw new AutomationException(AutomationErrorCodes.InvalidParams, "Only an included, recorded segment can be exported on its own.");
+        var narration = parameters["includeNarration"]?.GetValue<bool>() == true
+            ? found.OverlappingNarration.Select(clip => clip.Id).ToArray()
+            : [];
+        var movie = StudioSegmentExport.Build(project, segmentId, narration).Project;
+        if (StudioFinishedCaptionTrack.WouldDrawStale(movie))
+        {
+            if (parameters["captions"]?.GetValue<bool>() != false)
+                throw new AutomationException(AutomationErrorCodes.Conflict,
+                    "The finished captions were reviewed for the full video, not this step. Export it with captions false, or review the step in Studio.");
+            movie = StudioFinishedCaptionTrack.OmitForMovie(movie);
+        }
+        return (segmentId, narration, movie);
     }
 
     private static string RequiredStudioString(JsonObject parameters, string key) =>

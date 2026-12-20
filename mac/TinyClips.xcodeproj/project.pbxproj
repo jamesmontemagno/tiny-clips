@@ -41,6 +41,7 @@
 		3264DDB0DA5AC8895B3B0DCE /* StudioPlanEditingTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 34570410FEAB92B36842EF33 /* StudioPlanEditingTests.swift */; };
 		8C1BE6D2A777DCD232C5749C /* StudioPlanTemplateTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7D67AF7D5BA0C64D638E889 /* StudioPlanTemplateTests.swift */; };
 		BCE2A76D917215661AC0366D /* StudioPlanTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D1D649900DA86462884BC9E /* StudioPlanTests.swift */; };
+		77CE14A03574DEC0B255655A /* StudioSegmentExportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28F68B639840FB260E0811AE /* StudioSegmentExportTests.swift */; };
 		B9009D53EB4B42907851EECE /* StudioPlanEditing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E6DB757A649FDDE56CB366C /* StudioPlanEditing.swift */; };
 		BC618181C8D65977D3F32C63 /* StudioPlanEditing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E6DB757A649FDDE56CB366C /* StudioPlanEditing.swift */; };
 		E3DD7D0A81B29770B313A1CE /* StudioPlanTemplateStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = B49A3D3E822FC2AA66BEB73F /* StudioPlanTemplateStore.swift */; };
@@ -74,7 +75,9 @@
 		0D5AA99EF32A6CC351BEFCC5 /* StudioPlanReconciler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76DEC5FFA2F217D515B580A8 /* StudioPlanReconciler.swift */; };
 		8B44333C4CD9152676C94EA6 /* StudioPlanReconciler.swift in Sources */ = {isa = PBXBuildFile; fileRef = 76DEC5FFA2F217D515B580A8 /* StudioPlanReconciler.swift */; };
 		158D579FC6F184473B5183F9 /* StudioPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 175261A63DF1605546F37FEC /* StudioPlan.swift */; };
+		DFFA383869B8C2D04E9CC7B5 /* StudioSegmentExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 839EEEA29038A80B5882C395 /* StudioSegmentExport.swift */; };
 		EE3ADEBCAB1716EE44A26E8D /* StudioPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = 175261A63DF1605546F37FEC /* StudioPlan.swift */; };
+		1349BE6E145BCD377B8D6420 /* StudioSegmentExport.swift in Sources */ = {isa = PBXBuildFile; fileRef = 839EEEA29038A80B5882C395 /* StudioSegmentExport.swift */; };
 		AB7000000000000000000001 /* AutomationContract.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7000000000000000000001 /* AutomationContract.swift */; };
 		AC7000000000000000000001 /* AutomationContract.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7000000000000000000001 /* AutomationContract.swift */; };
 		AB7000000000000000000002 /* AutomationPolicy.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7000000000000000000002 /* AutomationPolicy.swift */; };
@@ -440,6 +443,7 @@
 		34570410FEAB92B36842EF33 /* StudioPlanEditingTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioPlanEditingTests.swift; sourceTree = "<group>"; };
 		E7D67AF7D5BA0C64D638E889 /* StudioPlanTemplateTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioPlanTemplateTests.swift; sourceTree = "<group>"; };
 		7D1D649900DA86462884BC9E /* StudioPlanTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioPlanTests.swift; sourceTree = "<group>"; };
+		28F68B639840FB260E0811AE /* StudioSegmentExportTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioSegmentExportTests.swift; sourceTree = "<group>"; };
 		5E6DB757A649FDDE56CB366C /* StudioPlanEditing.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioPlanEditing.swift; sourceTree = "<group>"; };
 		B49A3D3E822FC2AA66BEB73F /* StudioPlanTemplateStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioPlanTemplateStore.swift; sourceTree = "<group>"; };
 		A1D5A00000000000000000F1 /* StudioStyle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioStyle.swift; sourceTree = "<group>"; };
@@ -457,6 +461,7 @@
 		4B7747D2F5F884D98B45BDD5 /* StudioPlanTemplate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioPlanTemplate.swift; sourceTree = "<group>"; };
 		76DEC5FFA2F217D515B580A8 /* StudioPlanReconciler.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioPlanReconciler.swift; sourceTree = "<group>"; };
 		175261A63DF1605546F37FEC /* StudioPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioPlan.swift; sourceTree = "<group>"; };
+		839EEEA29038A80B5882C395 /* StudioSegmentExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioSegmentExport.swift; sourceTree = "<group>"; };
 		AA7000000000000000000001 /* AutomationContract.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationContract.swift; sourceTree = "<group>"; };
 		AA7000000000000000000002 /* AutomationPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationPolicy.swift; sourceTree = "<group>"; };
 		AA7000000000000000000032 /* AutomationRecordingDevices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationRecordingDevices.swift; sourceTree = "<group>"; };
@@ -893,6 +898,7 @@
 				BA7A2D4EF039AE719E240A10 /* StudioNarrationMedia.swift */,
 				6F1D43C6895A623165EE4D54 /* StudioSound.swift */,
 				175261A63DF1605546F37FEC /* StudioPlan.swift */,
+				839EEEA29038A80B5882C395 /* StudioSegmentExport.swift */,
 				76DEC5FFA2F217D515B580A8 /* StudioPlanReconciler.swift */,
 				4B7747D2F5F884D98B45BDD5 /* StudioPlanTemplate.swift */,
 				B49A3D3E822FC2AA66BEB73F /* StudioPlanTemplateStore.swift */,
@@ -966,6 +972,7 @@
 				C575E8A9C0896B153E9401C5 /* StudioCaptureEventsTests.swift */,
 				9F676443B16E6FDA9590DD77 /* StudioEditorModelTests.swift */,
 				7D1D649900DA86462884BC9E /* StudioPlanTests.swift */,
+				28F68B639840FB260E0811AE /* StudioSegmentExportTests.swift */,
 				E7D67AF7D5BA0C64D638E889 /* StudioPlanTemplateTests.swift */,
 				34570410FEAB92B36842EF33 /* StudioPlanEditingTests.swift */,
 				22B75A18106A026BE06AAF96 /* StudioEditorPlanTests.swift */,
@@ -1298,6 +1305,7 @@
 				BA7A2D4EF039AE719E240A21 /* StudioAudioViews.swift in Sources */,
 				02B5EC1033DC7E2DD7C22A90 /* StudioSound.swift in Sources */,
 				EE3ADEBCAB1716EE44A26E8D /* StudioPlan.swift in Sources */,
+				1349BE6E145BCD377B8D6420 /* StudioSegmentExport.swift in Sources */,
 				8B44333C4CD9152676C94EA6 /* StudioPlanReconciler.swift in Sources */,
 				377DB3A49DEB1CE1E39E78C7 /* StudioPlanTemplate.swift in Sources */,
 				BF233514969CA29923965819 /* StudioPlanTemplateStore.swift in Sources */,
@@ -1474,6 +1482,7 @@
 				BA7A2D4EF039AE719E240A22 /* StudioAudioViews.swift in Sources */,
 				8C20216D11F60EF4FC95141B /* StudioSound.swift in Sources */,
 				158D579FC6F184473B5183F9 /* StudioPlan.swift in Sources */,
+				DFFA383869B8C2D04E9CC7B5 /* StudioSegmentExport.swift in Sources */,
 				0D5AA99EF32A6CC351BEFCC5 /* StudioPlanReconciler.swift in Sources */,
 				5F1E1E027477A8487B3ECDB0 /* StudioPlanTemplate.swift in Sources */,
 				E3DD7D0A81B29770B313A1CE /* StudioPlanTemplateStore.swift in Sources */,
@@ -1546,6 +1555,7 @@
 				2919C387E06C78C948A7CC3A /* StudioCaptureEventsTests.swift in Sources */,
 				310BEF95C98A3DB925F6340B /* StudioEditorModelTests.swift in Sources */,
 				BCE2A76D917215661AC0366D /* StudioPlanTests.swift in Sources */,
+				77CE14A03574DEC0B255655A /* StudioSegmentExportTests.swift in Sources */,
 				8C1BE6D2A777DCD232C5749C /* StudioPlanTemplateTests.swift in Sources */,
 				3264DDB0DA5AC8895B3B0DCE /* StudioPlanEditingTests.swift in Sources */,
 				C42A391105AC56E19D04603B /* StudioEditorPlanTests.swift in Sources */,

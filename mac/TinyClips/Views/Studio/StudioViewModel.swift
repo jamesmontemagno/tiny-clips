@@ -4161,59 +4161,9 @@ final class StudioViewModel: ObservableObject {
             return
         }
         pause()
-        let outputURL: URL
-        let target: StudioExportDestination
-        isChoosingDestination = true
-        do {
-            let savedFile = try savedProjectFile()
-            var folder = savedFile?.deletingLastPathComponent() ?? SaveService.shared.outputDirectoryURL(for: .video)
-            if savedFile != nil && !FileManager.default.fileExists(atPath: folder.path) {
-                SaveService.shared.showNotice("The project folder is unavailable. Choose another folder for this export.")
-                folder = SaveService.shared.outputDirectoryURL(for: .video)
-            }
-            let panel = NSSavePanel()
-            panel.title = "Export Video"
-            panel.prompt = "Export"
-            panel.allowedContentTypes = [.mpeg4Movie]
-            panel.canCreateDirectories = true
-            panel.directoryURL = folder
-            panel.nameFieldStringValue = StudioProjectStore.folderName(for: clipName) + ".mp4"
-            guard let chosen = CloudFolderWarning.runPanel(panel, action: .export) else {
-                isChoosingDestination = false
-                return
-            }
-            outputURL = chosen
-            target = try StudioExportDestination(url: chosen)
-            var protected = [paths.projectDirectory]
-            if let project {
-                protected.append(paths.screenURL)
-                if project.sources.screen.external { protected.append(URL(fileURLWithPath: project.sources.screen.file)) }
-                if let savedFile {
-                    let savedFolder = savedFile.deletingLastPathComponent()
-                    protected.append(savedFile)
-                    if FileManager.default.fileExists(atPath: savedFile.path) {
-                        protected.append(contentsOf: try store.savedProjectAssets(at: savedFile))
-                    }
-                    protected.append(savedFolder.appendingPathComponent(project.sources.screen.file))
-                    if let camera = project.sources.camera { protected.append(savedFolder.appendingPathComponent(camera.file)) }
-                }
-            }
-            let path = chosen.standardizedFileURL.resolvingSymlinksInPath().path
-            guard !protected.contains(where: {
-                let protectedPath = $0.standardizedFileURL.resolvingSymlinksInPath().path
-                return path.caseInsensitiveCompare(protectedPath) == .orderedSame
-                    || path.lowercased().hasPrefix(protectedPath.lowercased() + "/")
-            }) else {
-                throw NSError(domain: "TinyClipsStudioExport", code: 1, userInfo: [
-                    NSLocalizedDescriptionKey: "Choose another filename: exporting here would overwrite project data or a source recording."
-                ])
-            }
-        } catch {
-            isChoosingDestination = false
-            SaveService.shared.showError("The export destination could not be chosen: \(error.localizedDescription)")
-            return
-        }
-        isChoosingDestination = false
+        guard let destination = chooseExportDestination(paths: paths, suggestedName: clipName) else { return }
+        let outputURL = destination.url
+        let target = destination.target
         // A modal destination picker can run other main-actor work. Check the actual final mix.
         commitCaptionText()
         guard !isTornDown, canExport, saveNow(), let editor else { return }
@@ -4298,6 +4248,186 @@ final class StudioViewModel: ObservableObject {
         if let message, !isTornDown {
             SaveService.shared.showError("Studio export failed: \(message)")
         }
+    }
+
+    /// The save panel for a movie, refusing a path that would overwrite project data or a source.
+    private func chooseExportDestination(
+        paths: StudioProjectPaths,
+        suggestedName: String
+    ) -> (url: URL, target: StudioExportDestination)? {
+        isChoosingDestination = true
+        defer { isChoosingDestination = false }
+        do {
+            let savedFile = try savedProjectFile()
+            var folder = savedFile?.deletingLastPathComponent() ?? SaveService.shared.outputDirectoryURL(for: .video)
+            if savedFile != nil && !FileManager.default.fileExists(atPath: folder.path) {
+                SaveService.shared.showNotice("The project folder is unavailable. Choose another folder for this export.")
+                folder = SaveService.shared.outputDirectoryURL(for: .video)
+            }
+            let panel = NSSavePanel()
+            panel.title = "Export Video"
+            panel.prompt = "Export"
+            panel.allowedContentTypes = [.mpeg4Movie]
+            panel.canCreateDirectories = true
+            panel.directoryURL = folder
+            panel.nameFieldStringValue = StudioProjectStore.folderName(for: suggestedName) + ".mp4"
+            guard let chosen = CloudFolderWarning.runPanel(panel, action: .export) else { return nil }
+            let target = try StudioExportDestination(url: chosen)
+            var protected = [paths.projectDirectory]
+            if let project {
+                protected.append(paths.screenURL)
+                if project.sources.screen.external { protected.append(URL(fileURLWithPath: project.sources.screen.file)) }
+                if let savedFile {
+                    let savedFolder = savedFile.deletingLastPathComponent()
+                    protected.append(savedFile)
+                    if FileManager.default.fileExists(atPath: savedFile.path) {
+                        protected.append(contentsOf: try store.savedProjectAssets(at: savedFile))
+                    }
+                    protected.append(savedFolder.appendingPathComponent(project.sources.screen.file))
+                    if let camera = project.sources.camera { protected.append(savedFolder.appendingPathComponent(camera.file)) }
+                }
+            }
+            let path = chosen.standardizedFileURL.resolvingSymlinksInPath().path
+            guard !protected.contains(where: {
+                let protectedPath = $0.standardizedFileURL.resolvingSymlinksInPath().path
+                return path.caseInsensitiveCompare(protectedPath) == .orderedSame
+                    || path.lowercased().hasPrefix(protectedPath.lowercased() + "/")
+            }) else {
+                throw NSError(domain: "TinyClipsStudioExport", code: 1, userInfo: [
+                    NSLocalizedDescriptionKey: "Choose another filename: exporting here would overwrite project data or a source recording."
+                ])
+            }
+            return (chosen, target)
+        } catch {
+            SaveService.shared.showError("The export destination could not be chosen: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    // MARK: - Step export (section 17.7)
+
+    /// The segment whose Export Step popover is open.
+    @Published var segmentExportID: String?
+
+    func canExportSegment(_ id: String) -> Bool {
+        guard canExport, let manifest else { return false }
+        return StudioSegmentExport.canExport(manifest, segmentID: id)
+    }
+
+    func beginSegmentExport(_ id: String) {
+        commitSegmentText()
+        commitCaptionText()
+        guard canExportSegment(id) else { return }
+        pause()
+        segmentExportID = id
+    }
+
+    func endSegmentExport() {
+        segmentExportID = nil
+    }
+
+    /// The step as the current edit has it, with the chosen narration.
+    func segmentStep(_ id: String, narrationIDs: Set<String>) -> StudioSegmentStep? {
+        guard let manifest else { return nil }
+        return try? StudioSegmentExport.build(manifest, segmentID: id, narrationIDs: narrationIDs)
+    }
+
+    /// A player of its own for the step, so the editor's preview and playhead stay where they are.
+    func makeSegmentPlayback(for step: StudioSegmentStep) -> StudioPlayback? {
+        guard let paths else { return nil }
+        return StudioPlayback(project: step.project, events: events, paths: paths,
+                              renderSize: Self.renderSize(for: step.project, longSide: Self.posterLongSide))
+    }
+
+    func makeSegmentExportOptions(for step: StudioSegmentStep) -> StudioExportOptionsModel {
+        let settings = CaptureSettings.shared
+        return StudioExportOptionsModel(
+            project: step.project,
+            timelineMap: try? StudioTimelineMap(project: step.project),
+            isHEVC: settings.videoCodec == .hevc,
+            saved: settings.studioExportChoice
+        )
+    }
+
+    /// Writes the step to a new movie. The project, its timeline, its exports and its poster are
+    /// left as they are. `reviewedMix` is the step mix the user marked reviewed in the popover.
+    func exportSegment(
+        _ id: String,
+        narrationIDs: Set<String>,
+        choice: StudioExportChoice,
+        reviewedMix: String?,
+        omittingCaptions: Bool
+    ) {
+        commitCaptionText()
+        guard !isTornDown, canExportSegment(id), !isChoosingDestination, let paths,
+              let step = segmentStep(id, narrationIDs: narrationIDs) else { return }
+        let movie: StudioProject
+        do {
+            movie = try Self.segmentMovie(step.project, reviewedMix: reviewedMix, omittingCaptions: omittingCaptions)
+        } catch {
+            SaveService.shared.showError(error.localizedDescription)
+            return
+        }
+        segmentExportID = nil
+        pause()
+        let title = StudioPlanChapters.publicTitle(step.title) ?? clipName
+        guard let destination = chooseExportDestination(paths: paths, suggestedName: title) else { return }
+        // The edit can change while the save panel is up. Export what the user reviewed or nothing.
+        guard !isTornDown, canExportSegment(id), self.paths == paths,
+              segmentStep(id, narrationIDs: narrationIDs)?.project == step.project else {
+            SaveService.shared.showError("The step changed. Open Export Step again to review it.")
+            return
+        }
+        CaptureSettings.shared.studioExportChoice = choice
+
+        isExporting = true
+        exportProgress = 0
+        let outputURL = destination.url
+        let target = destination.target
+        let projectEvents = events
+        let exportedSize = StudioExportPresets.size(project: movie, resolution: choice.resolution)
+        let renderSize = CGSize(width: exportedSize.width, height: exportedSize.height)
+        let quality = choice.quality
+        let codec = CaptureSettings.shared.videoCodec
+        let reportProgress: @Sendable (Double) -> Void = { [weak self] progress in
+            Task { @MainActor in self?.exportProgress = progress }
+        }
+        exportTask = Task { [weak self] in
+            let hasAccess = outputURL.startAccessingSecurityScopedResource()
+            defer { if hasAccess { outputURL.stopAccessingSecurityScopedResource() } }
+            do {
+                let url = try await StudioExporter.export(
+                    project: movie,
+                    events: projectEvents,
+                    paths: paths,
+                    outputURL: outputURL,
+                    renderSize: renderSize,
+                    codec: codec,
+                    quality: quality,
+                    onProgress: reportProgress,
+                    destination: target
+                ).url
+                guard let self else { return }
+                self.isExporting = false
+                self.exportProgress = 1
+                SaveService.shared.handleSavedFile(url: url, type: .video)
+                self.announce("Exported \(step.title.isEmpty ? "the step" : step.title).")
+            } catch is CancellationError {
+                self?.exportDidNotFinish(message: nil)
+            } catch {
+                self?.exportDidNotFinish(message: error.localizedDescription)
+            }
+        }
+    }
+
+    /// Captions drawn in a step movie must have been reviewed against that step's own mix.
+    static func segmentMovie(_ step: StudioProject, reviewedMix: String?, omittingCaptions: Bool) throws -> StudioProject {
+        guard StudioFinishedCaptionTrack.wouldDrawStale(step) else { return step }
+        if omittingCaptions { return StudioFinishedCaptionTrack.omittingForMovie(step) }
+        guard let reviewedMix else {
+            throw StudioProjectError.invalidProject("Review the captions for this step, or export it without captions.")
+        }
+        return try StudioSegmentExport.markingReviewed(step, reviewedMix: reviewedMix)
     }
 
     // MARK: - Closing

@@ -811,6 +811,14 @@ public sealed partial class StudioPlanPane : UserControl
         }
 
         var takes = segment.Takes.OrderByDescending(take => take.CreatedAt).ToArray();
+        var exportStep = MenuItem("Export step…", ExportGlyph, "StudioPlanExportStepItem", ViewModel.CanExportSegment(id), () =>
+        {
+            Later(() => ShowStepExport(id));
+            return true;
+        });
+        ToolTipService.SetToolTip(exportStep, "Preview and export this step as its own video");
+        SegmentMenu.Items.Add(new MenuFlyoutSeparator());
+        SegmentMenu.Items.Add(exportStep);
         if (takes.Length > 0)
         {
             SegmentMenu.Items.Add(new MenuFlyoutSeparator());

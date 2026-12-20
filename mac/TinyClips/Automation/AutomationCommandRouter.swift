@@ -1286,7 +1286,9 @@ final class AutomationCommandRouter {
             events = try StudioProjectStore.shared.loadEvents(id: id)
         }
         guard !project.isPlanOnly else { throw AutomationError(.invalidParams, planOnlyMessage) }
-        guard !StudioFinishedCaptionTrack.wouldDrawStale(project) else {
+        let step = try Self.automationStep(project, params)
+        let movie = step?.movie ?? project
+        guard !StudioFinishedCaptionTrack.wouldDrawStale(movie) else {
             throw AutomationError(.conflict, StudioFinishedCaptionTrack.reviewMessage)
         }
         let store = StudioProjectStore.shared
@@ -1300,12 +1302,12 @@ final class AutomationCommandRouter {
             throw AutomationError(.invalidParams, "The export destination cannot be inside the Studio project or overwrite a source recording.")
         }
 
-        let natural = StudioCanvasMath.naturalCanvas(project: project)
+        let natural = StudioCanvasMath.naturalCanvas(project: movie)
         let size = StudioExportPresets.size(naturalWidth: natural.width, naturalHeight: natural.height, resolution: choice.resolution)
         let resolution = StudioExportPresets.effective(naturalWidth: natural.width, naturalHeight: natural.height, resolution: choice.resolution)
         do {
             let exported = try await StudioExporter.export(
-                project: project,
+                project: movie,
                 events: events,
                 paths: paths,
                 outputURL: outputURL,
@@ -1313,9 +1315,10 @@ final class AutomationCommandRouter {
                 codec: CaptureSettings.shared.videoCodec,
                 quality: choice.quality
             )
-            _ = try store.recordExport(id: id, path: outputURL.path)
+            // A step is not an export of the project's edit (studio-project-format.md section 17.7).
+            if step == nil { _ = try store.recordExport(id: id, path: outputURL.path) }
             SaveService.shared.handleSavedFile(url: outputURL, type: .video)
-            return [
+            var result: [String: Any] = [
                 "projectId": id,
                 "path": outputURL.path,
                 "resolution": resolution.rawValue,
@@ -1324,9 +1327,43 @@ final class AutomationCommandRouter {
                 "height": Int(size.height),
                 "codec": exported.codec.rawValue,
             ]
+            if let step {
+                result["segmentId"] = step.segmentID
+                result["narration"] = step.narrationIDs
+            }
+            return result
         } catch {
             throw AutomationError(.internal, "Studio export failed: \(error.localizedDescription)")
         }
+    }
+
+    /// The movie for `studio.export` with a `segmentId`, or nil for the whole project.
+    static func automationStep(
+        _ project: StudioProject,
+        _ params: [String: Any]
+    ) throws -> (segmentID: String, narrationIDs: [String], movie: StudioProject)? {
+        guard let raw = params["segmentId"] else {
+            if params["captions"] != nil || params["includeNarration"] != nil {
+                throw AutomationError(.invalidParams, "includeNarration and captions are only used with segmentId.")
+            }
+            return nil
+        }
+        guard let segmentID = raw as? String, !segmentID.isEmpty else {
+            throw AutomationError(.invalidParams, "segmentId must be a non-empty string.")
+        }
+        guard let found = StudioSegmentExport.find(project, segmentID: segmentID) else {
+            throw AutomationError(.invalidParams, StudioSegmentExport.ineligibleMessage)
+        }
+        let narration = params["includeNarration"] as? Bool == true ? found.overlappingNarration.map(\.id) : []
+        var movie = try StudioSegmentExport.build(project, segmentID: segmentID, narrationIDs: Set(narration)).project
+        if StudioFinishedCaptionTrack.wouldDrawStale(movie) {
+            guard params["captions"] as? Bool == false else {
+                throw AutomationError(.conflict,
+                    "The finished captions were reviewed for the full video, not this step. Export it with captions false, or review the step in Studio.")
+            }
+            movie = StudioFinishedCaptionTrack.omittingForMovie(movie)
+        }
+        return (segmentID, narration, movie)
     }
 
     private static let studioEditableProjectKeys: Set<String> = [
