@@ -64,8 +64,8 @@ internal sealed class ScreenshotPinWindow : Window
             VerticalContentAlignment = VerticalAlignment.Stretch,
             HorizontalScrollMode = ScrollMode.Disabled,
             VerticalScrollMode = ScrollMode.Disabled,
-            HorizontalScrollBarVisibility = ScrollBarVisibility.Hidden,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
             ZoomMode = ZoomMode.Disabled
         };
         _root = new Grid { ContextFlyout = _actions };
@@ -88,10 +88,7 @@ internal sealed class ScreenshotPinWindow : Window
             }
             _viewport.Focus(FocusState.Programmatic);
         };
-        Closed += (_, _) =>
-        {
-            if (_xamlRoot is not null) _xamlRoot.Changed -= OnRasterizationChanged;
-        };
+        Closed += OnClosed;
         Content = _root;
         BuildActions();
 
@@ -278,6 +275,12 @@ internal sealed class ScreenshotPinWindow : Window
         AppWindow.MoveAndResize(AppWindowPlacement.ClampToWorkArea(work, origin.X, origin.Y, width, height));
     }
 
+    private void OnClosed(object sender, WindowEventArgs args)
+    {
+        Closed -= OnClosed;
+        if (_xamlRoot is not null) _xamlRoot.Changed -= OnRasterizationChanged;
+    }
+
     private void OnRasterizationChanged(XamlRoot sender, XamlRootChangedEventArgs args)
     {
         if (_nativeSize && _image.Width != _pixelWidth / sender.RasterizationScale)
@@ -309,7 +312,7 @@ internal sealed class ScreenshotPinWindow : Window
         _image.Stretch = _nativeSize ? Stretch.Fill : Stretch.Uniform;
         _viewport.HorizontalScrollMode = _viewport.VerticalScrollMode = _nativeSize ? ScrollMode.Enabled : ScrollMode.Disabled;
         _viewport.HorizontalScrollBarVisibility = _viewport.VerticalScrollBarVisibility =
-            _nativeSize ? ScrollBarVisibility.Auto : ScrollBarVisibility.Hidden;
+            _nativeSize ? ScrollBarVisibility.Auto : ScrollBarVisibility.Disabled;
     }
 
     private bool ApplyAppearance(int opacity, bool clickThrough)

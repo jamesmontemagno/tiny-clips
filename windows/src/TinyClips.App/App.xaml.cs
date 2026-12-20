@@ -1243,15 +1243,18 @@ public partial class App : Application
             return;
         }
         _screenshotPins.Add(pin);
-        pin.Closed += (_, _) =>
-        {
-            _screenshotPins.Remove(pin);
-            if (_pinnedScreenshotsButton is { } trayButton && _screenshotPins.Count == 0)
-                trayButton.Visibility = Visibility.Collapsed;
-        };
+        pin.Closed += OnPinClosed;
         if (_pinnedScreenshotsButton is { } button)
             button.Visibility = Visibility.Visible;
         pin.RestoreInteraction();
+
+        void OnPinClosed(object sender, WindowEventArgs args)
+        {
+            pin.Closed -= OnPinClosed;
+            _screenshotPins.Remove(pin);
+            if (_pinnedScreenshotsButton is { } trayButton && _screenshotPins.Count == 0)
+                trayButton.Visibility = Visibility.Collapsed;
+        }
     }
 
     internal async Task OpenPinnedScreenshotAsync(byte[] png)
