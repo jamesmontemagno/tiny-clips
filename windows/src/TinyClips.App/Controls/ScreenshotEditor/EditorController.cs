@@ -153,7 +153,7 @@ internal sealed partial class EditorController : IDisposable
     };
 
     public EditorController(DispatcherQueue dispatcherQueue, EditTool initialTool = EditTool.Background,
-        ScreenshotShapeDefaults? shapeDefaults = null)
+        ScreenshotShapeDefaults? shapeDefaults = null, ScreenshotLookTools? toolDefaults = null)
     {
         _dispatcherQueue = dispatcherQueue;
         if (shapeDefaults is { } shapes)
@@ -162,6 +162,7 @@ internal sealed partial class EditorController : IDisposable
             if (shapes.Kind is not (ShapeKind.Rectangle or ShapeKind.Ellipse)) ShapeToolKind = shapes.Kind;
             _tools = _tools with { Shapes = shapes.Options, Radius = Math.Clamp(shapes.CornerRadius, 0, ShapeGeometry.MaximumCornerRadius) };
         }
+        if (toolDefaults is not null) _tools = toolDefaults;
         if (initialTool == EditTool.Shape) initialTool = ToolForShape(LastShapeKind);
         Tool = Enum.IsDefined(initialTool) ? initialTool.ToolbarTool() : EditTool.Background;
         if (initialTool == EditTool.Callout) TextShapeDefault = CalloutShape.Rectangle;
@@ -441,6 +442,7 @@ internal sealed partial class EditorController : IDisposable
 
     /// <summary>The remembered shape kind, star/polygon options or rectangle corner radius changed.</summary>
     public event EventHandler? ShapeDefaultsChanged;
+    public event EventHandler<ShapeKind>? ShapeKindPreferenceChanged;
 
     /// <summary>The default emoji (or the selected sticker's emoji) changed via <see cref="SetEmoji"/>.</summary>
     public event EventHandler<string>? EmojiChanged;
@@ -709,6 +711,8 @@ internal sealed partial class EditorController : IDisposable
     {
         if (LastShapeKind == kind) return;
         LastShapeKind = kind;
+        if (CanRememberPreferences && SelectedAnnotation is null)
+            ShapeKindPreferenceChanged?.Invoke(this, kind);
         ShapeDefaultsChanged?.Invoke(this, EventArgs.Empty);
     }
 

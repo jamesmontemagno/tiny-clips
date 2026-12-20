@@ -49,7 +49,7 @@
                     HorizontalAlignment="Stretch"
                     HorizontalContentAlignment="Stretch"
                     AutomationProperties.AutomationId="EditorLooksButton"
-                    AutomationProperties.Name="Styles, Custom"
+                    AutomationProperties.Name="Styles, Default"
                     ToolTipService.ToolTip="Choose a style for the canvas and your next mark">
                     <Grid ColumnSpacing="8">
                         <Grid.ColumnDefinitions>
@@ -58,7 +58,7 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
                         <TextBlock FontWeight="SemiBold" Text="Styles" />
-                        <TextBlock x:Name="LookName" Grid.Column="1" Text="Custom" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="LookName" Grid.Column="1" Text="Default" TextTrimming="CharacterEllipsis" />
                         <TextBlock x:Name="LookModified" Grid.Column="2" VerticalAlignment="Center"
                                    Style="{StaticResource CaptionTextBlockStyle}" Text="Modified" Visibility="Collapsed" />
                     </Grid>

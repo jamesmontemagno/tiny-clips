@@ -532,8 +532,10 @@ private struct ScreenshotLookPicker: View {
     @Binding var isPresented: Bool
     @Environment(\.openWindow) private var openWindow
     @State private var errorMessage: String?
+    @State private var defaultStyle: ScreenshotLookStyle?
 
     private var active: ScreenshotLook? { editor.activeLook(in: catalog) }
+    private var styleName: String { active?.name ?? (editor.usesDefaultTools ? "Default" : "Custom") }
     private var modified: Bool { active.map(editor.isModified) ?? false }
 
     var body: some View {
@@ -545,12 +547,13 @@ private struct ScreenshotLookPicker: View {
                 errorMessage = error.localizedDescription
                 AccessibilityAnnouncementService.shared.announce(error.localizedDescription, priority: .medium)
             }
+            defaultStyle = editor.defaultLookPreview()
             isPresented = true
         } label: {
             HStack(spacing: 6) {
                 Label("Styles", systemImage: "paintpalette")
                 Spacer(minLength: 2)
-                Text(active?.name ?? "Custom")
+                Text(styleName)
                     .lineLimit(1)
                     .truncationMode(.tail)
                 if modified { Text("Modified").font(.caption).foregroundStyle(.secondary) }
@@ -560,11 +563,16 @@ private struct ScreenshotLookPicker: View {
         }
         .buttonStyle(.bordered)
         .accessibilityLabel("Styles")
-        .accessibilityValue("\(active?.name ?? "Custom")\(modified ? ", modified" : "")")
+        .accessibilityValue("\(styleName)\(modified ? ", modified" : "")")
         .help("Choose a style for the canvas and your next mark.")
         .popover(isPresented: $isPresented, arrowEdge: .trailing) {
             VStack(alignment: .leading, spacing: 10) {
                 picker
+                if let defaultToolsError = editor.defaultToolsError {
+                    Text(defaultToolsError)
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if let errorMessage {
                     Text(errorMessage)
                         .foregroundStyle(.red)
@@ -586,18 +594,19 @@ private struct ScreenshotLookPicker: View {
                 } else if editor.backgroundStyle == .wallpaper {
                     Text("Your image stays in place. Styles never save background images.")
                 } else {
-                    Text("Changes the canvas and your next mark. Existing markup stays as it is.")
+                    Text("Default remembers tool settings. Named styles also change the canvas. Existing markup stays as it is.")
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 LazyVStack(spacing: 4) {
+                    row(nil, isDefault: true)
                     row(nil)
                     ForEach(catalog.looks) { look in row(look) }
                 }
                 .padding(3)
             }
-            .frame(height: min(240, CGFloat(catalog.looks.count + 1) * 60 + 6))
+            .frame(height: min(240, CGFloat(catalog.looks.count + 2) * 60 + 6))
             Button("Restyle existing markup (\(count))") {
                 editor.restyleExistingMarkup()
                 isPresented = false
@@ -615,15 +624,18 @@ private struct ScreenshotLookPicker: View {
         }
     }
 
-    private func row(_ look: ScreenshotLook?) -> some View {
-        let title = look?.name ?? "Custom"
-        let style = look?.style ?? editor.lookStyle
-        let selected = look?.id == active?.id
+    private func row(_ look: ScreenshotLook?, isDefault: Bool = false) -> some View {
+        let title = look?.name ?? (isDefault ? "Default" : "Custom")
+        let style = look?.style ?? (isDefault ? defaultStyle : nil) ?? editor.lookStyle
+        let selected = look?.id == active?.id && (look != nil || isDefault == editor.usesDefaultTools)
         let changed = selected && modified
         return HStack(spacing: 6) {
             Button {
                 guard editor.canApplyLook else { return }
-                if let look { editor.applyLook(look) }
+                if isDefault {
+                    editor.applyDefaultTools()
+                    guard editor.defaultToolsError == nil else { return }
+                } else if let look { editor.applyLook(look) }
                 else { editor.associateLook(nil) }
                 isPresented = false
             } label: {
@@ -631,6 +643,8 @@ private struct ScreenshotLookPicker: View {
                     ScreenshotLookPreview(style: style)
                     VStack(alignment: .leading) {
                         Text(title).lineLimit(1)
+                        if isDefault { Text("Remembers tool settings").font(.caption).foregroundStyle(.secondary) }
+                        else if look == nil { Text("This editor only").font(.caption).foregroundStyle(.secondary) }
                         if changed { Text("Modified").font(.caption).foregroundStyle(.secondary) }
                         if style.canvas.backdrop == .keep {
                             Text("Keep backdrop").font(.caption).foregroundStyle(.secondary)
@@ -646,8 +660,9 @@ private struct ScreenshotLookPicker: View {
             .background(selected ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 6))
             .accessibilityLabel("\(title)\(changed ? ", modified" : "")\(style.canvas.backdrop == .keep ? ", keep backdrop" : "")")
             .accessibilityAddTraits(selected ? .isSelected : [])
-            .help(look == nil ? "Keep current values without a saved style." : title)
-            .disabled(!editor.canApplyLook)
+            .help(isDefault ? "Use remembered annotation settings without changing the canvas."
+                  : look == nil ? "Keep current values without saving changes for other screenshots." : title)
+            .disabled(!editor.canApplyLook || (isDefault && defaultStyle == nil))
         }
     }
 }
@@ -882,7 +897,8 @@ struct ScreenshotEditorView: View {
         self.onSaved = onSaved
         self.onDone = onDone
         self.lifecycle = lifecycle
-        _viewModel = StateObject(wrappedValue: ScreenshotEditorViewModel(url: imageURL))
+        _viewModel = StateObject(wrappedValue: ScreenshotEditorViewModel(
+            url: imageURL, toolPreferences: ScreenshotDefaultToolPreferences(defaults: .standard)))
         _currentSaveURL = State(initialValue: initialSaveURL)
         _nativeSizeSelected = State(
             initialValue: UserDefaults.standard.bool(forKey: CaptureSettings.screenshotEditorNativeSizeKey)
@@ -2787,7 +2803,7 @@ extension ScreenshotPropertyInspector {
                 get: { viewModel.effectiveExpandsCanvasForAnnotations },
                 set: { expands in
                     viewModel.expandsCanvasForAnnotations = expands
-                    if !viewModel.hasToolStyles {
+                    if !viewModel.hasToolStyles || viewModel.usesDefaultTools {
                         CaptureSettings.shared.screenshotEditorExpandCanvasForAnnotations = expands
                     }
                 }

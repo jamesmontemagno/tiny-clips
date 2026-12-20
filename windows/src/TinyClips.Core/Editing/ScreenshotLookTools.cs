@@ -130,6 +130,62 @@ public sealed record ScreenshotLookTools(LookStrokes Strokes, ShapeOptions Shape
         && Emoji is { Length: > 0 and <= 64 } && EmojiAnnotationMath.ExtractEmoji(Emoji) == Emoji
         && Enum.IsDefined(Redaction) && Enum.IsDefined(Strength);
 
+    // An editor can be older than the remembered defaults. Only copy the settings it edited.
+    internal ScreenshotLookTools RememberChanges(ScreenshotLookTools before, ScreenshotLookTools after)
+    {
+        static T Changed<T>(T saved, T old, T next) => EqualityComparer<T>.Default.Equals(old, next) ? saved : next;
+
+        var strokes = Strokes;
+        foreach (var tool in new[] { EditTool.Shape, EditTool.Arrow, EditTool.Line, EditTool.Pen })
+        foreach (var kind in tool == EditTool.Shape ? Enum.GetValues<ShapeKind>() : [ShapeKind.Rectangle])
+        {
+            var old = before.Strokes.For(tool, kind);
+            var next = after.Strokes.For(tool, kind);
+            if (old == next) continue;
+            var saved = strokes.For(tool, kind);
+            strokes = strokes.With(tool, kind, saved with
+            {
+                Ink = Changed(saved.Ink, old.Ink, next.Ink),
+                Width = Changed(saved.Width, old.Width, next.Width),
+                Fill = Changed(saved.Fill, old.Fill, next.Fill),
+                HasFill = Changed(saved.HasFill, old.HasFill, next.HasFill),
+                Position = Changed(saved.Position, old.Position, next.Position),
+                Join = Changed(saved.Join, old.Join, next.Join),
+                Start = Changed(saved.Start, old.Start, next.Start),
+                End = Changed(saved.End, old.End, next.End),
+                Outline = Changed(saved.Outline, old.Outline, next.Outline),
+                OutlineWidth = Changed(saved.OutlineWidth, old.OutlineWidth, next.OutlineWidth),
+            });
+        }
+
+        return this with
+        {
+            Strokes = strokes,
+            Shapes = new ShapeOptions(
+                Changed(Shapes.StarPoints, before.Shapes.StarPoints, after.Shapes.StarPoints),
+                Changed(Shapes.StarInnerRatio, before.Shapes.StarInnerRatio, after.Shapes.StarInnerRatio),
+                Changed(Shapes.PolygonSides, before.Shapes.PolygonSides, after.Shapes.PolygonSides)),
+            Radius = Changed(Radius, before.Radius, after.Radius),
+            Arrow = Changed(Arrow, before.Arrow, after.Arrow),
+            Labels = new(
+                Changed(Labels.Plain, before.Labels.Plain, after.Labels.Plain),
+                Changed(Labels.Rectangle, before.Labels.Rectangle, after.Labels.Rectangle),
+                Changed(Labels.Oval, before.Labels.Oval, after.Labels.Oval),
+                Changed(Labels.Thought, before.Labels.Thought, after.Labels.Thought)),
+            Counter = new(
+                Changed(Counter.Ink, before.Counter.Ink, after.Counter.Ink),
+                Changed(Counter.Numeral, before.Counter.Numeral, after.Counter.Numeral),
+                Changed(Counter.Scale, before.Counter.Scale, after.Counter.Scale)),
+            Pointer = Changed(Pointer, before.Pointer, after.Pointer),
+            PointerSize = Changed(PointerSize, before.PointerSize, after.PointerSize),
+            Lens = Changed(Lens, before.Lens, after.Lens),
+            LensSize = Changed(LensSize, before.LensSize, after.LensSize),
+            Emoji = Changed(Emoji, before.Emoji, after.Emoji),
+            Redaction = Changed(Redaction, before.Redaction, after.Redaction),
+            Strength = Changed(Strength, before.Strength, after.Strength),
+        };
+    }
+
     /// <summary>Set shared paint on a complete set of tool defaults without changing geometry or typography.</summary>
     public ScreenshotLookTools WithPaint(ScreenshotLookMarks paint)
     {

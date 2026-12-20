@@ -82,6 +82,27 @@ public sealed class SettingsServiceTests
         }
     }
 
+    [Fact]
+    public void LargeTextForEditing_SurfacesWriteFailureInsteadOfSavingOnlyInMemory()
+    {
+        var invalidDirectory = Path.GetTempFileName();
+        try
+        {
+            var settings = new SettingsService(invalidDirectory);
+
+            Assert.ThrowsAny<IOException>(() => settings.SetLargeTextForEditing("toolDefaults", "Unsaved defaults"));
+            File.Delete(invalidDirectory);
+            Directory.CreateDirectory(invalidDirectory);
+            File.WriteAllText(Path.Combine(invalidDirectory, "toolDefaults.txt"), "Previously saved defaults");
+            Assert.Equal("Previously saved defaults", settings.GetLargeTextForEditing("toolDefaults", string.Empty));
+        }
+        finally
+        {
+            if (Directory.Exists(invalidDirectory)) Directory.Delete(invalidDirectory, recursive: true);
+            else File.Delete(invalidDirectory);
+        }
+    }
+
     private static string CreateTemporaryDirectory()
     {
         var path = Path.Combine(Path.GetTempPath(), $"TinyClips.Tests-{Guid.NewGuid():N}");

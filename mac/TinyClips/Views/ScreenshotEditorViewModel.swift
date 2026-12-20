@@ -34,6 +34,7 @@ private struct EditorLookState {
     let padding, corners, shadow: CGFloat
     let layout: ScreenshotLookCanvas.Layout
     let recipe: ScreenshotLookStyle?
+    let usesDefaultTools: Bool
     let sharedDefaults: ScreenshotToolStyles?
     let strokeAlignment, outlineAlignment: StrokeAlignment
     let startCap, endCap: StrokeCap
@@ -69,8 +70,15 @@ class ScreenshotEditorViewModel: ObservableObject {
     let isStyleDraft: Bool
     private var workingRecipe: ScreenshotLookStyle?
     private var projectedSlot: ScreenshotStyleSlot = .other
+    private let toolPreferences: ScreenshotDefaultToolPreferences?
+    private var initialToolDefaults: ScreenshotToolStyles?
+    private var lastDefaultTools: ScreenshotToolStyles?
+    private var defaultToolsSaveScheduled = false
+    @Published private(set) var usesDefaultTools = false
+    @Published private(set) var defaultToolsError: String?
     var hasToolStyles: Bool { workingRecipe != nil }
-    private var persistsShapePreferences: Bool { !isStyleDraft && !hasToolStyles }
+    private var persistsShapeKind: Bool { !isStyleDraft && (!hasToolStyles || usesDefaultTools) && editableSelectionIndex == nil }
+    private var styleDefaults: UserDefaults { toolPreferences?.defaults ?? .standard }
 
     @Published var originalImage: NSImage? {
         didSet {
@@ -104,10 +112,10 @@ class ScreenshotEditorViewModel: ObservableObject {
             lensPreviews.removeAll()
         }
     }
-    @Published var selectedColor: Color = .red
-    @Published var selectedFillColor: Color = .clear
+    @Published var selectedColor: Color = .red { didSet { scheduleDefaultToolsSave() } }
+    @Published var selectedFillColor: Color = .clear { didSet { scheduleDefaultToolsSave() } }
     /// New-annotation stroke width, in source-image pixels.
-    @Published var lineWidth: CGFloat = 4
+    @Published var lineWidth: CGFloat = 4 { didSet { scheduleDefaultToolsSave() } }
     @Published var annotations: [ScreenshotAnnotation] = [] {
         didSet {
             invalidateSensitiveText()
@@ -147,21 +155,21 @@ class ScreenshotEditorViewModel: ObservableObject {
     private var centerTextOnAnchor = false
     /// Text sizes offered while typing and in the inspector, in editor reference units.
     nonisolated static let textFontSizeRange: ClosedRange<CGFloat> = 10...72
-    @Published var textFontSize: CGFloat = 16
-    @Published var textFontFamily: String = textSystemFontFamily
-    @Published var textIsBold = false
-    @Published var textIsItalic = false
-    @Published var textIsUnderlined = false
-    @Published var textBoxStyle: TextBoxStyle = .plain
-    @Published private var defaultTextColor: Color?
-    @Published private var defaultTextOverrides: TextThemeOverrides = []
+    @Published var textFontSize: CGFloat = 16 { didSet { scheduleDefaultToolsSave() } }
+    @Published var textFontFamily: String = textSystemFontFamily { didSet { scheduleDefaultToolsSave() } }
+    @Published var textIsBold = false { didSet { scheduleDefaultToolsSave() } }
+    @Published var textIsItalic = false { didSet { scheduleDefaultToolsSave() } }
+    @Published var textIsUnderlined = false { didSet { scheduleDefaultToolsSave() } }
+    @Published var textBoxStyle: TextBoxStyle = .plain { didSet { scheduleDefaultToolsSave() } }
+    @Published private var defaultTextColor: Color? { didSet { scheduleDefaultToolsSave() } }
+    @Published private var defaultTextOverrides: TextThemeOverrides = [] { didSet { scheduleDefaultToolsSave() } }
     @Published private var lookAssociation: EditorLookAssociation?
     @Published private(set) var defaultCalloutShape: CalloutShape?
     @Published var calloutPointerWidth: CGFloat = 24 {
         didSet { hasChosenPointerWidth = true }
     }
     /// False until a pointer size is set, so new callouts get a pointer in proportion to their text.
-    private var hasChosenPointerWidth = false
+    private var hasChosenPointerWidth = false { didSet { scheduleDefaultToolsSave() } }
     @Published var calloutError: String?
     @Published var selectedAnnotationIndex: Int?
     @Published var saveFormat: ImageFormat
@@ -169,42 +177,43 @@ class ScreenshotEditorViewModel: ObservableObject {
     @Published var saveJpegQuality: Double
 
     @Published var nextNumberLabel: Int = 1
-    @Published var numberSizeMultiplier: CGFloat = 1.0
-    @Published var numberTextColor: Color = .white
-    @Published var redactionStrength: RedactionStrength = .medium
-    @Published private var pixelate = false
-    @Published var arrowShape: ArrowShapeOptions = .classic
-    @Published var startCap: StrokeCap = .round
-    @Published var endCap: StrokeCap = .round
-    @Published var lineJoin: StrokeJoin = .round
-    @Published var strokeAlignment: StrokeAlignment = .center
+    @Published var numberSizeMultiplier: CGFloat = 1.0 { didSet { scheduleDefaultToolsSave() } }
+    @Published var numberTextColor: Color = .white { didSet { scheduleDefaultToolsSave() } }
+    @Published var redactionStrength: RedactionStrength = .medium { didSet { scheduleDefaultToolsSave() } }
+    @Published private var pixelate = false { didSet { scheduleDefaultToolsSave() } }
+    @Published var arrowShape: ArrowShapeOptions = .classic { didSet { scheduleDefaultToolsSave() } }
+    @Published var startCap: StrokeCap = .round { didSet { scheduleDefaultToolsSave() } }
+    @Published var endCap: StrokeCap = .round { didSet { scheduleDefaultToolsSave() } }
+    @Published var lineJoin: StrokeJoin = .round { didSet { scheduleDefaultToolsSave() } }
+    @Published var strokeAlignment: StrokeAlignment = .center { didSet { scheduleDefaultToolsSave() } }
     /// New arrows and lines start without an outline.
-    @Published var outlineColor: Color = .black
-    @Published var outlineWidth: CGFloat = 0
+    @Published var outlineColor: Color = .black { didSet { scheduleDefaultToolsSave() } }
+    @Published var outlineWidth: CGFloat = 0 { didSet { scheduleDefaultToolsSave() } }
     /// Arrow and line outlines start outside the body, so they frame it rather than cover it.
-    @Published var outlineAlignment: StrokeAlignment = .outside
-    @Published var selectedEmoji: String = EmojiPalette.defaultEmoji
-    @Published private var lensDefault = MagnifyLens()
-    @Published private var lensSizeDefault = MagnifyLens.defaultSizePercent
-    @Published var pointerDefault = PointerAppearance()
-    @Published private var defaultPointerSize = PointerGeometry.defaultSidePixels
+    @Published var outlineAlignment: StrokeAlignment = .outside { didSet { scheduleDefaultToolsSave() } }
+    @Published var selectedEmoji: String = EmojiPalette.defaultEmoji { didSet { scheduleDefaultToolsSave() } }
+    @Published private var lensDefault = MagnifyLens() { didSet { scheduleDefaultToolsSave() } }
+    @Published private var lensSizeDefault = MagnifyLens.defaultSizePercent { didSet { scheduleDefaultToolsSave() } }
+    @Published var pointerDefault = PointerAppearance() { didSet { scheduleDefaultToolsSave() } }
+    @Published private var defaultPointerSize = PointerGeometry.defaultSidePixels { didSet { scheduleDefaultToolsSave() } }
     @Published var recentEmoji: [String] = []
     /// The kind the Shape button picks, which may be a rectangle or ellipse.
     @Published private(set) var lastShapeKind: ShapeKind = .rectangle {
         didSet {
-            if persistsShapePreferences { UserDefaults.standard.set(lastShapeKind.rawValue, forKey: Self.lastShapeKindDefaultsKey) }
+            if persistsShapeKind { styleDefaults.set(lastShapeKind.rawValue, forKey: Self.lastShapeKindDefaultsKey) }
         }
     }
     /// The kind the Shape tool draws; never a rectangle or ellipse, which keep their own tools.
     @Published private(set) var shapeToolKind: ShapeKind = .star {
         didSet {
-            if persistsShapePreferences { UserDefaults.standard.set(shapeToolKind.rawValue, forKey: Self.shapeToolKindDefaultsKey) }
+            if persistsShapeKind { styleDefaults.set(shapeToolKind.rawValue, forKey: Self.shapeToolKindDefaultsKey) }
         }
     }
     /// Outline options for new shapes.
     @Published private(set) var shapeParameters = ShapeParameters() {
         didSet {
-            guard persistsShapePreferences else { return }
+            scheduleDefaultToolsSave()
+            guard !isStyleDraft && !hasToolStyles else { return }
             let defaults = UserDefaults.standard
             defaults.set(shapeParameters.starPoints, forKey: Self.starPointsDefaultsKey)
             defaults.set(Double(shapeParameters.starInnerRatio), forKey: Self.starInnerRatioDefaultsKey)
@@ -285,17 +294,19 @@ class ScreenshotEditorViewModel: ObservableObject {
     private var initialExpandsCanvasForAnnotations: Bool
     private var hasPendingChanges = false
 
-    convenience init(url: URL) {
-        self.init(url: url, image: ImagePixelDensity.loadImage(contentsOf: url))
+    convenience init(url: URL, toolPreferences: ScreenshotDefaultToolPreferences? = nil) {
+        self.init(url: url, image: ImagePixelDensity.loadImage(contentsOf: url), toolPreferences: toolPreferences)
     }
 
     convenience init(style: ScreenshotLookStyle) {
         self.init(url: URL(string: "tinyclips:style-sample")!, image: nil, draft: style)
     }
 
-    private init(url: URL, image: NSImage?, draft: ScreenshotLookStyle? = nil) {
+    private init(url: URL, image: NSImage?, draft: ScreenshotLookStyle? = nil,
+                 toolPreferences: ScreenshotDefaultToolPreferences? = nil) {
         self.sourceURL = url
         self.isStyleDraft = draft != nil
+        self.toolPreferences = toolPreferences
         let settings = CaptureSettings.shared
         self.saveFormat = settings.imageFormat
         self.saveScale = settings.screenshotScale
@@ -333,11 +344,11 @@ class ScreenshotEditorViewModel: ObservableObject {
             setLookCanvas(draft.canvas)
             return
         }
-        self.recentEmoji = UserDefaults.standard.stringArray(forKey: Self.recentEmojiDefaultsKey) ?? []
-        if let lastUsed = recentEmoji.first {
+        let defaults = styleDefaults
+        self.recentEmoji = defaults.stringArray(forKey: Self.recentEmojiDefaultsKey) ?? []
+        if toolPreferences == nil, let lastUsed = recentEmoji.first {
             self.selectedEmoji = lastUsed
         }
-        let defaults = UserDefaults.standard
         if let kind = defaults.string(forKey: Self.lastShapeKindDefaultsKey).flatMap(ShapeKind.init(rawValue:)) {
             self.lastShapeKind = kind
         }
@@ -370,6 +381,10 @@ class ScreenshotEditorViewModel: ObservableObject {
             self.shapeToolKind = lastShapeKind
         }
         self.defaultCalloutShape = tool == .callout ? .rectangle : nil
+        if toolPreferences != nil {
+            initialToolDefaults = lookStyle.tools
+            applyDefaultTools()
+        }
     }
 
     private static let recentEmojiDefaultsKey = "screenshotEditor.recentEmoji"
@@ -1195,7 +1210,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         }
         guard updated != recentEmoji else { return }
         recentEmoji = updated
-        UserDefaults.standard.set(updated, forKey: Self.recentEmojiDefaultsKey)
+        styleDefaults.set(updated, forKey: Self.recentEmojiDefaultsKey)
     }
 
     var inspectorTool: EditTool {
@@ -1478,14 +1493,70 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     func associateLook(_ look: ScreenshotLook?) {
+        flushDefaultTools()
+        usesDefaultTools = false
         lookAssociation = look.map { EditorLookAssociation(id: $0.id, saved: $0.style, applied: lookStyle) }
+    }
+
+    func defaultLookPreview() -> ScreenshotLookStyle? {
+        guard let toolPreferences, let initialToolDefaults else { return nil }
+        do {
+            let tools = try toolPreferences.load(over: initialToolDefaults)
+            return ScreenshotLookStyle(canvas: lookCanvas, tools: tools)
+        } catch {
+            reportDefaultToolsError("Could not load default annotation settings.", error)
+            return nil
+        }
+    }
+
+    func applyDefaultTools() {
+        flushDefaultTools()
+        guard let recipe = defaultLookPreview() else { return }
+        usesDefaultTools = false
+        installRecipe(recipe)
+        lookAssociation = nil
+        lastDefaultTools = lookStyle.tools
+        usesDefaultTools = true
+        defaultToolsError = nil
+    }
+
+    private func scheduleDefaultToolsSave() {
+        guard usesDefaultTools && !defaultToolsSaveScheduled else { return }
+        defaultToolsSaveScheduled = true
+        // One action can set related properties (like text color and its override flag).
+        Task { @MainActor in
+            defaultToolsSaveScheduled = false
+            flushDefaultTools()
+        }
+    }
+
+    func flushDefaultTools() {
+        guard usesDefaultTools, let toolPreferences, let initialToolDefaults, let lastDefaultTools else { return }
+        let tools = lookStyle.tools
+        guard tools != lastDefaultTools else { return }
+        do {
+            try toolPreferences.remember(from: lastDefaultTools, to: tools, fallback: initialToolDefaults)
+            self.lastDefaultTools = tools
+            defaultToolsError = nil
+        } catch {
+            reportDefaultToolsError("Could not remember default annotation settings.", error)
+        }
+    }
+
+    private func reportDefaultToolsError(_ message: String, _ error: Error) {
+        let description = "\(message) \(error.localizedDescription)"
+        guard defaultToolsError != description else { return }
+        defaultToolsError = description
+        AccessibilityAnnouncementService.shared.announce(description, priority: .medium)
     }
 
     func applyLook(_ look: ScreenshotLook) {
         guard canApplyLook else { return }
+        flushDefaultTools()
         let current = lookCanvas
         let next = look.style.canvas.over(current)
         let before = next != current ? lookState(includingSharedDefaults: true) : nil
+        usesDefaultTools = false
         installRecipe(look.style)
         setLookCanvas(next)
         associateLook(look)
@@ -1540,12 +1611,15 @@ class ScreenshotEditorViewModel: ObservableObject {
             preset: backgroundStyle == .wallpaper ? nil : selectedBackgroundPresetID,
             padding: canvasPadding, corners: canvasCornerRadius, shadow: canvasShadowRadius,
             layout: canvasLayout, recipe: hasToolStyles ? lookStyle : nil,
+            usesDefaultTools: usesDefaultTools,
             sharedDefaults: shared, strokeAlignment: strokeAlignment, outlineAlignment: outlineAlignment,
             startCap: startCap, endCap: endCap, join: lineJoin
         )
     }
 
     private func restoreLook(_ state: EditorLookState) {
+        flushDefaultTools()
+        usesDefaultTools = false
         if let defaults = state.sharedDefaults {
             loadDefaults(defaults)
             if let label = defaults.labels["plain"] { loadLabel(label) }
@@ -1583,6 +1657,10 @@ class ScreenshotEditorViewModel: ObservableObject {
         setLayout(state.layout)
         canvasShadowRadius = state.shadow
         if let recipe = state.recipe { installRecipe(recipe) }
+        if state.usesDefaultTools {
+            lastDefaultTools = lookStyle.tools
+            usesDefaultTools = true
+        }
     }
 
     var restyleCount: Int {

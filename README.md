@@ -231,20 +231,26 @@ Each shape and each callout has independent settings. Canvas includes framing an
 the other tools remember their own appearance, including lens and pointer sizes, the starting
 emoji and how to redact new marks. Use **Solid** for secrets: blur and pixelation can leave text readable.
 
-**Save style** updates the list, not open screenshots. **Cancel** discards the draft. Older
-styles still apply their shared paint; editing and saving one adds defaults for every tool.
+**Save style** updates the list, not open screenshots. **Cancel** discards the draft.
 
-Each screenshot editor starts at **Custom**. Choosing a style changes the canvas and future
-marks, not the current tool, selection, crop or existing markup. Finish a pending crop or text
-edit before switching. **Modified** means your working defaults or canvas differ from the saved
-style. Choose it again to reload. Choosing **Custom** or deleting the style keeps your current values.
+Each screenshot editor starts at **Default**. With no annotation selected, changes to tool
+settings such as stroke width, fill and color are remembered for the next screenshot. Choosing
+**Default** again reloads those tool settings without changing the canvas. Edits to existing
+marks and canvas formatting are not saved to Default. Choose **Custom** to keep the current
+values without remembering future changes.
+
+Choosing a named style changes the canvas and future marks, not the current tool, selection,
+crop or existing markup. Finish a pending crop or text edit before switching. **Modified**
+means your working defaults or canvas differ from the saved style. Choose it again to reload.
+Changes to named styles in the editor stay local; deleting the style keeps your current values.
 
 **Restyle existing markup (N)** applies each tool or variant’s current colors and stroke widths,
 including local tweaks, only to the **N** marks that would change. It preserves text layout,
 numbering and geometry, and skips redactions, lenses, pointers and emoji. Restyling and a canvas
 change each take one Undo.
 
-Only named styles are saved locally, never screenshot content, background images or paths.
+Named styles and Default tool settings are stored locally, never screenshot content, background
+images or paths. Default tool settings are only changed in the interactive editor, not by Agent Control.
 An image background stays in its own editor: **Keep backdrop** leaves the current background
 alone, and applying any style over an image keeps that image. Padding (including zero), corners
 and shadow still apply. Screenshot styles don't affect capture settings or Studio projects; to carry one

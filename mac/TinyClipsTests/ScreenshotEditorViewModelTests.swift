@@ -436,6 +436,105 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testDefaultStyleRemembersToolEditsWithoutChangingTheCanvasOrOtherStyles() throws {
+        let suite = "ScreenshotDefaultToolTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = ScreenshotDefaultToolPreferences(defaults: defaults)
+        let (fixture, cleanup) = try makeEditor(width: 800, height: 400)
+        defer { cleanup() }
+        func open() -> ScreenshotEditorViewModel {
+            ScreenshotEditorViewModel(url: fixture.sourceURL, toolPreferences: preferences)
+        }
+
+        let editor = open()
+        let other = open()
+        XCTAssertTrue(editor.usesDefaultTools)
+        let originalEmoji = editor.selectedEmoji
+        editor.associateLook(nil)
+        editor.selectedTool = .emoji
+        editor.chooseEmoji("🧪")
+        XCTAssertEqual(open().selectedEmoji, originalEmoji)
+        editor.applyDefaultTools()
+        editor.selectedTool = .rectangle
+        editor.lineWidth = 17
+        editor.selectedTool = .arrow
+        editor.lineWidth = 9
+        editor.flushDefaultTools()
+        XCTAssertFalse(editor.hasUnsavedChanges)
+        XCTAssertFalse(editor.canUndo)
+        other.selectedTool = .rectangle
+        other.selectedColor = .blue
+        other.selectedFillColor = .orange
+        other.flushDefaultTools()
+
+        let reopened = open()
+        reopened.selectedTool = .rectangle
+        XCTAssertEqual(reopened.lineWidth, 17)
+        XCTAssertEqual(ScreenshotLookColor(reopened.selectedColor), ScreenshotLookColor(.blue))
+        XCTAssertEqual(ScreenshotLookColor(reopened.selectedFillColor), ScreenshotLookColor(.orange))
+        reopened.selectedTool = .arrow
+        XCTAssertEqual(reopened.lineWidth, 9)
+
+        var style = reopened.lookStyle
+        style.canvas.padding = 24
+        style.tools.strokes["arrow"]?.width = 3
+        let named = ScreenshotLook(id: UUID(), name: "Product docs", style: style)
+        reopened.applyLook(named)
+        XCTAssertEqual(reopened.lineWidth, 3)
+        reopened.lineWidth = 20
+        reopened.flushDefaultTools()
+        reopened.associateLook(nil)
+        reopened.lineWidth = 22
+        reopened.flushDefaultTools()
+
+        reopened.applyDefaultTools()
+        XCTAssertTrue(reopened.usesDefaultTools)
+        XCTAssertEqual(reopened.lineWidth, 9)
+        XCTAssertEqual(reopened.canvasPadding, 24)
+        XCTAssertEqual(open().canvasPadding, 0)
+
+        reopened.undo()
+        XCTAssertTrue(reopened.usesDefaultTools)
+        XCTAssertEqual(reopened.canvasPadding, 0)
+        reopened.redo()
+        XCTAssertFalse(reopened.usesDefaultTools)
+        XCTAssertEqual(reopened.lineWidth, 3)
+        let final = open()
+        final.selectedTool = .arrow
+        XCTAssertEqual(final.lineWidth, 9)
+    }
+
+    @MainActor
+    func testDefaultStyleDoesNotRememberSelectedMarkEditsOrChangeUntouchedToolWidths() throws {
+        let suite = "ScreenshotDefaultToolTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = ScreenshotDefaultToolPreferences(defaults: defaults)
+        let (small, cleanSmall) = try makeEditor(width: 800, height: 400)
+        defer { cleanSmall() }
+        let (large, cleanLarge) = try makeEditor(width: 2400, height: 400)
+        defer { cleanLarge() }
+
+        let editor = ScreenshotEditorViewModel(url: small.sourceURL, toolPreferences: preferences)
+        editor.selectedTool = .rectangle
+        editor.lineWidth = 12
+        editor.flushDefaultTools()
+        editor.annotations = [.init(tool: .rectangle, rect: CGRect(x: 0.2, y: 0.2, width: 0.5, height: 0.5),
+                                    color: .red, lineWidth: 12, text: "", points: [])]
+        editor.selectedAnnotationIndex = 0
+        XCTAssertTrue(editor.updateSelectedShapeLineWidth(31))
+        editor.flushDefaultTools()
+
+        let reopened = ScreenshotEditorViewModel(url: large.sourceURL, toolPreferences: preferences)
+        reopened.selectedTool = .rectangle
+        XCTAssertEqual(reopened.lineWidth, 12)
+        reopened.selectedTool = .arrow
+        XCTAssertEqual(reopened.lineWidth, AnnotationStrokeMath.defaultWidth(forImagePixelWidth: 2400))
+        XCTAssertTrue(reopened.annotations.isEmpty)
+    }
+
+    @MainActor
     func testLookRestyleUsesWorkingPaintWithoutReflowOrChangingUnrelatedDefaults() throws {
         let (editor, cleanup) = try makeEditor(width: 800, height: 400)
         defer { cleanup() }

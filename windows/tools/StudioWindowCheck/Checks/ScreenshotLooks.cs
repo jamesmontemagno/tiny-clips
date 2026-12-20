@@ -86,8 +86,20 @@ internal sealed partial class WindowChecks
             finally { flyout.Closed -= OnClosed; }
         }
 
-        _report.Check("a new window starts at Custom without a document edit",
-            !editor.IsDirty && !editor.CanUndo && AutomationProperties.GetName(button) == "Styles, Custom");
+        _report.Check("a new window starts at Default without a document edit",
+            !editor.IsDirty && !editor.CanUndo && AutomationProperties.GetName(button) == "Styles, Default");
+        editor.SetTool(EditTool.Rectangle);
+        editor.SetStrokeThickness(17);
+        editor.SetFillColor(navy);
+        other.SetTool(EditTool.Arrow);
+        other.SetStrokeThickness(9);
+        await Activate("EditorLookCustom");
+        editor.SetStrokeThickness(21);
+        await Activate("EditorLookDefault");
+        _report.Check("only Default edits are remembered, independently of other editors' tools",
+            editor.StrokeThickness == 17 && editor.FillEnabled && editor.FillColor == navy
+            && _services.Settings.ReadScreenshotEditorToolDefaults().Strokes.Arrow.Width == 9
+            && !editor.IsDirty && !editor.CanUndo);
         var inspector = (EditorInspector)((FrameworkElement)window.Content).FindName("Inspector");
         var requests = new List<Guid?>();
         inspector.ManageStylesRequested += (_, id) => requests.Add(id);
