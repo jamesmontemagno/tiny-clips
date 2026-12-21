@@ -1,5 +1,5 @@
 {
-  "description": "size is clamped to 0.5 to 3 when used.",
+  "description": "size is clamped to 0.25 to 10 when used: 40 is drawn as 10.",
   "project": {
     "schemaVersion": 1,
     "id": "00000000-0000-4000-8000-000000000911",
@@ -93,7 +93,7 @@
       },
       "branding": false,
       "cursor": {
-        "size": 9,
+        "size": 40,
         "smoothing": 0
       }
     },
@@ -143,10 +143,10 @@
         "shape": "1",
         "opacity": 1.0,
         "rect": {
-          "x": 948.0,
-          "y": 528.0,
-          "width": 51.0,
-          "height": 69.0
+          "x": 920.0,
+          "y": 500.0,
+          "width": 170.0,
+          "height": 230.0
         }
       }
     }

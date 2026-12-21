@@ -26,7 +26,7 @@ public sealed record RecordingSetupResult(
     WebcamSizePreset WebcamSizePreset,
     WebcamCornerPosition WebcamCornerPosition,
     double? WebcamCornerRadius,
-    bool ShowMouseClicks,
+    bool? ShowMouseClicks,
     GifTakeDuration GifDuration = GifTakeDuration.Manual,
     bool RecordStudioShortcuts = false);
 
@@ -81,7 +81,9 @@ public sealed partial class RecordingSetupWindow : Window
     private bool _closed;
     private RecordingSetupResult? _pendingResult;
     private bool _suppressEvents;
-    private bool _showMouseClicks;
+    // Null when the panel doesn't offer the choice: a Studio recording keeps clicks as a layer
+    // and never draws them into its video, so there is nothing to pick and nothing to save.
+    private bool? _showMouseClicks;
     private readonly bool _isStudioRecording;
     private readonly RecordingSetupSegment? _segment;
     private readonly bool _cameraOnly;
@@ -108,6 +110,12 @@ public sealed partial class RecordingSetupWindow : Window
         bool hasScript = false)
     {
         InitializeComponent();
+        RootGrid.RequestedTheme = settings.Theme switch
+        {
+            AppTheme.Light => ElementTheme.Light,
+            AppTheme.Dark => ElementTheme.Dark,
+            _ => ElementTheme.Default,
+        };
         WindowCaptureVisibility.Register(this, alwaysExcluded: cameraOnly);
 
         _captureType = captureType;
@@ -115,8 +123,8 @@ public sealed partial class RecordingSetupWindow : Window
         _webcamDevices = webcamDevices;
         _mediaPermissions = mediaPermissions;
         _cameraOnly = cameraOnly && captureType == CaptureType.Video;
-        _showMouseClicks = !_cameraOnly && settings.ShouldShowMouseClickVisuals(captureType);
         _isStudioRecording = captureType == CaptureType.Video && (isStudioRecording || _cameraOnly);
+        _showMouseClicks = _isStudioRecording ? null : settings.ShouldShowMouseClickVisuals(captureType);
         _segment = _isStudioRecording ? segment : null;
 
         _microphonePreviewTimer = DispatcherQueue.CreateTimer();
@@ -161,6 +169,17 @@ public sealed partial class RecordingSetupWindow : Window
         }
         else
         {
+            if (_captureType == CaptureType.Video)
+            {
+                RecordingSettingsButton.Visibility = Visibility.Visible;
+                var settingsHint = _isStudioRecording
+                    ? "Choose the microphone, keyboard shortcuts and webcam options for this take."
+                    : "Choose the microphone and webcam options for this take.";
+                ToolTipService.SetToolTip(RecordingSettingsButton, settingsHint);
+                AutomationProperties.SetHelpText(RecordingSettingsButton, settingsHint);
+                AudioDevices.UseMicrophoneMenu(MicrophoneMenu);
+            }
+
             AudioDevices.Initialize(
                 _segment?.RecordSystemAudio ?? settings.RecordAudio,
                 _segment?.RecordMicrophone ?? settings.RecordMicrophone,
@@ -172,7 +191,8 @@ public sealed partial class RecordingSetupWindow : Window
                 settings.WebcamShape,
                 settings.WebcamSizePreset,
                 settings.WebcamCornerPosition,
-                settings.WebcamCornerRadius);
+                settings.WebcamCornerRadius,
+                RecordingSettings);
         }
 
         ConfigurePresenter();
@@ -343,18 +363,18 @@ public sealed partial class RecordingSetupWindow : Window
         // Collapse the hosts too: an empty host still takes the toolbar's spacing on each side.
         AudioDevices.Visibility = isVideo ? Visibility.Visible : Visibility.Collapsed;
         WebcamOptions.Visibility = isVideo ? Visibility.Visible : Visibility.Collapsed;
+        MouseClicksToggle.Visibility = _showMouseClicks is null ? Visibility.Collapsed : Visibility.Visible;
         if (_cameraOnly)
         {
             AudioDevices.SetSystemAudioVisible(false);
             WebcamOptions.ConfigureCameraOnly();
-            MouseClicksToggle.Visibility = Visibility.Collapsed;
             AutomationProperties.SetHelpText(StartButton, "Records the camera and microphone for the Studio plan.");
         }
         else if (_isStudioRecording)
         {
             // An ordinary recording shows nothing of this.
             StudioRecordingLabel.Visibility = Visibility.Visible;
-            StudioShortcutSetup.Visibility = Visibility.Visible;
+            StudioShortcuts.Visibility = Visibility.Visible;
 
             // Read after the Record button's name, which changes with the devices being ready.
             AutomationProperties.SetHelpText(StartButton, "Starts a Studio recording. Tiny Clips Studio opens when it ends.");
@@ -1014,11 +1034,13 @@ public sealed partial class RecordingSetupWindow : Window
         GifManualItem.IsChecked = duration == GifTakeDuration.Manual;
         GifFiveItem.IsChecked = duration == GifTakeDuration.FiveSeconds;
         GifTenItem.IsChecked = duration == GifTakeDuration.TenSeconds;
-        var label = duration.Seconds() is { } seconds ? GifTakeText.Seconds(seconds) : "Manual";
-        GifDurationText.Text = label;
-        var detail = duration == GifTakeDuration.Manual && _gifCapacity is { CanRecord: true } capacity
-            ? $"Manual, up to {GifTakeText.Seconds(capacity.ManualLimitSeconds)}"
-            : label;
+        var seconds = duration.Seconds();
+        GifDurationText.Text = seconds.HasValue ? GifTakeText.Seconds(seconds.Value) : GifManualItem.Text;
+        var detail = seconds.HasValue
+            ? GifTakeText.SpokenSeconds(seconds.Value)
+            : _gifCapacity is { CanRecord: true } capacity
+                ? $"Manual, up to {GifTakeText.SpokenSeconds(capacity.ManualLimitSeconds)}"
+                : "Manual";
         AutomationProperties.SetName(GifDurationButton, $"GIF duration, {detail}");
         UpdateStartButtonEnabled();
     }
@@ -1027,6 +1049,12 @@ public sealed partial class RecordingSetupWindow : Window
 
     private void OnKeyDown(object sender, KeyRoutedEventArgs e)
     {
+        if (RecordingSettings.IsOpen || GifDurationMenu.IsOpen ||
+            (e.Key == VirtualKey.Enter && e.OriginalSource is DropDownButton))
+        {
+            return;
+        }
+
         switch (e.Key)
         {
             case VirtualKey.Enter when !_cameraOnly || ReferenceEquals(e.OriginalSource, RootGrid):
@@ -1127,17 +1155,22 @@ public sealed partial class RecordingSetupWindow : Window
 
     private void UpdateMouseClicksVisual()
     {
+        if (_showMouseClicks is not { } showMouseClicks)
+        {
+            return;
+        }
+
         _suppressEvents = true;
         try
         {
-            MouseClicksToggle.IsChecked = _showMouseClicks;
+            MouseClicksToggle.IsChecked = showMouseClicks;
         }
         finally
         {
             _suppressEvents = false;
         }
 
-        var state = _showMouseClicks ? "On" : "Off";
+        var state = showMouseClicks ? "On" : "Off";
         ToolTipService.SetToolTip(MouseClicksToggle, $"Mouse click visuals: {state}");
         AutomationProperties.SetName(MouseClicksToggle, $"Mouse click visuals {state}");
     }

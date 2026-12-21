@@ -44,6 +44,7 @@ public sealed partial class StudioWindow : Window
     private readonly IStudioProjectHost _projects;
     private readonly WindowChromeController _chromeController;
     private readonly StudioInspector _inspector;
+    private readonly StudioStylesFlyout _stylesFlyout;
     private readonly StudioTimelineControl _timeline;
     private readonly StudioPlanPane _planPane;
     private readonly Action<StudioWindow, Task> _onClosed;
@@ -89,11 +90,7 @@ public sealed partial class StudioWindow : Window
 
         // The Project button has the picture of the Project panel, as the rail has it.
         ProjectMenuIcon.Glyph = StudioInspectorPanels.GetGlyph(StudioInspectorPanel.Project);
-
-        foreach (var aspect in Enum.GetValues<StudioCanvasAspect>())
-        {
-            CanvasChoice.Items.Add(StudioEditorModel.GetAspectName(aspect));
-        }
+        _stylesFlyout = new StudioStylesFlyout(StylesButton, viewModel, OnManageStyles);
 
         _inspector = new StudioInspector(viewModel);
         InspectorHost.Child = _inspector;
@@ -426,6 +423,14 @@ public sealed partial class StudioWindow : Window
         }
     }
 
+    // Settings opens on the Styles page with the Studio styles in view. The style in use, if any, has the focus.
+    private static void OnManageStyles(Guid? styleId) =>
+        (Application.Current as App)?.OpenSettingsWindow(
+            global::TinyClips.App.Settings.SettingsSectionKind.Styles,
+            focusStyles: true,
+            styleId: styleId,
+            studioStyles: true);
+
     private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (_isClosed)
@@ -472,7 +477,9 @@ public sealed partial class StudioWindow : Window
     private void OnClipNameTrimmedChanged(TextBlock sender, IsTextTrimmedChangedEventArgs args) =>
         ToolTipService.SetToolTip(sender, sender.IsTextTrimmed ? sender.Text : null);
 
-    private void OnExportClick(object sender, RoutedEventArgs e) => _ = ViewModel.ExportAsync();
+    private void OnExportClick(SplitButton sender, SplitButtonClickEventArgs e) => _ = ViewModel.ExportAsync();
+
+    private void OnExportVideoMenuClick(object sender, RoutedEventArgs e) => _ = ViewModel.ExportAsync();
 
     // Never fails: what came of it is shown under the button and read out.
     private void OnSaveScreenRecordingClick(object sender, RoutedEventArgs e) => _ = ViewModel.SaveScreenRecordingAsync();
@@ -1040,6 +1047,7 @@ public sealed partial class StudioWindow : Window
         ViewModel.ShowInLibraryRequested -= OnShowInLibraryRequested;
         DisconnectTakeNotice();
 
+        _stylesFlyout.Dispose();
         _inspector.Detach();
         Bindings.StopTracking();
         WindowBindingsRelease.LetGo(this, Bindings);

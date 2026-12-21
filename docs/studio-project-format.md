@@ -48,7 +48,7 @@ Defaults apply when a property is missing. Clamps are applied when the value is 
 
 | Property | Type | Default | Notes |
 |---|---|---|---|
-| `schemaVersion` | int | 1 | Version 1 is the single-source format. Version 2 adds `mediaSources` and `timeline`; version 3 adds narration and original-audio silences (§18); version 4 adds optional finished captions (§19) and is the starting format for new native Studio recordings. Readers refuse versions above the highest one they support. |
+| `schemaVersion` | int | 1 | Version 1 is the single-source format. Version 2 adds `mediaSources` and `timeline`; version 3 adds narration and original-audio silences (§18); version 4 adds optional finished captions (§19) and marked moments (§9) and is the starting format for new native Studio recordings. Readers refuse versions above the highest one they support. |
 | `id` | string | | Lowercase UUID |
 | `name` | string | `""` | Display name |
 | `createdAt`, `modifiedAt`, `lastOpenedAt` | timestamp | | |
@@ -74,6 +74,7 @@ Defaults apply when a property is missing. Clamps are applied when the value is 
 | `screen.width`, `screen.height` | int | | Pixels of the picture. Not the coded size: a 1080-line HEVC file is coded as 1088 rows |
 | `screen.frameRate` | number | 30 | The rate the recording was made at. It sets the frame step in the editor and the frame rate of an export. See the note below |
 | `screen.duration` | number | | Seconds |
+| `screen.moments` | number[] | absent | Editor-only bookmarks in source seconds, e.g. `[1.25, 5.8]`. See section 9. |
 | `screen.external` | bool | false | True for flat projects |
 | `screen.audioTracks` | string[] or null | null | What each sound track of the screen file holds, in the file's order: `system` (the computer's sound), `microphone`, or `mixed` (both in one track). Null means it is not known. Section 7 says what it is used for |
 | `camera` | object or null | null | Null when there is no camera track |
@@ -175,7 +176,8 @@ A crop is **valid** when `x >= 0`, `y >= 0`, `width >= 0.05`, `height >= 0.05`, 
 | `overlays.clicks.opacity` | number | 0.85 | |
 | `overlays.clicks.duration` | number | 0.45 | Seconds |
 | `overlays.cursor.enabled` | bool | true | Draw the pointer. Only a recording whose video was made without the pointer (section 4, `capture.cursorInVideo`) has one for Studio to draw; for any other recording the `cursor` settings do nothing |
-| `overlays.cursor.size` | number | 1 | How much larger than recorded the pointer is drawn. Clamped to 0.5 to 3 when used |
+| `overlays.cursor.size` | number | 1 | Multiplier of the pointer's recorded size (§6.11). 1 is as large as the pointer was on screen. Clamped to 0.25 to 10 when used |
+| `overlays.cursor.clickBounce` | bool | false | Briefly enlarge the pointer on each click, independently of click rings. Optional in v4; omitted when off |
 | `overlays.cursor.smoothing` | number | 0.5 | How much the pointer's movement is smoothed, from 0 (as recorded) to 1. Clamped to that range when used. Section 6.11 |
 | `overlays.cursor.hideWhenIdle` | bool | false | Fade the pointer out while it rests |
 | `overlays.cursor.idleDelay` | number | 2 | Seconds a pointer rests before it fades. Clamped to 0.5 to 10 when used |
@@ -200,11 +202,11 @@ The recorder saves only display labels and their playable ranges as existing `ti
 | Property | Type | Default | Clamp | Notes |
 |---|---|---|---|---|
 | `id` | string | `""` | | Names the annotation for an editor between edits. It has no effect on the picture |
-| `kind` | string | `arrow` | | `arrow`, `callout`, `text`, `rectangle`, `ellipse`, `star`, `triangle`, `diamond`, `polygon`, `heart`, `checkmark`, `xmark`, `redact`, `emoji`, or `magnify`. **A kind the reader does not know is kept as it is and not drawn.** This is the one enumeration that does not read as its default: a later kind drawn and saved as an arrow would be lost |
+| `kind` | string | `arrow` | | `arrow`, `line`, `pointer`, `callout`, `text`, `rectangle`, `ellipse`, `star`, `triangle`, `diamond`, `polygon`, `heart`, `checkmark`, `xmark`, `redact`, `emoji`, or `magnify`. **A kind the reader does not know is kept as it is and not drawn.** This is the one enumeration that does not read as its default: a later kind drawn and saved as an arrow would be lost. A reader from before `line` and `pointer` keeps them and does not draw them |
 | `attach` | enum | `screen` | | `screen`: `x` and `y` are normalized in the screen frame, like a click. `frame`: they are normalized in the canvas |
 | `start`, `end` | number | 0 | | Source time. Shown while `start <= t < end`, so without an `end` it is never shown |
-| `x`, `y` | number | 0.5 | 0 to 1 | What an arrow or a callout points at, the center of a text box or an emoji, or the center of a shape, redaction, or lens |
-| `offsetX`, `offsetY` | number | -0.12, 0.12 | -1 to 1 | In canvas short sides, from `x`, `y`. Where an arrow's tail is, or the center of a callout's box. Text, emoji, and the area kinds do not use them |
+| `x`, `y` | number | 0.5 | 0 to 1 | What an arrow or a callout points at, where a line starts, the hotspot of a pointer, the center of a text box or an emoji, or the center of a shape, redaction, or lens |
+| `offsetX`, `offsetY` | number | -0.12, 0.12 | -1 to 1 | In canvas short sides, from `x`, `y`. Where an arrow's or a line's other end is, or the center of a callout's box. Text, pointer, emoji, and the area kinds do not use them |
 | `width`, `height` | number | 0.2, 0.15 | 0 to 1 | The size of a shape or a redaction, normalized like `x` and `y`: in the screen frame for `screen`, in the canvas for `frame`. Other kinds do not use them |
 | `cornerRadius` | number | 0 | 0 to 0.5 | A rectangle's corner radius, in canvas short sides. Other kinds do not use it |
 | `starPoints` | integer | 5 | 4 to 12, rounded | A star's number of points. Other kinds do not use it; it is omitted when not set |
@@ -214,24 +216,25 @@ The recorder saves only display labels and their playable ranges as existing `ti
 | `shapeFillOpacity` | number | 0.35 | 0 to 1 | How opaque `shapeFill` is |
 | `redactStyle` | enum | `blur` | | `blur`, `pixelate`, or `solid`. Only a redaction uses it |
 | `redactLevel` | enum | `medium` | | `light`, `medium`, or `heavy`: how strongly `blur` and `pixelate` hide. Only a redaction uses it |
-| `text` | string | `""` | | What a callout or a text box says, with `\n` for a new line, or an emoji's emoji. With nothing but white space it is not drawn. An arrow does not use it |
-| `shadow` | boolean | false | | A soft drop shadow under an emoji. Anything but `true` reads as false. Other kinds do not use it |
+| `text` | string | `""` | | What a callout or a text box says, with `\n` for a new line, or an emoji's emoji. With nothing but white space it is not drawn. An arrow, a line, and a pointer do not use it |
+| `shadow` | boolean | false | | A soft drop shadow under an emoji or a pointer. Anything but `true` reads as false. Other kinds do not use it. A pointer made in the editor starts with it `true` |
+| `pointerStyle` | enum | `arrow` | | `pointer` only: `arrow`, `hand`, or `text`, the three cursors of the screenshot editor's Pointer tool (section 6.10). Anything else, a non-string included, reads as `arrow`. Omitted when `arrow`. Other kinds do not use it |
 | `rotation` | number | 0 | normalized to (-180, 180] when drawn | Clockwise degrees about the resolved `x`, `y` anchor, after layout. Ignored for `magnify` |
 | `zoom` | number | 2 | 1 to 5 | `magnify` only: factor relative to the composed picture |
 | `diameter` | number | 0.3 | 0.05 to 1 | `magnify` only: fraction of the shorter **canvas** side for either attachment |
 | `glassOptics` | bool | true | | `magnify` only: refraction, color fringe and highlight at the rim. Both modes have a soft shadow |
 | `style` | enum | `red` | | `red`, `blue`, `yellow`, `white`, or `dark` (section 6.10) |
 | `size` | enum | `medium` | | `small`, `medium`, or `large` (section 6.10) |
-| `fill` | string | `""` | | `#RRGGBB` in place of the style's fill, in either case. Anything else, an empty text included, leaves the style's |
-| `textColor` | string | `""` | | `#RRGGBB` in place of the style's text color, in the same way. An arrow does not use it |
-| `fillOpacity` | number | 1 | 0 to 1 | `text` only: how opaque the box's fill is. The text stays opaque. Omitted when not set, and other kinds do not use it |
+| `fill` | string | `""` | | `#RRGGBB` in place of the style's fill, in either case. Anything else, an empty text included, leaves the style's. A pointer has no style: its fill is white when this is empty |
+| `textColor` | string | `""` | | `#RRGGBB` in place of the style's text color, in the same way. An arrow and a line do not use it. A pointer's outline: black when this is empty |
+| `fillOpacity` | number | 1 | 0 to 1 | `text`: how opaque the box's fill is, and the text stays opaque. `pointer` and `line`: how opaque the whole mark is, on top of `opacity`. Omitted when not set, and other kinds do not use it |
 | `scale` | number | 1 | 0.5 to 3 | What `size` is multiplied by |
 
 ### Studio annotation clipboard interchange
 
 Studio's **Copy Annotation** / **Paste Annotation** controls (Command-C/V on macOS, Ctrl-C/V on Windows outside text fields) transfer one selected annotation between clips, projects, and open windows. This does not change the project schema or convert v1 projects to v2. The custom clipboard type on both platforms is `com.tinyclips.studio.annotation.v1`; plain text is not treated as annotation JSON.
 
-The UTF-8 JSON envelope is `{ "version": 1, "annotation": <Annotation>, "outputDurationSeconds": <number> }`, bounded to 1 MiB. It contains the complete Annotation fields above, preserving extension properties but no source paths/media. Version 1 accepts known annotation kinds and enum values, finite numeric values, `end > start`, and positive finite `outputDurationSeconds`. It preserves values outside the renderer's documented clamps, including a negative start, just as project files do. The three lens fields are optional so earlier clipboard payloads remain valid. Missing required fields, unsupported types, and malformed custom data fail explicitly without editing a project.
+The UTF-8 JSON envelope is `{ "version": 1, "annotation": <Annotation>, "outputDurationSeconds": <number> }`, bounded to 1 MiB. It contains the complete Annotation fields above, preserving extension properties but no source paths/media. Version 1 accepts known annotation kinds and enum values, finite numeric values, `end > start`, and positive finite `outputDurationSeconds`. It preserves values outside the renderer's documented clamps, including a negative start, just as project files do. The three lens fields are optional so earlier clipboard payloads remain valid, and so is `pointerStyle` (a string `arrow`, `hand` or `text` when present). Missing required fields, unsupported types, and malformed custom data fail explicitly without editing a project.
 
 Copy computes the remaining playback duration through the selected clip's section 7 time map: `sourceToOutput(end) - sourceToOutput(start)`. Paste starts on the destination playhead's displayed kept frame and preserves that duration in destination output time, clamping to the clip's edited end before converting back to source seconds. A range ending exactly at a cut keeps the preceding kept edge. If the minimum editable annotation duration cannot fit, Paste reports no room instead of moving earlier. Joins retain their normal clip-local blending behavior.
 
@@ -271,7 +274,7 @@ Paste preserves normalized geometry and screen/frame attachment exactly, generat
 - `clicks[].button` is `left`, `right`, `middle`, or `other`.
 - `cursor` holds at most 60 samples per second, sorted by `t`, with consecutive duplicates removed. Samples are steps (section 6.7).
 - `cursor[].shape` is the `id` of the pointer image in `cursorShapes` from that sample on. `cursor[].hidden` is true while the system hid the pointer, or, in a Windows window capture, while the pointer is off the window and cannot be placed on it. macOS reports neither and writes no `hidden`; its pointer off a captured window keeps moving outside 0 to 1, where the screen card clips it. A sample is a duplicate of the one before only when its `x`, `y`, `shape` and `hidden` are all the same. Both are optional and only recordings with `cursorInVideo` false write them.
-- `cursorShapes` lists each pointer image the recording saw once. `id` is a short string unique in the file. `image` is a base64 PNG with straight alpha, at whatever pixel size the system drew the pointer. `width` and `height` are the image's size in points of the captured screen, and `hotX` and `hotY` the hotspot in points from the image's top left: the point the pointer is at. Pixels that the system draws by inverting the screen (some Windows text pointers) are stored as opaque black.
+- `cursorShapes` lists each pointer image the recording saw once. `id` is a short string unique in the file. `image` is a base64 PNG with straight alpha, at whatever pixel size the system drew the pointer. `width` and `height` are the image's size in points of the captured screen, and `hotX` and `hotY` the hotspot in points from the image's top left: the point the pointer is at. These are the size the system drew the pointer at, so a pointer the user enlarged in the system's accessibility settings is stored enlarged (on Windows, the system pointer size's `CursorBaseSize` pixels divided by the display's scale; on macOS the Pointer size setting times the cursor's size). Pixels that the system draws by inverting the screen (some Windows text pointers) are stored as opaque black.
 - `cameraCorners` uses the bubble anchor names.
 - `markers` holds changes of layout made while recording, as `{ "t": 12.3, "layout": "sideBySide" }` with the layout names of a scene. An entry of any other shape is ignored. Section 9.1 says what they become. No recorder writes them yet.
 - Section 2 applies here too: unknown properties survive, missing or `null` properties take their default (`scale` 1, `kind` `display`, empty lists), and a `schemaVersion` above 1 is refused.
@@ -610,7 +613,7 @@ A layer that only F has stays exactly as it is in F, with `opacity` `1 - k`. A l
 
 Annotations are drawn over the camera and under the badge. Draw `magnify` entries first, then all other kinds. Within each group the last entry in the array is on top. Preview hit testing and layer reordering respect these groups. They are not part of the resolved frame of section 6.6: they are worked out from it, for the same `t` and canvas.
 
-Layout below is in unrotated canvas coordinates. `rotation` then turns the complete annotation clockwise about its resolved anchor, including an arrow's tail, a callout's box and pointer, and an emoji's shadow. Omitted rotation is zero, so older projects keep their appearance. The selection outline and grips use the same transform. Corner grips resize areas in their local axes, holding the opposite corner fixed; holding Shift while dragging a shape's corner (any kind except `redact`) keeps its sides equal on the canvas, for a square, circle or regular star, and turns off center snapping for that drag. The equal side is at least the smallest area and at most the largest that `width` and `height` can both store (the canvas's short side, or for `screen` areas the recording's), so it stays square. For arrows, callouts, text and emoji they uniformly change `scale` about the anchor (and multiply an arrow/callout's offsets by the same factor). All kinds except `magnify` have a rotation grip and a keyboard-accessible Rotation slider. Emoji use one Size slider; a legacy `size` preset is still honored without a second control.
+Layout below is in unrotated canvas coordinates. `rotation` then turns the complete annotation clockwise about its resolved anchor, including an arrow's or a line's tail, a callout's box and pointer, a mouse pointer's whole cursor, and an emoji's shadow (a mouse pointer's shadow keeps its offset on the screen: see **Mouse pointer**). Omitted rotation is zero, so older projects keep their appearance. The selection outline and grips use the same transform. Corner grips resize areas in their local axes, holding the opposite corner fixed; holding Shift while dragging a shape's corner (any kind except `redact`) keeps its sides equal on the canvas, for a square, circle or regular star, and turns off center snapping for that drag. The equal side is at least the smallest area and at most the largest that `width` and `height` can both store (the canvas's short side, or for `screen` areas the recording's), so it stays square. For arrows, lines, callouts, text, mouse pointers and emoji they uniformly change `scale` about the anchor (and multiply an arrow's, line's or callout's offsets by the same factor). All kinds except `magnify` have a rotation grip and a keyboard-accessible Rotation slider. Emoji use one Size slider; a legacy `size` preset is still honored without a second control.
 
 A rotated blur or pixelation keeps the underlying image stationary: its sample region is the whole-pixel, canvas-clipped bounding rectangle of the rotated area, and the filtered pixels are composited through only the rotated coverage mask. The pixels themselves are not rotated. An unrotated redaction keeps the sampling rules below.
 
@@ -684,6 +687,32 @@ halfWidth = head * 0.62
 ```
 
 With `hasShaft`, a straight line of width `stroke` runs from `tail`, where it has a round cap, into the head. Without it the arrow is its head alone. The head is a filled triangle from `anchor` to `headBase ± halfWidth` at right angles to `direction`. Both are in the style's fill.
+
+**Line.** A `line` is an arrow's shaft all the way, with no head. It resolves like an arrow (`tail = anchor + offset`, `length = |tail - anchor|`, not drawn when this is 0, `stroke` from the table above), but its stroke is a straight segment of width `stroke` from `anchor` to `tail` with a **round cap at both ends**, in `fill` (the style's fill when `fill` is empty). The resolved fixtures give `headBase = anchor`, `halfWidth = 0`, `hasShaft = true`. `fillOpacity`, 0 to 1 and 1 when omitted, multiplies the annotation's opacity for the whole stroke, which is put together by itself and laid on the frame as one (section 6.7). `textColor` and `text` are not used. A line has the arrow's grips: the one at `anchor` moves the start, the one at `tail` moves the other end, and the body moves `x`, `y` with the other end following. Dragging to a length under 0.02 of `m` is refused. A line is hit within `max(7 px, 1.5 * stroke)` of the segment, the same strip as an arrow's, so a thin line stays easy to take hold of. `rotation` turns the whole line about `anchor`.
+
+**Mouse pointer.** A `pointer` is the screenshot editor's Pointer tool and uses its outlines (`PointerGeometry` on Windows, the shared pointer outlines on macOS). `x`, `y` is the **hotspot**, the pixel the pointer points to, so a `screen` pointer follows a zoom like a click. It has no text and no offset; a blank `text` does not stop it being drawn.
+
+```
+side    = m * share * clamp(scale, 0.5, 3)        share: small 0.035, medium 0.05, large 0.075
+unit    = the style's outline, below, in the unit square
+hotspot = the style's hotspot, below, in the unit square
+corner  = anchor + (unit - hotspot) * side        unturned canvas coordinates
+width   = side * 0.04                             the outline's width
+fill    = the annotation's fill when it is #RRGGBB, otherwise #FFFFFF
+outline = the annotation's textColor when it is #RRGGBB, otherwise #000000
+```
+
+`style` is not used by a pointer. `pointerStyle` picks the cursor, and anything else than the three reads as `arrow`:
+
+| `pointerStyle` | hotspot | outline, in the unit square, in this order |
+|---|---|---|
+| `arrow` | (0.08, 0.04) | (0.08, 0.04) (0.08, 0.84) (0.29, 0.64) (0.45, 0.96) (0.59, 0.89) (0.42, 0.58) (0.72, 0.58) |
+| `hand` | (0.36, 0.04) | (0.36, 0.04) (0.46, 0.04) (0.46, 0.40) (0.55, 0.36) (0.63, 0.40) (0.70, 0.38) (0.81, 0.45) (0.81, 0.72) (0.70, 0.96) (0.35, 0.96) (0.25, 0.74) (0.12, 0.62) (0.13, 0.52) (0.20, 0.48) (0.36, 0.61) |
+| `text` | (0.5, 0.5) | (0.24, 0.04) (0.76, 0.04) (0.76, 0.16) (0.58, 0.16) (0.58, 0.84) (0.76, 0.84) (0.76, 0.96) (0.24, 0.96) (0.24, 0.84) (0.42, 0.84) (0.42, 0.16) (0.24, 0.16) |
+
+The corners are a closed polygon. It is filled with `fill`, then its edge is stroked with `outline` at `width`, centered on the edge, with round joins and no dashes. `rotation` turns the polygon clockwise about `anchor` (the hotspot). `fillOpacity`, clamped to 0 to 1 and 1 when omitted, multiplies the annotation's opacity for the whole cursor, so the fill, its outline and its shadow fade as one; at 0 nothing is drawn. With `shadow` true it has a drop shadow: the same polygon (fill and outline) in black at opacity 0.35, blurred with a standard deviation of `width`, and moved by `(width, width)` **on the screen**, down and right, whichever way the pointer is turned (before the turn that offset is `rotate(-rotation) * (width, width)`). The shadow is under the cursor and never changes what is hit. An annotation made in the editor starts with `shadow` true, as the screenshot editor's pointer does, and one without the field has none.
+
+A pointer is hit inside the box that holds its turned outline, which is `bounds = (min, max)` of the unit outline's corners, placed as the corners are. Its corner grips scale about the anchor (they change `scale`, so the hotspot stays where it is), the rotation grip changes `rotation`, and there is no second end: a drag of the body moves `x`, `y`.
 
 **Callout and text box.** A box holds the text, centered line by line. Text is in the platform's system font, semibold or bold, at `font` pixels, and wraps at `maxTextWidth`. How wide and tall it comes out is the platform's, so a box is not the same size on two platforms to the pixel.
 
@@ -836,14 +865,23 @@ opacity = 1 - clamp(d / 0.25, 0, 1)
 
 So a resting pointer fades out over 0.25 s once it has been still for `idle`, and fades back in over the 0.25 s before its glide to the next position starts. Otherwise `opacity` is 1. Nothing is drawn while it is 0.
 
-**Drawing.** With `shape` the entry of `cursorShapes` named by `current.shape`, and `k` the canvas pixels per point of the click rings (section 6.7):
+**Click bounce.** When `o.clickBounce` is true, grow around the hotspot by up to 35% over 0.1 seconds and ease back over 0.2 seconds. This uses source time even when speed changes. Double clicks overlap without multiplying the effect. `overlays.clicks.enabled` only controls the rings.
 
 ```
-s      = k * clamp(o.size, 0.5, 3)
+for each click with 0 <= d = t - click.t < 0.3:
+  pulse = d / 0.1 if d < 0.1, otherwise (0.3 - d) / 0.2
+bounce = 1 + 0.35 * ease(max(pulses))      or 1 if off or no active clicks
+```
+
+**Drawing.** With `shape` the entry of `cursorShapes` named by `current.shape`, and `k` the canvas pixels per point of the click rings (section 6.7), the pointer is drawn as large on the screen as it was when recorded. `shape.width` and `shape.height` are the points the system drew it at, so `k` alone gives that size and no further enlargement is added for large desktops.
+
+```
+s      = k * clamp(o.size, 0.25, 10) * bounce
 center = screenRect origin + ((P(t) - source origin) / source size) * screenRect size
 rect   = Rect(center.x - shape.hotX * s, center.y - shape.hotY * s, shape.width * s, shape.height * s)
 ```
 
+Size 10 (1000%) is the largest. A pointer that large may reach past the screen card; it is clipped to the card like any other, and its hotspot stays on `center`.
 The image is drawn into `rect` with a high-quality filter at `opacity`, after the click rings, clipped to the screen card, and belongs to the screen layer for the opacity rule of section 6.7. A zoom enlarges it with the picture, as it would a pointer in the video. A frame without a screen layer draws no pointer. A zoom that follows the pointer (section 6.8) and zoom suggestions (section 8) keep using the recorded samples, not `P(t)`.
 
 The fixtures in `cursor/` give `x`, `y` (`P(t)`), `shape`, `opacity` and `rect` for each case, or `null` when nothing is drawn.
@@ -961,6 +999,10 @@ A recording without clicks gets no suggestions.
 Both recorders finish a native Studio capture as a **v4 timeline without finished captions**. Register the owned screen, optional camera and successfully saved events once as `nativeRecording` (`source-{projectId}`). The sole clip (`clip-{projectId}`) spans `[0, screen.duration)` with the recording's initial trim, scenes and other editable layers. The root keeps the same source metadata and initial defaults. This is the single-source mapping in section 16, not a second copy of the media. Events still use their own v1 format.
 
 Opening or saving an older project does not change its version. New plans start in v2; opening a flat video or continuing from the trimmer still creates a v1 draft. Recording another take creates a separate v4 draft, but importing its layers follows the destination's normal timeline rules, not the draft's version.
+
+**Marked moments.** During interactive Studio recording, **Mark moment** (M in the recording controls) notes the screen clock after the first written frame, excluding pauses. Ignore attempts before that frame or while paused. Store the marks in `sources.screen.moments` with the source, including the registry copy in `mediaSources[].sources.screen.moments`. Omit the key for an unmarked recording. Sort nonnegative times, clamp late marks to `max(0, duration - 1/frameRate)` and coalesce marks within 0.01 s of the last retained mark. Marks are not `events.markers`, annotations or chapters and never appear in exported media.
+
+The editor uses the registry entry for each clip on the active timeline. Show only marks in its kept half-open source intervals; trimming or cutting hides a mark without erasing it. A mark at a split goes with the second clip. Position the selected clip's flags in source time. For navigation, add each clip's project start to its source-to-output time, accounting for cuts, speed and joins, then sort by project time. Keep the owning clip selected even in an overlap. Importing a marked take retains this optional source metadata without forcing an older timeline to upgrade: readers that do not recognize it can preserve it without affecting playback. **Clear all marks** in the marks menu removes `moments` from the top-level source and from every `mediaSources` entry as one undoable edit, whether or not a trim or cut currently hides the mark, and Undo restores them.
 
 When importing a take or a linked recording, keep the actual manifest for revision checks. In addition to v1, a v4 project can supply a single recording's layers only if it has one owned native source and one clip spanning that entire source, no plan, no narration sources or clips, no original-audio silences and no finished track (even an inactive one). Resolve the clip's overrides and defaults, preserving its editable trim, cuts and speed. Never save that source-only view over the original project.
 
@@ -1084,6 +1126,8 @@ Annotation fixtures, in `annotations/`, cover section 6.10:
 ```
 
 `expected` lists what is drawn at that time, bottom first. `index` is the annotation's place in the list after `null` elements are dropped. `pointer` is the two base points, or null. `textSize` stands in for measuring the text.
+
+A `line` entry has the arrow's `stroke`, `tail`, `headBase` (the anchor), `halfWidth` (0) and `hasShaft` (true), and also `fillOpacity` and `rotation` (normalized degrees) and `turnedTail`, the tail after `rotation` about the anchor, clockwise on the canvas (y down). A `pointer` entry has `pointerStyle`, `side`, `stroke` (the outline's width), `shadow`, `fillOpacity`, `rotation`, `bounds` (the box that holds the unturned outline), `corners` (the outline's corners on the canvas, unturned, in order) and `turnedCorners` (after `rotation` about the anchor). `fill` and `textColor` are a pointer's fill and outline. Entries whose kind a reader does not know (`pointer-3d` in `pointer.json`) are left out of `expected`, like every kind that is not drawn.
 
 Time map fixtures, in `timemap/`:
 

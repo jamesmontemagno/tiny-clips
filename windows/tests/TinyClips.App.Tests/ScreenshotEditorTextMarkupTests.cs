@@ -11,7 +11,9 @@ public sealed class ScreenshotEditorTextMarkupTests
     public void StylesKeepOnlySelectionRestyleAndSettingsInTheEditor()
     {
         var elements = Read("EditorInspector.xaml").Descendants().ToList();
-        var picker = Assert.Single(elements, e => Attribute(e, AutomationId) == "EditorLooksButton");
+        Assert.DoesNotContain(elements, e => Attribute(e, AutomationId) == "EditorLooksButton");
+        var picker = Assert.Single(Read("EditorLooksPicker.xaml").Descendants(), e => Attribute(e, AutomationId) == "EditorLooksButton");
+        Assert.Equal("DropDownButton", picker.Name.LocalName);
         AssertOrder(picker.Descendants().ToList(), "EditorRestyleMarkup", "EditorManageStyles");
         Assert.DoesNotContain(picker.Descendants(), e => e.Name.LocalName is "TextBox" or "MenuFlyoutItem"
             || Attribute(e, AutomationId) is "EditorSaveLookAs" or "EditorUpdateLook");

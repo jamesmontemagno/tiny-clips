@@ -1,6 +1,6 @@
 namespace TinyClips.Core.Studio;
 
-/// <summary>A report of "Start from screenshot style" in plain language, for the Settings page and the flyout.</summary>
+/// <summary>A report of "Start from screenshot style" in plain language, for the Settings page.</summary>
 public sealed record StudioStyleReportLine(string Bucket, string Text);
 
 public static class StudioStyleReportText

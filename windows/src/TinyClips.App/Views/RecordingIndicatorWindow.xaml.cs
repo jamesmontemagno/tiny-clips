@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Dispatching;
@@ -8,6 +9,8 @@ using Microsoft.UI.Xaml.Input;
 using TinyClips.App.Infrastructure;
 using TinyClips.App.RecordingSetup;
 using TinyClips.Core.Capture;
+using TinyClips.Core.Models;
+using TinyClips.Core.Services;
 using Windows.Foundation;
 using Windows.Graphics;
 using WinRT.Interop;
@@ -47,6 +50,12 @@ public sealed partial class RecordingIndicatorWindow : Window
     public RecordingIndicatorWindow(string stopHint, CameraTakeMonitor? cameraMonitor = null)
     {
         InitializeComponent();
+        RootGrid.RequestedTheme = App.Services.GetRequiredService<ICaptureSettings>().Theme switch
+        {
+            AppTheme.Light => ElementTheme.Light,
+            AppTheme.Dark => ElementTheme.Dark,
+            _ => ElementTheme.Default,
+        };
         _cameraMonitor = cameraMonitor;
         WindowCaptureVisibility.Register(this, alwaysExcluded: cameraMonitor is not null);
         if (cameraMonitor is not null)
@@ -236,7 +245,7 @@ public sealed partial class RecordingIndicatorWindow : Window
     }
 
     /// <summary>
-    /// Offers Mark moment for a take that opens in the trimmer. The panel is left out of the
+    /// Offers Mark moment for a take that opens in Studio or the trimmer. The panel is left out of the
     /// recording first, even when Tiny Clips is included in captures, so its count is never
     /// recorded; when that fails, Mark moment is not offered. Returns whether it is offered.
     /// The panel widens about its center and stays inside the work area.
@@ -299,7 +308,7 @@ public sealed partial class RecordingIndicatorWindow : Window
         UpdateControlsEnabled();
         ToolTipService.SetToolTip(MarkMomentButton, paused
             ? "Resume to mark a moment."
-            : "Mark this moment to jump to it in the trimmer (M). Nothing is added to the recording.");
+            : "Mark moment (M). Jump here later in Studio or the trimmer.");
     }
 
     public void UpdateStopHint(string stopHint)

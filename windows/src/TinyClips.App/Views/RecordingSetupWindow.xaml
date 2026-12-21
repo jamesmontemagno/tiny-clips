@@ -113,6 +113,43 @@
                             Glyph="&#xE962;" />
                     </ToggleButton>
 
+                    <DropDownButton
+                        x:Name="RecordingSettingsButton"
+                        Height="34"
+                        MinWidth="0"
+                        Padding="9,0"
+                        AccessKey="S"
+                        AutomationProperties.AutomationId="SetupRecordingSettingsButton"
+                        AutomationProperties.Name="Recording settings"
+                        ToolTipService.ToolTip="Recording settings"
+                        Visibility="Collapsed">
+                        <FontIcon FontSize="16" Glyph="&#xE713;" AutomationProperties.AccessibilityView="Raw" />
+                        <DropDownButton.Flyout>
+                            <MenuFlyout x:Name="RecordingSettings" Placement="Bottom">
+                                <MenuFlyoutSubItem
+                                    x:Name="MicrophoneMenu"
+                                    AutomationProperties.AutomationId="SetupMicrophoneDeviceButton"
+                                    Text="Microphone">
+                                    <MenuFlyoutSubItem.Icon>
+                                        <FontIcon Glyph="&#xE720;" />
+                                    </MenuFlyoutSubItem.Icon>
+                                </MenuFlyoutSubItem>
+                                <ToggleMenuFlyoutItem
+                                    x:Name="StudioShortcuts"
+                                    AutomationProperties.AutomationId="SetupStudioShortcuts"
+                                    AutomationProperties.HelpText="For this take only. Records system-wide shortcuts, not regular typing."
+                                    Text="Show keyboard shortcuts"
+                                    ToolTipService.ToolTip="For this take only. Records system-wide shortcuts, not regular typing."
+                                    Visibility="Collapsed">
+                                    <ToggleMenuFlyoutItem.Icon>
+                                        <FontIcon Glyph="&#xE765;" />
+                                    </ToggleMenuFlyoutItem.Icon>
+                                </ToggleMenuFlyoutItem>
+                                <MenuFlyoutSeparator />
+                            </MenuFlyout>
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
+
                     <!-- GIF only: how long the take runs. Unavailable choices say why below. -->
                     <DropDownButton
                         x:Name="GifDurationButton"
@@ -132,7 +169,7 @@
                             <TextBlock x:Name="GifDurationText" Text="Manual" />
                         </StackPanel>
                         <DropDownButton.Flyout>
-                            <MenuFlyout Placement="Bottom">
+                            <MenuFlyout x:Name="GifDurationMenu" Placement="Bottom">
                                 <RadioMenuFlyoutItem
                                     x:Name="GifManualItem"
                                     AutomationProperties.AutomationId="SetupGifDurationManual"
@@ -254,23 +291,6 @@
                         ToolTipService.ToolTip="Cancel (Esc)">
                         <FontIcon FontFamily="Segoe Fluent Icons" FontSize="12" Glyph="&#xE711;" />
                     </Button>
-                </StackPanel>
-                <StackPanel
-                    x:Name="StudioShortcutSetup"
-                    Spacing="2"
-                    Visibility="Collapsed">
-                    <CheckBox
-                        x:Name="StudioShortcuts"
-                        AutomationProperties.AutomationId="SetupStudioShortcuts"
-                        AutomationProperties.HelpText="For this take only. Records system-wide shortcuts, not regular typing."
-                        Content="Show keyboard shortcuts" />
-                    <TextBlock
-                        MaxWidth="440"
-                        HorizontalAlignment="Left"
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="This take only. Records system-wide shortcuts, not regular typing."
-                        TextWrapping="Wrap" />
                 </StackPanel>
                 <TextBlock
                     x:Name="GifDurationNote"

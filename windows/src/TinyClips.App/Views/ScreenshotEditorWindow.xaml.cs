@@ -160,7 +160,8 @@ public sealed partial class ScreenshotEditorWindow : Window
             };
             Toolbar.Attach(_controller);
             Inspector.Attach(_controller);
-            Inspector.ManageStylesRequested += (_, id) =>
+            LooksPicker.Attach(_controller);
+            LooksPicker.ManageStylesRequested += (_, id) =>
                 (Application.Current as App)?.OpenSettingsWindow(Settings.SettingsSectionKind.Styles, focusStyles: true, styleId: id);
             Inspector.ApplyCropRequested += OnApplyCrop;
             Inspector.SelectAllCropRequested += (_, _) => Canvas.SelectAllCrop();
@@ -337,14 +338,14 @@ public sealed partial class ScreenshotEditorWindow : Window
         _initialLoad.TrySetResult(ScreenshotEditorLoadOutcome.Closed);
         _temporaryLease?.Dispose();
         EndSensitiveTextReview();
-        Inspector.DetachLooks();
+        LooksPicker.Detach();
         _controller.Dispose();
         UpdateOutputResolutionText();
     }
 
     /// <summary>
     /// Guards the ✕ button, Alt+F4, and system close — anything that raises the AppWindow's
-    /// Closing event — the same way the toolbar Close button is guarded in <see cref="OnClose"/>.
+    /// Closing event — the same way Esc is guarded when it closes the editor.
     /// </summary>
     private async void OnAppWindowClosing(AppWindow sender, AppWindowClosingEventArgs args)
     {
@@ -397,7 +398,7 @@ public sealed partial class ScreenshotEditorWindow : Window
     private Task<bool> ShowDiscardChangesDialogAsync() => ShowClosePromptAsync(EditorEscapePrompt.DiscardChanges);
 
     /// <summary>
-    /// Every close path (Esc, the toolbar Close button, the title-bar X) asks through here, so a
+    /// Every close path (Esc, the title-bar X) asks through here, so a
     /// second prompt is never stacked on one that is already showing.
     /// </summary>
     private async Task<bool> ShowClosePromptAsync(EditorEscapePrompt prompt)
@@ -661,7 +662,7 @@ public sealed partial class ScreenshotEditorWindow : Window
             return;
         }
         // Native flyout owns Escape, Space/Enter and review keyboard navigation.
-        if (_isSensitiveTextReviewOpen || Inspector.IsLooksOpen) return;
+        if (_isSensitiveTextReviewOpen || LooksPicker.IsOpen) return;
         if (EditorEscapeConfirmation.IsUnmodifiedEscape(e))
         {
             OnEscapeKey(e);
@@ -796,7 +797,7 @@ public sealed partial class ScreenshotEditorWindow : Window
 
     private void OnRootKeyUp(object sender, KeyRoutedEventArgs e)
     {
-        if (_isSensitiveTextReviewOpen || Inspector.IsLooksOpen) return;
+        if (_isSensitiveTextReviewOpen || LooksPicker.IsOpen) return;
         if (e.Key == Windows.System.VirtualKey.Space)
         {
             Canvas.SetSpacePressed(false);
@@ -1151,18 +1152,6 @@ public sealed partial class ScreenshotEditorWindow : Window
         };
 
         await dialog.ShowAsync();
-    }
-
-    private async void OnClose(object sender, RoutedEventArgs e)
-    {
-        if (IsPreviewBusy || (IsVideoFrame && _isOutputBusy)) return;
-        if (HasUnsavedChanges && !await ShowDiscardChangesDialogAsync())
-        {
-            return;
-        }
-
-        _closeConfirmed = true;
-        Close();
     }
 
     private async void OnCopy(object sender, RoutedEventArgs e)

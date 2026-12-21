@@ -22,7 +22,11 @@ namespace TinyClips.App
         public Microsoft.UI.Xaml.Window? OpenStudioWindow(string projectId) => throw new NotSupportedException("No app-shell navigation.");
         public void OpenRecentCaptureFromLibrary(RecentCapture capture) => throw new NotSupportedException("No app-shell navigation.");
         public Task OpenVideoInStudioAsync(string path) => throw new NotSupportedException("No app-shell navigation.");
-        public void OpenSettingsWindow(Settings.SettingsSectionKind section, bool focusStyles = false, Guid? styleId = null) => throw new NotSupportedException("No app-shell navigation.");
+        public Task PinScreenshotAsync(string path) => throw new NotSupportedException("StudioWindowCheck does not open pins.");
+        public Task<bool> PinScreenshotAsync(Windows.Graphics.Imaging.SoftwareBitmap bitmap, string title,
+            Func<bool>? canPublish = null, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("StudioWindowCheck does not open pins.");
+        public void OpenSettingsWindow(Settings.SettingsSectionKind section, bool focusStyles = false, Guid? styleId = null, bool studioStyles = false) => throw new NotSupportedException("No app-shell navigation.");
 
         public static void ShowMessageNotification(string message) => throw new InvalidOperationException(message);
         public static void ShowImageLoadFailureNotification(string name) => throw new InvalidOperationException($"Image load failed: {name}");
@@ -247,6 +251,7 @@ namespace TinyClips.Tools.StudioWindowCheck.Host
         public bool IsPaused => false;
 
         public TimeSpan? PlayableRecordingTime => null;
+        public TimeSpan? MarkRecordingMoment() => null;
 
         public void IgnoreClicksOnWindow(nint hwnd)
         {

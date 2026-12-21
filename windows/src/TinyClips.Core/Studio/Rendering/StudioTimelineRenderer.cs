@@ -132,6 +132,21 @@ internal sealed class StudioTimelineRenderer : IDisposable
         }
     }
 
+    /// <summary>
+    /// Draws one clip's picture at a time of its own recording, for a trim handle that is being
+    /// dragged: no join, dissolve or finished caption, and no clip is closed. False when the
+    /// timeline has no such clip.
+    /// </summary>
+    public bool RenderSource(string clipId, double sourceTime, ID3D11Texture2D target, int width, int height,
+        StudioRenderQuality quality, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var entry = Map.Clips.FirstOrDefault(clip => string.Equals(clip.ClipId, clipId, StringComparison.Ordinal));
+        if (entry is null) return false;
+        Draw(new StudioTimelineLayer(entry, Math.Max(0, sourceTime), 1), target, width, height, quality, cancellationToken);
+        return true;
+    }
+
     private void RetainClips(StudioTimelineFrame frame, double projectTime)
     {
         var wanted = frame.Layers.Select(layer => layer.Clip.ClipId).ToHashSet(StringComparer.Ordinal);

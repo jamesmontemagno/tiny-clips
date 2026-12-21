@@ -186,7 +186,7 @@ internal sealed partial class WindowChecks
     {
         // A square canvas has nearly twice the pixels, so this export leaves more time to answer.
         Timeline.Mark("5: closing the window while an export runs");
-        SetCombo(editor, "StudioCanvasComboBox", (int)StudioCanvasAspect.Square);
+        SetCanvasAspect(editor, StudioCanvasAspect.Square);
         Expect(editor, p => p with { Canvas = p.Canvas with { Aspect = StudioCanvasAspect.Square } });
         LookFor(editor, s => s.Shown == Both(editor, FrameOf(CameraOffset)), 3);
         var exportStarted = Stopwatch.StartNew();

@@ -14,6 +14,8 @@ public sealed class StudioAnnotationTests
     [InlineData("callout")]
     [InlineData("text")]
     [InlineData("emoji")]
+    [InlineData("line")]
+    [InlineData("pointer")]
     [InlineData("rectangle")]
     [InlineData("ellipse")]
     [InlineData("redact")]
@@ -181,6 +183,41 @@ public sealed class StudioAnnotationTests
                     }
                 }
 
+                continue;
+            }
+
+            if (item.IsPointer)
+            {
+                Assert.True(entry["pointerStyle"]!.GetValue<string>() == item.PointerStyle.ToString().ToLowerInvariant(), $"{label} pointerStyle");
+                Near(label, "side", entry["side"], item.PointerSide);
+                Near(label, "stroke", entry["stroke"], item.Stroke);
+                Assert.True(entry["shadow"]!.GetValue<bool>() == item.HasShadow, $"{label} shadow");
+                Near(label, "fillOpacity", entry["fillOpacity"], item.FillOpacity);
+                Near(label, "rotation", entry["rotation"], item.Rotation);
+                NearRect(label, "bounds", entry["bounds"], StudioAnnotationGeometry.GetPointerBounds(item.Anchor, item.PointerStyle, item.PointerSide));
+                var corners = StudioAnnotationGeometry.GetPointerOutline(item.Anchor, item.PointerStyle, item.PointerSide);
+                var expectedCorners = entry["corners"]!.AsArray();
+                var expectedTurned = entry["turnedCorners"]!.AsArray();
+                Assert.True(expectedCorners.Count == corners.Length && expectedTurned.Count == corners.Length, $"{label} corner count");
+                for (var corner = 0; corner < corners.Length; corner++)
+                {
+                    NearPoint(label, $"corner {corner}", expectedCorners[corner], corners[corner]);
+                    NearPoint(label, $"turned corner {corner}", expectedTurned[corner], StudioAnnotationGeometry.Rotate(corners[corner], item.Anchor, item.Rotation));
+                }
+
+                continue;
+            }
+
+            if (item.IsLine)
+            {
+                Near(label, "stroke", entry["stroke"], item.Stroke);
+                Near(label, "halfWidth", entry["halfWidth"], item.HalfWidth);
+                Assert.True(entry["hasShaft"]!.GetValue<bool>() == item.HasShaft, $"{label} hasShaft");
+                NearPoint(label, "tail", entry["tail"], item.Tail);
+                NearPoint(label, "headBase", entry["headBase"], item.HeadBase);
+                Near(label, "fillOpacity", entry["fillOpacity"], item.FillOpacity);
+                Near(label, "rotation", entry["rotation"], item.Rotation);
+                NearPoint(label, "turned tail", entry["turnedTail"], StudioAnnotationGeometry.Rotate(item.Tail, item.Anchor, item.Rotation));
                 continue;
             }
 
@@ -379,6 +416,14 @@ public sealed class StudioAnnotationTests
     [InlineData("""{"kind":"star","starPoints":"five"}""")]
     [InlineData("""{"kind":"callout","fillOpacity":0.5}""")]
     [InlineData("""{"kind":"text","fillOpacity":"half"}""")]
+    [InlineData("""{"kind":"arrow","fillOpacity":0.5}""")]
+    [InlineData("""{"kind":"arrow","pointerStyle":"hand"}""")]
+    [InlineData("""{"kind":"line","pointerStyle":"arrow"}""")]
+    [InlineData("""{"kind":"pointer","pointerStyle":"cross"}""")]
+    [InlineData("""{"kind":"pointer","pointerStyle":2}""")]
+    [InlineData("""{"kind":"pointer","fillOpacity":"half"}""")]
+    [InlineData("""{"kind":"line","zoom":2}""")]
+    [InlineData("""{"kind":"pointer","starPoints":6}""")]
     public void AgentRejectsInvalidLensValues(string json)
     {
         var patch = new JsonObject { ["overlays"] = new JsonObject { ["annotations"] = new JsonArray(JsonNode.Parse(json)) } };
@@ -392,6 +437,10 @@ public sealed class StudioAnnotationTests
     [InlineData("""{"kind":"heart"}""")]
     [InlineData("""{"kind":"hexagram","starPoints":6}""")]
     [InlineData("""{"kind":"text","fillOpacity":2}""")]
+    [InlineData("""{"kind":"pointer","pointerStyle":"hand","fillOpacity":0.5,"shadow":true}""")]
+    [InlineData("""{"kind":"pointer","pointerStyle":"text"}""")]
+    [InlineData("""{"kind":"line","fillOpacity":-1,"offsetX":0.3}""")]
+    [InlineData("""{"kind":"highlight","pointerStyle":"cross"}""")]
     public void AgentShapeOptions_OutOfRangeAreKeptToBeClamped(string json)
     {
         var patch = new JsonObject { ["overlays"] = new JsonObject { ["annotations"] = new JsonArray(JsonNode.Parse(json)) } };

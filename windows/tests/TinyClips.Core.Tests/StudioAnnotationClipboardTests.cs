@@ -22,11 +22,14 @@ public sealed class StudioAnnotationClipboardTests
     [InlineData("redact")]
     [InlineData("emoji")]
     [InlineData("magnify")]
+    [InlineData("line")]
+    [InlineData("pointer")]
     public void AllKinds_RoundtripAllFieldsIncludingExtensions(string kind)
     {
         var node = JsonNode.Parse(FixtureBytes())!;
         node["annotation"]!["kind"] = kind;
         node["annotation"]!["text"] = "Editable 👋";
+        node["annotation"]!["pointerStyle"] = "hand";
         var bytes = Encoding.UTF8.GetBytes(node.ToJsonString());
         var decoded = StudioAnnotationClipboard.Decode(bytes);
         using var expected = JsonDocument.Parse(bytes);
@@ -64,6 +67,9 @@ public sealed class StudioAnnotationClipboardTests
     [InlineData("redactLevel", "\"future\"")]
     [InlineData("text", "5")]
     [InlineData("shadow", "\"true\"")]
+    [InlineData("pointerStyle", "\"future\"")]
+    [InlineData("pointerStyle", "1")]
+    [InlineData("pointerStyle", "null")]
     [InlineData("x", "\"1.01\"")]
     [InlineData("y", "\"-0.01\"")]
     [InlineData("offsetX", "\"-1.01\"")]

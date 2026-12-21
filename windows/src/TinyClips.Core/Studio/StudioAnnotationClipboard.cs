@@ -17,7 +17,7 @@ public static class StudioAnnotationClipboard
         ArgumentNullException.ThrowIfNull(transfer);
         if (transfer.Annotation is not { } source || !Enum.IsDefined(source.Attach)
             || !Enum.IsDefined(source.Style) || !Enum.IsDefined(source.Size)
-            || !Enum.IsDefined(source.RedactStyle) || !Enum.IsDefined(source.RedactLevel))
+            || !Enum.IsDefined(source.RedactStyle) || !Enum.IsDefined(source.RedactLevel) || !Enum.IsDefined(source.PointerStyle))
         {
             throw Invalid("Unsupported annotation enum value.");
         }
@@ -102,6 +102,12 @@ public static class StudioAnnotationClipboard
         Choice(annotation, "size", ["small", "medium", "large"]);
         Choice(annotation, "redactStyle", ["blur", "pixelate", "solid"]);
         Choice(annotation, "redactLevel", ["light", "medium", "heavy"]);
+        // Optional: left out of a project, and so out of the payload, when it is an arrow.
+        if (annotation.TryGetProperty("pointerStyle", out var pointerStyle)
+            && (pointerStyle.ValueKind != JsonValueKind.String || !(pointerStyle.GetString() is "arrow" or "hand" or "text")))
+        {
+            throw Invalid("Unsupported annotation pointerStyle.");
+        }
         if (Required(annotation, "shadow").ValueKind is not (JsonValueKind.True or JsonValueKind.False))
         {
             throw Invalid("Invalid annotation shadow.");

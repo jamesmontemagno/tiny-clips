@@ -128,9 +128,16 @@ internal sealed class TrayPopupWindow : Window
     }
 
     // Shows the popup anchored just above-left of the cursor (the tray sits at the
-    // bottom-right of the screen), clamped to the work area of the active monitor.
+    // bottom-right of the screen), clamped to the work area of the active monitor. The height
+    // is what the content needs at this width: only now are its controls in the window, with
+    // their templates and the text size chosen in Windows, so the height given is the fallback.
     public void ShowNearCursor(double logicalWidth, double logicalHeight)
     {
+        if (MeasureContentHeight(logicalWidth) is var measured and > 0)
+        {
+            logicalHeight = measured;
+        }
+
         RectInt32 area;
         if (GetCursorPos(out var pt))
         {
@@ -160,6 +167,27 @@ internal sealed class TrayPopupWindow : Window
         _appWindow.Show();
         Activate();
         SetForegroundWindow(_hwnd);
+    }
+
+    private double MeasureContentHeight(double logicalWidth)
+    {
+        if (Content is not FrameworkElement root)
+        {
+            return 0;
+        }
+
+        try
+        {
+            root.InvalidateMeasure();
+            root.Measure(new Windows.Foundation.Size(logicalWidth, double.PositiveInfinity));
+            var height = Math.Ceiling(root.DesiredSize.Height);
+            return double.IsFinite(height) ? height : 0;
+        }
+        catch (Exception ex) when (ex is COMException or InvalidOperationException)
+        {
+            System.Diagnostics.Debug.WriteLine($"The tray popup's height could not be measured: {ex}");
+            return 0;
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]

@@ -247,10 +247,63 @@ internal sealed partial class WindowChecks
             : $"{automationId} = {F(slider?.Range?.Value ?? double.NaN, "0.####")} \"{slider?.ValueText}\"";
     }
 
+    /// <summary>
+    /// The Canvas button's flyout, opened the way a screen reader opens it: the aspect ratios and
+    /// the base resolutions are two lists whose rows can be chosen, the project's choice is the
+    /// selected row, and the two fields for a custom size are there for Custom only. Everything
+    /// it changes is put back, so that the project ends as it was.
+    /// </summary>
+    private void CanvasFlyoutLists(Editor editor)
+    {
+        Timeline.Mark("3: the Canvas flyout");
+        string[] aspectNames = ["Auto, the shape of the recording", "Square, 1:1", "4:3", "16:9", "3:4", "9:16"];
+        string[] sizeNames = ["1920 × 1080, Full HD", "1280 × 720, HD", "3840 × 2160, 4K", "1080 × 1920, Portrait", "1080 × 1080, Square", "Match source, the size of the recording", "Custom size"];
+        var expanded = Find(editor, "StudioCanvasSizeButton")?.Expand() ?? false;
+        var aspects = Until(() => Find(editor, "StudioCanvasAspectList", 0.5), list => list is not null, 2);
+        var sizes = Find(editor, "StudioCanvasSizeList", 0.5);
+        var aspectRows = aspects?.Children().ToArray() ?? [];
+        var sizeRows = sizes?.Children().ToArray() ?? [];
+        var named = aspectRows.Select(row => row.Name).SequenceEqual(aspectNames) && sizeRows.Select(row => row.Name).SequenceEqual(sizeNames);
+        var autoSelected = aspects?.SelectedNames.SequenceEqual([aspectNames[0]]) == true && sizes?.SelectedNames.SequenceEqual([sizeNames[5]]) == true;
+        var fieldsHidden = Find(editor, "StudioCanvasWidthBox", 0.3) is null;
+
+        var squareChosen = aspectRows.Length == 6 && aspectRows[1].Select() && Until(() => OnUi(() => editor.Window.ViewModel.CanvasAspectIndex), index => index == (int)StudioCanvasAspect.Square, 2) == (int)StudioCanvasAspect.Square;
+        var squareShown = aspects?.SelectedNames.SequenceEqual([aspectNames[1]]) == true;
+        var autoChosen = aspectRows.Length == 6 && aspectRows[0].Select() && Until(() => OnUi(() => editor.Window.ViewModel.CanvasAspectIndex), index => index == (int)StudioCanvasAspect.Auto, 2) == (int)StudioCanvasAspect.Auto;
+
+        var customChosen = sizeRows.Length == 7 && sizeRows[6].Select();
+        var fieldsShown = Until(() => Find(editor, "StudioCanvasWidthBox", 0.3) is not null && Find(editor, "StudioCanvasHeightBox", 0.3) is not null, shown => shown, 2);
+        var matchChosen = sizeRows.Length == 7 && sizeRows[5].Select();
+        var fieldsGone = Until(() => Find(editor, "StudioCanvasWidthBox", 0.3) is null, gone => gone, 2);
+
+        var collapsed = Find(editor, "StudioCanvasSizeButton")?.Collapse() ?? false;
+        var closed = Until(() => Find(editor, "StudioCanvasAspectList", 0.3) is null, gone => gone, 2);
+        var untouched = OnUi(() => editor.Window.ViewModel.CanvasAspectIndex == (int)StudioCanvasAspect.Auto && editor.Window.ViewModel.BaseCanvasSize is null);
+        _report.Check(
+            "the Canvas button opens a flyout with the aspect ratios and the base resolutions as two lists: six and seven rows with names that say what they are, the project's choice is the selected row, choosing a row by selecting it sets it, and the custom size's fields are there only while Custom is chosen",
+            expanded && named && autoSelected && fieldsHidden && squareChosen && squareShown && autoChosen && customChosen && fieldsShown && matchChosen && fieldsGone && collapsed && closed && untouched,
+            $"opened {expanded}; rows named as they should be {named} ({string.Join(" | ", aspectRows.Select(row => row.Name))}; {string.Join(" | ", sizeRows.Select(row => row.Name))}); Auto and Match source selected {autoSelected}; "
+                + $"fields hidden at first {fieldsHidden}; Square chosen {squareChosen}, shown {squareShown}, Auto chosen again {autoChosen}; Custom chosen {customChosen}, fields shown {fieldsShown}; Match source chosen {matchChosen}, fields gone {fieldsGone}; closed {collapsed && closed}; project as it was {untouched}");
+    }
+
     private static string? ComboShows(Editor editor, string automationId, string item)
     {
         var selected = Until(() => Find(editor, automationId, 0.5)?.SelectedNames ?? [], names => names.Contains(item), 1);
         return selected.Contains(item) ? null : $"{automationId} shows \"{string.Join(", ", selected)}\"";
+    }
+
+    // The aspect ratio is set as the Canvas flyout sets it, through the view model; the flyout's own rows are CanvasFlyoutLists.
+    private bool SetCanvasAspect(Editor editor, StudioCanvasAspect aspect) => OnUi(() =>
+    {
+        editor.Window.ViewModel.CanvasAspectIndex = (int)aspect;
+        return editor.Window.ViewModel.CanvasAspectIndex == (int)aspect;
+    });
+
+    private static string? CanvasButtonShows(Editor editor, string aspect)
+    {
+        var wanted = $"Canvas, aspect ratio {aspect}";
+        var shown = Until(() => Find(editor, "StudioCanvasSizeButton", 0.5)?.Name ?? string.Empty, name => name == wanted, 1);
+        return shown == wanted ? null : $"the Canvas button is called \"{shown}\" and should be \"{wanted}\"";
     }
 
     /// <summary>The colours at the four corners of the canvas, just inside it: top left, top right, bottom left, bottom right.</summary>
@@ -864,7 +917,7 @@ internal sealed partial class WindowChecks
             if (samePicture)
             {
                 Timeline.Mark("3: the canvas shape 16:9");
-                var set = SetCombo(editor, "StudioCanvasComboBox", (int)aspect);
+                var set = SetCanvasAspect(editor, aspect);
                 Expect(editor, p => p with { Canvas = p.Canvas with { Aspect = aspect } });
                 var sight = LookFor(editor, s => Shaped(s, ratio) is null, 3);
                 _report.Check(
@@ -877,7 +930,7 @@ internal sealed partial class WindowChecks
             Edit(
                 editor,
                 $"the canvas shape {name}",
-                () => SetCombo(editor, "StudioCanvasComboBox", (int)aspect),
+                () => SetCanvasAspect(editor, aspect),
                 p => p with { Canvas = p.Canvas with { Aspect = aspect } },
                 (_, after) => Shaped(after, ratio),
                 () => SizeShown(name));
@@ -900,7 +953,7 @@ internal sealed partial class WindowChecks
         {
             var wanted = StudioEditorText.GetExportSizeText(ExportedSize(editor.Expected));
             var text = Until(() => NameOf(editor, "StudioExportSizeText", 0.5), shown => shown == wanted, 1);
-            return text == wanted ? ComboShows(editor, "StudioCanvasComboBox", name) : $"the header says \"{text}\" and should say \"{wanted}\"";
+            return text == wanted ? CanvasButtonShows(editor, name) : $"the header says \"{text}\" and should say \"{wanted}\"";
         }
     }
 
@@ -915,7 +968,7 @@ internal sealed partial class WindowChecks
             () => Find(editor, "StudioBrandingCheckBox", 0.5)?.IsToggledOn == true ? null : "the check box is off");
 
         // These two change nothing in a picture without clicks and without sound: the check boxes follow Undo and Redo.
-        // Click highlights is in the Screen panel and Mute in the Audio panel.
+        // Click highlights is in the Pointer panel and Mute in the Audio panel.
         Timeline.Mark("3: click highlights and mute");
         var wrong = new List<string>();
         foreach (var id in new[] { "StudioClickRingsCheckBox", "StudioMuteCheckBox" })

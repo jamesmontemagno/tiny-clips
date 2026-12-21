@@ -51,6 +51,36 @@ enum StudioStyleChanges {
         Set(rows.filter { $0.isSelectable && StudioStyleSection.defaultSections.contains($0.section) }.map(\.section))
     }
 
+    /// Whether applying `style` the usual way would change nothing. The Frame is not compared:
+    /// a plain apply leaves it, and an image background is skipped.
+    static func matchesByDefault(current: StudioStyle, style: StudioStyle, hasImageBackground: Bool) -> Bool {
+        defaultSelection(rows(current: current, style: style, hasImageBackground: hasImageBackground)).isEmpty
+    }
+
+    /// The saved style a project's look stands for, for the Styles button.
+    struct Status: Equatable {
+        /// The style, or nil when the look is none of the saved styles.
+        var style: StudioSavedStyle?
+        /// Whether the look has moved away from `style` since it was chosen.
+        var isModified: Bool
+    }
+
+    /// The style the user applied or saved last (`chosenID`) while it is still in `styles`, with
+    /// whether the look has since moved away from it. Without one, the first saved style the look
+    /// matches, never modified. Else none.
+    static func status(current: StudioStyle, styles: [StudioSavedStyle], chosenID: UUID?,
+                       hasImageBackground: Bool) -> Status {
+        if let chosenID, let chosen = styles.first(where: { $0.id == chosenID }) {
+            return Status(style: chosen,
+                          isModified: !matchesByDefault(current: current, style: chosen.style,
+                                                        hasImageBackground: hasImageBackground))
+        }
+        let match = styles.first {
+            matchesByDefault(current: current, style: $0.style, hasImageBackground: hasImageBackground)
+        }
+        return Status(style: match, isModified: false)
+    }
+
     static func title(_ section: StudioStyleSection) -> String {
         switch section {
         case .background: "Background"

@@ -101,6 +101,57 @@ final class StudioStyleUITests: XCTestCase {
         XCTAssertTrue(text.contains("this project uses an image"))
     }
 
+    // MARK: - The Styles button
+
+    func testAFrameOnlyDifferenceStillMatchesTheStyleByDefault() {
+        var target = StudioStyle.builtIn
+        target.canvas.aspect = .landscape16x9
+        target.canvas.padding = 0.2
+        var current = target
+        current.canvas.padding = 0.05
+        XCTAssertTrue(StudioStyleChanges.matchesByDefault(current: current, style: target, hasImageBackground: false))
+        current.screen.shadow = 0.9
+        XCTAssertFalse(StudioStyleChanges.matchesByDefault(current: current, style: target, hasImageBackground: false))
+    }
+
+    func testAnImageBackgroundNeverCountsAsADifference() {
+        var target = StudioStyle.builtIn
+        target.canvas.background.primary = "#112233"
+        XCTAssertFalse(StudioStyleChanges.matchesByDefault(current: .builtIn, style: target, hasImageBackground: false))
+        XCTAssertTrue(StudioStyleChanges.matchesByDefault(current: .builtIn, style: target, hasImageBackground: true))
+    }
+
+    func testStatusNamesTheChosenStyleAndSaysWhetherTheLookMovedAway() {
+        let quiet = StudioSavedStyle(name: "Quiet", style: style { $0.screen.shadow = 0.1 })
+        let loud = StudioSavedStyle(name: "Loud", style: style { $0.screen.shadow = 0.9 })
+        let styles = [quiet, loud]
+
+        let chosen = StudioStyleChanges.status(current: loud.style, styles: styles, chosenID: loud.id, hasImageBackground: false)
+        XCTAssertEqual(chosen, .init(style: loud, isModified: false))
+
+        let moved = StudioStyleChanges.status(current: .builtIn, styles: styles, chosenID: loud.id, hasImageBackground: false)
+        XCTAssertEqual(moved, .init(style: loud, isModified: true))
+    }
+
+    func testStatusFallsBackToTheFirstMatchingStyleOrToNone() {
+        let first = StudioSavedStyle(name: "First", style: style { $0.screen.shadow = 0.1 })
+        let twin = StudioSavedStyle(name: "Twin", style: style { $0.screen.shadow = 0.1 })
+        let other = StudioSavedStyle(name: "Other", style: style { $0.screen.shadow = 0.9 })
+        let styles = [other, first, twin]
+
+        let noChoice = StudioStyleChanges.status(current: first.style, styles: styles, chosenID: nil, hasImageBackground: false)
+        XCTAssertEqual(noChoice, .init(style: first, isModified: false))
+
+        let deleted = StudioStyleChanges.status(current: other.style, styles: styles, chosenID: UUID(), hasImageBackground: false)
+        XCTAssertEqual(deleted, .init(style: other, isModified: false))
+
+        let custom = StudioStyleChanges.status(current: style { $0.screen.shadow = 0.5 }, styles: styles, chosenID: nil,
+                                               hasImageBackground: false)
+        XCTAssertEqual(custom, .init(style: nil, isModified: false))
+        XCTAssertEqual(StudioStyleChanges.status(current: .builtIn, styles: [], chosenID: nil, hasImageBackground: false),
+                       .init(style: nil, isModified: false))
+    }
+
     // MARK: - Draft
 
     func testDraftResolvesToANormalizedStyle() {

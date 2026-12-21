@@ -293,7 +293,10 @@ final class AutomationPolicyTests: XCTestCase {
         let suggestions = try await router.execute(command: "studio.zoom.suggest", params: query)
         XCTAssertEqual(suggestions["count"] as? Int, 1)
 
-        let patch: [String: Any] = ["canvas": ["padding": 0.12], "audio": ["volume": 0.4],
+        let effects: [String: Any] = ["cursor": ["clickBounce": true], "clicks": ["color": "#22AA00", "duration": 0.9]]
+        XCTAssertThrowsError(try AutomationCommandRouter.validatePointerEffects(in: ["overlays": ["cursor": ["clickBounce": 1]]]))
+        XCTAssertThrowsError(try AutomationCommandRouter.validatePointerEffects(in: ["overlays": ["clicks": ["duration": -1]]]))
+        let patch: [String: Any] = ["canvas": ["padding": 0.12], "audio": ["volume": 0.4], "overlays": effects,
                                     "edits": ["trimEnd": 7], "zooms": try XCTUnwrap(suggestions["suggestions"])]
         var args: [String: Any] = ["projectId": id, "patch": patch, "expectedModifiedAt": try XCTUnwrap(view["modifiedAt"]),
                                    "expectedRevision": try XCTUnwrap(read["revision"])]
@@ -309,6 +312,9 @@ final class AutomationPolicyTests: XCTestCase {
         XCTAssertEqual(clip.edits.trimEnd, 7)
         XCTAssertEqual(clip.audio?.muted, true)
         XCTAssertEqual(clip.audio?.volume, 0.4)
+        XCTAssertEqual(clip.overlays?.cursor.clickBounce, true)
+        XCTAssertEqual(clip.overlays?.clicks.color, "#22AA00")
+        XCTAssertEqual(clip.overlays?.clicks.duration, 0.9)
         XCTAssertEqual(clip.zooms?.count, 1)
         XCTAssertTrue(edited.zooms.isEmpty)
         await assertAutomationError(.conflict) { _ = try await router.execute(command: "studio.project.edit", params: args) }

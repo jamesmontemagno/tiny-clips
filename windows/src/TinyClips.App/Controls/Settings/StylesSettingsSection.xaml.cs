@@ -30,4 +30,6 @@ public sealed partial class StylesSettingsSection : UserControl, ISettingsSectio
     }
 
     internal void RequestScreenshotStylesFocus(Guid? styleId) => _screenshotStyles.RequestStylesFocus(styleId);
+
+    internal void RequestStudioStylesFocus(Guid? styleId) => _studioStyles.RequestStylesFocus(styleId);
 }

@@ -72,6 +72,29 @@ struct StudioStyleSwatch: View {
     }
 }
 
+/// A small picture of a Studio style for the Styles list. It draws the same illustration as
+/// `StudioStyleSample`, fitted into the preview size that screenshot styles use.
+struct StudioStyleRowPreview: View {
+    let style: StudioStyle
+    @State private var layout: StudioStyleSampleLayout?
+
+    var body: some View {
+        ZStack {
+            Color.secondary.opacity(0.15)
+            if let layout {
+                Canvas { context, size in
+                    StudioStyleSample.draw(layout, in: &context, size: size)
+                }
+                .aspectRatio(max(0.1, layout.size.width / max(1, layout.size.height)), contentMode: .fit)
+            }
+        }
+        .frame(width: 88, height: 48)
+        .clipShape(RoundedRectangle(cornerRadius: 5))
+        .accessibilityHidden(true)
+        .onChange(of: style, initial: true) { _, value in layout = StudioStyleSampleLayout(style: value) }
+    }
+}
+
 /// The Studio list on Settings > Styles.
 struct StudioStyleSettings: View {
     @ObservedObject var catalog: StudioStyleCatalog
@@ -88,24 +111,25 @@ struct StudioStyleSettings: View {
     @State private var report: (result: StudioStyleFromScreenshot.Result, name: String)?
     @State private var conflict: ImportConflict?
     @State private var errorMessage: String?
+    @FocusState private var focusedRow: String?
 
     var body: some View {
         SettingsFormSection("Studio styles", icon: "film",
-                            footer: "Apply a style from the Styles menu in the Studio editor's Background panel. The default style is what new recordings start with.") {
-            SettingsActionRow(title: catalog.styles.isEmpty ? "Create your first style" : "Saved styles") {
+                            footer: "Apply a style from the Styles menu in the Studio editor's toolbar. The default style is what new recordings start with.") {
+            StyleListHeaderRow(count: catalog.styles.count) {
                 Button("Import…") { importStyle() }
                 Button("New from screenshot style…") { choosingScreenshotStyle = true }
                 Button("New style…") { editor = EditorRequest(draft: StudioStyleDraft()) }
+            }
+            .disabled(errorMessage != nil)
+            if catalog.styles.isEmpty && errorMessage == nil {
+                StyleListEmptyRow(message: "No saved Studio styles yet. Create one here, import a file, or save the look of a project from Studio.")
             }
             ForEach(catalog.styles) { saved in
                 row(saved)
             }
             if let errorMessage {
-                LabeledContent {
-                    Button("Reload styles") { reload() }
-                } label: {
-                    Text(errorMessage).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
-                }
+                StyleListErrorRow(message: errorMessage, reload: reload)
             }
         }
         .onAppear(perform: reload)
@@ -156,37 +180,24 @@ struct StudioStyleSettings: View {
 
     private func row(_ saved: StudioSavedStyle) -> some View {
         let isDefault = catalog.defaultStyleID == saved.id
-        return LabeledContent {
-            HStack(spacing: 8) {
-                Button("Edit…") { editor = EditorRequest(draft: StudioStyleDraft(saved: saved)) }
-                    .accessibilityLabel("Edit \(saved.name)")
-                Menu("More") {
-                    Button(isDefault ? "Clear default" : "Make default") { setDefault(isDefault ? nil : saved.id) }
-                    Button("Rename…") { renaming = saved }
-                    Button("Duplicate") { run { _ = try catalog.duplicate(saved.id) } }
-                    Button("Export…") { export(saved) }
-                    Divider()
-                    Button("Delete…", role: .destructive) { deleting = saved }
-                }
-                .menuIndicator(.visible)
-                .accessibilityLabel("More actions for \(saved.name)")
-            }
-            .disabled(errorMessage != nil)
-        } label: {
-            HStack {
-                StudioStyleSwatch(style: saved.style)
-                Text(saved.name).lineLimit(1).help(saved.name)
-                if isDefault {
-                    Text("Default")
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(Capsule().fill(.tint.opacity(0.2)))
-                }
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel(isDefault ? "\(saved.name), default style" : saved.name)
-            .accessibilityValue(StudioStyleSample.summary(of: saved.style))
+        let described = saved.description.flatMap { $0.isEmpty ? nil : $0 }
+        return StyleListRow(
+            name: saved.name,
+            detail: described ?? StyleSummary.text(for: saved.style),
+            isDefault: isDefault,
+            isEnabled: errorMessage == nil,
+            focus: $focusedRow,
+            focusID: saved.id.uuidString,
+            onToggleDefault: { setDefault(isDefault ? nil : saved.id) },
+            onExport: { export(saved) },
+            onEdit: { editor = EditorRequest(draft: StudioStyleDraft(saved: saved)) },
+            onRename: { renaming = saved },
+            onDuplicate: { run { _ = try catalog.duplicate(saved.id) } },
+            onDelete: { deleting = saved }
+        ) {
+            StudioStyleRowPreview(style: saved.style)
         }
+        .id(saved.id.uuidString)
     }
 
     private func setDefault(_ id: UUID?) { run { try catalog.setDefault(id) } }

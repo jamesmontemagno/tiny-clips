@@ -214,7 +214,7 @@ internal sealed partial class WindowChecks
         }
 
         // The header's controls, which have to fit beside the recording's name.
-        foreach (var element in Placed(["StudioClipName", "StudioUndoButton", "StudioRedoButton", "StudioCanvasComboBox", "StudioExportButton"]))
+        foreach (var element in Placed(["StudioClipName", "StudioUndoButton", "StudioRedoButton", "StudioCanvasSizeButton", "StudioExportButton"]))
         {
             Inside(element);
         }

@@ -93,25 +93,51 @@
 
                     <StackPanel
                         Grid.Column="2"
+                        VerticalAlignment="Center"
                         Orientation="Horizontal"
                         Spacing="6">
-                        <!-- Ordinary video takes that open in the trimmer only. Nothing is added to the recording. -->
+                        <StackPanel.Resources>
+                            <!-- Every button in the row is as tall as the tallest one, whether it holds a label, an
+                                 icon, or an icon with a count, so Mark moment lines up with Pause and Stop. -->
+                            <Style x:Key="RecordingBarButtonStyle" BasedOn="{StaticResource DefaultButtonStyle}" TargetType="Button">
+                                <Setter Property="MinHeight" Value="32" />
+                                <Setter Property="VerticalAlignment" Value="Stretch" />
+                            </Style>
+                            <Style x:Key="RecordingBarAccentButtonStyle" BasedOn="{StaticResource AccentButtonStyle}" TargetType="Button">
+                                <Setter Property="MinHeight" Value="32" />
+                                <Setter Property="VerticalAlignment" Value="Stretch" />
+                            </Style>
+                            <Style x:Key="RecordingBarToggleButtonStyle" BasedOn="{StaticResource DefaultToggleButtonStyle}" TargetType="ToggleButton">
+                                <Setter Property="MinHeight" Value="32" />
+                                <Setter Property="VerticalAlignment" Value="Stretch" />
+                            </Style>
+                        </StackPanel.Resources>
+                        <!-- Interactive Studio recordings and videos that open in the trimmer. -->
                         <Button
                             x:Name="MarkMomentButton"
                             AutomationProperties.AutomationId="MarkMomentButton"
-                            AutomationProperties.HelpText="Marks this moment so you can jump to it in the trimmer. Nothing is added to the recording."
+                            AutomationProperties.HelpText="Jump to this moment later in Studio or the trimmer. Marks do not appear in the video."
                             AutomationProperties.Name="Mark moment"
                             AutomationProperties.AcceleratorKey="M"
                             Click="OnMarkMomentClick"
-                            ToolTipService.ToolTip="Mark this moment to jump to it in the trimmer (M). Nothing is added to the recording."
+                            Style="{StaticResource RecordingBarButtonStyle}"
+                            ToolTipService.ToolTip="Mark moment (M). Jump here later in Studio or the trimmer."
                             Visibility="Collapsed">
                             <Button.KeyboardAccelerators>
                                 <KeyboardAccelerator Key="M" Modifiers="None" />
                             </Button.KeyboardAccelerators>
-                            <StackPanel Orientation="Horizontal" Spacing="4">
-                                <FontIcon AutomationProperties.AccessibilityView="Raw" FontSize="14" Glyph="&#xE7C1;" />
+                            <StackPanel
+                                VerticalAlignment="Center"
+                                Orientation="Horizontal"
+                                Spacing="6">
+                                <FontIcon
+                                    VerticalAlignment="Center"
+                                    AutomationProperties.AccessibilityView="Raw"
+                                    FontSize="16"
+                                    Glyph="&#xE7C1;" />
                                 <TextBlock
                                     x:Name="MarkMomentCount"
+                                    VerticalAlignment="Center"
                                     AutomationProperties.AccessibilityView="Raw"
                                     Typography.NumeralAlignment="Tabular"
                                     Visibility="Collapsed" />
@@ -123,6 +149,7 @@
                             AutomationProperties.Name="Pause recording"
                             Click="OnPauseClick"
                             Content="Pause"
+                            Style="{StaticResource RecordingBarButtonStyle}"
                             ToolTipService.ToolTip="Pause recording" />
                         <Button
                             x:Name="ResumeButton"
@@ -130,6 +157,7 @@
                             AutomationProperties.Name="Resume recording"
                             Click="OnResumeClick"
                             Content="Resume"
+                            Style="{StaticResource RecordingBarButtonStyle}"
                             ToolTipService.ToolTip="Resume recording"
                             Visibility="Collapsed" />
                         <ToggleButton
@@ -137,6 +165,7 @@
                             AutomationProperties.AutomationId="SystemAudioMuteButton"
                             AutomationProperties.Name="System audio"
                             Click="OnSystemAudioClick"
+                            Style="{StaticResource RecordingBarToggleButtonStyle}"
                             ToolTipService.ToolTip="System audio"
                             Visibility="Collapsed">
                             <FontIcon x:Name="SystemAudioIcon" Glyph="&#xE767;" />
@@ -146,6 +175,7 @@
                             AutomationProperties.AutomationId="MicrophoneMuteButton"
                             AutomationProperties.Name="Microphone"
                             Click="OnMicrophoneClick"
+                            Style="{StaticResource RecordingBarToggleButtonStyle}"
                             ToolTipService.ToolTip="Microphone"
                             Visibility="Collapsed">
                             <FontIcon x:Name="MicrophoneIcon" Glyph="&#xE720;" />
@@ -156,6 +186,7 @@
                             AutomationProperties.Name="Restart recording"
                             Click="OnRestartClick"
                             Content="Restart"
+                            Style="{StaticResource RecordingBarButtonStyle}"
                             ToolTipService.ToolTip="Discard this take and start over" />
                         <Button
                             x:Name="DiscardButton"
@@ -163,6 +194,7 @@
                             AutomationProperties.Name="Discard recording"
                             Click="OnDiscardClick"
                             Content="Discard"
+                            Style="{StaticResource RecordingBarButtonStyle}"
                             ToolTipService.ToolTip="Discard recording" />
                         <Button
                             x:Name="StopButton"
@@ -170,7 +202,7 @@
                             AutomationProperties.Name="Stop recording"
                             Click="OnStopClick"
                             Content="Stop"
-                            Style="{StaticResource AccentButtonStyle}"
+                            Style="{StaticResource RecordingBarAccentButtonStyle}"
                             ToolTipService.ToolTip="Stop recording" />
                     </StackPanel>
                 </Grid>

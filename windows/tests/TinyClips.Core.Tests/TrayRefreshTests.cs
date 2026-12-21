@@ -63,7 +63,7 @@ public sealed class TrayRefreshTests
         Assert.Contains("RetryDeferredScreenshotRecovery();", body);
         Assert.Contains("_trayPopup ??= new TrayPopupWindow(_trayLayout)", body);
         Assert.Single(Regex.Matches(source, @"\bnew TrayPopupWindow\("));
-        Assert.Contains("_trayPopup.ShowNearCursor(_trayPopupWidth, TrayPopupHeight)", body);
+        Assert.Contains("_trayPopup.ShowNearCursor(_trayPopupWidth, _trayPopupHeight)", body);
         Assert.Contains("ResourceStyle(\"TrayPopupContentBorderStyle\")", source);
         Assert.DoesNotContain("XamlReader.Load", source);
 

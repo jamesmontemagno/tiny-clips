@@ -260,6 +260,7 @@
 		B2000000000000000000003F /* ScrollingCapturePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1000000000000000000003F /* ScrollingCapturePanel.swift */; };
 		B10000000000000000000021 /* CaptureManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000024 /* CaptureManager.swift */; };
 		B10000000000000000000022 /* MenuBarViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000025 /* MenuBarViews.swift */; };
+		DA5430000000000000000001 /* PrecisionResultWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA5430000000000000000003 /* PrecisionResultWindow.swift */; };
 		B10000000000000000000023 /* ProcessingIndicatorWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000026 /* ProcessingIndicatorWindow.swift */; };
 		B10000000000000000000024 /* GeneralSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000027 /* GeneralSettingsSection.swift */; };
 		B10000000000000000000068 /* CaptureBehaviorSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000068 /* CaptureBehaviorSettingsSection.swift */; };
@@ -277,6 +278,7 @@
 		B1000000000000000000002D /* SettingsViewHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000030 /* SettingsViewHelpers.swift */; };
 		B20000000000000000000021 /* CaptureManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000024 /* CaptureManager.swift */; };
 		B20000000000000000000022 /* MenuBarViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000025 /* MenuBarViews.swift */; };
+		DA5430000000000000000002 /* PrecisionResultWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = DA5430000000000000000003 /* PrecisionResultWindow.swift */; };
 		B20000000000000000000023 /* ProcessingIndicatorWindow.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000026 /* ProcessingIndicatorWindow.swift */; };
 		B20000000000000000000024 /* GeneralSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000027 /* GeneralSettingsSection.swift */; };
 		B20000000000000000000068 /* CaptureBehaviorSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000068 /* CaptureBehaviorSettingsSection.swift */; };
@@ -573,6 +575,7 @@
 		A10000000000000000000039 /* IdleSleepAssertion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IdleSleepAssertion.swift; sourceTree = "<group>"; };
 		A10000000000000000000024 /* CaptureManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureManager.swift; sourceTree = "<group>"; };
 		A10000000000000000000025 /* MenuBarViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarViews.swift; sourceTree = "<group>"; };
+		DA5430000000000000000003 /* PrecisionResultWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PrecisionResultWindow.swift; sourceTree = "<group>"; };
 		A10000000000000000000026 /* ProcessingIndicatorWindow.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProcessingIndicatorWindow.swift; sourceTree = "<group>"; };
 		A10000000000000000000027 /* GeneralSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeneralSettingsSection.swift; sourceTree = "<group>"; };
 		A10000000000000000000068 /* CaptureBehaviorSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureBehaviorSettingsSection.swift; sourceTree = "<group>"; };
@@ -802,6 +805,7 @@
 				A1000000000000000000001F /* CapturePickerPanel.swift */,
 				A10000000000000000000022 /* ShortcutRecorderField.swift */,
 				A10000000000000000000025 /* MenuBarViews.swift */,
+				DA5430000000000000000003 /* PrecisionResultWindow.swift */,
 				A10000000000000000000026 /* ProcessingIndicatorWindow.swift */,
 				A1000000000000000000003F /* ScrollingCapturePanel.swift */,
 				47A10D0BE1E07E395AB67438 /* Studio */,
@@ -1271,6 +1275,7 @@
 				B10000000000000000000032 /* CaptureAnalyticsStore.swift in Sources */,
 				B10000000000000000000021 /* CaptureManager.swift in Sources */,
 				B10000000000000000000022 /* MenuBarViews.swift in Sources */,
+				DA5430000000000000000001 /* PrecisionResultWindow.swift in Sources */,
 				B10000000000000000000023 /* ProcessingIndicatorWindow.swift in Sources */,
 				B10000000000000000000024 /* GeneralSettingsSection.swift in Sources */,
 				B10000000000000000000068 /* CaptureBehaviorSettingsSection.swift in Sources */,
@@ -1453,6 +1458,7 @@
 				B20000000000000000000032 /* CaptureAnalyticsStore.swift in Sources */,
 				B20000000000000000000021 /* CaptureManager.swift in Sources */,
 				B20000000000000000000022 /* MenuBarViews.swift in Sources */,
+				DA5430000000000000000002 /* PrecisionResultWindow.swift in Sources */,
 				B20000000000000000000023 /* ProcessingIndicatorWindow.swift in Sources */,
 				B20000000000000000000024 /* GeneralSettingsSection.swift in Sources */,
 				B20000000000000000000068 /* CaptureBehaviorSettingsSection.swift in Sources */,

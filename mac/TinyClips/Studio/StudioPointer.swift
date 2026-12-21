@@ -132,6 +132,18 @@ struct StudioPointerTrack: Equatable, Sendable {
         return (x, y)
     }
 
+    /// Overlapping clicks use the strongest pulse, so a double click never compounds the scale.
+    func bounce(at time: Double) -> Double {
+        var index = firstIndex(in: clickTimes) { $0 > time - 0.3 }
+        var pulse = 0.0
+        while index < clickTimes.count, clickTimes[index] <= time {
+            let elapsed = time - clickTimes[index]
+            pulse = max(pulse, elapsed < 0.1 ? elapsed / 0.1 : (0.3 - elapsed) / 0.2)
+            index += 1
+        }
+        return 1 + 0.35 * Self.ease(pulse)
+    }
+
     /// How visible a pointer that hides while idle is at `time`, from 0 to 1.
     func idleOpacity(at time: Double, radius h: Double, idleDelay idle: Double) -> Double {
         guard !activity.isEmpty else { return 0 }
@@ -206,8 +218,8 @@ struct StudioPointerDrawing: Equatable, Sendable {
 enum StudioPointer {
     static let mostSmoothing = 0.3
     static let fade = 0.25
-    static let smallestSize = 0.5
-    static let largestSize = 3.0
+    static let smallestSize = 0.25
+    static let largestSize = 10.0
     static let shortestIdleDelay = 0.5
     static let longestIdleDelay = 10.0
 
@@ -243,7 +255,7 @@ enum StudioPointer {
         events: StudioEvents,
         frame: StudioResolvedFrame
     ) -> StudioPointerDrawing? {
-        guard events.pointerTrack != nil,
+        guard let track = events.pointerTrack,
               let screen = frame.screen,
               screen.opacity > 0,
               screen.source.width > 0,
@@ -255,7 +267,11 @@ enum StudioPointer {
             capture: events.capture,
             screenSourceWidth: project.sources.screen.width
         )
-        let s = k * StudioCanvasMath.clamped(project.overlays.cursor.size, smallestSize, largestSize)
+        // The shape is in points, as the real pointer was, so 100% is as large on the screen as
+        // the pointer was while recording.
+        let cursor = project.overlays.cursor
+        let bounce = cursor.clickBounce ? track.bounce(at: time) : 1
+        let s = k * StudioCanvasMath.clamped(cursor.size, smallestSize, largestSize) * bounce
         let r = screen.rect
         let source = screen.source
         let cx = r.x + (state.x - source.x) / source.width * r.width
@@ -265,5 +281,50 @@ enum StudioPointer {
             state: state,
             rect: StudioRect(x: cx - shape.hotX * s, y: cy - shape.hotY * s, width: shape.width * s, height: shape.height * s)
         )
+    }
+}
+
+/// The stops of the pointer size slider, as in the Windows app: 25% to 200% in steps of 5%, then up
+/// to 1000% in steps of 25%. Fine control where the pointer is usually set and a short way to the
+/// huge sizes, with 100% one stop of its own. A project stores any size in range, and the slider
+/// shows the nearest stop.
+enum StudioPointerSizeScale {
+    private static let firstPercent = 25
+    private static let fineStepPercent = 5
+    private static let fineLastPercent = 200
+    private static let coarseStepPercent = 25
+    private static let lastPercent = 1000
+    private static let fineLastPosition = (fineLastPercent - firstPercent) / fineStepPercent
+
+    /// The position of the last stop. The first is 0.
+    static let lastPosition = fineLastPosition + (lastPercent - fineLastPercent) / coarseStepPercent
+    /// The position of 100%.
+    static let defaultPosition = (100 - firstPercent) / fineStepPercent
+
+    /// The size at a stop, as a multiplier. A position out of range gives the first or last.
+    static func size(at position: Double) -> Double {
+        let value = position.isFinite ? position : Double(defaultPosition)
+        let stop = Int(min(max(value, 0), Double(lastPosition)).rounded())
+        let percent = stop <= fineLastPosition
+            ? firstPercent + stop * fineStepPercent
+            : fineLastPercent + (stop - fineLastPosition) * coarseStepPercent
+        return Double(percent) / 100
+    }
+
+    /// The stop nearest a size. A size out of range gives the first or last.
+    static func position(for size: Double) -> Double {
+        let percent = min(max(size.isFinite ? size * 100 : 100, Double(firstPercent)), Double(lastPercent))
+        if percent <= Double(fineLastPercent) {
+            return ((percent - Double(firstPercent)) / Double(fineStepPercent)).rounded()
+        }
+        return Double(fineLastPosition) + ((percent - Double(fineLastPercent)) / Double(coarseStepPercent)).rounded()
+    }
+
+    /// For example "100%", or "137.5%" for a size no stop has. A size out of range reads clamped,
+    /// as it is drawn.
+    static func text(for size: Double) -> String {
+        let clamped = min(max(size.isFinite ? size : 1, StudioPointer.smallestSize), StudioPointer.largestSize)
+        let percent = (clamped * 1000).rounded() / 10
+        return percent == percent.rounded() ? "\(Int(percent))%" : String(format: "%.1f%%", percent)
     }
 }

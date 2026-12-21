@@ -196,7 +196,7 @@ final class StudioInspectorPanelTests: XCTestCase {
     func testARecordingWithACameraHasEveryPanelInRailOrder() {
         XCTAssertEqual(
             StudioInspectorPanel.available(hasCamera: true),
-            [.scene, .background, .screen, .camera, .zoom, .annotate, .cut, .speed, .captions, .audio, .project]
+            [.scene, .background, .screen, .pointer, .camera, .zoom, .annotate, .cut, .speed, .captions, .audio, .project]
         )
         XCTAssertEqual(Set(StudioInspectorPanel.available(hasCamera: true)), Set(StudioInspectorPanel.allCases))
     }
@@ -204,18 +204,18 @@ final class StudioInspectorPanelTests: XCTestCase {
     func testARecordingWithoutACameraHasNoSceneOrCameraPanel() {
         XCTAssertEqual(
             StudioInspectorPanel.available(hasCamera: false),
-            [.background, .screen, .zoom, .annotate, .cut, .speed, .captions, .audio, .project]
+            [.background, .screen, .pointer, .zoom, .annotate, .cut, .speed, .captions, .audio, .project]
         )
     }
 
     func testTheRailGroupsLookThenTimelineEditsThenTheRest() {
         XCTAssertEqual(
             StudioInspectorPanel.groups(hasCamera: true),
-            [[.scene, .background, .screen, .camera], [.zoom, .annotate, .cut, .speed, .captions], [.audio, .project]]
+            [[.scene, .background, .screen, .pointer, .camera], [.zoom, .annotate, .cut, .speed, .captions], [.audio, .project]]
         )
         XCTAssertEqual(
             StudioInspectorPanel.groups(hasCamera: false),
-            [[.background, .screen], [.zoom, .annotate, .cut, .speed, .captions], [.audio, .project]]
+            [[.background, .screen, .pointer], [.zoom, .annotate, .cut, .speed, .captions], [.audio, .project]]
         )
     }
 
@@ -246,6 +246,8 @@ final class StudioInspectorPanelTests: XCTestCase {
         XCTAssertEqual(StudioSymbol.showScene, StudioInspectorPanel.scene.symbolName)
         XCTAssertNotEqual(StudioSymbol.trimStart, StudioSymbol.trimEnd)
         XCTAssertFalse(StudioSymbol.all.contains { $0.isEmpty })
+        XCTAssertTrue(StudioSymbol.all.contains(StudioSymbol.styles))
+        XCTAssertFalse(StudioInspectorPanel.allCases.map(\.symbolName).contains(StudioSymbol.styles))
     }
 
     func testEveryPanelHasATitleASymbolAndASummaryOfItsOwn() {

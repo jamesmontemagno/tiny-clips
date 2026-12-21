@@ -66,6 +66,7 @@ internal static partial class RendererChecks
                 await Check("annotation: rotation and stationary redaction pixels", context => AnnotationRotation(context, bench)).ConfigureAwait(false);
                 await Check("annotation: live Magnify and masked sampling", context => AnnotationMagnify(context, bench)).ConfigureAwait(false);
                 await Check("annotation: emoji in color, with a shadow", context => AnnotationEmoji(context, bench)).ConfigureAwait(false);
+                await Check("annotation: line and mouse pointer", context => AnnotationPointerAndLine(context, bench)).ConfigureAwait(false);
                 await Check("annotation: many emoji shadows", context => AnnotationManyEmoji(context, bench)).ConfigureAwait(false);
                 await Check("captions: when they show", context => CaptionTimes(context, bench)).ConfigureAwait(false);
                 await Check("captions: their sizes", context => CaptionSizes(context, bench)).ConfigureAwait(false);

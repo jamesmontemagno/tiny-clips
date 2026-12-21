@@ -1,5 +1,9 @@
+using System.Diagnostics;
+using Microsoft.UI.Xaml.Controls;
+using TinyClips.App.Controls.Studio;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
+using TinyClips.Core.Studio.Preview;
 using TinyClips.Tools.StudioPreviewCheck.Media;
 using TinyClips.Tools.StudioWindowCheck.Automation;
 using TinyClips.Tools.StudioWindowCheck.Host;
@@ -9,6 +13,215 @@ namespace TinyClips.Tools.StudioWindowCheck.Checks;
 // 4. Trimming: the two handles of the trim bar, and trimming at the playhead.
 internal sealed partial class WindowChecks
 {
+    private void TrimDrag()
+    {
+        CheckTrimDrag("Single recording", null);
+        CheckTrimDrag("Two-clip timeline", TwoClips);
+        CheckTrimPreviewFollows("Single recording", null);
+        CheckTrimPreviewFollows("Timeline of one clip", StudioTimelineEditing.ToTimelineProject);
+        CheckTrimPreviewFollows("Two-clip timeline", TwoClips);
+    }
+
+    private static StudioProject TwoClips(StudioProject project)
+    {
+        var root = StudioTimelineEditing.ToTimelineProject(project);
+        var lane = root.Timeline!;
+        return root with { Timeline = StudioTimelineEditing.Split(lane, lane.Clips[0].Id, 6)! };
+    }
+
+    private void CheckTrimDrag(string label, Func<StudioProject, StudioProject>? setup)
+    {
+        if (OpenReady(NewScreenProject(label, setup), label) is not { } editor) return;
+        try
+        {
+            OnUi(() =>
+            {
+                var vm = editor.Window.ViewModel;
+                var root = editor.Window.Content;
+                root.UpdateLayout();
+                CheckHandle("StudioTrimStart", vm.SetTrimStart, 0.04);
+                CheckHandle("StudioTrimEnd", vm.SetTrimEnd, -0.04);
+
+                void CheckHandle(string id, Action<double> move, double step)
+                {
+                    var thumb = Descendant<StudioTrimThumb>(root, id)!;
+                    var head = Descendant<StudioTrimThumb>(root, "StudioPlayhead")!;
+                    var before = thumb.Value;
+                    var left = Canvas.GetLeft(thumb);
+                    var live = true;
+                    var full = 0;
+                    var samples = new double[60];
+                    void Count(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+                    {
+                        if (string.IsNullOrEmpty(e.PropertyName)) full++;
+                    }
+                    vm.BeginGesture();
+                    vm.PropertyChanged += Count;
+                    try
+                    {
+                        for (var i = 0; i < samples.Length; i++)
+                        {
+                            var value = before + (i + 1) * step;
+                            var tick = Stopwatch.GetTimestamp();
+                            move(value);
+                            root.UpdateLayout();
+                            samples[i] = Stopwatch.GetElapsedTime(tick).TotalMilliseconds;
+                            live &= Same(thumb.Value, value) && Same(head.Value, value);
+                        }
+                        live &= (Canvas.GetLeft(thumb) - left) * step > 0;
+                    }
+                    finally
+                    {
+                        vm.PropertyChanged -= Count;
+                        vm.EndGesture();
+                    }
+                    Array.Sort(samples);
+                    var committed = Same(thumb.Value, before + samples.Length * step);
+                    vm.Undo();
+                    root.UpdateLayout();
+                    _report.Check($"{id} moves live without refreshing the editor and undoes in one step",
+                        live && full == 0 && committed && Same(thumb.Value, before),
+                        $"{label}; live: {live}; {full} full refreshes in 60 updates; median {samples[30]:F2} ms, p95 {samples[56]:F2} ms");
+                    _report.Check($"{id} stays within a 60 Hz UI frame budget", samples[56] < 1000.0 / 60,
+                        $"{label}; p95 {samples[56]:F2} ms (UI update and layout, not GPU rendering)");
+                }
+            });
+        }
+        finally
+        {
+            CloseQuietly(editor);
+        }
+    }
+
+    // The picture has to follow a trim handle while it is dragged, not catch up when it is let go.
+    // The drag is paced from this thread, one pointer sample every 16 ms, as a hand moves it, and
+    // what the preview has drawn is read after each sample.
+    private void CheckTrimPreviewFollows(string label, Func<StudioProject, StudioProject>? setup)
+    {
+        if (OpenReady(NewScreenProject($"{label} follows", setup), $"{label} follows the handles") is not { } editor) return;
+        try
+        {
+            const int Steps = 40;
+            const double FrameRate = 30;
+            var vm = OnUi(() => editor.Window.ViewModel);
+            var (timeline, engine) = OnUi(() => vm.Preview switch
+            {
+                StudioTimelinePreview own => ((StudioTimelinePreview?)own, (StudioPreviewEngine?)null),
+                StudioPreviewEngine frames => (null, frames),
+                WatchedPreview watched => (watched.Inner as StudioTimelinePreview, watched.Inner as StudioPreviewEngine),
+                _ => (null, null),
+            });
+            if (timeline is null && engine is null)
+            {
+                _report.Check($"{label}: the preview follows the trim handles", false, "the editor has neither kind of preview");
+                return;
+            }
+
+            var clipId = OnUi(() => vm.SelectedClipId);
+            (long Drawn, double Shown) Read()
+            {
+                if (timeline is not null)
+                {
+                    return (timeline.DraftFramesDrawn, timeline.LastDraftDrawn is { } drawn && drawn.ClipId == clipId ? drawn.SourceTime : double.NaN);
+                }
+
+                var diagnostics = engine!.GetDiagnostics();
+                return (diagnostics.FramesDrawn, diagnostics.ShownTimelineFrame / FrameRate);
+            }
+
+            var start = OnUi(() => vm.TrimStart);
+            var end = OnUi(() => vm.TrimEnd);
+            Drag("start, inward", true, start, start + 3);
+            Drag("start, outward", true, start + 3, start + 1);
+            Drag("end, inward", false, end, end - 3);
+            Drag("end, outward", false, end - 3, end - 1);
+
+            void Drag(string name, bool isStart, double from, double to)
+            {
+                var id = isStart ? "StudioTrimStart" : "StudioTrimEnd";
+                var edge = () => OnUi(() => isStart ? vm.TrimStart : vm.TrimEnd);
+                // The Undo and Redo of the drag before it draw a picture of their own, late; wait for it so it is not counted as this drag's.
+                var quiet = Stopwatch.StartNew();
+                var settledAt = Read().Drawn;
+                while (quiet.ElapsedMilliseconds < 300)
+                {
+                    Thread.Sleep(25);
+                    if (Read().Drawn != settledAt)
+                    {
+                        settledAt = Read().Drawn;
+                        quiet.Restart();
+                    }
+                }
+                var begin = Read();
+                var full = 0;
+                void Count(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+                {
+                    if (string.IsNullOrEmpty(e.PropertyName)) Interlocked.Increment(ref full);
+                }
+                OnUi(() =>
+                {
+                    vm.BeginGesture();
+                    vm.PropertyChanged += Count;
+                });
+                var lags = new List<double>(Steps);
+                var firstPicture = -1.0;
+                var pace = Stopwatch.StartNew();
+                for (var i = 0; i < Steps; i++)
+                {
+                    var value = from + (to - from) * (i + 1) / Steps;
+                    OnUi(() =>
+                    {
+                        if (isStart) vm.SetTrimStart(value);
+                        else vm.SetTrimEnd(value);
+                    });
+                    var wait = TimeSpan.FromMilliseconds(16 * (i + 1)) - pace.Elapsed;
+                    if (wait > TimeSpan.Zero) Thread.Sleep(wait);
+                    var read = Read();
+                    // Before the first picture the preview still shows where the playhead was, which says nothing of the lag.
+                    if (firstPicture < 0 && read.Drawn > begin.Drawn) firstPicture = pace.Elapsed.TotalMilliseconds;
+                    if (firstPicture >= 0)
+                    {
+                        lags.Add(double.IsNaN(read.Shown) ? 9999 : Math.Abs(value - read.Shown) / (Math.Abs(to - from) / (Steps * 0.016)) * 1000);
+                    }
+                }
+
+                var drawn = Read().Drawn - begin.Drawn;
+                var settled = Stopwatch.StartNew();
+                var final = Until(Read, read => Math.Abs(read.Shown - to) <= 0.1, 1.5, 5);
+                var settleMs = settled.Elapsed.TotalMilliseconds;
+                OnUi(() =>
+                {
+                    vm.PropertyChanged -= Count;
+                    vm.EndGesture();
+                });
+                lags.Sort();
+                var p95 = lags.Count == 0 ? 9999 : lags[(int)(lags.Count * 0.95)];
+                // The timeline preview draws a frame in a few milliseconds; the older frame server waits for a MediaPlayer seek of 40 to 150 ms or more, so its bounds are wider.
+                var (minPictures, maxFirst, maxLag) = timeline is null ? (3, 500.0, 400.0) : (8, 150.0, 250.0);
+                _report.Check($"{id} drag, {name}: the picture follows the handle while it moves",
+                    drawn >= minPictures && firstPicture is >= 0 && firstPicture <= maxFirst && Math.Abs(final.Shown - to) <= 0.1 && p95 <= maxLag,
+                    $"{label}; {drawn} pictures drawn during {Steps} samples, the first after {firstPicture:F0} ms; lags the handle by {p95:F0} ms (p95); reaches it {settleMs:F0} ms after the last sample; shows {final.Shown:F2} s for a handle at {to:F2} s");
+
+                // One ordinary edit now owns the result: the playhead is on the edge and the picture is the frame there.
+                var playhead = OnUi(() => vm.Playhead);
+                var expected = timeline is null ? to : OnUi(() => vm.ProjectPlayhead);
+                var position = Until(() => OnUi(() => vm.Preview!.Position), at => Math.Abs(at - expected) <= 2 / FrameRate, 2);
+                var exact = Math.Abs(playhead - to) <= 1 / FrameRate && Math.Abs(position - expected) <= 2 / FrameRate && Same(edge(), to, 1e-6);
+                OnUi(vm.Undo);
+                var undone = Same(edge(), from, 1e-6);
+                OnUi(vm.Redo);
+                var redone = Same(edge(), to, 1e-6);
+                _report.Check($"{id} drag, {name}: the release lands on the exact frame as one undo step",
+                    full == 0 && exact && undone && redone,
+                    $"{label}; {full} full refreshes; playhead {playhead:F3} s, preview at {position:F3} s (expected {expected:F3} s); handle at {edge():F3} s; undo restores {undone}, redo {redone}");
+            }
+        }
+        finally
+        {
+            CloseQuietly(editor);
+        }
+    }
+
     private void Trimming()
     {
         Timeline.Mark("4: trimming");

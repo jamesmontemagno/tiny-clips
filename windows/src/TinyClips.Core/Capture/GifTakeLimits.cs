@@ -101,7 +101,7 @@ public sealed record GifCapacity(int Slots, double FramesPerSecond, long BytesPe
             : new GifTakePlan(duration, ManualLimitSeconds, Slots, FramesPerSecond, ByteBudget);
     }
 
-    /// <summary>"Manual · up to 12.9 s".</summary>
+    /// <summary>"Manual · up to 12 s".</summary>
     public string ManualLabel => CanRecord
         ? $"Manual · up to {GifTakeText.Seconds(ManualLimitSeconds)}"
         : "Manual";
@@ -139,35 +139,18 @@ public sealed record GifTakePlan(
 
 public static class GifTakeText
 {
-    /// <summary>Tenths, rounded down so capacity is never overstated: 12.9 s, 90 s.</summary>
-    public static string Seconds(double seconds)
-    {
-        var tenths = Math.Floor(Math.Max(0, seconds) * 10 + 1e-6) / 10;
-        return tenths.ToString("0.#", CultureInfo.CurrentCulture) + " s";
-    }
+    public static string Seconds(double seconds) =>
+        seconds is > 0 and < 1 ? "<1 s" : $"{Math.Floor(Math.Max(0, seconds)):0} s";
 
     public static string Fps(double fps) => fps.ToString("0.#", CultureInfo.CurrentCulture) + " fps";
 
-    /// <summary>
-    /// Time left, rounded up so it never reads 0 while recording. Whole seconds, or tenths when
-    /// the whole limit is under a second.
-    /// </summary>
-    public static string Remaining(TimeSpan remaining, TimeSpan limit)
+    /// <summary>Round the deadline down once, then tick with the elapsed clock, not the fractional deadline.</summary>
+    public static string RemainingLabelForElapsed(TimeSpan elapsed, GifTakePlan plan)
     {
-        var seconds = Math.Max(0, remaining.TotalSeconds);
-        if (limit.TotalSeconds < 1)
-        {
-            var tenths = Math.Ceiling(seconds * 10 - 1e-6) / 10;
-            return tenths.ToString("0.0", CultureInfo.CurrentCulture) + " s";
-        }
-
-        return Math.Ceiling(seconds - 1e-6).ToString("0", CultureInfo.CurrentCulture) + " s";
+        var seconds = Math.Floor(plan.LimitSeconds) - Math.Max(0, elapsed.Ticks / TimeSpan.TicksPerSecond);
+        var text = seconds > 0 ? $"{seconds:0} s" : elapsed < plan.Limit ? "<1 s" : "0 s";
+        return plan.IsPreset ? $"{text} left" : $"{text} to limit";
     }
-
-    public static string RemainingLabel(TimeSpan remaining, GifTakePlan plan) =>
-        plan.IsPreset
-            ? $"{Remaining(remaining, plan.Limit)} left"
-            : $"{Remaining(remaining, plan.Limit)} to limit";
 
     public static string FinishingTitle(GifLimitReason? reason, GifTakeDuration duration) => reason switch
     {
@@ -179,8 +162,9 @@ public static class GifTakeText
     /// <summary>"5 seconds", for screen readers that would otherwise read "5 s".</summary>
     public static string SpokenSeconds(double seconds)
     {
-        var tenths = Math.Floor(Math.Max(0, seconds) * 10 + 1e-6) / 10;
-        return tenths.ToString("0.#", CultureInfo.CurrentCulture) + (tenths == 1 ? " second" : " seconds");
+        if (seconds is > 0 and < 1) return "less than one second";
+        var whole = Math.Floor(Math.Max(0, seconds));
+        return whole == 1 ? "1 second" : $"{whole:0} seconds";
     }
 
     public static string FinishingAnnouncement(GifLimitReason reason, GifTakeDuration duration) =>

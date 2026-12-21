@@ -6,7 +6,7 @@ using Vortice.Direct3D11;
 namespace TinyClips.Core.Studio.Preview;
 
 /// <summary>Project-clock preview using the same decoded composition and PCM as the exporter.</summary>
-public sealed class StudioTimelinePreview : IStudioSurfacePreview
+public sealed class StudioTimelinePreview : IStudioSurfacePreview, IStudioSourceSeek
 {
     private readonly object _commands = new();
     private readonly object _surfaceGate = new();
@@ -33,7 +33,9 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
     private StudioTimelineRenderer? _renderer;
     private WaveOut? _wave;
     private Exception? _audioFailure;
-
+    private (string ClipId, double SourceTime)? _draft;
+    private long _draftFramesDrawn;
+    private (string ClipId, double SourceTime)? _lastDraftDrawn;
     private StudioTimelinePreview(StudioProject project, StudioProjectPaths paths, StudioPreviewOptions options, double initialPosition)
     {
         _project = project;
@@ -80,6 +82,7 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
             _project = project;
             _duration = duration;
             _position = Clamp(_position);
+            _draft = null;
             _revision++;
         }
         PauseSound();
@@ -93,11 +96,33 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
         {
             if (_disposed || _failed) return;
             _position = Clamp(sourceTime);
+            _draft = null;
             _revision++;
         }
         PauseSound();
         Wake();
     }
+
+    bool IStudioSourceSeek.SeekSource(string clipId, double sourceTime)
+    {
+        ArgumentNullException.ThrowIfNull(clipId);
+        if (!double.IsFinite(sourceTime)) throw new ArgumentOutOfRangeException(nameof(sourceTime));
+        lock (_commands)
+        {
+            if (_disposed || _failed) return true;
+            if (_playing || _project.Timeline?.Clips.Any(clip => string.Equals(clip.Id, clipId, StringComparison.Ordinal)) != true) return false;
+            _draft = (clipId, sourceTime);
+            _revision++;
+        }
+        Wake();
+        return true;
+    }
+
+    /// <summary>How many pictures were drawn for <see cref="IStudioSourceSeek.SeekSource"/>.</summary>
+    internal long DraftFramesDrawn => Interlocked.Read(ref _draftFramesDrawn);
+
+    /// <summary>The clip and the time in its recording of the last picture drawn for a source seek.</summary>
+    internal (string ClipId, double SourceTime)? LastDraftDrawn { get { lock (_commands) return _lastDraftDrawn; } }
 
     private Capture.RecordingTimeline? _narrationClock;
 
@@ -110,6 +135,7 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
             _narrationClock = clock;
             _position = start;
             _playing = true;
+            _draft = null;
             _revision++;
         }
         Wake();
@@ -121,6 +147,7 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
         {
             if (_disposed || _failed || _playing) return;
             _playing = true;
+            _draft = null;
             _revision++;
         }
         Wake();
@@ -228,12 +255,14 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
                 double position;
                 bool playing;
                 long wanted;
+                (string ClipId, double SourceTime)? draft;
                 lock (_commands)
                 {
                     project = _project;
                     position = _position;
                     playing = _playing;
                     wanted = _revision;
+                    draft = _draft;
                 }
                 if (Volatile.Read(ref _audioFailure) is { } audioFailure)
                     throw new StudioExportException("The timeline sound could not be played.", audioFailure);
@@ -276,10 +305,13 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
                 var shown = frame / _fps;
                 var sampleTime = shown + ShownFrameSampleOffset(_fps);
                 var ownsClock = playing && _narrationClock is null;
-                StudioTimelineMapClip? pendingFade;
-                lock (graphics.Gate)
-                    pendingFade = _renderer!.PrepareUpcomingFade(sampleTime, playing, repositioned,
-                        _close.Token, wake, _options.BeforeFadeDecode, _options.Trace);
+                StudioTimelineMapClip? pendingFade = null;
+                if (draft is null)
+                {
+                    lock (graphics.Gate)
+                        pendingFade = _renderer!.PrepareUpcomingFade(sampleTime, playing, repositioned,
+                            _close.Token, wake, _options.BeforeFadeDecode, _options.Trace);
+                }
                 if (pendingFade is { } incoming && sampleTime >= incoming.ProjectStart)
                 {
                     if (clockRunning)
@@ -323,9 +355,18 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
                             {
                                 try
                                 {
-                                    _renderer!.Render(sampleTime, target, width, height, StudioRenderQuality.Preview, _close.Token);
+                                    if (draft is { } source)
+                                    {
+                                        drew = _renderer!.RenderSource(source.ClipId, source.SourceTime, target, width, height,
+                                            StudioRenderQuality.Preview, _close.Token);
+                                        if (drew) NoteDraftDrawn(source);
+                                    }
+                                    else
+                                    {
+                                        _renderer!.Render(sampleTime, target, width, height, StudioRenderQuality.Preview, _close.Token);
+                                        drew = true;
+                                    }
                                     graphics.Context.Flush();
-                                    drew = true;
                                 }
                                 finally { _renderer!.ForgetTarget(target); }
                             }
@@ -358,7 +399,7 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
                     PauseSound();
                     origin = shown;
                 }
-                if (changed) PositionChanged?.Invoke(this, EventArgs.Empty);
+                if (changed && draft is null) PositionChanged?.Invoke(this, EventArgs.Empty);
                 if (playing != lastPlaying) IsPlayingChanged?.Invoke(this, EventArgs.Empty);
                 lastPlaying = playing;
                 lastFrame = frame;
@@ -397,6 +438,12 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
             startup?.Dispose();
         }
         return true;
+    }
+
+    private void NoteDraftDrawn((string ClipId, double SourceTime) source)
+    {
+        lock (_commands) _lastDraftDrawn = source;
+        Interlocked.Increment(ref _draftFramesDrawn);
     }
 
     private void StartSound(StudioTimelineAudio audio)

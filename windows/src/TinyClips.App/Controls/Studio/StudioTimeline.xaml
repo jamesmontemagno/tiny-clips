@@ -9,6 +9,16 @@
 
     <StackPanel Padding="16,8" Spacing="6">
         <Grid x:Name="TransportRow" ColumnSpacing="6">
+            <Grid.Resources>
+                <!--
+                    Every button of the row is as tall as the row, whatever it holds: an icon, words,
+                    or an icon and a count. A button is otherwise as tall as its content, and an icon
+                    is shorter than a line of text.
+                -->
+                <Style BasedOn="{StaticResource DefaultButtonStyle}" TargetType="Button">
+                    <Setter Property="VerticalAlignment" Value="Stretch" />
+                </Style>
+            </Grid.Resources>
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
                 <ColumnDefinition Width="Auto" />
@@ -55,6 +65,18 @@
                 its text also where that room is less, so that the row knows what it needs.
             -->
             <StackPanel Grid.Column="3" Orientation="Horizontal">
+                <Button
+                    x:Name="MomentsButton"
+                    AutomationProperties.AutomationId="StudioMarkedMomentsButton"
+                    AutomationProperties.Name="Jump to marked moment"
+                    Click="OnMomentsClick"
+                    ToolTipService.ToolTip="Jump to a moment marked while recording"
+                    Visibility="Collapsed">
+                    <StackPanel Orientation="Horizontal" Spacing="4">
+                        <FontIcon AutomationProperties.AccessibilityView="Raw" FontSize="14" Glyph="&#xE7C1;" />
+                        <TextBlock x:Name="MomentCount" AutomationProperties.AccessibilityView="Raw" Typography.NumeralAlignment="Tabular" />
+                    </StackPanel>
+                </Button>
                 <TextBlock
                     Margin="4,0,0,0"
                     VerticalAlignment="Center"

@@ -65,6 +65,12 @@ public sealed class StudioTimelineAutomationTests : IDisposable
             ["patch"] = JsonNode.Parse("""{"canvas":{"padding":0.12},"audio":{"volume":0.4},"edits":{"trimEnd":0.9}}"""),
         };
         args["patch"]!["zooms"] = suggestions["suggestions"]!.DeepClone();
+        args["patch"]!["overlays"] = JsonNode.Parse("""{"cursor":{"clickBounce":true},"clicks":{"color":"#22AA00","duration":0.9}}""");
+        foreach (var bad in new[] { """{"cursor":{"clickBounce":1}}""", """{"clicks":{"duration":-1}}""", """{"clicks":{"color":"red"}}""" })
+        {
+            Assert.Equal("invalid_params", Assert.Throws<AutomationException>(() =>
+                StudioTimelineAutomation.PatchProject(current, new() { ["overlays"] = JsonNode.Parse(bad) })).Code);
+        }
         var service = Service();
         var request = new TimelineRequest("studio.project.edit", _client.Id, _client.Name, args);
         var token = TestContext.Current.CancellationToken;
@@ -79,6 +85,9 @@ public sealed class StudioTimelineAutomationTests : IDisposable
         Assert.Equal(0.9, edited.Edits.TrimEnd);
         Assert.True(edited.Audio!.Muted);
         Assert.Equal(0.4, edited.Audio.Volume);
+        Assert.True(edited.Overlays!.Cursor.ClickBounce);
+        Assert.Equal("#22AA00", edited.Overlays.Clicks.Color);
+        Assert.Equal(0.9, edited.Overlays.Clicks.Duration);
         Assert.Null(edited.Camera);
         Assert.Equal(0.3, Assert.Single(edited.Zooms!).Focus.X);
         Assert.Empty(saved.Zooms);

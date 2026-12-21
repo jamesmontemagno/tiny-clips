@@ -542,6 +542,12 @@ public sealed partial class StudioEditorSession
             return;
         }
 
+        if (TrimDraft is { } draft)
+        {
+            ShowTrimDraft(model, draft);
+            return;
+        }
+
         if (model.IsPlanOnly)
         {
             ReleasePreviewForPlan();
@@ -730,6 +736,21 @@ public sealed partial class StudioEditorSession
         var couldUndo = model.CanUndo;
         var couldRedo = model.CanRedo;
         model.CommitEditingGroup();
+        if (TrimDraft is { } draft)
+        {
+            // The group was empty. One ordinary edit now owns history, preview and autosave.
+            _annotationPreviewPending = false;
+            FinishAnnotationPreview();
+            TrimDraft = null;
+            if (model.SelectedClipId == draft.ClipId)
+            {
+                if (draft.IsStart) SetTrimStart(draft.Edge);
+                else SetTrimEnd(draft.Edge);
+            }
+            if (_hasUnsavedEdits && _saveTimer is null) ScheduleSave();
+            RaiseChanged(StudioEditorChanges.TrimDraft);
+            return;
+        }
         FinishAnnotationPreview();
         var geometryDragChanged = _geometryDragChanged;
         if (geometryDragChanged)
@@ -970,11 +991,19 @@ public sealed partial class StudioEditorSession
 
     public void SetClickRingsEnabled(bool isEnabled) => Edit(model => model.SetClickRingsEnabled(isEnabled));
 
+    public void SetClickRingColor(string value) => Edit(model => model.SetClickRingColor(value));
+    public void SetClickRingSize(double value) => Edit(model => model.SetClickRingSize(value));
+    public void SetClickRingStroke(double value) => Edit(model => model.SetClickRingStroke(value));
+    public void SetClickRingOpacity(double value) => Edit(model => model.SetClickRingOpacity(value));
+    public void SetClickRingDuration(double value) => Edit(model => model.SetClickRingDuration(value));
+    public void SetCursorClickBounce(bool enabled) => Edit(model => model.SetCursorClickBounce(enabled));
+
     public void SetBrandingEnabled(bool isEnabled) => Edit(model => model.SetBrandingEnabled(isEnabled));
 
     public void SetCursorEnabled(bool isEnabled) => Edit(model => model.SetCursorEnabled(isEnabled));
 
-    public void SetCursorSize(double size) => Edit(model => model.SetCursorSize(size));
+    public void SetCursorSize(double size) =>
+        EditCanvasGesture(StudioEditorChanges.PointerSize, model => model.SetCursorSize(size));
 
     public void SetCursorSmoothing(double smoothing) => Edit(model => model.SetCursorSmoothing(smoothing));
 
@@ -1151,9 +1180,69 @@ public sealed partial class StudioEditorSession
     public bool RemoveZoomSuggestions() =>
         Edit(static model => model.ApplyZoomSuggestions([]), false);
 
+    public StudioTrimDraft? TrimDraft { get; private set; }
+
+    private bool DraftTrim(bool isStart, double sourceTime)
+    {
+        if (!IsEditable || Model is not { IsGroupingEdits: true } model) return false;
+        if (TrimDraft is null)
+        {
+            Pause();
+            CancelScheduledSave();
+        }
+        var edits = model.TrimTiming(isStart, sourceTime);
+        if (edits is null && TrimDraft is not null) return true;
+        edits ??= model.Project.Edits;
+        var start = edits.TrimStart;
+        var end = edits.TrimEnd ?? model.TrimBounds.End;
+        if (TrimDraft is { } current && current.IsStart == isStart && current.Start == start && current.End == end)
+        {
+            return true;
+        }
+
+        TrimDraft = new(model.SelectedClipId, isStart, start, end, new StudioTimeMap(model.SourceDuration, edits with { TrimEnd = end }));
+        RequestAnnotationPreview();
+        RaiseChanged(StudioEditorChanges.TrimDraft);
+        return true;
+    }
+
+    // The picture follows the dragged handle: the first frame the video would keep for the start,
+    // the last one for the end, through the draft's time map so that cuts and speed are honoured.
+    // A timeline preview owns its composition, which does not hold the frames a handle uncovers,
+    // so it is asked for the clip's picture at that time of the recording. Rebuilding the
+    // composition for each new edge would stall the drag. The release makes one ordinary edit
+    // and seeks the project's clock, so the picture that stays is exact.
+    private void ShowTrimDraft(StudioEditorModel model, StudioTrimDraft draft)
+    {
+        if (_preview is not { } preview)
+        {
+            return;
+        }
+
+        if (!model.IsTimeline)
+        {
+            preview.Seek(draft.Edge);
+            return;
+        }
+
+        if (preview is IStudioSourceSeek source && draft.ClipId is { } clipId)
+        {
+            var half = model.ProjectFrameDuration / 2;
+            var duration = draft.Map.OutputDuration;
+            var output = draft.IsStart ? Math.Min(half, duration) : Math.Max(0, duration - half);
+            if (source.SeekSource(clipId, draft.Map.OutputToSource(output)))
+            {
+                return;
+            }
+        }
+
+        preview.Seek(model.GetProjectTime(draft.Edge));
+    }
+
     /// <summary>Moves the trim start, from a handle, and shows the frame the video now starts on.</summary>
     public void SetTrimStart(double sourceTime)
     {
+        if (DraftTrim(true, sourceTime)) return;
         Edit(model => model.SetTrimStart(sourceTime));
         if (IsEditable && Model is { } model)
         {
@@ -1167,11 +1256,30 @@ public sealed partial class StudioEditorSession
     /// </summary>
     public void SetTrimEnd(double sourceTime)
     {
+        if (DraftTrim(false, sourceTime)) return;
         Edit(model => model.SetTrimEnd(sourceTime));
         if (IsEditable && Model is { } model)
         {
-            Scrub(model.TrimEnd);
+            ScrubTrimEnd(model);
         }
+    }
+
+    // On a timeline a clip ends where the next one begins, so the project's clock at the new end
+    // shows the next clip. The picture that belongs to the handle is the last one this clip keeps.
+    private void ScrubTrimEnd(StudioEditorModel model)
+    {
+        if (model.TimelineMap is { } map
+            && map.Clips.FirstOrDefault(entry => string.Equals(entry.ClipId, model.SelectedClipId, StringComparison.Ordinal)) is { } clip
+            && clip.ProjectEnd < map.Duration)
+        {
+            PausePreview();
+            Playhead = model.ClampPlayhead(model.TrimEnd);
+            _preview?.Seek(Math.Max(clip.ProjectStart, clip.ProjectEnd - model.ProjectFrameDuration / 2 - 1e-9));
+            RaiseChanged(StudioEditorChanges.Playback);
+            return;
+        }
+
+        Scrub(model.TrimEnd);
     }
 
     /// <summary>Starts the video at the playhead. The playhead stays where it is.</summary>
@@ -2453,6 +2561,14 @@ public sealed partial class StudioEditorSession
         FinishedCaptionDraft = null;
         _captionReplay = null;
         FinishAnnotationPreview();
+        if (TrimDraft is { } draft && Model is { } model && model.SelectedClipId == draft.ClipId && !deleteProject)
+        {
+            var before = model.Manifest;
+            if (draft.IsStart) model.SetTrimStart(draft.Edge);
+            else model.SetTrimEnd(draft.Edge);
+            _hasUnsavedEdits |= !ReferenceEquals(before, model.Manifest);
+        }
+        TrimDraft = null;
         _lifetime.Cancel();
         _exportCancellation?.Cancel();
         _projectFolderCancellation?.Cancel();

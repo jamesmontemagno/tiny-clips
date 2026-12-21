@@ -6,22 +6,20 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Controls.Primitives;
-using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
 using TinyClips.Core.Capture;
 using TinyClips.Core.Models;
 using TinyClips.Core.Services;
 using Windows.ApplicationModel.DataTransfer;
-using Windows.Graphics;
 using Windows.Graphics.Imaging;
 using Windows.Storage;
+using Windows.UI.ViewManagement;
 using WinRT.Interop;
 using VirtualKey = Windows.System.VirtualKey;
 
 namespace TinyClips.App;
 
-internal sealed class ScreenshotPreviewWindow : Window
+public sealed partial class ScreenshotPreviewWindow : Window
 {
     internal const int WidthDip = 252;
     internal const int HeightDip = 184;
@@ -30,15 +28,13 @@ internal sealed class ScreenshotPreviewWindow : Window
     private readonly DispatcherQueueTimer _timer;
     private readonly nint _hwnd;
     private readonly SubclassProc _subclass = PreviewWindowProc;
-    private readonly Button _copy;
-    private readonly Image _thumbnail;
-    private readonly TextBlock _status;
     private ScreenshotTemporaryFileLease? _dragLease;
     private bool _dragging;
     private bool _hovering;
     private bool _busy;
     private bool _keyboardFocus;
     private bool _closed;
+    private bool _leaving;
     private bool _dismissAfterDrag;
     private bool _subclassInstalled;
 
@@ -48,6 +44,7 @@ internal sealed class ScreenshotPreviewWindow : Window
     internal ScreenshotPreviewWindow(string path, ScreenshotTemporaryFileLease? lease, ICaptureSettings settings,
         Func<Task>? annotate, Func<Task<bool>> saveOrShow)
     {
+        InitializeComponent();
         _path = path;
         _lease = lease;
         Title = "Screenshot Preview";
@@ -57,70 +54,47 @@ internal sealed class ScreenshotPreviewWindow : Window
         AppWindow.SetPresenter(presenter);
         AppWindow.IsShownInSwitchers = false;
 
-        var root = new Grid
+        PreviewCard.RequestedTheme = settings.Theme switch
         {
-            Padding = new Thickness(8),
-            RowSpacing = 6,
-            RequestedTheme = settings.Theme switch
-            {
-                AppTheme.Light => ElementTheme.Light,
-                AppTheme.Dark => ElementTheme.Dark,
-                _ => ElementTheme.Default,
-            },
+            AppTheme.Light => ElementTheme.Light,
+            AppTheme.Dark => ElementTheme.Dark,
+            _ => ElementTheme.Default,
         };
-        SystemBackdrop = new DesktopAcrylicBackdrop();
-        root.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
-        root.RowDefinitions.Add(new RowDefinition());
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        root.PointerEntered += (_, _) => { _hovering = true; RestartTimeout(); };
-        root.PointerExited += (_, _) => { _hovering = false; RestartTimeout(); };
-        root.KeyDown += (_, e) =>
+        LeaveStack.Completed += (_, _) => Dismiss();
+        PreviewCard.PointerEntered += (_, _) => { _hovering = true; RestartTimeout(); };
+        PreviewCard.PointerExited += (_, _) => { _hovering = false; RestartTimeout(); };
+        PreviewCard.KeyDown += (_, e) =>
         {
             if (e.Key != VirtualKey.Escape) return;
             e.Handled = true;
-            Dismiss();
+            LeavePreview();
         };
 
-        _thumbnail = new Image { Stretch = Stretch.Uniform, CanDrag = true };
-        AutomationProperties.SetName(_thumbnail, "Screenshot thumbnail");
-        ToolTipService.SetToolTip(_thumbnail, "Drag the screenshot into another app");
-        _thumbnail.DragStarting += OnDragStarting;
-        _thumbnail.DropCompleted += (_, _) => EndDrag();
-        root.Children.Add(_thumbnail);
+        Thumbnail.DragStarting += OnDragStarting;
+        Thumbnail.DropCompleted += (_, _) => EndDrag();
 
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
-        _copy = ActionButton("Copy", "\uE8C8", async () =>
+        BindAction(CopyButton, "Copy screenshot", async () =>
         {
             if (_lease is null) await ClipboardService.CopySavedClipAsync(_path, CaptureType.Screenshot);
             else await ClipboardService.CopyTemporaryScreenshotAsync(_path);
             return true;
         });
-        actions.Children.Add(_copy);
         if (annotate is not null)
-            actions.Children.Add(ActionButton("Annotate", "\uE70F", async () => { await annotate(); return true; }));
-        actions.Children.Add(ActionButton(lease is null ? "Show in File Explorer" : "Save As…",
-            lease is null ? "\uE8B7" : "\uE74E", saveOrShow));
-
-        var pin = new ToggleButton { Content = new FontIcon { Glyph = "\uE718", FontSize = 15 } };
-        NameAction(pin, "Pin preview");
-        pin.Checked += (_, _) => { IsPinned = true; NameAction(pin, "Unpin preview"); RestartTimeout(); };
-        pin.Unchecked += (_, _) => { IsPinned = false; NameAction(pin, "Pin preview"); RestartTimeout(); };
-        actions.Children.Add(pin);
-        actions.Children.Add(ActionButton("Close", "\uE711", () => Task.FromResult(true)));
-        Grid.SetRow(actions, 1);
-        root.Children.Add(actions);
-
-        _status = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
-        AutomationProperties.SetLiveSetting(_status, AutomationLiveSetting.Polite);
-        Grid.SetRow(_status, 2);
-        root.Children.Add(_status);
-        Content = root;
+            BindAction(AnnotateButton, "Annotate screenshot", async () => { await annotate(); return true; });
+        else
+            AnnotateButton.Visibility = Visibility.Collapsed;
+        FileIcon.Glyph = lease is null ? "\uE8B7" : "\uE74E";
+        BindAction(FileButton, lease is null ? "Show in File Explorer" : "Save As…", saveOrShow);
+        NameAction(PinButton, "Pin preview");
+        PinButton.Checked += (_, _) => SetPinned(true);
+        PinButton.Unchecked += (_, _) => SetPinned(false);
+        NameAction(CloseButton, "Close preview (Esc)");
+        CloseButton.Click += (_, _) => LeavePreview();
 
         _timer = DispatcherQueue.CreateTimer();
         _timer.Interval = TimeSpan.FromSeconds(settings.ScreenshotPreviewTimeout);
         _timer.IsRepeating = false;
-        _timer.Tick += (_, _) => Dismiss();
+        _timer.Tick += (_, _) => LeavePreview();
         Activated += (_, e) =>
         {
             _keyboardFocus = e.WindowActivationState != WindowActivationState.Deactivated;
@@ -153,7 +127,7 @@ internal sealed class ScreenshotPreviewWindow : Window
         if (decoder.OrientedPixelWidth >= decoder.OrientedPixelHeight) image.DecodePixelWidth = 640;
         else image.DecodePixelHeight = 640;
         await image.SetSourceAsync(stream);
-        if (!_closed) _thumbnail.Source = image;
+        if (!_closed) Thumbnail.Source = image;
     }
 
     internal AppWindowTarget PreparePosition(MonitorInfo? monitor) =>
@@ -173,15 +147,32 @@ internal sealed class ScreenshotPreviewWindow : Window
     internal void ShowPreview()
     {
         AppWindow.Show(activateWindow: false);
+        if (new UISettings().AnimationsEnabled) EnterStack.Begin();
         RestartTimeout();
     }
 
     internal void FocusPreview()
     {
+        if (_closed || _leaving) return;
         Activate();
-        _copy.Focus(FocusState.Programmatic);
+        CopyButton.Focus(FocusState.Keyboard);
     }
 
+    private void LeavePreview()
+    {
+        if (_closed || _leaving) return;
+        if (_dragging || !new UISettings().AnimationsEnabled)
+        {
+            Dismiss();
+            return;
+        }
+        _leaving = true;
+        _timer.Stop();
+        PreviewCard.IsHitTestVisible = false;
+        LeaveStack.Begin();
+    }
+
+    // Stack eviction, shutdown and failed preparation need synchronous cleanup.
     internal void Dismiss()
     {
         if (_closed) return;
@@ -191,24 +182,31 @@ internal sealed class ScreenshotPreviewWindow : Window
 
     private void RestartTimeout()
     {
-        if (_closed) return;
+        if (_closed || _leaving) return;
         _timer.Stop();
         if (!IsInteracting && !IsPinned) _timer.Start();
     }
 
-    private Button ActionButton(string name, string glyph, Func<Task<bool>> action)
+    private void SetPinned(bool pinned)
     {
-        var button = new Button { Content = new FontIcon { Glyph = glyph, FontSize = 15 } };
+        IsPinned = pinned;
+        PinIcon.Glyph = pinned ? "\uE77A" : "\uE718";
+        NameAction(PinButton, pinned ? "Unpin preview" : "Pin preview");
+        RestartTimeout();
+    }
+
+    private void BindAction(Button button, string name, Func<Task<bool>> action)
+    {
         NameAction(button, name);
         button.Click += async (_, _) =>
         {
-            if (_busy) return;
+            if (_busy || _closed || _leaving) return;
             _busy = true;
             RestartTimeout();
             using var lease = _lease?.Retain();
             try
             {
-                if (await action()) Dismiss();
+                if (await action()) LeavePreview();
             }
             catch (Exception ex)
             {
@@ -220,7 +218,6 @@ internal sealed class ScreenshotPreviewWindow : Window
                 RestartTimeout();
             }
         };
-        return button;
     }
 
     private static void NameAction(Control button, string name)
@@ -239,7 +236,7 @@ internal sealed class ScreenshotPreviewWindow : Window
         {
             _dragLease = _lease?.Retain();
             var file = await StorageFile.GetFileFromPathAsync(_path);
-            e.Data.SetStorageItems([file], readOnly: true);
+            e.Data.SetStorageItems(new IStorageItem[] { file }, readOnly: true);
             e.AllowedOperations = DataPackageOperation.Copy;
         }
         catch (Exception ex)
@@ -264,10 +261,11 @@ internal sealed class ScreenshotPreviewWindow : Window
     {
         CrashDiagnostics.Log($"Screenshot preview: {action}", exception, handled: true);
         if (_closed) return;
-        _status.Text = "Couldn't complete that action.";
-        _status.Visibility = Visibility.Visible;
-        var peer = FrameworkElementAutomationPeer.FromElement(_status)
-            ?? FrameworkElementAutomationPeer.CreatePeerForElement(_status);
+        StatusText.Text = "Couldn't complete that action.";
+        StatusText.Visibility = Visibility.Visible;
+        AutomationProperties.SetName(StatusText, StatusText.Text);
+        var peer = FrameworkElementAutomationPeer.FromElement(StatusText)
+            ?? FrameworkElementAutomationPeer.CreatePeerForElement(StatusText);
         peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 

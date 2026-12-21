@@ -91,12 +91,14 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   strictly under the limit. If none fit, use **Adjust** to crop, shorten the selection, raise
   the limit, or turn it off. Fitting and frame copying are UI-only. [Timing and fitting](../docs/macos-gif-timing.md)
 - **Recording indicator** — a floating always-on-top panel shows the elapsed time and a Stop button
-  (with the stop hotkey) while recording. For an ordinary video that opens in the trimmer,
+  (with the stop hotkey) while recording. For Studio or an ordinary video that opens in the trimmer,
   **Mark moment** (or `M` while the panel has focus) notes the playable recording time without
-  pausing or taking focus; the panel then stays out of the recording.
+  pausing or taking focus; the panel then stays out of the recording. In Studio, marks persist
+  in the v4 project and appear in the flag menu, never in exports. GIF limits round down to whole
+  seconds and count down with the elapsed clock; a fractional tail shows **&lt;1 s**.
 - **Screenshot outputs** — independently save to disk, copy to the clipboard, or open the editor
   for normal and scrolling screenshots. At least one output must stay enabled. Saving is on by
-  default; when it is off, use the editor's **Save** or **Save a copy** to keep a file. Temporary
+  default; when it is off, use **Save → Save** or **Save As** to keep a file. Temporary
   files live in the app-private local-data `TinyClips\Temp\Screenshots` folder and are deleted
   when the editor closes and pending outputs finish. Startup also sweeps files older than one day.
   Temporary screenshots copy bitmap bytes, not file references, so pasting still works after cleanup.
@@ -110,13 +112,15 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
 - **Pin to screen** — keep screenshots from the editor, Recent captures, or Clips Library above
   other windows. Drag to move, Shift-drag to resize with the aspect ratio locked, or right-click
   (Space from the keyboard) for size, 1:1 pixels, opacity, click-through, and other actions.
-  Press **Esc** to close a focused pin. Choose **Pinned screenshots** in the tray to restore
+  Press **Esc** to close a focused pin. Choose the pin icon beside the tray popup title to restore
   interaction with a click-through pin. Pins don't appear in Tiny Clips captures, aren't kept
   after quitting, and aren't exposed through Agent Control.
 - **Editor & trimmers** — an optional post-capture **screenshot editor** (crop, copy, save / save-a-copy),
   a **video trimmer**, and a **GIF trimmer**, each openable automatically after capture. `Esc`
   closes each of them, asking first unless **Confirm before closing editors with Esc** is turned
   off in General settings; in the editor it clears a crop or annotation selection first.
+  The screenshot editor's **More** menu includes Open Folder, Pin to screen, Replace image
+  and Delete screenshot. Use the **Save** dropdown or `Ctrl+S` / `Ctrl+Shift+S` for Save / Save As.
   Create, edit, rename or delete **[Styles](../README.md#screenshot-styles)** in
   **Settings → Styles → Screenshot**. New starts from built-in defaults, not your screenshot.
   Pick a tool to edit its defaults on a live sample; each of the nine shapes and four text
@@ -241,7 +245,11 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   for the screen and the camera, cuts, speed changes, trim, and MP4 export.
   **Studio styles** in **Settings → Styles → Studio** save a video's look (background, frame,
   screen card, camera, click rings, captions and new-annotation colors); apply one from the
-  editor's **Styles** flyout in one undo, or start one from a screenshot style.
+  **Styles** menu in the editor's top toolbar in one undo, or start one from a screenshot style in Settings.
+  **Pointer** controls cursor sizing, bounce on click and click highlights. **Export → Demo Kit**
+  saves a selection of outputs. Use **Open folders → Open Studio Folder** for saved projects.
+  Video and Studio recording settings include microphone selection, and Studio adds an opt-in
+  **Show keyboard shortcuts** switch for this take.
   The project stays editable afterward. See [Tiny Clips Studio](#tiny-clips-studio).
 - **Region outline** — a red outline frames the selected region during the countdown.
 - **Onboarding & Guide** — a first-run welcome wizard with six quick preferences: launch at
@@ -275,8 +283,9 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   Preferences live in **Settings → Clips Library** (defaults, density, quick actions, confirm delete,
   auto-refresh, archive-old-clips). Metadata is stored in `clip-metadata.json` in the app's local
   data folder; the files themselves are never modified.
-- **Precision tools** — open the tray's **Precision tools** flyout. Click a highlighted pixel, or
-  use the arrow keys and Enter, to copy its color. After aiming with the arrows, clicking without
+- **Precision tools** — select the icon left of Recognize Text, then **Pick color**. Click a highlighted pixel, or
+  use the arrow keys and Enter, to copy HEX. Select a nearby shade, copy HEX, RGB or HSL individually,
+  or choose **Copy all**. After aiming with the arrows, clicking without
   moving the pointer copies the same highlighted pixel. Drag an area to measure its width, height,
   area and diagonal in capture pixels and DIPs; use **S** to snap to an existing target.
   Scan a selected region to read QR codes and barcodes locally with ZXing.Net; exact barcode format

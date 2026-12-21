@@ -92,6 +92,28 @@ public sealed partial class ScreenshotLookCatalog(string path)
 
     public void Delete(ScreenshotLook look) => Commit(looks => looks.RemoveAt(IndexOf(looks, look)));
 
+    /// <summary>Saves a copy named "{name} copy", "{name} copy 2" and so on, whichever is free.</summary>
+    public ScreenshotLook Duplicate(ScreenshotLook look)
+    {
+        ScreenshotLook? copy = null;
+        Commit(looks =>
+        {
+            IndexOf(looks, look);
+            copy = look with { Id = Guid.NewGuid(), Name = CopyName(look.Name, looks.Select(saved => saved.Name)) };
+            return looks.Add(copy);
+        });
+        return copy!;
+    }
+
+    internal static string CopyName(string name, IEnumerable<string> taken)
+    {
+        var used = new HashSet<string>(taken, StringComparer.OrdinalIgnoreCase) { "Custom" };
+        var candidate = $"{name} copy";
+        for (var number = 2; used.Contains(candidate); number++)
+            candidate = $"{name} copy {number}";
+        return candidate;
+    }
+
     private static int IndexOf(ImmutableArray<ScreenshotLook> looks, ScreenshotLook look)
     {
         var index = looks.IndexOf(look);

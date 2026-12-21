@@ -181,6 +181,42 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testLookCatalogDuplicatesWithACopyNameThatIsNotInUse() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let catalog = ScreenshotLookCatalog(url: folder.appendingPathComponent("Looks.json"))
+        let docs = try catalog.create(name: "Docs", style: ScreenshotStyleDraft.starter)
+        let copy = try catalog.duplicate(docs)
+        XCTAssertEqual(copy.name, "Docs copy")
+        XCTAssertNotEqual(copy.id, docs.id)
+        XCTAssertEqual(copy.style, docs.style)
+        XCTAssertEqual(try catalog.duplicate(docs).name, "Docs copy 2")
+        XCTAssertEqual(try catalog.duplicate(copy).name, "Docs copy copy")
+        _ = try catalog.create(name: "x copy", style: docs.style)
+        let plain = try catalog.create(name: "X", style: docs.style)
+        XCTAssertEqual(try catalog.duplicate(plain).name, "X copy 2", "names are compared ignoring case")
+        XCTAssertEqual(catalog.looks.count, 7)
+        XCTAssertThrowsError(try catalog.duplicate(ScreenshotLook(id: UUID(), name: "Gone", style: docs.style)))
+    }
+
+    @MainActor
+    func testStyleSummaryNamesWhatAScreenshotStyleChanges() {
+        var style = ScreenshotStyleDraft.starter
+        XCTAssertEqual(StyleSummary.text(for: style), "Gradient backdrop · 52 px padding · 22 px corners · Shadow")
+        style.canvas.backdrop = .solid(ScreenshotLookColor(rawValue: 0xFF112233))
+        style.canvas.layout.frame = .landscapeSixteenByNine
+        style.canvas.padding = 0
+        style.canvas.corners = 0.4
+        style.canvas.shadow = 0
+        XCTAssertEqual(StyleSummary.text(for: style), "Solid backdrop · 16:9")
+        style.canvas.backdrop = .keep
+        XCTAssertEqual(StyleSummary.text(for: style), "Keeps your background · 16:9")
+        style.canvas.backdrop = .none
+        style.canvas.layout.frame = .original
+        XCTAssertEqual(StyleSummary.text(for: style), "No backdrop")
+    }
+
+    @MainActor
     func testStyleSettingsSaveNameAndPaintTogetherWithoutEditingAnOpenScreenshot() throws {
         let (editor, cleanup) = try makeEditor()
         defer { cleanup() }

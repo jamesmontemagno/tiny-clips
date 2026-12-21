@@ -149,7 +149,7 @@ public sealed partial class EditorInspector : UserControl
         if (controller.IsStyleDraft)
         {
             InspectorCard.Width = double.NaN;
-            LooksButton.Visibility = TextActionButton.Visibility = Visibility.Collapsed;
+            TextActionButton.Visibility = Visibility.Collapsed;
             BackgroundImageName.Visibility = ImageFileHint.Visibility = RemoveBackgroundImageButton.Visibility = Visibility.Collapsed;
             ((ComboBoxItem)BackgroundStyleChoice.Items[3]).Content = "Keep backdrop";
         }
@@ -166,7 +166,17 @@ public sealed partial class EditorInspector : UserControl
         InitializeShapeControls();
         InitializeBackgroundControls();
         InitializeEmojiControls();
-        if (!controller.IsStyleDraft) AttachLooks();
+        if (!controller.IsStyleDraft)
+        {
+            // A style changes the canvas and tool defaults, so the controls shown here are rebuilt.
+            controller.LookApplied += (_, _) =>
+            {
+                _isBrowsingBackgroundImages = false;
+                SyncBackgroundControls();
+                if (_controller.SelectedAnnotation is { } selected) ShowForSelection(selected);
+                else ShowForTool(_controller.Tool);
+            };
+        }
         SyncBackgroundControls();
 
         foreach (var slider in new[] { LensZoomSlider, LensSizeSlider })

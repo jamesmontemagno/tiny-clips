@@ -12,36 +12,41 @@ using Windows.UI;
 
 namespace TinyClips.App.ScreenshotEditor;
 
-public sealed partial class EditorInspector
+/// <summary>
+/// The Styles drop-down in the editor's command bar: the active style, a list of saved styles with
+/// previews, restyling of existing markup, and a way into Settings to manage styles.
+/// </summary>
+public sealed partial class EditorLooksPicker : UserControl
 {
+    private EditorController _controller = null!;
     private ScreenshotLookCatalog _catalog = null!;
+
+    public EditorLooksPicker()
+    {
+        InitializeComponent();
+    }
+
     internal event EventHandler<Guid?>? ManageStylesRequested;
     private ScreenshotLook? ActiveLook => _controller.ActiveLookId is { } id ? _catalog.Looks.FirstOrDefault(l => l.Id == id) : null;
-    internal bool IsLooksOpen => LooksFlyout.IsOpen;
+    internal bool IsOpen => LooksFlyout.IsOpen;
 
-    private void AttachLooks()
+    internal void Attach(EditorController controller)
     {
+        _controller = controller;
         _catalog = App.Services.GetRequiredService<ScreenshotLookCatalog>();
         _catalog.Changed += OnLooksChanged;
         _controller.LookDefaultsChanged += RefreshLookTitle;
         _controller.BackgroundChanged += RefreshLookTitle;
         _controller.ImageChanged += RefreshLookTitle;
-        _controller.LookApplied += (sender, args) =>
-        {
-            _isBrowsingBackgroundImages = false;
-            SyncBackgroundControls();
-            if (_controller.SelectedAnnotation is { } selected) ShowForSelection(selected);
-            else ShowForTool(_controller.Tool);
-            RefreshLookTitle(sender, args);
-        };
+        _controller.LookApplied += RefreshLookTitle;
     }
 
-    internal void DetachLooks() => _catalog.Changed -= OnLooksChanged;
+    internal void Detach() => _catalog.Changed -= OnLooksChanged;
 
     private void OnLooksChanged(object? sender, EventArgs args)
     {
         RefreshLookTitle(sender, args);
-        if (IsLooksOpen) ShowLookRows();
+        if (IsOpen) ShowLookRows();
     }
 
     private void RefreshLookTitle(object? sender, EventArgs args)

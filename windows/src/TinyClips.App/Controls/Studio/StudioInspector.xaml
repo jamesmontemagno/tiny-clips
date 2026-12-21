@@ -518,11 +518,6 @@
                         Spacing="8"
                         Visibility="Collapsed">
                         <StackPanel Spacing="8">
-                            <Button
-                                x:Name="InspectorStylesButton"
-                                HorizontalAlignment="Stretch"
-                                AutomationProperties.AutomationId="StudioInspectorStylesButton"
-                                IsEnabled="{x:Bind ViewModel.IsEditable, Mode=OneWay}" />
                             <StackPanel Spacing="4">
                                 <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Style" />
                                 <ComboBox
@@ -642,7 +637,150 @@
                             </StackPanel>
                         </StackPanel>
                     </StackPanel>
-                    <!--  Screen: the screen recording's corners, its shadow, the click highlights, and its crop.  -->
+                    <StackPanel
+                        x:Name="PointerPanel"
+                        Spacing="16"
+                        Visibility="Collapsed">
+                        <TextBlock Style="{StaticResource StudioNoteStyle}"
+                            Text="This clip has no separately recorded pointer."
+                            Visibility="{x:Bind ViewModel.IsPointerUnavailable, Mode=OneWay}" />
+                        <!--
+                            The pointer Studio draws, for a recording made without it in the video.
+                            Size is a slider, so dragging it is one undo step like the other sliders. The other
+                            settings are lists and check boxes. A value no list item has shows as a Custom item
+                            rather than being rounded.
+                        -->
+                        <StackPanel
+                            AutomationProperties.AutomationId="StudioPointerGroup"
+                            Spacing="8"
+                            Visibility="{x:Bind ViewModel.IsPointerGroupVisible, Mode=OneWay}">
+                            <CheckBox
+                                AutomationProperties.AutomationId="StudioPointerShowCheckBox"
+                                AutomationProperties.Name="Show pointer"
+                                Content="Show pointer"
+                                IsChecked="{x:Bind ViewModel.IsPointerEnabled, Mode=TwoWay}"
+                                ToolTipService.ToolTip="Draws the mouse pointer over the recording" />
+                            <StackPanel Spacing="4">
+                                <local:StudioSliderRow
+                                    Title="Size"
+                                    GestureCompleted="{x:Bind ViewModel.EndGesture}"
+                                    GestureStarted="{x:Bind ViewModel.BeginGesture}"
+                                    IsEnabled="{x:Bind ViewModel.IsPointerEnabled, Mode=OneWay}"
+                                    Maximum="67"
+                                    Minimum="0"
+                                    SliderAutomationId="StudioPointerSizeSlider"
+                                    Step="1"
+                                    ToolTipService.ToolTip="25% to 1000%. 100% is as big as the pointer looked while you recorded."
+                                    ValueText="{x:Bind ViewModel.PointerSizeText, Mode=OneWay}"
+                                    Value="{x:Bind ViewModel.PointerSizePosition, Mode=TwoWay}" />
+                                <Button
+                                    AutomationProperties.AutomationId="StudioPointerSizeResetButton"
+                                    AutomationProperties.Name="Reset pointer size to 100%"
+                                    Click="{x:Bind ViewModel.ResetPointerSize}"
+                                    IsEnabled="{x:Bind ViewModel.CanResetPointerSize, Mode=OneWay}"
+                                    ToolTipService.ToolTip="Draw the pointer as big as it was when you recorded">
+                                    <local:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.ResetCrop}" Text="Reset to 100%" />
+                                </Button>
+                            </StackPanel>
+                            <ComboBox
+                                HorizontalAlignment="Stretch"
+                                AutomationProperties.AutomationId="StudioPointerSmoothingComboBox"
+                                AutomationProperties.Name="Pointer smoothing"
+                                Header="Smoothing"
+                                IsEnabled="{x:Bind ViewModel.IsPointerEnabled, Mode=OneWay}"
+                                SelectedIndex="{x:Bind ViewModel.PointerSmoothingIndex, Mode=TwoWay}"
+                                ToolTipService.ToolTip="Evens out the pointer's movement; clicks still land where they happened">
+                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerSmoothingOff" Content="Off" />
+                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerSmoothingLow" Content="Low" />
+                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerSmoothingMedium" Content="Medium" />
+                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerSmoothingHigh" Content="High" />
+                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerSmoothingMax" Content="Max" />
+                                <ComboBoxItem
+                                    AutomationProperties.AutomationId="StudioPointerSmoothingCustom"
+                                    Content="{x:Bind ViewModel.PointerSmoothingCustomText, Mode=OneWay}"
+                                    IsEnabled="False"
+                                    Visibility="{x:Bind ViewModel.IsPointerSmoothingCustom, Mode=OneWay}" />
+                            </ComboBox>
+                            <CheckBox
+                                AutomationProperties.AutomationId="StudioPointerBounceCheckBox"
+                                AutomationProperties.Name="Bounce pointer on click"
+                                Content="Bounce on click"
+                                IsChecked="{x:Bind ViewModel.IsPointerBounceEnabled, Mode=TwoWay}"
+                                IsEnabled="{x:Bind ViewModel.IsPointerEnabled, Mode=OneWay}"
+                                ToolTipService.ToolTip="Briefly enlarge the pointer with each recorded click" />
+                            <CheckBox
+                                AutomationProperties.AutomationId="StudioPointerHideWhenIdleCheckBox"
+                                AutomationProperties.Name="Hide pointer when idle"
+                                Content="Hide when idle"
+                                IsChecked="{x:Bind ViewModel.IsPointerHideWhenIdle, Mode=TwoWay}"
+                                IsEnabled="{x:Bind ViewModel.IsPointerEnabled, Mode=OneWay}"
+                                ToolTipService.ToolTip="Fades the pointer out while it rests" />
+                            <ComboBox
+                                HorizontalAlignment="Stretch"
+                                AutomationProperties.AutomationId="StudioPointerIdleDelayComboBox"
+                                AutomationProperties.Name="Pointer idle delay"
+                                Header="Idle delay"
+                                IsEnabled="{x:Bind ViewModel.IsPointerIdleDelayEnabled, Mode=OneWay}"
+                                SelectedIndex="{x:Bind ViewModel.PointerIdleDelayIndex, Mode=TwoWay}"
+                                ToolTipService.ToolTip="How long the pointer rests before it fades">
+                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerIdleDelay1" Content="1 s" />
+                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerIdleDelay2" Content="2 s" />
+                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerIdleDelay3" Content="3 s" />
+                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerIdleDelay5" Content="5 s" />
+                                <ComboBoxItem
+                                    AutomationProperties.AutomationId="StudioPointerIdleDelayCustom"
+                                    Content="{x:Bind ViewModel.PointerIdleDelayCustomText, Mode=OneWay}"
+                                    IsEnabled="False"
+                                    Visibility="{x:Bind ViewModel.IsPointerIdleDelayCustom, Mode=OneWay}" />
+                            </ComboBox>
+                        </StackPanel>
+
+                        <StackPanel Spacing="8">
+                            <CheckBox
+                                AutomationProperties.AutomationId="StudioClickRingsCheckBox"
+                                Content="Click highlights"
+                                IsChecked="{x:Bind ViewModel.AreClickRingsEnabled, Mode=TwoWay}"
+                                ToolTipService.ToolTip="Draws a ring where each mouse click happened" />
+                            <TextBlock Style="{StaticResource StudioNoteStyle}" Text="This clip has no recorded clicks."
+                                Visibility="{x:Bind ViewModel.IsClicksExplanationVisible, Mode=OneWay}" />
+                            <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.AreClickRingsEnabled, Mode=OneWay}">
+                                <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
+                                    AutomationProperties.Name="Choose click ring color" AutomationProperties.AutomationId="StudioClickRingColor">
+                                    <StackPanel Orientation="Horizontal" Spacing="8">
+                                        <Ellipse Height="16" Width="16" StrokeThickness="3">
+                                            <Ellipse.Stroke>
+                                                <SolidColorBrush Color="{x:Bind ViewModel.ClickRingColor, Mode=OneWay}" />
+                                            </Ellipse.Stroke>
+                                        </Ellipse>
+                                        <TextBlock Text="Ring color" />
+                                    </StackPanel>
+                                    <Button.Flyout>
+                                        <Flyout x:Name="RingColorFlyout" Opening="OnRingColorOpening">
+                                            <StackPanel Spacing="8">
+                                                <ColorPicker x:Name="RingColorPicker" IsAlphaEnabled="False" AutomationProperties.Name="Click ring color" />
+                                                <Button Content="Apply color" Click="OnApplyRingColor" Style="{StaticResource AccentButtonStyle}" />
+                                            </StackPanel>
+                                        </Flyout>
+                                    </Button.Flyout>
+                                </Button>
+                                <Grid ColumnSpacing="8" RowSpacing="8" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto">
+                                    <NumberBox Header="Size (pt)" AutomationProperties.Name="Ring diameter in points"
+                                        Minimum="10" Maximum="200" SmallChange="5" SpinButtonPlacementMode="Compact"
+                                        Value="{x:Bind ViewModel.ClickRingSize, Mode=TwoWay}" />
+                                    <NumberBox Grid.Column="1" Header="Stroke (pt)" AutomationProperties.Name="Ring stroke width in points"
+                                        Minimum="1" Maximum="12" SmallChange="0.5" SpinButtonPlacementMode="Compact"
+                                        Value="{x:Bind ViewModel.ClickRingStroke, Mode=TwoWay}" />
+                                    <NumberBox Grid.Row="1" Header="Opacity (%)" AutomationProperties.Name="Ring opacity in percent"
+                                        Minimum="10" Maximum="100" SmallChange="5" SpinButtonPlacementMode="Compact"
+                                        Value="{x:Bind ViewModel.ClickRingOpacityPercent, Mode=TwoWay}" />
+                                    <NumberBox Grid.Row="1" Grid.Column="1" Header="Duration (s)" AutomationProperties.Name="Ring duration in seconds"
+                                        Minimum="0.1" Maximum="2" SmallChange="0.05" SpinButtonPlacementMode="Compact"
+                                        Value="{x:Bind ViewModel.ClickRingDuration, Mode=TwoWay}" />
+                                </Grid>
+                            </StackPanel>
+                        </StackPanel>
+                    </StackPanel>
+
                     <StackPanel
                         x:Name="ScreenPanel"
                         Spacing="16"
@@ -674,94 +812,7 @@
                                 Step="0.05"
                                 ValueText="{x:Bind ViewModel.ScreenShadowText, Mode=OneWay}"
                                 Value="{x:Bind ViewModel.ScreenShadow, Mode=TwoWay}" />
-                            <CheckBox
-                                AutomationProperties.AutomationId="StudioClickRingsCheckBox"
-                                Content="Click highlights"
-                                IsChecked="{x:Bind ViewModel.AreClickRingsEnabled, Mode=TwoWay}"
-                                ToolTipService.ToolTip="Draws a ring where each mouse click happened" />
                         </StackPanel>
-
-                        <!--
-                            The pointer Studio draws, for a recording made without it in the video.
-                            Every control is a list or a check box, so a change is one undo step. A
-                            value no item has shows as a Custom item rather than being rounded.
-                        -->
-                        <StackPanel
-                            AutomationProperties.AutomationId="StudioPointerGroup"
-                            Spacing="8"
-                            Visibility="{x:Bind ViewModel.IsPointerGroupVisible, Mode=OneWay}">
-                            <TextBlock Style="{StaticResource StudioSectionHeadingStyle}" Text="Pointer" />
-                            <CheckBox
-                                AutomationProperties.AutomationId="StudioPointerShowCheckBox"
-                                AutomationProperties.Name="Show pointer"
-                                Content="Show pointer"
-                                IsChecked="{x:Bind ViewModel.IsPointerEnabled, Mode=TwoWay}"
-                                ToolTipService.ToolTip="Draws the mouse pointer over the recording" />
-                            <ComboBox
-                                HorizontalAlignment="Stretch"
-                                AutomationProperties.AutomationId="StudioPointerSizeComboBox"
-                                AutomationProperties.Name="Pointer size"
-                                Header="Size"
-                                IsEnabled="{x:Bind ViewModel.IsPointerEnabled, Mode=OneWay}"
-                                SelectedIndex="{x:Bind ViewModel.PointerSizeIndex, Mode=TwoWay}">
-                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerSize75" Content="75%" />
-                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerSize100" Content="100%" />
-                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerSize125" Content="125%" />
-                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerSize150" Content="150%" />
-                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerSize200" Content="200%" />
-                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerSize300" Content="300%" />
-                                <ComboBoxItem
-                                    AutomationProperties.AutomationId="StudioPointerSizeCustom"
-                                    Content="{x:Bind ViewModel.PointerSizeCustomText, Mode=OneWay}"
-                                    IsEnabled="False"
-                                    Visibility="{x:Bind ViewModel.IsPointerSizeCustom, Mode=OneWay}" />
-                            </ComboBox>
-                            <ComboBox
-                                HorizontalAlignment="Stretch"
-                                AutomationProperties.AutomationId="StudioPointerSmoothingComboBox"
-                                AutomationProperties.Name="Pointer smoothing"
-                                Header="Smoothing"
-                                IsEnabled="{x:Bind ViewModel.IsPointerEnabled, Mode=OneWay}"
-                                SelectedIndex="{x:Bind ViewModel.PointerSmoothingIndex, Mode=TwoWay}"
-                                ToolTipService.ToolTip="Evens out the pointer's movement; clicks still land where they happened">
-                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerSmoothingOff" Content="Off" />
-                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerSmoothingLow" Content="Low" />
-                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerSmoothingMedium" Content="Medium" />
-                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerSmoothingHigh" Content="High" />
-                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerSmoothingMax" Content="Max" />
-                                <ComboBoxItem
-                                    AutomationProperties.AutomationId="StudioPointerSmoothingCustom"
-                                    Content="{x:Bind ViewModel.PointerSmoothingCustomText, Mode=OneWay}"
-                                    IsEnabled="False"
-                                    Visibility="{x:Bind ViewModel.IsPointerSmoothingCustom, Mode=OneWay}" />
-                            </ComboBox>
-                            <CheckBox
-                                AutomationProperties.AutomationId="StudioPointerHideWhenIdleCheckBox"
-                                AutomationProperties.Name="Hide pointer when idle"
-                                Content="Hide when idle"
-                                IsChecked="{x:Bind ViewModel.IsPointerHideWhenIdle, Mode=TwoWay}"
-                                IsEnabled="{x:Bind ViewModel.IsPointerEnabled, Mode=OneWay}"
-                                ToolTipService.ToolTip="Fades the pointer out while it rests" />
-                            <ComboBox
-                                HorizontalAlignment="Stretch"
-                                AutomationProperties.AutomationId="StudioPointerIdleDelayComboBox"
-                                AutomationProperties.Name="Pointer idle delay"
-                                Header="Idle delay"
-                                IsEnabled="{x:Bind ViewModel.IsPointerIdleDelayEnabled, Mode=OneWay}"
-                                SelectedIndex="{x:Bind ViewModel.PointerIdleDelayIndex, Mode=TwoWay}"
-                                ToolTipService.ToolTip="How long the pointer rests before it fades">
-                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerIdleDelay1" Content="1 s" />
-                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerIdleDelay2" Content="2 s" />
-                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerIdleDelay3" Content="3 s" />
-                                <ComboBoxItem AutomationProperties.AutomationId="StudioPointerIdleDelay5" Content="5 s" />
-                                <ComboBoxItem
-                                    AutomationProperties.AutomationId="StudioPointerIdleDelayCustom"
-                                    Content="{x:Bind ViewModel.PointerIdleDelayCustomText, Mode=OneWay}"
-                                    IsEnabled="False"
-                                    Visibility="{x:Bind ViewModel.IsPointerIdleDelayCustom, Mode=OneWay}" />
-                            </ComboBox>
-                        </StackPanel>
-
                         <!--
                             How much of the picture is cut off each edge. The code behind opens
                             and closes the group as the editor says, and tells the editor when
@@ -1828,32 +1879,66 @@
                             </Button>
                             <Button
                                 Grid.Column="1"
-                                AutomationProperties.AutomationId="StudioAddCalloutButton"
-                                AutomationProperties.Name="Add callout"
-                                Click="{x:Bind ViewModel.AddCalloutAtPlayhead}"
+                                AutomationProperties.AutomationId="StudioAddLineButton"
+                                AutomationProperties.Name="Add line"
+                                Click="{x:Bind ViewModel.AddLineAtPlayhead}"
                                 IsEnabled="{x:Bind ViewModel.CanAddAnnotation, Mode=OneWay}"
                                 Style="{StaticResource StudioAnnotationToolTileStyle}"
-                                ToolTipService.ToolTip="Add a callout at the playhead (C)">
+                                ToolTipService.ToolTip="Add a straight line at the playhead">
                                 <StackPanel Spacing="4">
-                                    <FontIcon FontSize="16" Glyph="{x:Bind editing:StudioGlyphs.AddCallout}" />
-                                    <TextBlock FontSize="12" Text="Callout" />
+                                    <FontIcon FontSize="16" Glyph="{x:Bind editing:StudioGlyphs.AddLine}" />
+                                    <TextBlock FontSize="12" Text="Line" />
                                 </StackPanel>
                             </Button>
+                            <!--  Text and a callout are one tool, as in the screenshot editor: the menu says which, and the Text panel changes it after.  -->
                             <Button
                                 Grid.Column="2"
                                 AutomationProperties.AutomationId="StudioAddTextButton"
                                 AutomationProperties.Name="Add text"
-                                Click="{x:Bind ViewModel.AddTextAtPlayhead}"
                                 IsEnabled="{x:Bind ViewModel.CanAddAnnotation, Mode=OneWay}"
                                 Style="{StaticResource StudioAnnotationToolTileStyle}"
-                                ToolTipService.ToolTip="Add text at the playhead (T)">
+                                ToolTipService.ToolTip="Add text (T) or a callout (C) at the playhead">
+                                <Button.Flyout>
+                                    <MenuFlyout x:Name="AddTextMenu" Placement="BottomEdgeAlignedLeft" />
+                                </Button.Flyout>
                                 <StackPanel Spacing="4">
                                     <FontIcon FontSize="16" Glyph="{x:Bind editing:StudioGlyphs.AddText}" />
                                     <TextBlock FontSize="12" Text="Text" />
                                 </StackPanel>
                             </Button>
                             <Button
+                                Grid.Column="3"
+                                AutomationProperties.AutomationId="StudioAddPointerButton"
+                                AutomationProperties.Name="Add mouse pointer"
+                                IsEnabled="{x:Bind ViewModel.CanAddAnnotation, Mode=OneWay}"
+                                Style="{StaticResource StudioAnnotationToolTileStyle}"
+                                ToolTipService.ToolTip="Add a mouse pointer at the playhead: an arrow, a hand, or a text cursor">
+                                <Button.Flyout>
+                                    <MenuFlyout x:Name="AddPointerMenu" Placement="BottomEdgeAlignedLeft" />
+                                </Button.Flyout>
+                                <StackPanel Spacing="4">
+                                    <FontIcon FontSize="16" Glyph="{x:Bind editing:StudioGlyphs.AddPointer}" />
+                                    <TextBlock FontSize="12" Text="Pointer" />
+                                </StackPanel>
+                            </Button>
+                            <Button
                                 Grid.Row="1"
+                                AutomationProperties.AutomationId="StudioAddShapeButton"
+                                AutomationProperties.Name="Add shape"
+                                IsEnabled="{x:Bind ViewModel.CanAddAnnotation, Mode=OneWay}"
+                                Style="{StaticResource StudioAnnotationToolTileStyle}"
+                                ToolTipService.ToolTip="Add a shape at the playhead: rectangle (H), ellipse (E), star, triangle, diamond, polygon, heart, checkmark, or X mark">
+                                <Button.Flyout>
+                                    <MenuFlyout x:Name="AddShapeMenu" Placement="BottomEdgeAlignedLeft" />
+                                </Button.Flyout>
+                                <StackPanel Spacing="4">
+                                    <FontIcon FontSize="16" Glyph="{x:Bind editing:StudioGlyphs.AddShape}" />
+                                    <TextBlock FontSize="12" Text="Shapes" />
+                                </StackPanel>
+                            </Button>
+                            <Button
+                                Grid.Row="1"
+                                Grid.Column="1"
                                 AutomationProperties.AutomationId="StudioAddRedactionButton"
                                 AutomationProperties.Name="Add redaction"
                                 Click="{x:Bind ViewModel.AddRedactionAtPlayhead}"
@@ -1867,7 +1952,7 @@
                             </Button>
                             <Button
                                 Grid.Row="1"
-                                Grid.Column="1"
+                                Grid.Column="2"
                                 AutomationProperties.AutomationId="StudioAddEmojiButton"
                                 AutomationProperties.Name="Add emoji"
                                 Click="{x:Bind ViewModel.AddEmojiAtPlayhead}"
@@ -1881,7 +1966,7 @@
                             </Button>
                             <Button
                                 Grid.Row="1"
-                                Grid.Column="2"
+                                Grid.Column="3"
                                 AutomationProperties.AutomationId="StudioAddMagnifyButton"
                                 AutomationProperties.Name="Add magnifying lens"
                                 Click="{x:Bind ViewModel.AddMagnifyAtPlayhead}"
@@ -1891,21 +1976,6 @@
                                 <StackPanel Spacing="4">
                                     <FontIcon FontSize="16" Glyph="{x:Bind editing:StudioGlyphs.AddMagnify}" />
                                     <TextBlock FontSize="12" Text="Magnify" />
-                                </StackPanel>
-                            </Button>
-                            <Button
-                                Grid.Column="3"
-                                AutomationProperties.AutomationId="StudioAddShapeButton"
-                                AutomationProperties.Name="Add shape"
-                                IsEnabled="{x:Bind ViewModel.CanAddAnnotation, Mode=OneWay}"
-                                Style="{StaticResource StudioAnnotationToolTileStyle}"
-                                ToolTipService.ToolTip="Add a shape at the playhead: rectangle (H), ellipse (E), star, triangle, diamond, polygon, heart, checkmark, or X mark">
-                                <Button.Flyout>
-                                    <MenuFlyout x:Name="AddShapeMenu" Placement="BottomEdgeAlignedLeft" />
-                                </Button.Flyout>
-                                <StackPanel Spacing="4">
-                                    <FontIcon FontSize="16" Glyph="{x:Bind editing:StudioGlyphs.AddShape}" />
-                                    <TextBlock FontSize="12" Text="Shapes" />
                                 </StackPanel>
                             </Button>
                         </Grid>
@@ -2013,6 +2083,28 @@
                                 TextWrapping="Wrap"
                                 Visibility="{x:Bind ViewModel.HasAnnotationText, Mode=OneWay}" />
 
+                            <!--  Text and a callout are one kind of annotation in the panel, as in the screenshot editor: this chooses between the two, and the style below is the look of either.  -->
+                            <StackPanel Spacing="4" Visibility="{x:Bind ViewModel.HasAnnotationText, Mode=OneWay}">
+                                <TextBlock Style="{StaticResource StudioCaptionStyle}" Text="Callout style" />
+                                <local:StudioSegmented
+                                    HorizontalAlignment="Stretch"
+                                    local:StudioSegmentedChoice.KeepsLatestChoice="True"
+                                    AutomationProperties.AutomationId="StudioAnnotationCalloutStyleChoice"
+                                    AutomationProperties.Name="Callout style"
+                                    SelectedIndex="{x:Bind ViewModel.AnnotationCalloutStyleIndex, Mode=TwoWay}">
+                                    <controls:SegmentedItem
+                                        AutomationProperties.AutomationId="StudioAnnotationCalloutStyleNone"
+                                        AutomationProperties.Name="No callout"
+                                        Content="None"
+                                        ToolTipService.ToolTip="None: the text on its own, with no tail" />
+                                    <controls:SegmentedItem
+                                        AutomationProperties.AutomationId="StudioAnnotationCalloutStyleCallout"
+                                        AutomationProperties.Name="Callout"
+                                        Content="Callout"
+                                        ToolTipService.ToolTip="Callout: a speech bubble with a tail that points at something" />
+                                </local:StudioSegmented>
+                            </StackPanel>
+
                             <!--  The emoji: a choice of common ones, filled in code, and any other one typed, pasted, or picked from the Windows emoji panel.  -->
                             <StackPanel Spacing="12" Visibility="{x:Bind ViewModel.HasAnnotationEmoji, Mode=OneWay}">
                                 <StackPanel Spacing="4">
@@ -2049,13 +2141,43 @@
                                         Text="{x:Bind ViewModel.MoreEmojiHint}"
                                         Visibility="Collapsed" />
                                 </StackPanel>
-                                <ToggleSwitch
-                                    AutomationProperties.AutomationId="StudioAnnotationShadowToggle"
-                                    AutomationProperties.Name="Shadow"
-                                    Header="Shadow"
-                                    IsOn="{x:Bind ViewModel.AnnotationShadow, Mode=TwoWay}"
-                                    ToolTipService.ToolTip="A soft shadow under the emoji" />
                             </StackPanel>
+
+                            <!--  The cursor of a mouse pointer: the same three as the screenshot editor.  -->
+                            <StackPanel Spacing="4" Visibility="{x:Bind ViewModel.HasAnnotationPointer, Mode=OneWay}">
+                                <TextBlock Style="{StaticResource StudioCaptionStyle}" Text="Style" />
+                                <local:StudioSegmented
+                                    HorizontalAlignment="Stretch"
+                                    local:StudioSegmentedChoice.KeepsLatestChoice="True"
+                                    AutomationProperties.AutomationId="StudioAnnotationPointerStyleChoice"
+                                    AutomationProperties.Name="Pointer style"
+                                    SelectedIndex="{x:Bind ViewModel.AnnotationPointerStyleIndex, Mode=TwoWay}">
+                                    <controls:SegmentedItem
+                                        AutomationProperties.AutomationId="StudioAnnotationPointerStyleArrow"
+                                        AutomationProperties.Name="Arrow cursor"
+                                        Content="Arrow"
+                                        ToolTipService.ToolTip="Arrow cursor" />
+                                    <controls:SegmentedItem
+                                        AutomationProperties.AutomationId="StudioAnnotationPointerStyleHand"
+                                        AutomationProperties.Name="Hand cursor"
+                                        Content="Hand"
+                                        ToolTipService.ToolTip="Hand cursor" />
+                                    <controls:SegmentedItem
+                                        AutomationProperties.AutomationId="StudioAnnotationPointerStyleText"
+                                        AutomationProperties.Name="Text cursor"
+                                        Content="I-beam"
+                                        ToolTipService.ToolTip="Text cursor (I-beam)" />
+                                </local:StudioSegmented>
+                            </StackPanel>
+
+                            <!--  An emoji and a mouse pointer have a soft shadow.  -->
+                            <ToggleSwitch
+                                AutomationProperties.AutomationId="StudioAnnotationShadowToggle"
+                                AutomationProperties.Name="Shadow"
+                                Header="Shadow"
+                                IsOn="{x:Bind ViewModel.AnnotationShadow, Mode=TwoWay}"
+                                ToolTipService.ToolTip="A soft shadow under the emoji or mouse pointer"
+                                Visibility="{x:Bind ViewModel.HasAnnotationShadow, Mode=OneWay}" />
 
                             <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.HasAnnotationLens, Mode=OneWay}">
                                 <local:StudioSliderRow
@@ -2123,7 +2245,8 @@
                                         Text="{x:Bind ViewModel.AnnotationRedactNote}" />
                                 </StackPanel>
                                 <StackPanel Spacing="12" Visibility="{x:Bind ViewModel.HasAnnotationColor, Mode=OneWay}">
-                                <StackPanel Spacing="6">
+                                <!--  A mouse pointer has a fill and an outline of its own, and no preset looks.  -->
+                                <StackPanel Spacing="6" Visibility="{x:Bind ViewModel.HasAnnotationStyleChips, Mode=OneWay}">
                                     <Grid>
                                         <TextBlock Style="{StaticResource StudioCaptionStyle}" Text="Style" />
                                         <TextBlock
@@ -2151,9 +2274,9 @@
                                         ColorChanged="OnAnnotationFillColorChanged"
                                         ColorChoiceEnded="OnAnnotationColorChoiceEnded" />
                                 </StackPanel>
-                                <!--  A text box's fill can be see-through; its text stays opaque.  -->
+                                <!--  A text box's fill can be see-through, its text staying opaque. A mouse pointer or a line fades as a whole.  -->
                                 <local:StudioSliderRow
-                                    Title="Fill opacity"
+                                    Title="{x:Bind ViewModel.AnnotationFillOpacityTitle, Mode=OneWay}"
                                     GestureCompleted="{x:Bind ViewModel.EndGesture}"
                                     GestureStarted="{x:Bind ViewModel.BeginGesture}"
                                     Maximum="1"
@@ -2165,11 +2288,11 @@
                                     Visibility="{x:Bind ViewModel.HasAnnotationFillOpacity, Mode=OneWay}" />
                                 </StackPanel>
                                 <StackPanel Spacing="4" Visibility="{x:Bind ViewModel.HasAnnotationTextColor, Mode=OneWay}">
-                                    <TextBlock Style="{StaticResource StudioCaptionStyle}" Text="Text color" />
+                                    <TextBlock Style="{StaticResource StudioCaptionStyle}" Text="{x:Bind ViewModel.AnnotationTextColorTitle, Mode=OneWay}" />
                                     <color:SwatchColorPicker
                                         x:Name="AnnotationTextColorPicker"
                                         AutomationProperties.AutomationId="StudioAnnotationTextColorPicker"
-                                        AutomationProperties.Name="Text color"
+                                        AutomationProperties.Name="{x:Bind ViewModel.AnnotationTextColorTitle, Mode=OneWay}"
                                         Color="{x:Bind ViewModel.AnnotationTextColor, Mode=OneWay}"
                                         ColorChanged="OnAnnotationTextColorChanged"
                                         ColorChoiceEnded="OnAnnotationColorChoiceEnded" />

@@ -262,6 +262,8 @@ struct StudioAnnotationLane: View {
     static func symbol(for kind: String) -> String {
         switch kind {
         case StudioAnnotationKind.arrow: return StudioSymbol.addArrow
+        case StudioAnnotationKind.line: return "line.diagonal"
+        case StudioAnnotationKind.pointer: return "cursorarrow"
         case StudioAnnotationKind.callout: return StudioSymbol.addCallout
         case StudioAnnotationKind.text: return StudioSymbol.addText
         case StudioAnnotationKind.rectangle: return StudioSymbol.addRectangle
@@ -426,11 +428,14 @@ struct StudioAnnotationInspectorSection: View {
             StudioAnnotationToolTile(title: "Arrow", name: "Add arrow", help: "Add an arrow at the playhead (A)", symbol: StudioSymbol.addArrow) {
                 viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.arrow)
             }
-            StudioAnnotationToolTile(title: "Callout", name: "Add callout", help: "Add a callout at the playhead (C)", symbol: StudioSymbol.addCallout) {
-                viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.callout)
+            StudioAnnotationToolTile(title: "Line", name: "Add line", help: "Add a line at the playhead", symbol: "line.diagonal") {
+                viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.line)
             }
-            StudioAnnotationToolTile(title: "Text", name: "Add text", help: "Add text at the playhead (T)", symbol: StudioSymbol.addText) {
-                viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.text)
+            StudioAnnotationTextTile { kind in
+                viewModel.addAnnotationAtPlayhead(kind: kind)
+            }
+            StudioAnnotationPointerTile { style in
+                viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.pointer, pointerStyle: style)
             }
             StudioAnnotationShapeTile { kind in
                 viewModel.addAnnotationAtPlayhead(kind: kind)
@@ -565,6 +570,7 @@ struct StudioAnnotationInspectorSection: View {
                 note(StudioEditorModel.annotationNotDrawnNote)
             }
             if annotation.kind == StudioAnnotationKind.callout || annotation.kind == StudioAnnotationKind.text {
+                calloutStyle(annotation)
                 textField
             }
             if annotation.kind == StudioAnnotationKind.redact {
@@ -577,6 +583,10 @@ struct StudioAnnotationInspectorSection: View {
                 emojiAppearance(annotation)
             } else if annotation.kind == StudioAnnotationKind.magnify {
                 lensAppearance(annotation)
+            } else if annotation.kind == StudioAnnotationKind.pointer {
+                pointerAppearance(annotation)
+            } else if annotation.kind == StudioAnnotationKind.line {
+                lineAppearance(annotation)
             } else if isKnown {
                 appearance(annotation)
             }
@@ -651,6 +661,87 @@ struct StudioAnnotationInspectorSection: View {
             }
             slider("Size", annotation.scale, StudioAnnotationGeometry.minimumScale...StudioAnnotationGeometry.maximumScale, step: 0.05) {
                 viewModel.setSelectedAnnotationScale($0)
+            }
+        }
+    }
+
+    /// Whether a text box has a pointer to what it is about, or none.
+    private func calloutStyle(_ annotation: StudioAnnotation) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Callout style")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            Picker("Callout style", selection: Binding(
+                get: { annotation.kind },
+                set: { viewModel.setSelectedAnnotationKind($0) }
+            )) {
+                Text("None").tag(StudioAnnotationKind.text)
+                Text("Callout").tag(StudioAnnotationKind.callout)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .accessibilityLabel("Callout style")
+            .help("A callout has a pointer from its box to what it is about")
+        }
+    }
+
+    /// A mouse pointer: which one, how large, its colors, how see-through it is, and its shadow.
+    private func pointerAppearance(_ annotation: StudioAnnotation) -> some View {
+        let colors = StudioAnnotationGeometry.effectiveColors(annotation)
+        return VStack(alignment: .leading, spacing: 10) {
+            Picker("Pointer", selection: Binding(
+                get: { annotation.pointerStyle },
+                set: { viewModel.setSelectedAnnotationPointerStyle($0) }
+            )) {
+                ForEach(PointerAnnotationStyle.allCases) { style in
+                    Text(style.label).tag(style)
+                }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityLabel("Pointer style")
+            slider("Size", annotation.scale, StudioAnnotationGeometry.minimumScale...StudioAnnotationGeometry.maximumScale, step: 0.05, accessibilityTitle: "Pointer size") {
+                viewModel.setSelectedAnnotationScale($0)
+            }
+            SwatchColorPicker(
+                label: "Fill",
+                color: Binding(get: { Self.color(colors.fill) }, set: { viewModel.setSelectedAnnotationFill($0) }),
+                supportsOpacity: false,
+                colorName: Self.styleName(colors.fill),
+                onClosed: { viewModel.endAnnotationColorChoice() }
+            )
+            SwatchColorPicker(
+                label: "Outline",
+                color: Binding(get: { Self.color(colors.text) }, set: { viewModel.setSelectedAnnotationTextColor($0) }),
+                supportsOpacity: false,
+                colorName: Self.styleName(colors.text),
+                onClosed: { viewModel.endAnnotationColorChoice() }
+            )
+            slider("Opacity", annotation.resolvedFillOpacity, 0...1, accessibilityTitle: "Pointer opacity") {
+                viewModel.setSelectedAnnotationFillOpacity($0)
+            }
+            Toggle("Shadow", isOn: Binding(get: { annotation.shadow }, set: { viewModel.setSelectedAnnotationShadow($0) }))
+                .help("A soft shadow under the pointer")
+                .accessibilityLabel("Pointer shadow")
+        }
+    }
+
+    /// A line: its color, how thick and how see-through it is.
+    private func lineAppearance(_ annotation: StudioAnnotation) -> some View {
+        let colors = StudioAnnotationGeometry.effectiveColors(annotation)
+        return VStack(alignment: .leading, spacing: 10) {
+            styleChips(annotation)
+            SwatchColorPicker(
+                label: "Color",
+                color: Binding(get: { Self.color(colors.fill) }, set: { viewModel.setSelectedAnnotationFill($0) }),
+                supportsOpacity: false,
+                colorName: Self.styleName(colors.fill),
+                onClosed: { viewModel.endAnnotationColorChoice() }
+            )
+            slider("Thickness", annotation.scale, StudioAnnotationGeometry.minimumScale...StudioAnnotationGeometry.maximumScale, step: 0.05, accessibilityTitle: "Line thickness") {
+                viewModel.setSelectedAnnotationScale($0)
+            }
+            slider("Opacity", annotation.resolvedFillOpacity, 0...1, accessibilityTitle: "Line opacity") {
+                viewModel.setSelectedAnnotationFillOpacity($0)
             }
         }
     }
@@ -885,8 +976,8 @@ struct StudioAnnotationInspectorSection: View {
         } label: {
             ZStack {
                 RoundedRectangle(cornerRadius: 6).fill(Self.color(colors.fill))
-                if kind == StudioAnnotationKind.arrow || StudioAnnotationKind.isShape(kind) {
-                    Image(systemName: kind == StudioAnnotationKind.arrow ? "arrow.up.right" : StudioAnnotationLane.symbol(for: kind))
+                if kind == StudioAnnotationKind.arrow || kind == StudioAnnotationKind.line || StudioAnnotationKind.isShape(kind) {
+                    Image(systemName: kind == StudioAnnotationKind.arrow ? "arrow.up.right" : (kind == StudioAnnotationKind.line ? "line.diagonal" : StudioAnnotationLane.symbol(for: kind)))
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(Self.color(colors.text))
                 } else {
@@ -932,8 +1023,8 @@ struct StudioAnnotationInspectorSection: View {
         StudioInspectorSection(title: "Position") {
             slider("Horizontal", annotation.x, 0...1) { viewModel.setSelectedAnnotationPoint(x: $0, y: annotation.y) }
             slider("Vertical", annotation.y, 0...1) { viewModel.setSelectedAnnotationPoint(x: annotation.x, y: $0) }
-            if annotation.kind == StudioAnnotationKind.arrow || annotation.kind == StudioAnnotationKind.callout {
-                let name = annotation.kind == StudioAnnotationKind.callout ? "Box" : "Tail"
+            if annotation.kind == StudioAnnotationKind.arrow || annotation.kind == StudioAnnotationKind.line || annotation.kind == StudioAnnotationKind.callout {
+                let name = annotation.kind == StudioAnnotationKind.callout ? "Box" : (annotation.kind == StudioAnnotationKind.line ? "Other end" : "Tail")
                 slider("\(name) horizontal", annotation.offsetX, -1...1) { viewModel.setSelectedAnnotationOffset(x: $0, y: annotation.offsetY) }
                 slider("\(name) vertical", annotation.offsetY, -1...1) { viewModel.setSelectedAnnotationOffset(x: annotation.offsetX, y: $0) }
             }
@@ -1060,6 +1151,85 @@ private struct StudioAnnotationToolTile: View {
         .onHover { isHovering = $0 }
         .accessibilityLabel(name)
         .help(help)
+    }
+}
+
+/// The single tile for text and callouts, each added at the playhead. T and C still add them.
+private struct StudioAnnotationTextTile: View {
+    let add: (String) -> Void
+
+    @State private var isChoosing = false
+
+    var body: some View {
+        StudioAnnotationToolTile(title: "Text", name: "Add text", help: "Add text (T) or a callout (C) at the playhead", symbol: StudioSymbol.addText) {
+            isChoosing.toggle()
+        }
+        .popover(isPresented: $isChoosing, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 2) {
+                choice("Add text", symbol: StudioSymbol.addText, help: "Add text at the playhead (T)", kind: StudioAnnotationKind.text)
+                choice("Add callout", symbol: StudioSymbol.addCallout, help: "Add a callout at the playhead (C)", kind: StudioAnnotationKind.callout)
+            }
+            .padding(8)
+            .frame(minWidth: 160)
+        }
+    }
+
+    private func choice(_ title: String, symbol: String, help: String, kind: String) -> some View {
+        Button {
+            isChoosing = false
+            add(kind)
+        } label: {
+            Label(title, systemImage: symbol)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .help(help)
+        .accessibilityLabel(title)
+    }
+}
+
+/// The single tile for the mouse pointers: an arrow, a hand, or a text cursor.
+private struct StudioAnnotationPointerTile: View {
+    let add: (PointerAnnotationStyle) -> Void
+
+    @State private var isChoosing = false
+
+    var body: some View {
+        StudioAnnotationToolTile(title: "Pointer", name: "Add mouse pointer", help: "Add a mouse pointer at the playhead", symbol: "cursorarrow") {
+            isChoosing.toggle()
+        }
+        .popover(isPresented: $isChoosing, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(PointerAnnotationStyle.allCases) { style in
+                    Button {
+                        isChoosing = false
+                        add(style)
+                    } label: {
+                        Label(style.label, systemImage: Self.symbol(style))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .help("Add a \(style.label.lowercased()) pointer at the playhead")
+                    .accessibilityLabel("Add \(style.label.lowercased()) pointer")
+                }
+            }
+            .padding(8)
+            .frame(minWidth: 160)
+        }
+    }
+
+    static func symbol(_ style: PointerAnnotationStyle) -> String {
+        switch style {
+        case .arrow: return "cursorarrow"
+        case .hand: return "hand.point.up.left"
+        case .text: return "character.cursor.ibeam"
+        }
     }
 }
 
@@ -1269,7 +1439,7 @@ struct StudioAnnotationPreviewLayer: View {
             path.addLine(to: view(rotate))
         }.stroke(Color.accentColor, lineWidth: 1.5).allowsHitTesting(false)
         dot(handle, part: .rotate, at: rotate)
-        if handle.kind != StudioAnnotationKind.text, handle.kind != StudioAnnotationKind.emoji, handle.area == nil {
+        if handle.kind != StudioAnnotationKind.text, handle.kind != StudioAnnotationKind.emoji, handle.kind != StudioAnnotationKind.pointer, handle.area == nil {
             dot(handle, part: .tip, at: handle.tip)
         }
         if let tail = handle.tail {

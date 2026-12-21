@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using TinyClips.Core.Capture;
 using TinyClips.Core.Studio;
@@ -70,6 +71,10 @@ public sealed class StudioPointerTests
         var written = JsonDocument.Parse(StudioProjectJson.WriteProject(partial)).RootElement.GetProperty("overlays").GetProperty("cursor");
         Assert.Equal(2.5, written.GetProperty("size").GetDouble());
         Assert.Equal(1, written.GetProperty("future").GetProperty("a").GetInt32());
+
+        var largest = StudioProjectJson.ReadProject(ProjectWithCursor("""{ "size": 10 }"""));
+        Assert.Equal(10, largest.Overlays.Cursor.Size);
+        Assert.Equal(10, JsonDocument.Parse(StudioProjectJson.WriteProject(largest)).RootElement.GetProperty("overlays").GetProperty("cursor").GetProperty("size").GetDouble());
     }
 
     [Fact]
@@ -199,6 +204,50 @@ public sealed class StudioPointerTests
         return project.ToJsonString();
     }
 
+    // The pointer's rectangle on a canvas canvasWidth wide, for a recording of captureWidth x
+    // captureHeight pixels on a display scaled by displayScale, with a pointer image that is
+    // shapeSide points square and has its hotspot at (hotX, hotY). With a click time, the
+    // pointer bounces from it.
+    private static (StudioFrameRect Rect, StudioPointerState State, StudioFrameRect Screen) DrawnPointer(
+        int captureWidth,
+        int captureHeight,
+        double displayScale,
+        double size,
+        double shapeSide,
+        double hotX = 0,
+        double hotY = 0,
+        double canvasWidth = 1920,
+        double time = 0,
+        double? clickAt = null)
+    {
+        var file = Path.Combine(AppContext.BaseDirectory, "StudioFixtures", "cursor", "size-1000-percent.json");
+        var root = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(file))!;
+        var projectNode = root["project"]!;
+        var eventsNode = root["events"]!;
+        projectNode["sources"]!["screen"]!["width"] = captureWidth;
+        projectNode["sources"]!["screen"]!["height"] = captureHeight;
+        projectNode["overlays"]!["cursor"]!["size"] = size;
+        projectNode["overlays"]!["cursor"]!["clickBounce"] = clickAt is not null;
+        eventsNode["capture"]!["width"] = captureWidth;
+        eventsNode["capture"]!["height"] = captureHeight;
+        eventsNode["capture"]!["scale"] = displayScale;
+        var shape = eventsNode["cursorShapes"]![0]!;
+        shape["width"] = shapeSide;
+        shape["height"] = shapeSide;
+        shape["hotX"] = hotX;
+        shape["hotY"] = hotY;
+        if (clickAt is { } click)
+        {
+            eventsNode["clicks"] = System.Text.Json.Nodes.JsonNode.Parse($"[{{\"t\":{click.ToString(System.Globalization.CultureInfo.InvariantCulture)},\"x\":0.5,\"y\":0.5}}]");
+        }
+
+        var project = StudioProjectJson.ReadProject(projectNode.ToJsonString());
+        var events = StudioProjectJson.ReadEvents(eventsNode.ToJsonString());
+        var frame = StudioLayoutResolver.Resolve(project, events, time, canvasWidth, canvasWidth * captureHeight / captureWidth);
+        Assert.True(StudioRenderingMath.TryComputePointerRect(project, events, time, frame.Screen, out var state, out _, out var rect));
+        return (rect, state, frame.Screen!.Value.Rect);
+    }
+
     private static void Compare(string name, string field, double expected, double actual) =>
         Assert.True(Math.Abs(expected - actual) <= Tolerance, $"{name}: {field} is {actual}, expected {expected}.");
 
@@ -282,4 +331,165 @@ public sealed class StudioPointerTests
         Assert.True(StudioCursorImage.TryDecodePng(largest, out _, out var width, out _));
         Assert.Equal(StudioCursorImage.MaximumSide, width);
     }
+
+    // ---- What size the system drew the pointer
+
+    [Theory]
+    [InlineData(32, 1, 32)]
+    [InlineData(64, 1, 64)]
+    [InlineData(64, 2, 128)]
+    [InlineData(64, 1.25, 80)]
+    [InlineData(48, 1.5, 72)]
+    [InlineData(8, 1, 32)]
+    [InlineData(1000, 1, 256)]
+    [InlineData(64, 0, 64)]
+    [InlineData(256, 8, StudioCursorImage.MaximumSide)]
+    public void SystemCursorSide_IsThePointerSizeTimesTheDisplayScale(int cursorBaseSize, double scale, int expected) =>
+        Assert.Equal(expected, StudioPointerSampler.SystemCursorSide(cursorBaseSize, scale));
+
+    [Fact]
+    public void ReadShape_OfAStockPointer_StoresTheSizeWindowsDrawsIt()
+    {
+        var arrow = LoadCursorW(0, 32512);
+        if (arrow == 0)
+        {
+            return;
+        }
+
+        // Accessibility pointer size 3 (CursorBaseSize 64) on a 200% display: 128 pixels, or 64 points.
+        var shape = StudioPointerSampler.ReadShape(arrow, isSystemCursor: true, cursorBaseSize: 64, scale: 2);
+
+        Assert.NotNull(shape);
+        Assert.Equal(64, Math.Max(shape.Width, shape.Height), 6);
+        Assert.InRange(shape.HotX, 0, shape.Width);
+        Assert.InRange(shape.HotY, 0, shape.Height);
+        Assert.True(StudioCursorImage.TryDecodePng(shape.Image, out var pixels, out var width, out var height));
+        Assert.True(width >= 128 && height >= 128, "The image is read at least as large as the pointer is drawn.");
+        Assert.Contains(pixels.Chunk(4), pixel => pixel[3] > 0);
+
+        // The default pointer size at 100% is the 32 points it always was.
+        var normal = StudioPointerSampler.ReadShape(arrow, isSystemCursor: true, cursorBaseSize: 32, scale: 1);
+        Assert.NotNull(normal);
+        Assert.Equal(32, Math.Max(normal.Width, normal.Height), 6);
+    }
+
+    [Fact]
+    public void ReadShape_OfAnAppsOwnCursor_KeepsItsOwnSize()
+    {
+        var arrow = LoadCursorW(0, 32512);
+        if (arrow == 0)
+        {
+            return;
+        }
+
+        Assert.True(StudioPointerSampler.TryCaptureShape(arrow, 0, out _, out var nativeWidth, out var nativeHeight, out var nativeHotX, out var nativeHotY));
+        var shape = StudioPointerSampler.ReadShape(arrow, isSystemCursor: false, cursorBaseSize: 64, scale: 2);
+
+        Assert.NotNull(shape);
+        Assert.Equal((nativeWidth / 2d, nativeHeight / 2d, nativeHotX / 2d, nativeHotY / 2d), (shape.Width, shape.Height, shape.HotX, shape.HotY));
+    }
+
+    [DllImport("user32.dll")]
+    private static extern nint LoadCursorW(nint instance, nint name);
+
+    // ---- How large Studio draws it
+
+    [Theory]
+    [InlineData(1920, 1080, 1.0, 32)]
+    [InlineData(1920, 1080, 1.0, 64)]
+    [InlineData(2560, 1440, 1.0, 32)]
+    [InlineData(2560, 1440, 1.0, 64)]
+    [InlineData(3840, 2160, 1.0, 32)]
+    [InlineData(3840, 2160, 1.0, 64)]
+    [InlineData(3840, 2160, 1.5, 32)]
+    [InlineData(3840, 2160, 1.5, 64)]
+    [InlineData(3840, 2160, 2.0, 64)]
+    public void APointerAtOneHundredPercent_IsAsLargeOnTheScreenAsTheRealOne(int width, int height, double displayScale, double pointerPoints)
+    {
+        var (rect, _, screen) = DrawnPointer(width, height, displayScale, size: 1, shapeSide: pointerPoints);
+
+        // The real pointer was pointerPoints tall on a screen height / displayScale points tall.
+        Compare($"{width}x{height} at {displayScale}", "pointer height as a fraction of the screen", pointerPoints / (height / displayScale), rect.Height / screen.Height);
+    }
+
+    [Fact]
+    public void APointerAtOneThousandPercent_KeepsItsHotspotOnThePoint_AndMayLeaveTheCanvas()
+    {
+        var (rect, state, screen) = DrawnPointer(1920, 1080, 1, size: 10, shapeSide: 20, hotX: 5, hotY: 3, time: 1);
+
+        Compare("1000%", "width", 200, rect.Width);
+        Compare("1000%", "height", 200, rect.Height);
+        Compare("1000%", "hotspot x", screen.X + (state.X * screen.Width), rect.X + (5 * 10));
+        Compare("1000%", "hotspot y", screen.Y + (state.Y * screen.Height), rect.Y + (3 * 10));
+        Assert.True(rect.X + rect.Width > screen.X + screen.Width, "At the edge of the screen the pointer reaches past it.");
+    }
+
+    [Fact]
+    public void ABounceAtOneThousandPercent_GrowsAroundTheHotspot()
+    {
+        // The click is at 0 and the bounce is at its largest, 35% more, a tenth of a second after it.
+        var (rect, state, screen) = DrawnPointer(1920, 1080, 1, size: 10, shapeSide: 20, hotX: 5, hotY: 3, time: 0.1, clickAt: 0);
+
+        Compare("bounce", "width", 20 * 10 * 1.35, rect.Width);
+        Compare("bounce", "hotspot x", screen.X + (state.X * screen.Width), rect.X + (5 * 10 * 1.35));
+        Compare("bounce", "hotspot y", screen.Y + (state.Y * screen.Height), rect.Y + (3 * 10 * 1.35));
+    }
+
+    [Fact]
+    public void ASizeOutsideTheRange_IsDrawnAtTheNearestEnd()
+    {
+        Compare("size 40", "width", 20 * StudioPointer.LargestSize, DrawnPointer(1920, 1080, 1, size: 40, shapeSide: 20).Rect.Width);
+        Compare("size 0.1", "width", 20 * StudioPointer.SmallestSize, DrawnPointer(1920, 1080, 1, size: 0.1, shapeSide: 20).Rect.Width);
+    }
+
+    // ---- The size slider
+
+    [Fact]
+    public void PointerSizeScale_RunsFromAQuarterToTenTimes_With100PercentOnAStopOfItsOwn()
+    {
+        Assert.Equal(0.25, StudioPointerSizeScale.FromPosition(0));
+        Assert.Equal(1, StudioPointerSizeScale.FromPosition(StudioPointerSizeScale.DefaultPosition));
+        Assert.Equal(2, StudioPointerSizeScale.FromPosition(35));
+        Assert.Equal(2.25, StudioPointerSizeScale.FromPosition(36));
+        Assert.Equal(10, StudioPointerSizeScale.FromPosition(StudioPointerSizeScale.LastPosition));
+        Assert.Equal(StudioPointer.SmallestSize, StudioPointerSizeScale.FromPosition(-5));
+        Assert.Equal(StudioPointer.LargestSize, StudioPointerSizeScale.FromPosition(1000));
+        Assert.Equal(1, StudioPointerSizeScale.FromPosition(double.NaN));
+    }
+
+    [Fact]
+    public void PointerSizeScale_EveryStopRoundTrips_AndStaysInsideWhatAProjectStores()
+    {
+        var previous = 0d;
+        for (var position = 0; position <= StudioPointerSizeScale.LastPosition; position++)
+        {
+            var size = StudioPointerSizeScale.FromPosition(position);
+            Assert.Equal(position, StudioPointerSizeScale.ToPosition(size));
+            Assert.InRange(size, StudioPointer.SmallestSize, StudioPointer.LargestSize);
+            Assert.True(size > previous, $"Position {position} is not larger than the one before.");
+            previous = size;
+        }
+    }
+
+    [Theory]
+    [InlineData(0.1, 0)]
+    [InlineData(0.99, 15)]
+    [InlineData(1.02, 15)]
+    [InlineData(2.1, 35)]
+    [InlineData(2.9, 39)]
+    [InlineData(3, 39)]
+    [InlineData(40, StudioPointerSizeScale.LastPosition)]
+    [InlineData(double.NaN, StudioPointerSizeScale.DefaultPosition)]
+    public void PointerSizeScale_ShowsASizeBetweenStopsAtTheNearestOne(double size, int position) =>
+        Assert.Equal(position, StudioPointerSizeScale.ToPosition(size));
+
+    [Theory]
+    [InlineData(1, "100%")]
+    [InlineData(10, "1000%")]
+    [InlineData(0.25, "25%")]
+    [InlineData(1.375, "137.5%")]
+    [InlineData(40, "1000%")]
+    [InlineData(0.1, "25%")]
+    public void PointerSizeScale_NamesTheSizeExactly(double size, string text) =>
+        Assert.Equal(text, StudioPointerSizeScale.Format(size, System.Globalization.CultureInfo.InvariantCulture));
 }

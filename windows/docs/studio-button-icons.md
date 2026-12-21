@@ -31,6 +31,7 @@ Every button keeps its words and gains a symbol in front of them. The names are 
 | Save Screen Recording | a project that cannot be shown | `square.and.arrow.down` |
 | Arrow, Callout, Text | editor header, annotation blocks | `arrow.up.right`, `text.bubble`, `textformat`; on Windows `\uE72A`, `\uE8BD`, `\uE8D2` |
 | Rectangle, Ellipse, Redaction | Annotate panel, annotation blocks | on Windows `\uE71A`, `\uEA3A`, `\uED1A`, the screenshot editor's |
+| Line, Mouse pointer | Annotate panel, annotation blocks | `line.diagonal`, `cursorarrow`; on Windows `\uE73C`, `\uE7C9`. The pointer's menu draws each cursor's own outline |
 | Shapes (star, triangle, diamond, polygon, heart, checkmark, X mark) | Annotate panel, annotation blocks | on Windows `\uE734`; each shape in its menu draws its own outline |
 | Emoji | Annotate panel, annotation blocks | on Windows `\uE76E` || Bring Forward, Send Back | Annotate panel | `arrow.up`, `arrow.down`; on Windows `\uE74A`, `\uE74B` |
 

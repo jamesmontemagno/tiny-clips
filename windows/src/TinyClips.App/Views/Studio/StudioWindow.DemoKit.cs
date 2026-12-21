@@ -73,7 +73,7 @@ public sealed partial class StudioWindow
                 if (action == KitAction.ReviewLoop && draft.LoopChoice is { Stale: false } choice)
                 {
                     var review = new TaskCompletionSource<StudioPlanPane.ReviewedLoop?>(TaskCreationOptions.RunContinuationsAsynchronously);
-                    _planPane.ReviewKitLoop(choice.SegmentId, choice.Highlight, DemoKitButton, result => review.TrySetResult(result));
+                    _planPane.ReviewKitLoop(choice.SegmentId, choice.Highlight, ExportButton, result => review.TrySetResult(result));
                     draft.Loop = await review.Task.WaitAsync(lifetime.Token);
                 }
             }

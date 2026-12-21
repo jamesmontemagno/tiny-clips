@@ -936,6 +936,7 @@ final class AutomationCommandRouter {
             throw AutomationError(.notSupported, "Only the project canvas can be patched globally on a multi-clip project; other fields are clip-local.")
         }
         try Self.validateAnnotationLenses(in: patch)
+        try Self.validatePointerEffects(in: patch)
         try Self.validateMarkDefaults(in: patch)
         let updated: StudioProject
         do {
@@ -1369,6 +1370,37 @@ final class AutomationCommandRouter {
         "canvas", "screen", "camera", "scenes", "zooms", "edits", "audio", "overlays", "captions"
     ]
 
+    static func validatePointerEffects(in patch: [String: Any]) throws {
+        guard let overlays = patch["overlays"] as? [String: Any] else { return }
+        func validate(_ name: String, switches: [String], ranges: [String: ClosedRange<Double>]) throws {
+            guard let raw = overlays[name] else { return }
+            guard let settings = raw as? [String: Any] else {
+                throw AutomationError(.invalidParams, "overlays.\(name) must be an object.")
+            }
+            for key in switches where settings[key] != nil && AutomationValue.bool(settings[key]) == nil {
+                throw AutomationError(.invalidParams, "overlays.\(name).\(key) must be true or false.")
+            }
+            for (key, range) in ranges where settings[key] != nil {
+                guard let value = AutomationValue.double(settings[key]), range.contains(value) else {
+                    throw AutomationError(.invalidParams, "overlays.\(name).\(key) must be between \(range.lowerBound) and \(range.upperBound).")
+                }
+            }
+        }
+        try validate("cursor", switches: ["enabled", "clickBounce", "hideWhenIdle"], ranges: [
+            "size": StudioPointer.smallestSize...StudioPointer.largestSize, "smoothing": 0...1,
+            "idleDelay": StudioPointer.shortestIdleDelay...StudioPointer.longestIdleDelay,
+        ])
+        try validate("clicks", switches: ["enabled"], ranges: [
+            "size": StudioStyle.clickSizeRange, "strokeWidth": StudioStyle.clickStrokeWidthRange,
+            "opacity": StudioStyle.clickOpacityRange, "duration": StudioStyle.clickDurationRange,
+        ])
+        if let clicks = overlays["clicks"] as? [String: Any], let color = clicks["color"] {
+            guard let hex = color as? String, hex.utf8.count == 7, StudioMarkDefaults.normalizedColor(hex) != nil else {
+                throw AutomationError(.invalidParams, "overlays.clicks.color must be a #RRGGBB color.")
+            }
+        }
+    }
+
     static func validateAnnotationLenses(in patch: [String: Any]) throws {
         guard let overlays = patch["overlays"] as? [String: Any], let items = overlays["annotations"] as? [Any] else { return }
         for case let item as [String: Any] in items {
@@ -1395,23 +1427,32 @@ final class AutomationCommandRouter {
         }
     }
 
-    /// A star's points and pointiness, a polygon's sides, and a text box's fill opacity: numbers,
-    /// on the kinds that use them. Values out of range are clamped when the annotation is drawn.
+    /// A star's points and pointiness, a polygon's sides, and the fill opacity of text, a pointer and
+    /// a line: numbers, on the kinds that use them. A pointer's style is one of its three looks.
+    /// Values out of range are clamped when the annotation is drawn.
     private static func validateAnnotationShape(_ item: [String: Any]) throws {
-        let fields: [(key: String, kind: String)] = [
-            ("starPoints", StudioAnnotationKind.star),
-            ("starInnerRatio", StudioAnnotationKind.star),
-            ("polygonSides", StudioAnnotationKind.polygon),
-            ("fillOpacity", StudioAnnotationKind.text),
+        let fields: [(key: String, kinds: [String], message: String)] = [
+            ("starPoints", [StudioAnnotationKind.star], "star"),
+            ("starInnerRatio", [StudioAnnotationKind.star], "star"),
+            ("polygonSides", [StudioAnnotationKind.polygon], "polygon"),
+            ("fillOpacity", [StudioAnnotationKind.text, StudioAnnotationKind.pointer, StudioAnnotationKind.line], "text, pointer and line"),
         ]
         let kind = item["kind"] as? String ?? StudioAnnotationKind.arrow
         for field in fields {
             guard let value = item[field.key], !(value is NSNull) else { continue }
+            if StudioAnnotationKind.isKnown(kind), !field.kinds.contains(kind) {
+                throw AutomationError(.invalidParams, "\(field.key) is only used by \(field.message).")
+            }
             guard let number = AutomationValue.double(value), number.isFinite else {
                 throw AutomationError(.invalidParams, "\(field.key) must be a number.")
             }
-            if StudioAnnotationKind.isKnown(kind), kind != field.kind {
-                throw AutomationError(.invalidParams, "\(field.key) is only used by \(field.kind).")
+        }
+        if let style = item["pointerStyle"], !(style is NSNull) {
+            if StudioAnnotationKind.isKnown(kind), kind != StudioAnnotationKind.pointer {
+                throw AutomationError(.invalidParams, "pointerStyle is only used by pointer.")
+            }
+            guard let name = style as? String, PointerAnnotationStyle(rawValue: name) != nil else {
+                throw AutomationError(.invalidParams, "pointerStyle must be arrow, hand or text.")
             }
         }
     }

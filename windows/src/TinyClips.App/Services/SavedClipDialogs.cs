@@ -31,7 +31,7 @@ internal sealed class SavedClipDialogs(ICaptureSettings settings, SavedClipNotif
     public void Share(string path)
     {
         var hwnd = WindowNative.GetWindowHandle(GetOwner());
-        if (!ShareService.Share(hwnd, [path], Path.GetFileName(path)))
+        if (!ShareService.Share(hwnd, new[] { path }, Path.GetFileName(path)))
             throw new InvalidOperationException("Windows Share could not open.");
     }
 

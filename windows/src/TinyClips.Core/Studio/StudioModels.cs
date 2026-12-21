@@ -169,6 +169,14 @@ public enum StudioRedactLevel
     Heavy,
 }
 
+[JsonConverter(typeof(StudioPointerStyleJsonConverter))]
+public enum StudioPointerStyle
+{
+    Arrow,
+    Hand,
+    Text,
+}
+
 public sealed record StudioProject
 {
     public const int CurrentSchemaVersion = 1;
@@ -335,6 +343,12 @@ public sealed record StudioScreenSource
     public bool External { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? RotationDegrees { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double?[]? Moments
+    {
+        get;
+        init => field = value?.Where(static time => time.HasValue).ToArray();
+    }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
@@ -649,16 +663,18 @@ public sealed record StudioAnnotation
     public string TextColor { get; init; } = string.Empty;
 
     /// <summary>
-    /// For a text box: how opaque its fill is, 0 to 1, while the text stays opaque. Null leaves it
-    /// fully opaque and is not written, so older projects and readers are unchanged.
+    /// For a text box: how opaque its fill is, 0 to 1, while the text stays opaque. For a pointer
+    /// or a line: how opaque the whole mark is. Null leaves it fully opaque and is not written, so
+    /// older projects and readers are unchanged.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? FillOpacity { get; init; }
 
-    /// <summary><see cref="FillOpacity"/> as it is drawn: clamped, and 1 for every kind but text.</summary>
+    /// <summary><see cref="FillOpacity"/> as it is drawn: clamped, and 1 for every kind but text, a pointer and a line.</summary>
     [JsonIgnore]
     public double ResolvedFillOpacity =>
-        Kind == StudioAnnotationKinds.Text && FillOpacity is { } opacity && double.IsFinite(opacity) ? Math.Clamp(opacity, 0, 1) : 1;
+        Kind is StudioAnnotationKinds.Text or StudioAnnotationKinds.Pointer or StudioAnnotationKinds.Line
+            && FillOpacity is { } opacity && double.IsFinite(opacity) ? Math.Clamp(opacity, 0, 1) : 1;
 
     /// <summary>What <see cref="Size"/> is multiplied by.</summary>
     public double Scale { get; init; } = 1;
@@ -719,9 +735,16 @@ public sealed record StudioAnnotation
     /// <summary>For a redaction: how strongly a blur or a pixelation hides.</summary>
     public StudioRedactLevel RedactLevel { get; init; } = StudioRedactLevel.Medium;
 
-    /// <summary>For an emoji: whether a soft drop shadow is drawn under it. Anything but JSON <c>true</c> reads as false.</summary>
+    /// <summary>For an emoji or a pointer: whether a soft drop shadow is drawn under it. Anything but JSON <c>true</c> reads as false.</summary>
     [JsonConverter(typeof(StudioTrueOnlyBoolJsonConverter))]
     public bool Shadow { get; init; }
+
+    /// <summary>
+    /// For a pointer: which mouse cursor is drawn. Arrow is the default and is not written. Anything
+    /// else reads as the arrow.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public StudioPointerStyle PointerStyle { get; init; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
@@ -749,8 +772,11 @@ public sealed record StudioCursorOverlay
 {
     public bool Enabled { get; init; } = true;
 
-    /// <summary>How much larger than recorded the pointer is drawn, 0.5 to 3 when used.</summary>
+    /// <summary>How much larger than recorded the pointer is drawn, 0.25 to 10 when used.</summary>
     public double Size { get; init; } = 1;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ClickBounce { get; init; }
 
     /// <summary>How much the movement is smoothed, 0 (as recorded) to 1 when used.</summary>
     public double Smoothing { get; init; } = 0.5;
@@ -872,7 +898,11 @@ public sealed record StudioCursorSample
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
 }
 
-/// <summary>One pointer image a recording saw (section 4). Sizes are in points of the captured screen.</summary>
+/// <summary>
+/// One pointer image a recording saw (section 4). Sizes are in points of the captured screen,
+/// as large as the system drew the pointer, so a pointer the user enlarged in Accessibility
+/// settings is stored enlarged.
+/// </summary>
 public sealed record StudioCursorShape
 {
     public string Id { get; init; } = string.Empty;

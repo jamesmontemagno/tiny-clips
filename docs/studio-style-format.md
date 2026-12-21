@@ -7,7 +7,7 @@ on one platform imports on the other. Section numbers refer to
 
 A style never holds media, crops, captions text, the project resolution, or whether something is on
 (`overlays.clicks.enabled`, `overlays.captions.enabled`, `overlays.branding`). It does not depend on a
-screenshot style: **Start from screenshot style** copies values once.
+screenshot style: **New from screenshot style** in Settings copies values once.
 
 ## What a style holds
 
@@ -174,8 +174,9 @@ The result reports `applied` (section names, in the order of the table) and `ski
 
 ## Start from screenshot style
 
-A screenshot style is a per-machine recipe for the screenshot editor. **Start from screenshot style**
-makes a Studio style draft from one. The draft starts as the built-in Studio style, then every value
+A screenshot style is a per-machine recipe for the screenshot editor. **New from screenshot style** in
+**Settings → Styles → Studio** (the Studio editor's Styles menu has no such entry) makes a Studio style
+draft from one. The draft starts as the built-in Studio style, then every value
 that maps is overwritten. Nothing is linked afterwards.
 
 The mapping reads a small set of swatches from the screenshot style (a platform adapter; a screenshot

@@ -117,6 +117,10 @@
                       LogicalName="ScreenshotEditorMarkup.TextEntryDialog.xaml" />
     <EmbeddedResource Include="..\..\src\TinyClips.App\Controls\ScreenshotEditor\TextAppearancePicker.xaml"
                       LogicalName="ScreenshotEditorMarkup.TextAppearancePicker.xaml" />
+    <EmbeddedResource Include="..\..\src\TinyClips.App\Controls\ScreenshotEditor\EditorLooksPicker.xaml"
+                      LogicalName="ScreenshotEditorMarkup.EditorLooksPicker.xaml" />
+    <EmbeddedResource Include="..\..\src\TinyClips.App\Controls\ScreenshotEditor\EditorCommandStyles.xaml"
+                      LogicalName="ScreenshotEditorMarkup.EditorCommandStyles.xaml" />
     <Compile Include="..\..\src\TinyClips.App\Controls\ScreenshotEditor\EditorController*.cs" Link="ScreenshotEditor\%(Filename)%(Extension)" />
     <Compile Include="..\..\src\TinyClips.App\Controls\ScreenshotEditor\EditorModels.cs" Link="ScreenshotEditor\EditorModels.cs" />
     <Compile Include="..\..\src\TinyClips.App\Controls\ScreenshotEditor\EditorRenderSnapshot.cs" Link="ScreenshotEditor\EditorRenderSnapshot.cs" />

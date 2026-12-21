@@ -29,7 +29,9 @@ final class GifTakeLimitsTests: XCTestCase {
 
         XCTAssertTrue(capacity.fits(.fiveSeconds))
         XCTAssertFalse(capacity.fits(.tenSeconds))
-        XCTAssertEqual(capacity.manualLabel, "Manual · up to 6.4 s")
+        XCTAssertEqual(capacity.manualLabel, "Manual · up to 6 s")
+        XCTAssertEqual(GifTakeText.spokenSeconds(capacity.manualLimitSeconds), "6 seconds")
+        XCTAssertEqual(GifTakeText.seconds(0.6), "<1 s")
     }
 
     func testRowPaddingCountsTowardFrameBytes() {
@@ -47,7 +49,7 @@ final class GifTakeLimitsTests: XCTestCase {
         XCTAssertFalse(short.fits(.fiveSeconds))
         XCTAssertEqual(
             short.unavailableReason(for: .fiveSeconds),
-            "Up to 4.6 s at 3.2 fps. For 5 s, select a smaller region or lower the GIF frame rate."
+            "Up to 4 s at 3.2 fps. For 5 s, select a smaller region or lower the GIF frame rate."
         )
     }
 
@@ -192,12 +194,22 @@ final class GifTakeLimitsTests: XCTestCase {
         XCTAssertEqual(data.timing.duration, 3, accuracy: 1e-9)
     }
 
+    func testFractionalLimitTicksAtWholeElapsedSeconds() {
+        let plan = GifTakePlan(duration: .manual, limitSeconds: 12.9, maxFrames: 129, framesPerSecond: 10, byteBudget: 1)
+        XCTAssertEqual(GifTakeText.remainingLabel(elapsed: 0, plan: plan), "12 s to limit")
+        XCTAssertEqual(GifTakeText.remainingLabel(elapsed: 0.999, plan: plan), "12 s to limit")
+        XCTAssertEqual(GifTakeText.remainingLabel(elapsed: 1, plan: plan), "11 s to limit")
+        XCTAssertEqual(GifTakeText.remainingLabel(elapsed: 11.999, plan: plan), "1 s to limit")
+        XCTAssertEqual(GifTakeText.remainingLabel(elapsed: 12, plan: plan), "<1 s to limit")
+        XCTAssertEqual(GifTakeText.remainingLabel(elapsed: 13, plan: plan), "0 s to limit")
+    }
+
     func testText() {
         let preset = GifTakePlan(duration: .fiveSeconds, limitSeconds: 5, maxFrames: 50, framesPerSecond: 10, byteBudget: 1)
         let manual = GifTakePlan(duration: .manual, limitSeconds: 0.6, maxFrames: 6, framesPerSecond: 10, byteBudget: 1)
 
-        XCTAssertEqual(GifTakeText.remainingLabel(2.2, plan: preset), "3 s left")
-        XCTAssertEqual(GifTakeText.remainingLabel(0.35, plan: manual), "0.4 s to limit")
+        XCTAssertEqual(GifTakeText.remainingLabel(elapsed: 2.8, plan: preset), "3 s left")
+        XCTAssertEqual(GifTakeText.remainingLabel(elapsed: 0.25, plan: manual), "<1 s to limit")
         XCTAssertEqual(GifTakeText.finishingTitle(reason: .duration, duration: .fiveSeconds), "5 s complete")
         XCTAssertEqual(GifTakeText.finishingTitle(reason: .capacity, duration: .manual), "GIF limit reached")
         XCTAssertEqual(GifTakeText.finishingAnnouncement(reason: .duration, duration: .tenSeconds), "10 seconds complete. Finishing GIF.")

@@ -197,6 +197,7 @@ final class StudioRecordingCoordinator {
         branding: Bool,
         appVersion: String,
         style: StudioStyle?,
+        recordingMoments: [Double] = [],
         requiresCompleteLayers: Bool = false
     ) async throws -> StudioProject {
         stopCursorSampling()
@@ -265,6 +266,7 @@ final class StudioRecordingCoordinator {
             cameraCorners: cameraCorners
         )
         request.annotations = StudioShortcutSample.annotations(shortcuts, duration: screenInfo.duration)
+        request.moments = recordingMoments
 
         // An events file listed in the timeline registry is required on reopen. A recording made
         // without the pointer keeps its only copy of the pointer there, so it needs one too.
@@ -465,6 +467,22 @@ final class StudioCursorShapeRecorder {
     /// How often, in samples, a pointer that has not moved is looked at for a new image.
     static let restingProbeInterval = 4
 
+    /// The factor the system draws the pointer larger by, from the stored Accessibility "Pointer
+    /// size" setting: 1 is the standard size and 4 the largest. A missing or odd value is 1.
+    nonisolated static func pointerScale(fromSetting setting: Any?) -> Double {
+        guard let value = (setting as? NSNumber)?.doubleValue ?? (setting as? Double), value.isFinite else { return 1 }
+        return min(max(value, 1), 4)
+    }
+
+    /// The setting as it is now. The window server draws the pointer at that size while
+    /// `NSCursor.image` stays at the standard one, so the size Studio stores has to include it for
+    /// 100% to be as large as the pointer looked. A sandboxed build that cannot read the setting
+    /// stores the standard size.
+    nonisolated static func systemPointerScale() -> Double {
+        let setting = CFPreferencesCopyAppValue("mouseDriverCursorSize" as CFString, "com.apple.universalaccess" as CFString)
+        return pointerScale(fromSetting: setting)
+    }
+
     private struct Key: Hashable {
         var pixels: Int
         var pixelWidth: Int
@@ -479,12 +497,14 @@ final class StudioCursorShapeRecorder {
     private var idsByKey: [Key: String] = [:]
     private var lastID: String?
     private var restingSamples = 0
+    private var systemScale = StudioCursorShapeRecorder.systemPointerScale()
 
     func reset() {
         shapes = []
         idsByKey = [:]
         lastID = nil
         restingSamples = 0
+        systemScale = Self.systemPointerScale()
     }
 
     /// The id of the pointer image showing now. When the system does not say, the last one
@@ -517,22 +537,24 @@ final class StudioCursorShapeRecorder {
         var hasher = Hasher()
         hasher.combine(bytes: UnsafeRawBufferPointer(start: CFDataGetBytePtr(data), count: CFDataGetLength(data)))
         let hotSpot = cursor.hotSpot
+        let scale = systemScale
         let key = Key(
             pixels: hasher.finalize(),
             pixelWidth: small.width,
             pixelHeight: small.height,
-            width: Double(size.width),
-            height: Double(size.height),
-            hotX: Double(hotSpot.x),
-            hotY: Double(hotSpot.y)
+            width: Double(size.width) * scale,
+            height: Double(size.height) * scale,
+            hotX: Double(hotSpot.x) * scale,
+            hotY: Double(hotSpot.y) * scale
         )
         if let id = idsByKey[key] { return id }
-        guard shapes.count < Self.maximumShapes, let png = Self.png(of: image, bitmaps: bitmaps, fallback: small) else {
+        guard shapes.count < Self.maximumShapes, let png = Self.png(of: image, scale: scale, bitmaps: bitmaps, fallback: small) else {
             return nil
         }
 
         let id = String(shapes.count + 1)
-        // NSCursor's hot spot is in points from the image's top left, as section 4 wants.
+        // NSCursor's hot spot is in points from the image's top left, as section 4 wants. Width,
+        // height and hot spot are as large as the system drew them, with the Pointer size setting.
         shapes.append(StudioCursorShape(
             id: id,
             image: png.base64EncodedString(),
@@ -546,9 +568,9 @@ final class StudioCursorShapeRecorder {
     }
 
     /// The image as PNG, at a size that still looks sharp on a Retina recording drawn larger:
-    /// the smallest bitmap at least four pixels a point wide, or else the largest there is.
-    private static func png(of image: NSImage, bitmaps: [NSBitmapImageRep], fallback: CGImage) -> Data? {
-        let wanted = Int((image.size.width * 4).rounded(.up))
+    /// the smallest bitmap at least four pixels a point wide as drawn, or else the largest there is.
+    private static func png(of image: NSImage, scale: Double, bitmaps: [NSBitmapImageRep], fallback: CGImage) -> Data? {
+        let wanted = Int((Double(image.size.width) * scale * 4).rounded(.up))
         let sorted = bitmaps.sorted { $0.pixelsWide < $1.pixelsWide }
         let chosen = sorted.first(where: { $0.pixelsWide >= wanted }) ?? sorted.last
         let cgImage = chosen?.cgImage ?? fallback

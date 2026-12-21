@@ -109,7 +109,12 @@ The reported ready time includes project loading, not just XAML construction. Ch
 combination with `accessibility`, `themes`, `inspector` and `window-memory` before considering it
 for the app. A successful experiment does not enable these flags in the shipping entry point.
 
-Groups: `open transport inspector trim export close windows accessibility themes zoom zoom-drag crop scene cut speed project annotation annotation-drag captions workspace audio window-memory screenshot-looks`.
+Groups: `open transport inspector trim trim-drag export close windows accessibility themes zoom zoom-drag crop scene cut speed project annotation annotation-drag captions workspace audio window-memory screenshot-looks`.
+
+`--only trim-drag` drives each trim handle through 60 view-model samples in a single recording
+and a two-clip timeline. It verifies live handle and playhead movement, zero full binding
+refreshes during the drag, one-step undo, and a p95 UI update including layout under 16.67 ms.
+This does not measure pointer delivery or GPU rendering.
 
 `--only workspace,captions` saves window pictures of synthetic single, multi-clip, camera and
 planned projects at 1180 × 760 and 980 × 640 DIPs, plus the same caption with **Show in video**

@@ -72,6 +72,51 @@ public sealed class StudioStyleChangesTests
     }
 
     [Fact]
+    public void ALookMatchesAStyleWhenNoDefaultSectionDiffers_WhateverItsFrame()
+    {
+        var framed = new StudioStyle { Canvas = new StudioStyleCanvas { Aspect = StudioCanvasAspect.Square, Padding = 0.3 } };
+
+        Assert.True(StudioStyleChanges.Matches(new StudioStyle(), framed, hasImageBackground: false));
+        Assert.False(StudioStyleChanges.Matches(new StudioStyle(), Other, hasImageBackground: false));
+        Assert.True(StudioStyleChanges.Matches(new StudioStyle(), new StudioStyle { Canvas = new StudioStyleCanvas { Background = Other.Canvas.Background } }, hasImageBackground: true));
+    }
+
+    [Fact]
+    public void TheStatusNamesTheStyleChosenLastAndSaysWhetherTheLookMovedAway()
+    {
+        var plain = new StudioSavedStyle(Guid.NewGuid(), "Plain", null, new StudioStyle());
+        var bold = new StudioSavedStyle(Guid.NewGuid(), "Bold", null, Other);
+        StudioSavedStyle[] styles = [plain, bold];
+
+        var unchanged = StudioStyleChanges.Status(Other, styles, bold.Id, hasImageBackground: false);
+        Assert.Equal(bold, unchanged.Style);
+        Assert.False(unchanged.IsModified);
+
+        var moved = StudioStyleChanges.Status(new StudioStyle(), styles, bold.Id, hasImageBackground: false);
+        Assert.Equal(bold, moved.Style);
+        Assert.True(moved.IsModified);
+    }
+
+    [Fact]
+    public void WithoutAChosenStyleTheStatusIsTheFirstStyleTheLookMatches_OrNone()
+    {
+        var plain = new StudioSavedStyle(Guid.NewGuid(), "Plain", null, new StudioStyle());
+        var bold = new StudioSavedStyle(Guid.NewGuid(), "Bold", null, Other);
+
+        var found = StudioStyleChanges.Status(Other, [plain, bold], chosenId: null, hasImageBackground: false);
+        Assert.Equal(bold, found.Style);
+        Assert.False(found.IsModified);
+
+        // A chosen style that was deleted falls back to what the look matches.
+        Assert.Equal(plain, StudioStyleChanges.Status(new StudioStyle(), [plain, bold], Guid.NewGuid(), false).Style);
+
+        var custom = StudioStyleChanges.Status(new StudioStyle { Clicks = new StudioStyleClicks { Size = 33 } }, [plain, bold], null, false);
+        Assert.Null(custom.Style);
+        Assert.False(custom.IsModified);
+        Assert.Null(StudioStyleChanges.Status(Other, [], null, false).Style);
+    }
+
+    [Fact]
     public void AResultNamesWhatWasAppliedAndSkipped()
     {
         var text = StudioStyleChanges.DescribeResult(new StudioStyleApplyResult(

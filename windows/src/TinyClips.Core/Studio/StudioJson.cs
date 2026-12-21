@@ -619,6 +619,7 @@ public static class StudioProjectJson
             {
                 Enabled = HasNonNull(root, "overlays", "cursor", "enabled") ? cursorOverlay.Enabled : defaultProject.Overlays.Cursor.Enabled,
                 Size = HasNonNull(root, "overlays", "cursor", "size") ? cursorOverlay.Size : defaultProject.Overlays.Cursor.Size,
+                ClickBounce = HasNonNull(root, "overlays", "cursor", "clickBounce") && cursorOverlay.ClickBounce,
                 Smoothing = HasNonNull(root, "overlays", "cursor", "smoothing") ? cursorOverlay.Smoothing : defaultProject.Overlays.Cursor.Smoothing,
                 HideWhenIdle = HasNonNull(root, "overlays", "cursor", "hideWhenIdle") ? cursorOverlay.HideWhenIdle : defaultProject.Overlays.Cursor.HideWhenIdle,
                 IdleDelay = HasNonNull(root, "overlays", "cursor", "idleDelay") ? cursorOverlay.IdleDelay : defaultProject.Overlays.Cursor.IdleDelay,
@@ -949,6 +950,7 @@ public static class StudioProjectJson
                 ShapeFillOpacity = HasNonNull(element, "shapeFillOpacity") ? annotation.ShapeFillOpacity : defaults.ShapeFillOpacity,
                 RedactStyle = HasNonNull(element, "redactStyle") ? annotation.RedactStyle : defaults.RedactStyle,
                 RedactLevel = HasNonNull(element, "redactLevel") ? annotation.RedactLevel : defaults.RedactLevel,
+                PointerStyle = HasNonNull(element, "pointerStyle") ? annotation.PointerStyle : defaults.PointerStyle,
                 Shadow = HasNonNull(element, "shadow") && annotation.Shadow,
             };
         }
@@ -1692,6 +1694,24 @@ internal sealed class StudioAnnotationSizeJsonConverter : StudioEnumJsonConverte
         StudioAnnotationSize.Small => "small",
         StudioAnnotationSize.Large => "large",
         _ => "medium",
+    };
+}
+
+internal sealed class StudioPointerStyleJsonConverter : StudioEnumJsonConverter<StudioPointerStyle>
+{
+    protected override StudioPointerStyle DefaultValue => StudioPointerStyle.Arrow;
+    protected override StudioPointerStyle? ReadValue(string value) => value switch
+    {
+        "arrow" => StudioPointerStyle.Arrow,
+        "hand" => StudioPointerStyle.Hand,
+        "text" => StudioPointerStyle.Text,
+        _ => null,
+    };
+    protected override string Write(StudioPointerStyle value) => value switch
+    {
+        StudioPointerStyle.Hand => "hand",
+        StudioPointerStyle.Text => "text",
+        _ => "arrow",
     };
 }
 

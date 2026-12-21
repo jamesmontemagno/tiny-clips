@@ -489,6 +489,95 @@ internal static partial class RendererChecks
         context.Expect(differing == 0, $"an emoji and its shadow among others differ from it alone in {differing} pixels");
     }
 
+    /// <summary>
+    /// A line is an arrow without a head. A mouse pointer is the cursor of the screenshot editor,
+    /// at the size, outline and hotspot the format gives it, and it turns about its hotspot.
+    /// </summary>
+    private static void AnnotationPointerAndLine(CheckContext context, RenderBench bench)
+    {
+        const double Short = 1080;
+        var project = bench.Base(StudioLayout.Screen);
+        var plain = bench.Render(project, time: 1);
+        var line = new StudioAnnotation
+        {
+            Kind = StudioAnnotationKinds.Line, Attach = StudioAnnotationAttach.Frame,
+            Start = 0, End = 9, X = 0.5, Y = 0.5, OffsetX = 0.2, OffsetY = 0, Fill = "#FFFFFF",
+        };
+        var stroke = Short * 0.009;
+        var tailX = 960 + (0.2 * Short);
+        var level = bench.Render(WithAnnotations(project, line), time: 1);
+        ExpectColor(context, level, 1060, 540, "#FFFFFF", "the stroke of a level line");
+        ExpectColor(context, level, tailX - 4, 540, "#FFFFFF", "the far end of a line");
+        ExpectColor(context, level, 960 - 3, 540, "#FFFFFF", "the round cap behind a line's first end");
+        ExpectUnchanged(context, level, plain, 960 - (stroke / 2) - 4, 540, "past a line's round cap");
+        ExpectUnchanged(context, level, plain, tailX + (stroke / 2) + 4, 540, "past a line's far end");
+        ExpectUnchanged(context, level, plain, 985, 549, "where an arrow's head would be, a line has none");
+
+        var turned = bench.Render(WithAnnotations(project, line with { Rotation = 90 }), time: 1);
+        ExpectColor(context, turned, 960, 640, "#FFFFFF", "a line turned a quarter about its first end");
+        ExpectUnchanged(context, turned, plain, 1060, 540, "where a line was before it turned");
+
+        var half = bench.Render(WithAnnotations(project, line with { FillOpacity = 0.5 }), time: 1);
+        var (was, now) = (plain.Pixel(1060, 540), half.Pixel(1060, 540));
+        context.Expect(Math.Abs(now.R - ((was.R + 255) / 2)) <= 3 && Math.Abs(now.G - ((was.G + 255) / 2)) <= 3 && Math.Abs(now.B - ((was.B + 255) / 2)) <= 3,
+            $"a line at half opacity is {now} over {was}");
+
+        // The arrow cursor, large: its side is 7.5% of the canvas's shorter side, drawn from its hotspot.
+        const double Side = Short * 0.075;
+        var pointer = new StudioAnnotation
+        {
+            Kind = StudioAnnotationKinds.Pointer, Attach = StudioAnnotationAttach.Frame,
+            Start = 0, End = 9, X = 0.5, Y = 0.5, Size = StudioAnnotationSize.Large,
+        };
+        (double X, double Y) At(double u, double v, double hotU, double hotV) => (960 + ((u - hotU) * Side), 540 + ((v - hotV) * Side));
+        var arrow = bench.Render(WithAnnotations(project, pointer), time: 1);
+        var inside = At(0.35, 0.4, 0.08, 0.04);
+        var edge = At(0.08, 0.4, 0.08, 0.04);
+        ExpectColor(context, arrow, inside.X, inside.Y, "#FFFFFF", "inside the arrow cursor");
+        ExpectColor(context, arrow, edge.X, edge.Y, "#000000", "the outline of the arrow cursor, on its left edge");
+        ExpectUnchanged(context, arrow, plain, edge.X - 6, edge.Y, "left of the arrow cursor");
+        var outside = At(0.6, 0.35, 0.08, 0.04);
+        ExpectUnchanged(context, arrow, plain, outside.X, outside.Y, "beside the arrow cursor's slanted edge");
+
+        var colored = bench.Render(WithAnnotations(project, pointer with { Fill = "#FF0000", TextColor = "#0000FF" }), time: 1);
+        ExpectColor(context, colored, inside.X, inside.Y, "#FF0000", "the fill of a colored cursor");
+        ExpectColor(context, colored, edge.X, edge.Y, "#0000FF", "the outline of a colored cursor");
+
+        var gone = bench.Render(WithAnnotations(project, pointer with { FillOpacity = 0 }), time: 1);
+        ExpectUnchanged(context, gone, plain, inside.X, inside.Y, "a cursor at no opacity");
+
+        var spun = bench.Render(WithAnnotations(project, pointer with { Rotation = 90 }), time: 1);
+        var (dx, dy) = (inside.X - 960, inside.Y - 540);
+        ExpectColor(context, spun, 960 - dy, 540 + dx, "#FFFFFF", "the arrow cursor turned a quarter about its hotspot");
+        ExpectUnchanged(context, spun, plain, inside.X, inside.Y, "where the arrow cursor was before it turned");
+
+        var hand = bench.Render(WithAnnotations(project, pointer with { PointerStyle = StudioPointerStyle.Hand }), time: 1);
+        var finger = At(0.41, 0.2, 0.36, 0.04);
+        ExpectColor(context, hand, finger.X, finger.Y, "#FFFFFF", "the pointing finger of the hand cursor");
+
+        var text = bench.Render(WithAnnotations(project, pointer with { PointerStyle = StudioPointerStyle.Text }), time: 1);
+        var bar = At(0.5, 0.5, 0.5, 0.5);
+        var serif = At(0.3, 0.1, 0.5, 0.5);
+        var between = At(0.3, 0.5, 0.5, 0.5);
+        ExpectColor(context, text, bar.X, bar.Y, "#FFFFFF", "the stem of the text cursor, on its hotspot");
+        ExpectColor(context, text, serif.X, serif.Y, "#FFFFFF", "the top serif of the text cursor");
+        ExpectUnchanged(context, text, plain, between.X, between.Y, "beside the stem of the text cursor");
+
+        var shadowed = bench.Render(WithAnnotations(project, pointer with { Shadow = true }), time: 1);
+        var (darker, lighter) = (0, 0);
+        for (var y = 520; y < 640; y++)
+        {
+            for (var x = 940; x < 1060; x++)
+            {
+                var change = (shadowed.Pixel(x, y).R + shadowed.Pixel(x, y).G + shadowed.Pixel(x, y).B) - (arrow.Pixel(x, y).R + arrow.Pixel(x, y).G + arrow.Pixel(x, y).B);
+                darker += change < -15 ? 1 : 0;
+                lighter += change > 15 ? 1 : 0;
+            }
+        }
+
+        context.Expect(darker > 20 && lighter == 0, $"a cursor's shadow darkened {darker} pixels and lightened {lighter}");
+    }
+
     private static void AnnotationManyEmoji(CheckContext context, RenderBench bench)
     {
         var baseProject = bench.Base(StudioLayout.Screen);

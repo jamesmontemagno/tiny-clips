@@ -17,7 +17,7 @@ Prefer connected MCP tools; replace dots with underscores and prepend `tinyclips
 
 ## Load details only for the workflow needed
 
-- [Single-source editing, annotations, captions, and export](references/workflows.md#single-source-editing-annotations-captions-and-export): patch examples, solid redactions, lenses, caption timing/model-download consent, export sizes and deadlines.
+- [Single-source editing, annotations, captions, and export](references/workflows.md#single-source-editing-annotations-captions-and-export): patch examples, pointer bounce and click rings, solid redactions, lenses, caption timing/model-download consent, export sizes and deadlines.
 - [Assemble clips](references/workflows.md#assemble-clips): imports, transitions, audio, narration limits, and recording into a timeline.
 - [Plan a video](references/workflows.md#plan-a-video): segments, takes, and templates. Use `studio.plan.template.list`, then `studio.plan.template.get` to inspect the chosen template before creating or modifying a plan.
 - [Styles](references/workflows.md#styles): list, create and apply Studio styles, and start one from a screenshot style, so a video and its screenshots share brand colors.

@@ -652,6 +652,7 @@ struct StudioScreenSource: Codable, Equatable, Sendable {
     /// What each sound track of the file holds, in the file's order: `system`, `microphone` or
     /// `mixed` (see `StudioAudioTrackKind`). Nil when it is not known.
     var audioTracks: [String]?
+    var moments: [Double]?
     var extra: [String: StudioJSONValue]
 
     init(
@@ -663,6 +664,7 @@ struct StudioScreenSource: Codable, Equatable, Sendable {
         external: Bool = false,
         rotationDegrees: Double? = nil,
         audioTracks: [String]? = nil,
+        moments: [Double]? = nil,
         extra: [String: StudioJSONValue] = [:]
     ) {
         self.file = file
@@ -673,6 +675,7 @@ struct StudioScreenSource: Codable, Equatable, Sendable {
         self.external = external
         self.rotationDegrees = rotationDegrees
         self.audioTracks = audioTracks
+        self.moments = moments
         self.extra = extra
     }
 
@@ -689,9 +692,10 @@ struct StudioScreenSource: Codable, Equatable, Sendable {
             file = try StudioJSON.requirePlainFileName(file, "sources.screen.file")
         }
         audioTracks = try container.decodeIfPresent([String?].self, forKey: StudioJSONKey("audioTracks"))?.compactMap { $0 }
+        moments = try container.decodeIfPresent([Double?].self, forKey: StudioJSONKey("moments"))?.compactMap { $0 }
         extra = try StudioJSON.decodeExtra(
             from: container,
-            excluding: ["file", "width", "height", "frameRate", "duration", "external", "rotationDegrees", "audioTracks"]
+            excluding: ["file", "width", "height", "frameRate", "duration", "external", "rotationDegrees", "audioTracks", "moments"]
         )
     }
 
@@ -705,6 +709,7 @@ struct StudioScreenSource: Codable, Equatable, Sendable {
         try container.encode(duration, forKey: StudioJSONKey("duration"))
         try container.encode(external, forKey: StudioJSONKey("external"))
         try container.encodeIfPresent(rotationDegrees, forKey: StudioJSONKey("rotationDegrees"))
+        try container.encodeIfPresent(moments, forKey: StudioJSONKey("moments"))
         if let audioTracks {
             try container.encode(audioTracks, forKey: StudioJSONKey("audioTracks"))
         }
@@ -1737,14 +1742,16 @@ struct StudioClickOverlay: Codable, Equatable, Sendable {
 struct StudioCursorOverlay: Codable, Equatable, Sendable {
     var enabled: Bool
     var size: Double
+    var clickBounce: Bool
     var smoothing: Double
     var hideWhenIdle: Bool
     var idleDelay: Double
     var extra: [String: StudioJSONValue]
 
-    init(enabled: Bool = true, size: Double = 1, smoothing: Double = 0.5, hideWhenIdle: Bool = false, idleDelay: Double = 2, extra: [String: StudioJSONValue] = [:]) {
+    init(enabled: Bool = true, size: Double = 1, clickBounce: Bool = false, smoothing: Double = 0.5, hideWhenIdle: Bool = false, idleDelay: Double = 2, extra: [String: StudioJSONValue] = [:]) {
         self.enabled = enabled
         self.size = size
+        self.clickBounce = clickBounce
         self.smoothing = smoothing
         self.hideWhenIdle = hideWhenIdle
         self.idleDelay = idleDelay
@@ -1755,10 +1762,11 @@ struct StudioCursorOverlay: Codable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: StudioJSONKey.self)
         enabled = try container.decodeBool("enabled", default: true)
         size = try container.decodeDouble("size", default: 1)
+        clickBounce = try container.decodeBool("clickBounce", default: false)
         smoothing = try container.decodeDouble("smoothing", default: 0.5)
         hideWhenIdle = try container.decodeBool("hideWhenIdle", default: false)
         idleDelay = try container.decodeDouble("idleDelay", default: 2)
-        extra = try StudioJSON.decodeExtra(from: container, excluding: ["enabled", "size", "smoothing", "hideWhenIdle", "idleDelay"])
+        extra = try StudioJSON.decodeExtra(from: container, excluding: ["enabled", "size", "clickBounce", "smoothing", "hideWhenIdle", "idleDelay"])
     }
 
     func encode(to encoder: Encoder) throws {
@@ -1767,6 +1775,7 @@ struct StudioCursorOverlay: Codable, Equatable, Sendable {
         try container.encode(enabled, forKey: StudioJSONKey("enabled"))
         try container.encode(size, forKey: StudioJSONKey("size"))
         try container.encode(smoothing, forKey: StudioJSONKey("smoothing"))
+        if clickBounce { try container.encode(true, forKey: StudioJSONKey("clickBounce")) }
         try container.encode(hideWhenIdle, forKey: StudioJSONKey("hideWhenIdle"))
         try container.encode(idleDelay, forKey: StudioJSONKey("idleDelay"))
     }

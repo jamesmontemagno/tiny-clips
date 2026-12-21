@@ -73,7 +73,10 @@ struct StudioDemoKitSnapshot: Equatable, Sendable {
             StudioEditableState(project: lhs.project) == StudioEditableState(project: rhs.project)
     }
 
-    var duration: Double { (try? StudioTimelineMap(project: project))?.duration ?? 0 }
+    var duration: Double {
+        if project.timeline == nil { return StudioTimeMap(sourceDuration: project.sources.screen.duration, edits: project.edits).outputDuration }
+        return (try? StudioTimelineMap(project: project))?.duration ?? 0
+    }
 
     var chapters: [StudioPlanChapter] {
         StudioPlanChapters(manifest: project, map: try? StudioTimelineMap(project: project))?.rows ?? []

@@ -279,7 +279,7 @@ public abstract class StudioEditorSessionTestBase : IDisposable
 }
 
 /// <summary>A preview that records what it is told and raises events only when a test says so.</summary>
-internal sealed class FakePreview(List<string> log) : IStudioPreview, IStudioInitialSeek
+internal sealed class FakePreview(List<string> log) : IStudioPreview, IStudioInitialSeek, IStudioSourceSeek
 {
     public event EventHandler? PositionChanged;
 
@@ -291,10 +291,27 @@ internal sealed class FakePreview(List<string> log) : IStudioPreview, IStudioIni
 
     public bool IsPlaying { get; set; }
 
-    /// <summary>Play, Pause, Seek, Rate and UpdateProject, in order.</summary>
+    /// <summary>Play, Pause, Seek, SeekSource, Rate and UpdateProject, in order.</summary>
     public List<string> Calls { get; } = [];
 
     public List<double> Seeks { get; } = [];
+
+    /// <summary>Whether it can show a clip's picture at a time of its recording, as a timeline preview can. One that cannot is left to the project's clock.</summary>
+    public bool ShowsSources { get; set; }
+
+    public List<(string ClipId, double SourceTime)> SourceSeeks { get; } = [];
+
+    bool IStudioSourceSeek.SeekSource(string clipId, double sourceTime)
+    {
+        if (!ShowsSources)
+        {
+            return false;
+        }
+
+        SourceSeeks.Add((clipId, sourceTime));
+        Calls.Add("SeekSource");
+        return true;
+    }
 
     public TaskCompletionSource InitialFrame { get; } = new();
 

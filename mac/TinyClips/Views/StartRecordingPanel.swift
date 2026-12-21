@@ -58,7 +58,7 @@ class StartRecordingPanel: NSPanel {
         )
         self.onStart = onStart
         self.onCancel = onCancel
-        self.allowsKeyFocus = captureType == .video && forStudio
+        self.allowsKeyFocus = captureType == .video
         self.isReleasedWhenClosed = false
         self.level = .floating
         self.isOpaque = false
@@ -90,11 +90,6 @@ class StartRecordingPanel: NSPanel {
             }
             return saved
         }()
-        let allowsMouseClickToggle: Bool
-        let defaultMouseClicksEnabled: Bool
-        
-        allowsMouseClickToggle = true
-        defaultMouseClicksEnabled = settings.shouldShowMouseClickVisuals(for: captureType)
         let segmentMicrophoneID = segment?.microphoneDeviceID.flatMap { id in
             availableMicrophones.contains { $0.id == id } ? id : nil
         }
@@ -114,8 +109,7 @@ class StartRecordingPanel: NSPanel {
             webcamCorner: settings.webcamCorner,
             webcamSize: settings.webcamSize,
             availableWebcams: availableWebcams,
-            mouseClicksEnabled: defaultMouseClicksEnabled,
-            allowsMouseClickToggle: allowsMouseClickToggle,
+            mouseClicksEnabled: settings.shouldShowMouseClickVisuals(for: captureType),
             windowAreaSummary: windowAreaSummary,
             isStudioRecording: captureType == .video && forStudio,
             segmentCue: segment?.cue,
@@ -161,6 +155,7 @@ class StartRecordingPanel: NSPanel {
         }
         if allowsKeyFocus {
             makeKeyAndOrderFront(nil)
+            NSApp.activate()
         } else {
             orderFront(nil)
         }
@@ -190,8 +185,9 @@ private struct StartRecordingView: View {
     @State var webcamCorner: String
     @State var webcamSize: String
     let availableWebcams: [WebcamDeviceOption]
+    /// What the recording starts with. A Studio recording has no toggle for it here: it never
+    /// draws clicks into its video, so this only seeds the project's click layer from Settings.
     @State var mouseClicksEnabled: Bool
-    let allowsMouseClickToggle: Bool
     let windowAreaSummary: String?
     /// The recording was started with Studio Recording and opens in Tiny Clips Studio. Chosen
     /// in the menu, not here: the panel only says so.
@@ -313,32 +309,6 @@ private struct StartRecordingView: View {
                     .accessibilityLabel("Unavailable: \(notice)")
             }
             controls
-            if isStudioRecording {
-                HStack {
-                    Toggle("Show keyboard shortcuts", isOn: Binding(
-                        get: { recordShortcuts },
-                        set: { enabled in
-                            recordShortcuts = enabled && (CGPreflightListenEventAccess() || CGRequestListenEventAccess())
-                            shortcutPermissionMissing = enabled && !recordShortcuts
-                        }
-                    ))
-                    .accessibilityHint("For this take only. Requires Input Monitoring. Regular typing is not captured.")
-                    if shortcutPermissionMissing {
-                        Button("Open Input Monitoring Settings") {
-                            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") {
-                                NSWorkspace.shared.open(url)
-                            }
-                        }
-                    }
-                }
-                Text(shortcutPermissionMissing
-                     ? "Input Monitoring is off. You can record without shortcuts."
-                     : "This take only. Requires Input Monitoring for system-wide shortcuts, not regular typing.")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: 440, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 8)
@@ -347,10 +317,10 @@ private struct StartRecordingView: View {
             updateMicrophonePreview()
             // Pre-warm permissions for any inputs that are already enabled (e.g. from
             // saved settings) so the system prompt doesn't interrupt the countdown.
-            if microphone {
+            if captureType == .video && microphone {
                 prewarmMicrophonePermission()
             }
-            if webcamEnabled {
+            if captureType == .video && webcamEnabled {
                 prewarmCameraPermission()
             }
         }
@@ -424,18 +394,6 @@ private struct StartRecordingView: View {
                     MicrophoneInputMeter(monitor: microphonePreview)
                         .padding(.leading, -4)
                 }
-
-                if microphone {
-                    Picker("Mic", selection: $selectedMicrophoneID) {
-                        Text("System Default").tag("")
-                        ForEach(availableMicrophones) { device in
-                            Text(device.name).tag(device.id)
-                        }
-                    }
-                    .labelsHidden()
-                    .frame(width: 170)
-                    .help("Choose microphone input device.")
-                }
             }
 
             if captureType == .video {
@@ -465,51 +423,6 @@ private struct StartRecordingView: View {
                 .accessibilityLabel("Webcam overlay")
                 .accessibilityValue(webcamEnabled ? "On" : "Off")
                 .accessibilityHint("Toggles webcam overlay for this recording.")
-
-                if webcamEnabled {
-                    Menu {
-                        Picker("Webcam device", selection: $selectedWebcamID) {
-                            Text("System Default").tag("")
-                            ForEach(availableWebcams) { device in
-                                Text(device.name).tag(device.id)
-                            }
-                        }
-
-                        Divider()
-
-                        Picker("Shape", selection: $webcamShape) {
-                            Text("Circle").tag("circle")
-                            Text("Rounded rectangle").tag("rounded")
-                            Text("Rectangle").tag("rectangle")
-                        }
-
-                        Picker("Corner", selection: $webcamCorner) {
-                            Text("Top left").tag("topLeft")
-                            Text("Top right").tag("topRight")
-                            Text("Bottom left").tag("bottomLeft")
-                            Text("Bottom right").tag("bottomRight")
-                        }
-
-                        Picker("Size", selection: $webcamSize) {
-                            Text("Small").tag("small")
-                            Text("Medium").tag("medium")
-                            Text("Large").tag("large")
-                        }
-                    } label: {
-                        Image(systemName: "gearshape.fill")
-                            .font(.system(size: 13))
-                            .foregroundStyle(.primary)
-                            .frame(width: 28, height: 28)
-                            .background(.primary.opacity(0.12))
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                    }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
-                    .help("Choose webcam overlay settings.")
-                    .accessibilityLabel("Webcam settings")
-                    .accessibilityValue("\(webcamShapeLabel), \(webcamCornerLabel), \(webcamSizeLabel)")
-                    .accessibilityHint("Opens webcam device, shape, corner, and size settings.")
-                }
             }
 
             if let gifCapacity {
@@ -535,8 +448,9 @@ private struct StartRecordingView: View {
                 .accessibilityHint("Choose Manual, 5 seconds, or 10 seconds.")
             }
 
-            if allowsMouseClickToggle {
-                // Mouse click visuals toggle (Pro only)
+            if !isStudioRecording {
+                // Mouse click visuals toggle (Pro only). A Studio recording keeps clicks as a
+                // layer and never draws them into its video, so it is turned on and off in Studio.
                 Button {
                     mouseClicksEnabled.toggle()
                 } label: {
@@ -552,6 +466,10 @@ private struct StartRecordingView: View {
                 .accessibilityLabel("Mouse click visuals")
                 .accessibilityValue(mouseClicksEnabled ? "On" : "Off")
                 .accessibilityHint("Toggles mouse click visuals for this recording.")
+            }
+
+            if captureType == .video {
+                recordingSettings
             }
 
             if isStudioRecording {
@@ -640,6 +558,100 @@ private struct StartRecordingView: View {
             .accessibilityLabel("Cancel recording setup")
             .accessibilityHint("Closes this panel without recording.")
         }
+    }
+
+    // MARK: - Recording Settings
+
+    private var recordingSettings: some View {
+        Menu {
+            Picker(selection: $selectedMicrophoneID) {
+                Text("System Default").tag("")
+                ForEach(availableMicrophones) { device in
+                    Text(device.name).tag(device.id)
+                }
+            } label: {
+                Label("Microphone", systemImage: "mic")
+            }
+            .pickerStyle(.menu)
+
+            if webcamEnabled {
+                Picker(selection: $selectedWebcamID) {
+                    Text("System Default").tag("")
+                    ForEach(availableWebcams) { device in
+                        Text(device.name).tag(device.id)
+                    }
+                } label: {
+                    Label("Webcam", systemImage: "video")
+                }
+                .pickerStyle(.menu)
+
+                Divider()
+
+                Picker("Shape", selection: $webcamShape) {
+                    Text("Circle").tag("circle")
+                    Text("Rounded rectangle").tag("rounded")
+                    Text("Rectangle").tag("rectangle")
+                }
+                Picker("Corner", selection: $webcamCorner) {
+                    Text("Top left").tag("topLeft")
+                    Text("Top right").tag("topRight")
+                    Text("Bottom left").tag("bottomLeft")
+                    Text("Bottom right").tag("bottomRight")
+                }
+                Picker("Size", selection: $webcamSize) {
+                    Text("Small").tag("small")
+                    Text("Medium").tag("medium")
+                    Text("Large").tag("large")
+                }
+            }
+
+            if isStudioRecording {
+                Divider()
+                Toggle(isOn: Binding(
+                    get: { recordShortcuts },
+                    set: { enabled in
+                        recordShortcuts = enabled && (CGPreflightListenEventAccess() || CGRequestListenEventAccess())
+                        shortcutPermissionMissing = enabled && !recordShortcuts
+                    }
+                )) {
+                    Label("Show keyboard shortcuts", systemImage: "keyboard")
+                }
+                .accessibilityHint("For this take only. Requires Input Monitoring. Regular typing is not captured.")
+                Text("This take only. Regular typing is not captured.")
+                if shortcutPermissionMissing {
+                    Text("Input Monitoring is off. You can record without shortcuts.")
+                    Button("Open Input Monitoring Settings…", systemImage: "gear") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: shortcutPermissionMissing ? "exclamationmark.triangle" : "gearshape.fill")
+                .font(.system(size: 13))
+                .frame(width: 28, height: 28)
+                .background(.primary.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("Recording settings. \(settingsSummary)")
+        .accessibilityLabel("Recording settings")
+        .accessibilityValue(settingsSummary)
+    }
+
+    private var settingsSummary: String {
+        let deviceName = availableMicrophones.first { $0.id == selectedMicrophoneID }?.name ?? "System Default"
+        var summary = microphone ? "Microphone: \(deviceName)." : "Microphone off. Selected input: \(deviceName)."
+        if webcamEnabled {
+            summary += " Webcam: \(webcamShapeLabel), \(webcamCornerLabel), \(webcamSizeLabel)."
+        }
+        if isStudioRecording {
+            summary += shortcutPermissionMissing
+                ? " Input Monitoring is off. You can record without shortcuts."
+                : " Keyboard shortcuts: \(recordShortcuts ? "On" : "Off")."
+        }
+        return summary
     }
 
     // MARK: - Permission Handling

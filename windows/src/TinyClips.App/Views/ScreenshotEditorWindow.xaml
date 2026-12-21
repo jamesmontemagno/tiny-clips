@@ -44,67 +44,79 @@
             <CommandBar x:Name="EditorCommands"
                 Background="Transparent"
                 DefaultLabelPosition="Right"
+                OverflowButtonVisibility="Auto"
                 IsOpen="False">
+                <CommandBar.Resources>
+                    <ResourceDictionary>
+                        <ResourceDictionary.MergedDictionaries>
+                            <ResourceDictionary Source="ms-appx:///Controls/ScreenshotEditor/EditorCommandStyles.xaml" />
+                        </ResourceDictionary.MergedDictionaries>
+                    </ResourceDictionary>
+                </CommandBar.Resources>
                 <CommandBar.Content>
-                    <Button
-                        x:Name="OutputScaleButton"
-                        Margin="8,4,0,4"
-                        Padding="8"
-                        AutomationProperties.AutomationId="EditorOutputScaleButton"
-                        AutomationProperties.Name="Output resolution"
-                        Background="Transparent"
-                        BorderThickness="0"
-                        ToolTipService.ToolTip="Choose the resolution used when copying or saving the image">
-                        <Button.Flyout>
-                            <Flyout Placement="Bottom">
-                                <StackPanel Width="280" Padding="16" Spacing="12">
-                                    <TextBlock
-                                        Text="Export scale"
-                                        Style="{ThemeResource SubtitleTextBlockStyle}" />
-                                    <TextBlock
-                                        Text="Choose the resolution used when copying or saving the image."
-                                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                        TextWrapping="Wrap" />
-                                    <Grid ColumnSpacing="12">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <Slider
-                                            x:Name="OutputScaleSlider"
-                                            AutomationProperties.AutomationId="EditorOutputScaleSlider"
-                                            AutomationProperties.Name="Export output scale"
-                                            LargeChange="10"
-                                            Maximum="100"
-                                            Minimum="10"
-                                            SmallChange="1"
-                                            StepFrequency="1"
-                                            Value="100"
-                                            ValueChanged="OnOutputScaleChanged" />
+                    <StackPanel Margin="4,0,0,0" Orientation="Horizontal" Spacing="4">
+                        <editor:EditorLooksPicker x:Name="LooksPicker" />
+                        <Button
+                            x:Name="OutputScaleButton"
+                            Margin="0,4"
+                            Padding="8"
+                            AutomationProperties.AutomationId="EditorOutputScaleButton"
+                            AutomationProperties.Name="Output resolution"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            ToolTipService.ToolTip="Choose the resolution used when copying or saving the image">
+                            <Button.Flyout>
+                                <Flyout Placement="Bottom">
+                                    <StackPanel Width="280" Padding="16" Spacing="12">
                                         <TextBlock
-                                            x:Name="OutputScaleValueText"
-                                            Grid.Column="1"
-                                            MinWidth="40"
-                                            VerticalAlignment="Center"
-                                            Text="100%"
-                                            TextAlignment="Right"
-                                            Style="{ThemeResource BodyStrongTextBlockStyle}" />
-                                    </Grid>
-                                </StackPanel>
-                            </Flyout>
-                        </Button.Flyout>
-                        <TextBlock
-                            x:Name="ImageSizeText"
-                            AutomationProperties.AutomationId="EditorImageSizeText"
-                            HorizontalTextAlignment="Center"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                            Style="{StaticResource CaptionTextBlockStyle}" />
-                    </Button>
+                                            Text="Export scale"
+                                            Style="{ThemeResource SubtitleTextBlockStyle}" />
+                                        <TextBlock
+                                            Text="Choose the resolution used when copying or saving the image."
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            TextWrapping="Wrap" />
+                                        <Grid ColumnSpacing="12">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <Slider
+                                                x:Name="OutputScaleSlider"
+                                                AutomationProperties.AutomationId="EditorOutputScaleSlider"
+                                                AutomationProperties.Name="Export output scale"
+                                                LargeChange="10"
+                                                Maximum="100"
+                                                Minimum="10"
+                                                SmallChange="1"
+                                                StepFrequency="1"
+                                                Value="100"
+                                                ValueChanged="OnOutputScaleChanged" />
+                                            <TextBlock
+                                                x:Name="OutputScaleValueText"
+                                                Grid.Column="1"
+                                                MinWidth="40"
+                                                VerticalAlignment="Center"
+                                                Text="100%"
+                                                TextAlignment="Right"
+                                                Style="{ThemeResource BodyStrongTextBlockStyle}" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Flyout>
+                            </Button.Flyout>
+                            <TextBlock
+                                x:Name="ImageSizeText"
+                                AutomationProperties.AutomationId="EditorImageSizeText"
+                                HorizontalTextAlignment="Center"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}" />
+                        </Button>
+                    </StackPanel>
                 </CommandBar.Content>
                 <AppBarButton
                     x:Name="UndoButton"
                     AutomationProperties.AutomationId="EditorUndoButton"
                     Click="OnUndo"
+                    DynamicOverflowOrder="4"
                     IsEnabled="False"
                     Label="Undo"
                     ToolTipService.ToolTip="Undo (Ctrl+Z)">
@@ -116,6 +128,7 @@
                     x:Name="RedoButton"
                     AutomationProperties.AutomationId="EditorRedoButton"
                     Click="OnRedo"
+                    DynamicOverflowOrder="3"
                     IsEnabled="False"
                     Label="Redo"
                     ToolTipService.ToolTip="Redo (Ctrl+Y or Ctrl+Shift+Z)">
@@ -127,6 +140,7 @@
                     x:Name="DeleteButton"
                     AutomationProperties.AutomationId="EditorDeleteButton"
                     Click="OnDeleteSelected"
+                    DynamicOverflowOrder="1"
                     Icon="Delete"
                     IsEnabled="False"
                     Label="Delete"
@@ -135,6 +149,7 @@
                     x:Name="ResetButton"
                     AutomationProperties.AutomationId="EditorResetButton"
                     Click="OnReset"
+                    DynamicOverflowOrder="2"
                     Icon="Refresh"
                     IsEnabled="False"
                     Label="Reset"
@@ -143,64 +158,65 @@
                     x:Name="CopyButton"
                     AutomationProperties.AutomationId="EditorCopyButton"
                     Click="OnCopy"
+                    DynamicOverflowOrder="5"
                     Icon="Copy"
                     Label="Copy"
                     ToolTipService.ToolTip="Copy to clipboard (Ctrl+C)" />
-                <AppBarButton
-                    x:Name="PinButton"
-                    AutomationProperties.AutomationId="EditorPinButton"
-                    Click="OnPin"
-                    Icon="Pin"
-                    IsEnabled="False"
-                    Label="Pin to screen"
-                    ToolTipService.ToolTip="Keep the edited screenshot floating above other windows" />
-                <AppBarButton
-                    x:Name="SaveButton"
-                    AutomationProperties.AutomationId="EditorSaveButton"
-                    Click="OnSave"
-                    Icon="Save"
-                    Label="Save"
-                    ToolTipService.ToolTip="Save the edited image to the current file" />
-                <AppBarButton
-                    x:Name="SaveAsButton"
-                    AutomationProperties.AutomationId="EditorSaveAsButton"
-                    Click="OnSaveCopy"
-                    Icon="SaveLocal"
-                    Label="Save As"
-                    ToolTipService.ToolTip="Save the edited image to a new file" />
-                <AppBarButton x:Name="ReplaceImageButton" Label="Replace image" Icon="Pictures"
-                              AutomationProperties.AutomationId="EditorReplaceImageButton"
-                              ToolTipService.ToolTip="Replace the image and keep editable marks">
-                    <AppBarButton.Flyout>
-                        <MenuFlyout>
-                            <MenuFlyoutItem Text="Choose file…" Click="OnChooseReplacement"
-                                            AutomationProperties.AutomationId="EditorReplaceFromFile" />
-                            <MenuFlyoutItem x:Name="CaptureReplacementItem" Text="Capture replacement…" Click="OnCaptureReplacement"
-                                            AutomationProperties.AutomationId="EditorCaptureReplacement" />
-                        </MenuFlyout>
-                    </AppBarButton.Flyout>
-                </AppBarButton>
-                <AppBarButton
-                    x:Name="OpenSaveFolderButton"
-                    AutomationProperties.AutomationId="EditorOpenFolderButton"
-                    Click="OnOpenSaveFolder"
-                    Icon="Folder"
-                    Label="Open Folder"
-                    ToolTipService.ToolTip="Open the current save folder" />
-                <AppBarButton
-                    x:Name="DeleteScreenshotButton"
-                    AutomationProperties.AutomationId="EditorDeleteScreenshotButton"
-                    AutomationProperties.Name="Delete original screenshot"
-                    Click="OnDeleteScreenshot"
-                    Icon="Delete"
-                    Label="Delete screenshot"
-                    ToolTipService.ToolTip="Delete the original screenshot" />
-                <AppBarButton
-                    AutomationProperties.AutomationId="EditorCloseButton"
-                    Click="OnClose"
-                    Icon="Cancel"
-                    Label="Close"
-                    ToolTipService.ToolTip="Close the editor (Esc)" />
+                <AppBarElementContainer DynamicOverflowOrder="7">
+                    <DropDownButton
+                        x:Name="SaveButton"
+                        AutomationProperties.AutomationId="EditorSaveButton"
+                        AutomationProperties.Name="Save"
+                        Style="{StaticResource EditorCommandDropDownButtonStyle}"
+                        ToolTipService.ToolTip="Save or save as">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon FontSize="16" Glyph="&#xE74E;" />
+                            <TextBlock VerticalAlignment="Center" Text="Save" />
+                        </StackPanel>
+                        <DropDownButton.Flyout>
+                            <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                                <MenuFlyoutItem x:Name="SaveItem" Text="Save" Icon="Save" Click="OnSave"
+                                                AutomationProperties.AutomationId="EditorSaveItem"
+                                                KeyboardAcceleratorTextOverride="Ctrl+S" />
+                                <MenuFlyoutItem x:Name="SaveAsButton" Text="Save As…" Icon="SaveLocal" Click="OnSaveCopy"
+                                                AutomationProperties.AutomationId="EditorSaveAsButton"
+                                                KeyboardAcceleratorTextOverride="Ctrl+Shift+S" />
+                            </MenuFlyout>
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
+                </AppBarElementContainer>
+                <AppBarElementContainer DynamicOverflowOrder="6">
+                    <DropDownButton
+                        x:Name="MoreButton"
+                        AutomationProperties.AutomationId="EditorMoreButton"
+                        AutomationProperties.Name="More"
+                        Style="{StaticResource EditorCommandDropDownButtonStyle}"
+                        ToolTipService.ToolTip="More screenshot actions">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon FontSize="16" Glyph="&#xE712;" />
+                            <TextBlock VerticalAlignment="Center" Text="More" />
+                        </StackPanel>
+                        <DropDownButton.Flyout>
+                            <MenuFlyout Placement="BottomEdgeAlignedRight">
+                                <MenuFlyoutItem x:Name="OpenSaveFolderButton" Text="Open Folder" Icon="Folder"
+                                                AutomationProperties.AutomationId="EditorOpenFolderButton" Click="OnOpenSaveFolder" />
+                                <MenuFlyoutItem x:Name="PinButton" Text="Pin to screen" Icon="Pin" IsEnabled="False"
+                                                AutomationProperties.AutomationId="EditorPinButton" Click="OnPin" />
+                                <MenuFlyoutSubItem x:Name="ReplaceImageButton" Text="Replace image" Icon="Pictures"
+                                                   AutomationProperties.AutomationId="EditorReplaceImageButton">
+                                    <MenuFlyoutItem Text="Choose file…" Click="OnChooseReplacement"
+                                                    AutomationProperties.AutomationId="EditorReplaceFromFile" />
+                                    <MenuFlyoutItem x:Name="CaptureReplacementItem" Text="Capture replacement…" Click="OnCaptureReplacement"
+                                                    AutomationProperties.AutomationId="EditorCaptureReplacement" />
+                                </MenuFlyoutSubItem>
+                                <MenuFlyoutSeparator />
+                                <MenuFlyoutItem x:Name="DeleteScreenshotButton" Text="Delete screenshot…" Icon="Delete"
+                                                AutomationProperties.AutomationId="EditorDeleteScreenshotButton"
+                                                AutomationProperties.Name="Delete original screenshot" Click="OnDeleteScreenshot" />
+                            </MenuFlyout>
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
+                </AppBarElementContainer>
             </CommandBar>
         </Border>
 

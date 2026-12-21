@@ -46,6 +46,7 @@ struct StudioProjectCreationRequest: Equatable, Sendable {
     /// The layouts chosen while recording, with the time of each.
     var layoutMarkers: [StudioLayoutMarker]
     var annotations: [StudioAnnotation] = []
+    var moments: [Double] = []
 
     init(
         name: String = "",
@@ -1446,6 +1447,7 @@ final class StudioProjectStore {
     private static func measuredScreen(at file: URL, metadata: StudioScreenSource?, flat: Bool) async throws -> StudioScreenSource {
         var screen = try await probeVideo(at: file)
         screen.audioTracks = metadata?.audioTracks
+        screen.moments = metadata?.moments
         screen.extra = metadata?.extra ?? [:]
         // Capture manifests know the recorder's target rate even for a variable-rate screen.
         if !flat, let rate = metadata?.frameRate, rate.isFinite, rate > 0 { screen.frameRate = rate }
@@ -1993,6 +1995,9 @@ final class StudioProjectStore {
                 duration: request.screenDuration
             )
 
+        let moments = RecordingMoments.playable(
+            request.moments, videoEnd: request.screenDuration, frame: 1 / request.screenFrameRate
+        )
         var project = StudioProject(
             id: id,
             name: request.name,
@@ -2006,7 +2011,8 @@ final class StudioProjectStore {
                     height: request.screenHeight,
                     frameRate: request.screenFrameRate,
                     duration: request.screenDuration,
-                    audioTracks: request.screenAudioTracks
+                    audioTracks: request.screenAudioTracks,
+                    moments: moments.isEmpty ? nil : moments
                 ),
                 camera: cameraSource,
                 events: hasEvents ? eventsURL.lastPathComponent : nil

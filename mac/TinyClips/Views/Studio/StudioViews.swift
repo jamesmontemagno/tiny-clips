@@ -243,6 +243,7 @@ private struct StudioHeaderView: View {
     @ObservedObject var viewModel: StudioViewModel
     private enum PaneControl: Hashable { case plan, both }
     @FocusState private var focusedControl: PaneControl?
+    @State private var demoKit: StudioDemoKitSnapshot?
 
     /// The resolution Export offers first. The view holds it so that a choice made in another
     /// window, or by an agent, reaches the header, which otherwise follows only its view model.
@@ -284,20 +285,46 @@ private struct StudioHeaderView: View {
             .accessibilityLabel("Redo")
             .help("Redo (Shift-Command-Z)")
 
+            StudioStylesButton(viewModel: viewModel)
+
             StudioCanvasMenu(viewModel: viewModel)
 
-            Button {
-                viewModel.export()
-            } label: {
-                Label("Export", systemImage: "square.and.arrow.up")
-            }
-            .buttonStyle(.borderedProminent)
-            .disabled(!viewModel.canExport)
-            .help(viewModel.exportHelp)
-            .popover(isPresented: exportOptionsBinding, arrowEdge: .bottom) {
-                if let options = viewModel.makeExportOptions() {
-                    StudioExportOptionsView(options: options, viewModel: viewModel)
+            // A prominent Export button with a menu beside it for Demo Kit. A Menu with a primary
+            // action does not take the prominent style, so the two are separate controls.
+            HStack(spacing: 4) {
+                Button {
+                    viewModel.export()
+                } label: {
+                    Label("Export", systemImage: "square.and.arrow.up")
                 }
+                .buttonStyle(.borderedProminent)
+                .help(viewModel.exportHelp)
+                .popover(isPresented: exportOptionsBinding, arrowEdge: .bottom) {
+                    if let options = viewModel.makeExportOptions() {
+                        StudioExportOptionsView(options: options, viewModel: viewModel)
+                    }
+                }
+
+                Menu {
+                    Button("Export Video…") { viewModel.export() }
+                    Button("Demo Kit…") { demoKit = viewModel.prepareDemoKit() }
+                        .disabled(viewModel.isInGesture)
+                } label: {
+                    Image(systemName: "chevron.down")
+                }
+                .menuStyle(.button)
+                .menuIndicator(.hidden)
+                .buttonStyle(.borderedProminent)
+                .fixedSize()
+                .help("Export the video or make a Demo Kit")
+                .accessibilityLabel("More export options")
+            }
+            .disabled(!viewModel.canExport)
+            .sheet(isPresented: Binding(
+                get: { demoKit != nil },
+                set: { if !$0 { demoKit = nil } }
+            )) {
+                if let demoKit { StudioDemoKitSheet(viewModel: viewModel, snapshot: demoKit) }
             }
         }
         .padding(.horizontal, 16)
@@ -713,6 +740,8 @@ private struct StudioInspectorView: View {
     /// moved, one is open when it has a crop.
     @State private var isScreenCropOpen: Bool?
     @State private var isCameraCropOpen: Bool?
+    @State private var choosingRingColor = false
+    @State private var draftRingColor = Color.blue
 
     private static let shapes: [StudioCameraShape] = [.circle, .roundedRectangle, .squircle, .rectangle]
     private static let cutouts: [StudioCameraCutout] = [.none, .blur, .remove]
@@ -777,6 +806,8 @@ private struct StudioInspectorView: View {
             StudioLiveControls(editorState: viewModel.editorState) { backgroundPanel }
         case .screen:
             screenPanel
+        case .pointer:
+            StudioLiveControls(editorState: viewModel.editorState) { pointerPanel }
         case .camera:
             cameraPanel
         case .zoom:
@@ -801,7 +832,6 @@ private struct StudioInspectorView: View {
     @ViewBuilder
     private var backgroundPanel: some View {
         VStack(alignment: .leading, spacing: 10) {
-            StudioStyleFlyoutButton(viewModel: viewModel)
             Picker("Style", selection: backgroundStyleBinding) {
                 Text("None").tag(StudioBackgroundStyle.none)
                 Text("Solid").tag(StudioBackgroundStyle.solid)
@@ -907,14 +937,6 @@ private struct StudioInspectorView: View {
                 onChange: { viewModel.setScreenShadow($0) },
                 onEditingChanged: { gestureChanged($0) }
             )
-        }
-        if !viewModel.isFlatTimelineClip {
-            Toggle("Click highlights", isOn: clickRingsBinding)
-                .toggleStyle(.checkbox)
-                .help("Draws a ring where each mouse click happened")
-            if viewModel.drawsPointer {
-                pointerGroup
-            }
         }
         cropGroup(
             name: "Screen crop",
@@ -1421,9 +1443,6 @@ private struct StudioInspectorView: View {
         )
     }
 
-    private static let pointerSizes: [(value: Double, name: String)] = [
-        (0.75, "75%"), (1, "100%"), (1.25, "125%"), (1.5, "150%"), (2, "200%"), (3, "300%"),
-    ]
     private static let pointerSmoothings: [(value: Double, name: String)] = [
         (0, "Off"), (0.25, "Low"), (0.5, "Medium"), (0.75, "High"), (1, "Max"),
     ]
@@ -1431,15 +1450,80 @@ private struct StudioInspectorView: View {
         (1, "1 s"), (2, "2 s"), (3, "3 s"), (5, "5 s"),
     ]
 
-    /// The pointer Studio draws for a recording made without it. Each choice is one edit, so
-    /// the pickers need no gesture fast path.
+    @ViewBuilder
+    private var pointerPanel: some View {
+        if viewModel.drawsPointer {
+            pointerGroup
+        } else {
+            Text("This clip has no separately recorded pointer.").settingsDescription()
+        }
+        let clicks = viewModel.project?.overlays.clicks ?? StudioClickOverlay()
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle("Click highlights", isOn: clickRingsBinding)
+                .toggleStyle(.checkbox)
+                .help("Draws a ring where each mouse click happened")
+            if !viewModel.hasClicks {
+                Text("This clip has no recorded clicks.").settingsDescription()
+            }
+            if clicks.enabled {
+                Button {
+                    draftRingColor = color(fromHex: clicks.color)
+                    choosingRingColor = true
+                } label: {
+                    HStack {
+                        Circle().stroke(color(fromHex: clicks.color), lineWidth: 3).frame(width: 12, height: 12)
+                        Text("Ring color…")
+                    }
+                }
+                .accessibilityLabel("Choose click ring color")
+                .accessibilityValue(clicks.color)
+                .popover(isPresented: $choosingRingColor) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ColorPicker("Ring color", selection: $draftRingColor, supportsOpacity: false)
+                        HStack {
+                            Button("Cancel") { choosingRingColor = false }
+                            Button("Apply color") {
+                                viewModel.setClickRingColor(draftRingColor)
+                                choosingRingColor = false
+                            }.buttonStyle(.borderedProminent)
+                        }
+                    }.padding()
+                }
+                ringNumber("Size (pt)", \.size, range: StudioStyle.clickSizeRange, step: 5)
+                ringNumber("Stroke (pt)", \.strokeWidth, range: StudioStyle.clickStrokeWidthRange, step: 0.5)
+                ringNumber("Opacity (%)", \.opacity, range: StudioStyle.clickOpacityRange, step: 0.05, scale: 100)
+                ringNumber("Duration (s)", \.duration, range: StudioStyle.clickDurationRange, step: 0.05)
+            }
+        }
+        .disabled(viewModel.isFlatTimelineClip)
+    }
+
+    private func ringNumber(_ label: String, _ key: WritableKeyPath<StudioClickOverlay, Double>,
+                            range: ClosedRange<Double>, step: Double, scale: Double = 1) -> some View {
+        let value = Binding<Double>(
+            get: { (viewModel.project?.overlays.clicks ?? StudioClickOverlay())[keyPath: key] * scale },
+            set: { viewModel.setClickRing(key, to: $0 / scale) }
+        )
+        return HStack {
+            Text(label)
+            Spacer()
+            TextField(label, value: value, format: .number.precision(.fractionLength(0...2)))
+                .labelsHidden()
+                .multilineTextAlignment(.trailing)
+                .frame(width: 64)
+                .accessibilityLabel("Ring \(label)")
+            Stepper(label, value: value, in: (range.lowerBound * scale)...(range.upperBound * scale), step: step * scale)
+                .labelsHidden()
+                .accessibilityLabel("Ring \(label)")
+        }
+    }
+
+    /// The pointer Studio draws for a recording made without it. The size slider uses the gesture
+    /// fast path; each of the other choices is one edit.
     @ViewBuilder
     private var pointerGroup: some View {
         let cursor = viewModel.project?.overlays.cursor ?? StudioCursorOverlay()
         VStack(alignment: .leading, spacing: 8) {
-            Text("Pointer")
-                .font(.subheadline.weight(.semibold))
-                .accessibilityAddTraits(.isHeader)
             Toggle("Show pointer", isOn: Binding(
                 get: { cursor.enabled },
                 set: { viewModel.setCursorOverlayEnabled($0) }
@@ -1447,14 +1531,22 @@ private struct StudioInspectorView: View {
             .toggleStyle(.checkbox)
             .help("Draws the mouse pointer over the recording")
             Group {
-                pointerPicker(
-                    "Size",
-                    value: cursor.size,
-                    presets: Self.pointerSizes,
-                    custom: { percentText($0) },
-                    set: { viewModel.setCursorOverlaySize($0) }
+                StudioSliderRow(
+                    title: "Size",
+                    accessibilityTitle: "Pointer size",
+                    value: StudioPointerSizeScale.position(for: cursor.size),
+                    range: 0...Double(StudioPointerSizeScale.lastPosition),
+                    step: 1,
+                    valueText: StudioPointerSizeScale.text(for: cursor.size),
+                    onChange: { viewModel.setCursorOverlaySize(StudioPointerSizeScale.size(at: $0)) },
+                    onEditingChanged: { gestureChanged($0) }
                 )
-                .help("How large the pointer is drawn, relative to its size on screen")
+                .help("25% to 1000%. 100% is as big as the pointer looked while you recorded.")
+                Button("Reset to 100%", systemImage: StudioSymbol.resetCrop) {
+                    viewModel.setCursorOverlaySize(1)
+                }
+                .accessibilityLabel("Reset pointer size to 100%")
+                .disabled(cursor.size == 1)
                 pointerPicker(
                     "Smoothing",
                     value: cursor.smoothing,
@@ -1463,6 +1555,12 @@ private struct StudioInspectorView: View {
                     set: { viewModel.setCursorOverlaySmoothing($0) }
                 )
                 .help("Smooths out shaky pointer movement. Clicks stay where they happened.")
+                Toggle("Bounce on click", isOn: Binding(
+                    get: { cursor.clickBounce },
+                    set: { viewModel.setCursorClickBounce($0) }
+                ))
+                .toggleStyle(.checkbox)
+                .help("Briefly enlarge the pointer with each recorded click")
                 Toggle("Hide when idle", isOn: Binding(
                     get: { cursor.hideWhenIdle },
                     set: { viewModel.setCursorOverlayHideWhenIdle($0) }
@@ -2212,6 +2310,31 @@ private struct StudioTimelineView: View {
             .accessibilityLabel("Next frame")
             .help("Next frame (Right Arrow). Shift-Right goes forward one second, End to the end.")
 
+            if !viewModel.markedMoments.isEmpty {
+                // A button-style menu without the pop-up arrows, which is the height of the buttons beside it.
+                Menu {
+                    ForEach(Array(viewModel.markedMoments.enumerated()), id: \.offset) { index, moment in
+                        Button("Moment \(index + 1) at \(VideoTrimRange.formatTime(moment.projectTime))") {
+                            viewModel.jumpToMoment(moment)
+                        }
+                    }
+                    Divider()
+                    Button("Clear All Marks") {
+                        viewModel.clearMarkedMoments()
+                    }
+                } label: {
+                    Label("\(viewModel.markedMoments.count)", systemImage: "flag.fill")
+                }
+                .menuStyle(.button)
+                .menuIndicator(.hidden)
+                .buttonStyle(.bordered)
+                .fixedSize()
+                .disabled(!viewModel.isEditable || viewModel.isInGesture)
+                .accessibilityLabel("Jump to marked moment")
+                .accessibilityValue("\(viewModel.markedMoments.count)")
+                .help("Jump to a moment marked while recording, or clear the marks")
+            }
+
             Text(viewModel.timeText)
                 .font(.callout.monospacedDigit())
                 .foregroundStyle(.secondary)
@@ -2710,6 +2833,8 @@ private struct StudioTrimBar: View {
     @Binding var viewport: StudioTimelineViewport
     private var window: StudioTimeWindow { viewport.source }
     @State private var dragStartTime: Double?
+    @State private var draft: StudioTrimDraft?
+    @GestureState private var trimming = false
     @State private var grabOffset: CGFloat?
     @GestureState private var scrubbing = false
     @State private var scrubX: CGFloat?
@@ -2720,12 +2845,12 @@ private struct StudioTrimBar: View {
     var body: some View {
         GeometryReader { proxy in
             let duration = max(viewModel.editor?.sourceDuration ?? 0, 0.0001)
-            let trimStart = viewModel.editor?.trimStart ?? 0
-            let trimEnd = viewModel.editor?.trimEnd ?? duration
+            let trimStart = draft?.start ?? viewModel.editor?.trimStart ?? 0
+            let trimEnd = draft?.end ?? viewModel.editor?.trimEnd ?? duration
             let usable = max(1, proxy.size.width - handleWidth * 2)
             let startX = window.blockX(trimStart, usable: usable)
             let endX = window.blockX(trimEnd, usable: usable)
-            let playheadX = window.x(viewModel.playhead, usable: usable)
+            let playheadX = window.x(draft?.edge ?? viewModel.playhead, usable: usable)
 
             ZStack(alignment: .topLeading) {
                 RoundedRectangle(cornerRadius: 5)
@@ -2761,6 +2886,8 @@ private struct StudioTrimBar: View {
 
                 cutGaps(trimStart: trimStart, trimEnd: trimEnd, usable: usable)
 
+                momentMarkers(usable: usable)
+
                 handle(isStart: true, time: trimStart, usable: usable, duration: duration)
                     .offset(x: startX - handleWidth)
                 handle(isStart: false, time: trimEnd, usable: usable, duration: duration)
@@ -2776,7 +2903,8 @@ private struct StudioTrimBar: View {
                     .help("Drag to scrub. Hold at either edge to scroll.")
                     .accessibilityElement()
                     .accessibilityLabel("Playhead")
-                    .accessibilityValue(viewModel.editor?.playheadText(sourceTime: viewModel.playhead) ?? "")
+                    .accessibilityValue(draft.map { StudioEditorModel.secondsText($0.edge) }
+                        ?? viewModel.editor?.playheadText(sourceTime: viewModel.playhead) ?? "")
                     .accessibilityAdjustableAction { direction in
                         switch direction {
                         case .increment:
@@ -2794,6 +2922,10 @@ private struct StudioTrimBar: View {
             .contentShape(Rectangle())
             .coordinateSpace(.named(Self.space))
             .task(id: viewModel.originalAudioSourceID) { await viewModel.loadOriginalAudioPeaks() }
+            .onChange(of: trimming) { _, active in
+                if !active { finishTrim() }
+            }
+            .onDisappear { finishTrim() }
             .onChange(of: scrubbing) { _, active in
                 if !active { grabOffset = nil; scrubX = nil }
             }
@@ -2826,6 +2958,21 @@ private struct StudioTrimBar: View {
             .onEnded { _ in grabOffset = nil; scrubX = nil }
     }
 
+    private func momentMarkers(usable: CGFloat) -> some View {
+        let times = viewModel.markedMoments.compactMap { moment -> Double? in
+            guard moment.clipID == viewModel.selectedClipID, (0...1).contains(window.fraction(moment.sourceTime)) else { return nil }
+            return moment.sourceTime
+        }
+        return ForEach(times, id: \.self) { time in
+            TrimMomentMarker()
+                .fill(.purple)
+                .frame(width: 10)
+                .offset(x: window.x(time, usable: usable) - 5)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
     private func cutGaps(trimStart: Double, trimEnd: Double, usable: CGFloat) -> some View {
         ForEach(Array(viewModel.cuts.enumerated()), id: \.offset) { _, cut in
             let from = max(cut.start, trimStart)
@@ -2854,6 +3001,7 @@ private struct StudioTrimBar: View {
             .gesture(
                 // Measured in the bar's space, which stays still while the handle moves.
                 DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
+                    .updating($trimming) { _, held, _ in held = true }
                     .onChanged { value in
                         let start: Double
                         if let dragStartTime {
@@ -2863,12 +3011,9 @@ private struct StudioTrimBar: View {
                             dragStartTime = time
                             viewModel.beginGesture()
                         }
-                        setTrim(isStart: isStart, to: start + Double(value.translation.width / usable) * window.span)
+                        draft = viewModel.draftTrim(isStart: isStart, to: start + Double(value.translation.width / usable) * window.span)
                     }
-                    .onEnded { _ in
-                        dragStartTime = nil
-                        viewModel.endGesture()
-                    }
+                    .onEnded { _ in finishTrim() }
             )
             .help(isStart ? "Drag to change where the video starts" : "Drag to change where the video ends")
             .accessibilityElement()
@@ -2887,6 +3032,13 @@ private struct StudioTrimBar: View {
                     break
                 }
             }
+    }
+
+    private func finishTrim() {
+        guard dragStartTime != nil else { return }
+        dragStartTime = nil
+        draft = nil
+        if viewModel.isInGesture { viewModel.endGesture() }
     }
 
     private func setTrim(isStart: Bool, to sourceTime: Double) {

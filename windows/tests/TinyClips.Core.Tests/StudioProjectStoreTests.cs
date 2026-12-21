@@ -101,6 +101,43 @@ public sealed class StudioProjectStoreTests : IDisposable
     }
 
     [Fact]
+    public void MarkedMoments_SurviveReopeningAndFollowKeptFramesAcrossSplitAndReorder()
+    {
+        var store = CreateStore();
+        var paths = store.BeginRecording();
+        store.CompleteRecording(paths.ProjectId, CreateRequest() with
+        {
+            Screen = new StudioRecordingSourceInfo(1920, 1080, 10, 2),
+            Moments = [6, 0.1, 1, 1.004, 3, 4, 5, 8, 11, -1, double.NaN],
+        });
+        var project = store.Load(paths.ProjectId);
+        Assert.Equal(4, project.SchemaVersion);
+        var source = Assert.Single(project.MediaSources!);
+        Assert.Equal(new double?[] { 0.1, 1, 3, 4, 5, 6, 8, 9.5 }, source.Sources.Screen.Moments);
+        Assert.Equal(source.Sources.Screen.Moments, project.Sources.Screen.Moments);
+        var clip = Assert.Single(project.Timeline!.Clips);
+        Assert.Empty(clip.Overlays!.Annotations);
+        var split = StudioTimelineEditing.Split(project.Timeline, clip.Id, 5)!;
+        var left = split.Clips[0];
+        var right = split.Clips[1];
+        var edited = split with
+        {
+            Clips =
+            [
+                right with { Edits = right.Edits with { TrimEnd = 8, Speed = [new() { Start = 5, End = 7, Rate = 2 }] } },
+                left with { Edits = left.Edits with { Cuts = [new() { Start = 3, End = 4 }] } },
+            ],
+        };
+        store.Save(project with { Timeline = edited });
+        var reopened = store.Load(paths.ProjectId);
+        var marks = StudioTimelineProjection.Map(reopened).GetMoments(reopened.MediaSources!);
+        Assert.Equal([5d, 6, 1, 4], marks.Select(mark => mark.SourceTime));
+        Assert.Equal([0d, 0.5, 2.75, 4.75], marks.Select(mark => mark.ProjectTime));
+        Assert.Equal(right.Id, marks[0].ClipId);
+        Assert.Equal(source.Sources.Screen.Moments, Assert.Single(reopened.MediaSources!).Sources.Screen.Moments);
+    }
+
+    [Fact]
     public void RecordingShortcuts_AreSavedOnlyAsClipAnnotations()
     {
         var store = CreateStore();

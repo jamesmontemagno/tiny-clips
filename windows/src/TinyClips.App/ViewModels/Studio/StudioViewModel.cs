@@ -349,6 +349,16 @@ public sealed partial class StudioViewModel : ObservableObject
         }
     }
 
+    /// <summary>What the Canvas button says: "Canvas", and its aspect ratio once it has one.</summary>
+    public string CanvasButtonText =>
+        Project?.Canvas.Aspect is { } aspect and not StudioCanvasAspect.Auto
+            ? $"Canvas · {StudioEditorModel.GetAspectName(aspect)}"
+            : "Canvas";
+
+    /// <summary>The Canvas button's name for a screen reader, which would not say the dot.</summary>
+    public string CanvasButtonAccessibleName =>
+        $"Canvas, aspect ratio {StudioEditorModel.GetAspectName(Project?.Canvas.Aspect ?? StudioCanvasAspect.Auto)}";
+
     // Preview
 
     /// <summary>The live preview, once the project is open.</summary>
@@ -389,9 +399,11 @@ public sealed partial class StudioViewModel : ObservableObject
 
     public double FrameDuration => _session.Model?.FrameDuration ?? 1.0 / 30;
 
-    public double TrimStart => _session.Model?.TrimStart ?? 0;
+    internal StudioTrimDraft? TrimDraft => _session.TrimDraft;
 
-    public double TrimEnd => _session.Model?.TrimEnd ?? 0;
+    public double TrimStart => TrimDraft?.Start ?? _session.Model?.TrimStart ?? 0;
+
+    public double TrimEnd => TrimDraft?.End ?? _session.Model?.TrimEnd ?? 0;
 
     /// <summary>How far one key press or screen reader step moves a trim handle.</summary>
     public double TrimStep => StudioEditorText.GetTrimStep(FrameDuration, SourceDuration);
@@ -761,6 +773,17 @@ public sealed partial class StudioViewModel : ObservableObject
 
     private void OnSessionChanged(object? sender, StudioEditorChangedEventArgs e)
     {
+        if (e.Includes(StudioEditorChanges.TrimDraft))
+        {
+            OnPropertyChanged(nameof(TrimStart));
+            OnPropertyChanged(nameof(TrimEnd));
+            OnPropertyChanged(nameof(TrimStartText));
+            OnPropertyChanged(nameof(TrimEndText));
+            OnPropertyChanged(nameof(KeptSegments));
+            OnPropertyChanged(nameof(TrimDraft));
+            if (e.Changes == StudioEditorChanges.TrimDraft) return;
+        }
+
         if (e.Includes(StudioEditorChanges.AnnotationSlider) && e.PreviousAnnotation is { } before && SelectedAnnotation is { } after)
         {
             RaiseAnnotationSliderChanges(before, after);
@@ -825,6 +848,13 @@ public sealed partial class StudioViewModel : ObservableObject
                 OnPropertyChanged(nameof(CameraOffsetYText));
                 OnPropertyChanged(nameof(PreviewDescription));
                 OnPropertyChanged(nameof(BubbleRect));
+            }
+
+            if (e.Includes(StudioEditorChanges.PointerSize))
+            {
+                OnPropertyChanged(nameof(PointerSizePosition));
+                OnPropertyChanged(nameof(PointerSizeText));
+                OnPropertyChanged(nameof(CanResetPointerSize));
             }
 
             if (e.Includes(StudioEditorChanges.ZoomFocus))

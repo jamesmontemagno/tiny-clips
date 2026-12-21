@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using Microsoft.Win32;
 using TinyClips.Core.Studio;
 
 namespace TinyClips.Core.Capture;
@@ -18,6 +19,18 @@ internal sealed partial class StudioPointerSampler : IDisposable
 
     private const int CursorShowing = 0x00000001;
 
+    // The pointer size in Accessibility settings is CursorBaseSize: 32 pixels at size 1, 16 more
+    // for each step up to size 15.
+    private const int MinimumCursorBaseSize = 32;
+    private const int MaximumCursorBaseSize = 256;
+
+    // A system cursor is read at least this large, the largest image its resource has.
+    private const int SystemCursorImageSide = 256;
+
+    // The IDC_ values of the cursors Windows supplies, such as the arrow, the I-beam and the hand.
+    private static readonly int[] SystemCursorIds =
+        [32512, 32513, 32514, 32515, 32516, 32642, 32643, 32644, 32645, 32646, 32648, 32649, 32650, 32651, 32671, 32672];
+
     // As on macOS: an app that keeps making new cursors must not grow events.json without bound.
     internal const int MaximumShapes = 64;
 
@@ -32,6 +45,8 @@ internal sealed partial class StudioPointerSampler : IDisposable
     private readonly List<StudioCursorShape> _shapes = [];
     private readonly FramePacer _pacer;
     private readonly Func<nint, StudioCursorShape?> _readShape;
+    private readonly HashSet<nint> _systemCursors = LoadSystemCursors();
+    private int? _cursorBaseSize;
     private StudioPointSample? _last;
     private TimeSpan? _lastTime;
 
@@ -224,25 +239,140 @@ internal sealed partial class StudioPointerSampler : IDisposable
     }
 
     private StudioCursorShape? ReadSystemShape(nint cursor) =>
-        TryCaptureShape(cursor, out var pixels, out var width, out var height, out var hotX, out var hotY)
-        && StudioCursorImage.EncodePng(pixels, width, height) is { } image
-            ? new StudioCursorShape
-            {
-                Image = image,
-                Width = width / _scale,
-                Height = height / _scale,
-                HotX = hotX / _scale,
-                HotY = hotY / _scale,
-            }
-            : null;
+        ReadShape(cursor, IsSystemCursor(cursor), CursorBaseSize, _scale);
 
     /// <summary>
-    /// Draws a cursor at its own size on black and on white and works out its straight-alpha
-    /// pixels. An animated cursor gives its first frame.
+    /// A cursor's image and its size and hotspot in points. Windows draws a system cursor at the
+    /// user's pointer size and the display's scale, but its handle holds the 32-pixel base art,
+    /// so that size is worked out and the image read larger than it, which keeps a pointer that
+    /// Studio draws many times larger sharp. Any other cursor is drawn at its own size.
     /// </summary>
-    private static bool TryCaptureShape(nint cursor, out byte[] pixels, out int width, out int height, out int hotX, out int hotY)
+    internal static StudioCursorShape? ReadShape(nint cursor, bool isSystemCursor, int cursorBaseSize, double scale)
+    {
+        scale = scale > 0 ? scale : 1;
+        var side = isSystemCursor ? SystemCursorSide(cursorBaseSize, scale) : 0;
+        var imageSide = side > 0 ? Math.Min(StudioCursorImage.MaximumSide, Math.Max(side, SystemCursorImageSide)) : 0;
+        if (!TryCaptureShape(cursor, imageSide, out var pixels, out var width, out var height, out var hotX, out var hotY)
+            || StudioCursorImage.EncodePng(pixels, width, height) is not { } image)
+        {
+            return null;
+        }
+
+        var unit = (side > 0 ? side / (double)Math.Max(width, height) : 1) / scale;
+        return new StudioCursorShape
+        {
+            Image = image,
+            Width = width * unit,
+            Height = height * unit,
+            HotX = hotX * unit,
+            HotY = hotY * unit,
+        };
+    }
+
+    private int CursorBaseSize => _cursorBaseSize ??= ReadCursorBaseSize();
+
+    private bool IsSystemCursor(nint cursor) => _systemCursors.Contains(cursor);
+
+    /// <summary>
+    /// The pixels a system cursor is drawn at: 32 at pointer size 1 and 16 more for each step
+    /// (<c>CursorBaseSize</c>), times the display's scale. Pointer size 3 on a 200% display is 128.
+    /// </summary>
+    internal static int SystemCursorSide(int cursorBaseSize, double scale) =>
+        (int)Math.Min(
+            StudioCursorImage.MaximumSide,
+            Math.Round(Math.Clamp(cursorBaseSize, MinimumCursorBaseSize, MaximumCursorBaseSize) * (scale > 0 ? scale : 1)));
+
+    /// <summary>The user's pointer size in Accessibility settings, as <c>CursorBaseSize</c>: 32 unless they have enlarged it.</summary>
+    private static int ReadCursorBaseSize()
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Control Panel\Cursors");
+            return key?.GetValue("CursorBaseSize") is int size ? Math.Clamp(size, MinimumCursorBaseSize, MaximumCursorBaseSize) : MinimumCursorBaseSize;
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
+        {
+            return MinimumCursorBaseSize;
+        }
+    }
+
+    // The handles Windows gives for its own cursors are shared by every process, so a pointer
+    // that an app set with LoadCursor(NULL, IDC_...) is one of these. An app's own cursor is not,
+    // and Windows draws it at its own size.
+    private static HashSet<nint> LoadSystemCursors()
+    {
+        var handles = new HashSet<nint>();
+        foreach (var id in SystemCursorIds)
+        {
+            var handle = LoadCursorW(0, id);
+            if (handle != 0)
+            {
+                handles.Add(handle);
+            }
+        }
+
+        return handles;
+    }
+
+    /// <summary>
+    /// Draws a cursor on black and on white and works out its straight-alpha pixels. An animated
+    /// cursor gives its first frame. With <paramref name="side"/> above zero the cursor is read
+    /// at that many pixels, from its resource where Windows can read it again at that size, and
+    /// stretched where it cannot. Otherwise it is read at its own size.
+    /// </summary>
+    internal static bool TryCaptureShape(nint cursor, int side, out byte[] pixels, out int width, out int height, out int hotX, out int hotY)
     {
         pixels = [];
+        width = 0;
+        height = 0;
+        hotX = 0;
+        hotY = 0;
+        var copy = side > 0 ? CopyImage(cursor, ImageCursor, side, side, LrCopyFromResource) : 0;
+        var source = copy != 0 ? copy : cursor;
+        try
+        {
+            if (!TryReadFrame(source, out width, out height, out hotX, out hotY))
+            {
+                return false;
+            }
+
+            if (side > 0 && copy == 0)
+            {
+                // The resource could not be read again at that size, so the image is stretched.
+                var factor = side / (double)Math.Max(width, height);
+                width = Math.Max(1, (int)Math.Round(width * factor));
+                height = Math.Max(1, (int)Math.Round(height * factor));
+                hotX = (int)Math.Round(hotX * factor);
+                hotY = (int)Math.Round(hotY * factor);
+            }
+
+            if (width <= 0 || height <= 0 || width > StudioCursorImage.MaximumSide || height > StudioCursorImage.MaximumSide)
+            {
+                return false;
+            }
+
+            var onBlack = Draw(source, width, height, 0x00);
+            var onWhite = onBlack is null ? null : Draw(source, width, height, 0xFF);
+            if (onBlack is null || onWhite is null)
+            {
+                return false;
+            }
+
+            pixels = StudioCursorImage.ComposeStraightAlpha(onBlack, onWhite);
+            return true;
+        }
+        finally
+        {
+            if (copy != 0)
+            {
+                DestroyCursor(copy);
+            }
+        }
+    }
+
+    // The size of a cursor's image and its hotspot, in pixels.
+    private static bool TryReadFrame(nint cursor, out int width, out int height, out int hotX, out int hotY)
+    {
         width = 0;
         height = 0;
         hotX = 0;
@@ -266,6 +396,7 @@ internal sealed partial class StudioPointerSampler : IDisposable
 
             // A monochrome cursor keeps its AND and XOR masks one above the other.
             height = icon.hbmColor != 0 ? bitmap.bmHeight : bitmap.bmHeight / 2;
+            return true;
         }
         finally
         {
@@ -279,21 +410,6 @@ internal sealed partial class StudioPointerSampler : IDisposable
                 DeleteObject(icon.hbmColor);
             }
         }
-
-        if (width <= 0 || height <= 0 || width > StudioCursorImage.MaximumSide || height > StudioCursorImage.MaximumSide)
-        {
-            return false;
-        }
-
-        var onBlack = Draw(cursor, width, height, 0x00);
-        var onWhite = onBlack is null ? null : Draw(cursor, width, height, 0xFF);
-        if (onBlack is null || onWhite is null)
-        {
-            return false;
-        }
-
-        pixels = StudioCursorImage.ComposeStraightAlpha(onBlack, onWhite);
-        return true;
     }
 
     private static byte[]? Draw(nint cursor, int width, int height, byte background)
@@ -362,7 +478,8 @@ internal sealed partial class StudioPointerSampler : IDisposable
     public void Dispose() => _pacer.Dispose();
 
     private const int DiNormal = 0x0003;
-
+    private const uint ImageCursor = 2;
+    private const uint LrCopyFromResource = 0x4000;
     [StructLayout(LayoutKind.Sequential)]
     private struct POINT
     {
@@ -428,6 +545,16 @@ internal sealed partial class StudioPointerSampler : IDisposable
     [LibraryImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool DrawIconEx(nint dc, int x, int y, nint icon, int width, int height, int step, nint brush, int flags);
+
+    [LibraryImport("user32.dll", EntryPoint = "LoadCursorW")]
+    private static partial nint LoadCursorW(nint instance, nint name);
+
+    [LibraryImport("user32.dll")]
+    private static partial nint CopyImage(nint handle, uint type, int width, int height, uint flags);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool DestroyCursor(nint cursor);
 
     [LibraryImport("gdi32.dll", EntryPoint = "GetObjectW")]
     private static partial int GetObject(nint handle, int size, out BITMAP bitmap);

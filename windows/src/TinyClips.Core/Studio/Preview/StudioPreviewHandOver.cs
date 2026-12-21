@@ -188,6 +188,7 @@ internal static class StudioPreviewStillness
                     || (shown && (!string.Equals(next.Shape, pointer.Shape, StringComparison.Ordinal)
                         || Math.Abs(next.X - pointer.X) > SourceTolerance
                         || Math.Abs(next.Y - pointer.Y) > SourceTolerance
+                        || Math.Abs(next.BounceScale - pointer.BounceScale) > ShareTolerance
                         || Math.Abs(next.Opacity - pointer.Opacity) > ShareTolerance)))
                 {
                     return false;

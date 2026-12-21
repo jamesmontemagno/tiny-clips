@@ -1,3 +1,4 @@
+using TinyClips.Core.Editing;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
 
@@ -34,6 +35,50 @@ public sealed partial class StudioViewModel
     }
 
     public StudioTimelineMap? TimelineMap => _session.TimelineMap;
+
+    private StudioTimelineMap? _momentMap;
+    private StudioMediaSource[]? _momentSources;
+    private IReadOnlyList<StudioMoment> _markedMoments = [];
+
+    internal IReadOnlyList<StudioMoment> MarkedMoments
+    {
+        get
+        {
+            var map = TimelineMap;
+            var sources = _session.Model?.Manifest.MediaSources;
+            // Clearing the marks changes the registry but leaves the map as it was.
+            if (!ReferenceEquals(_momentMap, map) || !ReferenceEquals(_momentSources, sources))
+            {
+                _momentMap = map;
+                _momentSources = sources;
+                _markedMoments = map?.GetMoments(sources ?? []) ?? [];
+            }
+            return _markedMoments;
+        }
+    }
+
+    internal void JumpToMoment(int index, StudioMoment moment)
+    {
+        if (!IsEditable || IsInGesture || index < 0 || index >= MarkedMoments.Count || MarkedMoments[index] != moment) return;
+        CommitCaptionText();
+        if (_session.SelectClip(moment.ClipId, moment.SourceTime))
+            Announce(RecordingMoments.Announcement(index, MarkedMoments.Count, moment.ProjectTime),
+                "StudioMarkedMoment", StudioAnnouncementKind.Information);
+    }
+
+    /// <summary>
+    /// Takes every mark out of the project, from every recording on the timeline, as one undo
+    /// step, and says how many there were. Zero, with nothing changed, when there were none.
+    /// </summary>
+    internal int ClearMarkedMoments()
+    {
+        if (!IsEditable || IsInGesture) return 0;
+        CommitCaptionText();
+        var cleared = _session.ClearMarks();
+        if (cleared > 0)
+            Announce(RecordingMoments.ClearedAnnouncement(cleared), "StudioMarkedMoment", StudioAnnouncementKind.Information);
+        return cleared;
+    }
 
     public string? SelectedClipId => _session.SelectedClipId;
 

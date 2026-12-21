@@ -158,8 +158,8 @@ struct VideoSettingsSection: View {
             SettingsToggleRow(
                 title: "Show mouse clicks in recording",
                 isOn: $settings.showMouseClickVisualsInVideo,
-                help: "Adds a subtle pulse at click positions in saved video recordings.",
-                accessibilityHint: "When enabled, mouse clicks are shown as a pulse effect in saved video recordings."
+                help: "Adds a subtle pulse at click positions in saved video recordings. A Studio recording keeps clicks as a layer instead, and starts with it on or off to match this.",
+                accessibilityHint: "When enabled, mouse clicks are shown as a pulse effect in saved video recordings. A Studio recording starts with its click layer on or off to match."
             )
 
             SettingsActionRow(title: "Mouse click effect") {

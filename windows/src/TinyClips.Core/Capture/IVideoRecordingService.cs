@@ -60,6 +60,9 @@ public interface IVideoRecordingService
     /// </summary>
     TimeSpan? PlayableRecordingTime { get; }
 
+    /// <summary>Returns the mark for panel feedback and the trimmer, retaining Studio marks for project creation.</summary>
+    TimeSpan? MarkRecordingMoment();
+
     /// <summary>
     /// Leaves presses on this window out of the click rings of the current recording, for
     /// recording controls that are not in the picture. Zero clears it; a new recording starts clear.

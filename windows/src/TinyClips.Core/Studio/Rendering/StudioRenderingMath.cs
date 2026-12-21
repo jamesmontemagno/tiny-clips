@@ -453,7 +453,9 @@ public static class StudioRenderingMath
         var captureScale = capture.Scale > 0 ? capture.Scale : 1;
         var captureRatio = capture.Width > 0 ? project.Sources.Screen.Width / (double)capture.Width : 1;
         var k = captureScale * captureRatio * (shown.Rect.Width / (source.Width * project.Sources.Screen.Width));
-        var s = k * Math.Clamp(project.Overlays.Cursor.Size, StudioPointer.SmallestSize, StudioPointer.LargestSize);
+        // The shape is in points, as the real pointer was, so 100% is as large on the screen as
+        // the pointer was while recording.
+        var s = k * Math.Clamp(project.Overlays.Cursor.Size, StudioPointer.SmallestSize, StudioPointer.LargestSize) * state.BounceScale;
         var centerX = shown.Rect.X + (((state.X - source.X) / source.Width) * shown.Rect.Width);
         var centerY = shown.Rect.Y + (((state.Y - source.Y) / source.Height) * shown.Rect.Height);
         rect = new StudioFrameRect(centerX - (shape.HotX * s), centerY - (shape.HotY * s), shape.Width * s, shape.Height * s);

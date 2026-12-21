@@ -1,5 +1,7 @@
 # Studio inspector: rail and panels (Windows handoff)
 
+**Current layout:** Styles is not a rail panel: it is a dropdown in the Studio top toolbar, after Undo and Redo, laid out like the screenshot editor's. It shows the style the look stands for (and Modified once the look moves away), lists the saved styles with a live preview each (picking one applies it in one undo), and has "Choose what to apply", "Save current look as style…" and "Manage styles…", which opens Settings at Styles. Pointer follows Screen and groups size, smoothing, idle behavior and bounce with click highlights and ring appearance. The Export split button opens Demo Kit from its menu. The earlier handoff below describes the original layout.
+
 **Status:** built on macOS on 6 October 2026. Built on Windows the same day, from this brief
 (`8c3f4e1`, with its checks in `2c5ac42`): the rules are unit tested, and no window has been opened
 with it yet. What follows is the brief as it was written, before that. What was decided where it

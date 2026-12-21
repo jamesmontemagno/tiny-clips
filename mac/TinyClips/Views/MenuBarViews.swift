@@ -132,7 +132,7 @@ struct MenuBarContentView: View {
         }
 
         if !screenshotPins.panels.isEmpty {
-            Menu("Pinned Screenshots") {
+            Menu("Pinned Screenshots", systemImage: "pin") {
                 ForEach(screenshotPins.panels, id: \.windowNumber) { panel in
                     Menu(panel.title) {
                         Button("Focus and Enable Interaction") { panel.restoreInteraction() }
@@ -157,14 +157,11 @@ struct MenuBarContentView: View {
         }
 #endif
         if !captureManager.isRecording {
-            Menu("Precision Tools") {
-                Button("Pick Color (HEX)…") { captureManager.runPrecisionTool(.color(.hex)) }
+            Menu("Precision Tools", systemImage: "eyedropper") {
+                Button("Pick Color…", systemImage: "eyedropper") { captureManager.runPrecisionTool(.color) }
                     .keyboardShortcut(settings.hotKeyBinding(for: .pickScreenColor).swiftUIShortcut)
-                Button("Pick Color (RGB)…") { captureManager.runPrecisionTool(.color(.rgb)) }
-                Button("Pick Color (HSL)…") { captureManager.runPrecisionTool(.color(.hsl)) }
-                Divider()
-                Button("Measure Area…") { captureManager.runPrecisionTool(.measure) }
-                Button("Read QR or Barcode…") { captureManager.runPrecisionTool(.barcode) }
+                Button("Measure Area…", systemImage: "ruler") { captureManager.runPrecisionTool(.measure) }
+                Button("Read QR or Barcode…", systemImage: "qrcode.viewfinder") { captureManager.runPrecisionTool(.barcode) }
             }
             .disabled(captureManager.isCaptureActionBlocked(for: nil))
         }
@@ -261,30 +258,50 @@ struct MenuBarContentView: View {
     private var folderActions: some View {
         let types: [CaptureType] = [.screenshot, .video, .gif]
         let directories = types.map { SaveService.shared.outputDirectoryURL(for: $0) }
-        if Set(directories.map { $0.standardizedFileURL.path }).count == 1,
-           let directory = directories.first {
-            Button {
-                openDirectory(directory)
-            } label: {
-                Label("Open Save Folder", systemImage: "folder")
-            }
-            .accessibilityHint("Opens the folder where captures are saved.")
-        } else {
-            Menu {
+        Menu {
+            if Set(directories.map { $0.standardizedFileURL.path }).count == 1,
+               let directory = directories.first {
+                Button("Open Save Folder") { openDirectory(directory) }
+            } else {
                 ForEach(types, id: \.rawValue) { type in
                     Button("Open \(type.label) Folder") {
                         openDirectory(SaveService.shared.outputDirectoryURL(for: type))
                     }
                 }
-            } label: {
-                Label("Open Capture Folder", systemImage: "folder")
             }
+            Button("Open Studio Folder") {
+                #if APPSTORE
+                let trustChosenFolder = true
+                #else
+                let trustChosenFolder = false
+                #endif
+                let folder = StudioProjectSaveLocation.prepare(
+                    configured: settings.studioProjectFolder,
+                    videoFolder: SaveService.shared.outputDirectoryURL(for: .video),
+                    useDefaults: settings.useDefaultSaveDirectories,
+                    trustChosenFolder: trustChosenFolder
+                )
+                revealDirectory(folder)
+            }
+        } label: {
+            Label("Open Capture Folder", systemImage: "folder")
         }
     }
 
     private func openDirectory(_ directory: URL) {
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        NSWorkspace.shared.open(directory)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        } catch {
+            SaveService.shared.showError("Could not prepare \(directory.lastPathComponent). Check your save folder in Settings.")
+            return
+        }
+        revealDirectory(directory)
+    }
+
+    private func revealDirectory(_ directory: URL) {
+        if !NSWorkspace.shared.open(directory) {
+            SaveService.shared.showError("Could not open \(directory.lastPathComponent). Check your save folder in Settings.")
+        }
     }
 
     private func checkForUpdatesAfterSettingsWindowAppears() {

@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Runtime.InteropServices;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -33,6 +34,7 @@ internal sealed class ScreenshotPinWindow : Window
     private readonly ScrollViewer _viewport;
     private readonly Grid _root;
     private readonly MenuFlyout _actions = new();
+    private readonly MenuFlyoutItem _clickThroughAction = new();
     private bool _nativeSize;
     private bool _clickThrough;
     private int _opacity = 100;
@@ -101,6 +103,7 @@ internal sealed class ScreenshotPinWindow : Window
         var scale = Math.Min(1, Math.Min(work.Width * 0.55 / _pixelWidth, work.Height * 0.55 / _pixelHeight));
         var width = Math.Max(1, (int)Math.Round(_pixelWidth * scale));
         var height = Math.Max(1, (int)Math.Round(_pixelHeight * scale));
+        AppWindowPlacement.PrepareForTargetWorkArea(AppWindow, _hwnd, work);
         AppWindow.MoveAndResize(new RectInt32(work.X + (work.Width - width) / 2,
             work.Y + (work.Height - height) / 2, width, height));
         AppWindow.Changed += OnAppWindowChanged;
@@ -150,10 +153,18 @@ internal sealed class ScreenshotPinWindow : Window
     internal void RestoreInteraction()
     {
         if (_clickThrough && !ApplyAppearance(_opacity, clickThrough: false)) return;
-        var work = WorkArea(DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest));
-        MoveAndFit(work, AppWindow.Size.Width, AppWindow.Size.Height);
+        if (_nativeSize)
+        {
+            _nativeLayoutInputs = null;
+            RefitNativeViewport();
+        }
+        else
+        {
+            var work = WorkArea(DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest));
+            MoveAndFit(work, AppWindow.Size.Width, AppWindow.Size.Height);
+        }
         Activate();
-        _viewport.Focus(FocusState.Programmatic);
+        _viewport.Focus(FocusState.Keyboard);
     }
 
     private void BuildActions()
@@ -165,11 +176,36 @@ internal sealed class ScreenshotPinWindow : Window
         foreach (var percent in new[] { 100, 80, 60, 40, 20 })
             opacity.Items.Add(Item($"{percent}%", () => ApplyAppearance(percent, _clickThrough)));
         _actions.Items.Add(opacity);
-        _actions.Items.Add(Item("Enable click-through", () => ApplyAppearance(_opacity, clickThrough: true)));
+        _clickThroughAction.Text = "Enable click-through";
+        _clickThroughAction.Click += (_, _) => ToggleClickThrough();
+        _actions.Items.Add(_clickThroughAction);
         _actions.Items.Add(new MenuFlyoutSeparator());
         _actions.Items.Add(AsyncItem("Copy", CopyAsync));
         _actions.Items.Add(AsyncItem("Open in editor", () => ((App)Application.Current).OpenPinnedScreenshotAsync(_png)));
         _actions.Items.Add(Item("Close pin", Close));
+    }
+
+    private void ToggleClickThrough()
+    {
+        if (_clickThrough)
+        {
+            RestoreInteraction();
+            return;
+        }
+
+        const string guidanceKey = "ScreenshotPinClickThroughExplained";
+        var settings = App.Services.GetRequiredService<ISettingsService>();
+        var firstUse = !settings.Get(guidanceKey, false);
+        // A pin can be smaller than a ContentDialog. Use an owned system prompt instead.
+        if (firstUse && MessageBox(_hwnd,
+            "Clicks will go to the window behind this screenshot.\n\n" +
+            "To use the pin again, open Tiny Clips from the system tray. Select Pinned screenshots " +
+            "(the pin icon beside the title), choose the screenshot, then select Focus and enable interaction.",
+            "Enable click-through?", 0x00000004 /* MB_YESNO */ | 0x00000040 /* MB_ICONINFORMATION */) != 6 /* IDYES */)
+            return;
+
+        if (ApplyAppearance(_opacity, clickThrough: true) && firstUse)
+            settings.Set(guidanceKey, true);
     }
 
     private static MenuFlyoutItem Item(string text, Action action)
@@ -253,8 +289,10 @@ internal sealed class ScreenshotPinWindow : Window
     {
         var work = display.WorkArea;
         var bounds = display.OuterBounds;
-        // WorkArea's origin is relative to this display; AppWindow.Move uses desktop pixels.
-        return new RectInt32(bounds.X + work.X, bounds.Y + work.Y, work.Width, work.Height);
+        var desktop = ScreenshotPinNativeLayout.DesktopWorkArea(
+            new PixelRect(bounds.X, bounds.Y, bounds.Width, bounds.Height),
+            new PixelRect(work.X, work.Y, work.Width, work.Height));
+        return new RectInt32(desktop.X, desktop.Y, desktop.Width, desktop.Height);
     }
 
     private void Resize(double proposedWidth)
@@ -278,7 +316,9 @@ internal sealed class ScreenshotPinWindow : Window
     private void MoveAndFit(RectInt32 work, int width, int height)
     {
         var origin = AppWindow.Position;
-        AppWindow.MoveAndResize(AppWindowPlacement.ClampToWorkArea(work, origin.X, origin.Y, width, height));
+        var fit = AppWindowPlacement.ClampToWorkArea(work, origin.X, origin.Y, width, height);
+        if (origin.X != fit.X || origin.Y != fit.Y || AppWindow.Size.Width != fit.Width || AppWindow.Size.Height != fit.Height)
+            AppWindow.MoveAndResize(fit);
     }
 
     private void OnClosed(object sender, WindowEventArgs args)
@@ -335,6 +375,7 @@ internal sealed class ScreenshotPinWindow : Window
             SetAppearance(opacity, clickThrough);
             _opacity = opacity;
             _clickThrough = clickThrough;
+            _clickThroughAction.Text = clickThrough ? "Disable click-through" : "Enable click-through";
             return true;
         }
         catch (Win32Exception ex)
@@ -368,6 +409,9 @@ internal sealed class ScreenshotPinWindow : Window
         if (!OverlayWindowHelpers.ExcludeFromCapture(_hwnd))
             throw new CaptureVisibilityException(Marshal.GetLastPInvokeError(), excluded: true);
     }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int MessageBox(nint hwnd, string text, string caption, uint type);
 
     [DllImport("user32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]

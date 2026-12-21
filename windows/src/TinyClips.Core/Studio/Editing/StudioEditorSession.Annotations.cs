@@ -71,15 +71,15 @@ public sealed partial class StudioEditorSession
         return true;
     }
 
-    /// <summary>Adds an annotation at the playhead, on top of the others, and selects it. The playhead stays.</summary>
-    public StudioAnnotationEditResult AddAnnotationAtPlayhead(string kind)
+    /// <summary>Adds an annotation at the playhead, on top of the others, and selects it. The playhead stays. A pointer is added in <paramref name="pointerStyle"/>.</summary>
+    public StudioAnnotationEditResult AddAnnotationAtPlayhead(string kind, StudioPointerStyle pointerStyle = StudioPointerStyle.Arrow)
     {
         var time = Playhead;
         var result = new StudioAnnotationEditResult(false, null);
         EditAndSelect(model =>
         {
             var (start, sampleTime) = GetShownFrame(model, time);
-            result = model.AddAnnotation(kind, start, _events, sampleTime);
+            result = model.AddAnnotation(kind, start, _events, sampleTime, pointerStyle);
             return result.Index is { } index ? EditSelection.Annotation(index) : null;
         });
         return result;
@@ -252,6 +252,16 @@ public sealed partial class StudioEditorSession
     public StudioAnnotationEditResult SetAnnotationShadow(int index, bool hasShadow) =>
         EditAnnotation(index, model => model.SetAnnotationShadow(index, hasShadow));
 
+    public StudioAnnotationEditResult SetAnnotationPointerStyle(int index, StudioPointerStyle style) =>
+        EditAnnotation(index, model => model.SetAnnotationPointerStyle(index, style));
+
+    /// <summary>Makes a text box a callout or a callout a text box, with its box where it is at the playhead.</summary>
+    public StudioAnnotationEditResult SetAnnotationKind(int index, string kind)
+    {
+        var time = Playhead;
+        return EditAnnotation(index, model => model.SetAnnotationKind(index, kind, _events, GetShownFrame(model, time).SampleTime));
+    }
+
     /// <summary>
     /// What is drawn at the playhead, bottom first, for the preview to let a pointer take hold of.
     /// Nothing while the video plays, when there is nothing to hold still.
@@ -275,8 +285,10 @@ public sealed partial class StudioEditorSession
 
             var handle = resolved.IsArea || resolved.Kind == StudioAnnotationKinds.Magnify
                 ? new StudioAnnotationHandle(index, resolved.Kind, resolved.Anchor, null, resolved.Stroke, resolved.Rect, resolved.Radius)
-                : resolved.IsArrow
+                : resolved.IsStroke
                 ? new StudioAnnotationHandle(index, resolved.Kind, resolved.Anchor, resolved.Tail, resolved.Stroke, null, 0)
+                : resolved.IsPointer
+                ? new StudioAnnotationHandle(index, resolved.Kind, resolved.Anchor, null, 0, StudioAnnotationGeometry.GetPointerBounds(resolved.Anchor, resolved.PointerStyle, resolved.PointerSide), 0)
                 : resolved.IsEmoji
                 ? new StudioAnnotationHandle(index, resolved.Kind, resolved.Anchor, null, 0, StudioAnnotationTextMeasure.LayoutEmoji(resolved, canvasWidth, canvasHeight), 0)
                 : new StudioAnnotationHandle(index, resolved.Kind, resolved.Anchor, null, 0, StudioAnnotationTextMeasure.LayoutBox(resolved, canvasWidth, canvasHeight).Box, resolved.Radius);

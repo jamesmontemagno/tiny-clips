@@ -17,11 +17,85 @@ struct StudioTakeNotice: Equatable {
     var message: String { trimmerMessage ?? "Take also saved as draft “\(libraryName)” in the Library." }
 }
 
+struct StudioTrimDraft: Equatable {
+    let clipID: String?
+    let isStart: Bool
+    let start: Double
+    let end: Double
+    var edge: Double { isStart ? start : end }
+}
+
+/// Seeks that follow a dragged handle. A player drops a seek that is still running when another
+/// arrives, so seeking at every pointer sample can leave the picture where it was for the whole
+/// drag. Here one seek runs at a time and the newest target waits for it: the picture lags the
+/// handle by one seek, never by a queue, and the last target is always shown.
+struct StudioChaseSeek {
+    private(set) var generation = 0
+    private var isSeeking = false
+    private var pending: Double?
+
+    /// The time to seek to now, or nil when a seek is running and this target waits for it.
+    mutating func request(_ time: Double) -> Double? {
+        guard !isSeeking else {
+            pending = time
+            return nil
+        }
+        isSeeking = true
+        return time
+    }
+
+    /// A seek issued under `generation` is over. The time to seek to next, or nil when none
+    /// arrived meanwhile or the chase was reset since.
+    mutating func finish(generation finished: Int) -> Double? {
+        guard finished == generation, isSeeking else { return nil }
+        guard let next = pending else {
+            isSeeking = false
+            return nil
+        }
+        pending = nil
+        return next
+    }
+
+    /// Ends the chase, so the seeks still running no longer ask for a next one.
+    mutating func reset() {
+        generation += 1
+        isSeeking = false
+        pending = nil
+    }
+}
+
+/// What the player shows while a trim handle is dragged. The player holds only the frames the
+/// clip keeps now, so a handle dragged outward keeps showing the clip's first or last frame
+/// until the drag ends and the player is built again.
+enum StudioTrimPreview {
+    /// The project time to show for a handle at source time `edge`: the frame the clip would
+    /// start on for the start handle, the last frame it would end on for the end handle. Never
+    /// outside the clip, so a handle does not show its neighbour.
+    static func projectTime(edge: Double, isStart: Bool, clip: StudioTimelineMap.Clip, frameDuration: Double) -> Double {
+        let half = frameDuration / 2
+        let time = clip.projectStart + clip.timeMap.sourceToOutput(edge)
+        if isStart { return min(time, max(clip.projectStart, clip.projectEnd - half)) }
+        return max(clip.projectStart, min(time, clip.projectEnd) - half)
+    }
+
+    /// How far from `time` a seek may land while dragging, in seconds. Landing on the exact frame
+    /// decodes forward from a key frame each time. A frame or two toward the inside of the clip
+    /// looks the same in motion and is found sooner. The exact frame is shown when the drag ends.
+    static func dragTolerance(
+        at time: Double, isStart: Bool, clip: StudioTimelineMap.Clip, frameDuration: Double
+    ) -> (before: Double, after: Double) {
+        let slack = 2 * frameDuration
+        if isStart { return (0, min(slack, max(0, clip.projectEnd - time - frameDuration / 2))) }
+        return (min(slack, max(0, time - clip.projectStart)), 0)
+    }
+}
+
 /// Only live controls and preview handles follow intermediate values. Keep a single model so
 /// a save or close during a gesture still sees the latest edit.
 @MainActor
 final class StudioEditorState: ObservableObject {
     @Published fileprivate(set) var model: StudioEditorModel?
+    fileprivate(set) var trimDraft: StudioTrimDraft?
 
     init(model: StudioEditorModel? = nil) {
         self.model = model
@@ -30,6 +104,21 @@ final class StudioEditorState: ObservableObject {
     func applyAnnotationSample(_ change: (inout StudioEditorModel) -> StudioAnnotationEditResult) -> Bool {
         guard var current = model, current.isGroupingEdits, change(&current).changed else { return false }
         model = current
+        return true
+    }
+
+    // Only the trim bar draws this draft. Publishing the model here would refresh every inspector.
+    func applyTrimSample(isStart: Bool, to time: Double) -> Bool {
+        guard let model, model.isGroupingEdits else { return false }
+        let timing = model.trimTiming(isStart: isStart, to: time)
+        if timing == nil, trimDraft != nil { return false }
+        let edits = timing ?? model.project.edits
+        let draft = StudioTrimDraft(
+            clipID: model.selectedClip?.id, isStart: isStart,
+            start: edits.trimStart, end: edits.trimEnd ?? model.sourceDuration
+        )
+        guard draft != trimDraft else { return false }
+        trimDraft = draft
         return true
     }
 }
@@ -369,6 +458,7 @@ final class StudioViewModel: ObservableObject {
     @Published private var events = StudioEvents()
     private var sourceEventsTask: Task<Void, Never>?
     private(set) var timelineMap: StudioTimelineMap?
+    private(set) var markedMoments: [StudioTimelineMap.Moment] = []
     private(set) var minimumTimelineDetailHeight: CGFloat?
     private var diskState: StudioEditableState?
     private var assemblyTask: Task<Void, Never>?
@@ -378,6 +468,7 @@ final class StudioViewModel: ObservableObject {
     private(set) var isInGesture = false
     private var gestureChanged = false
     private var gesturePreviewTask: Task<Void, Never>?
+    private var trimChase = StudioChaseSeek()
     private var needsPreviewRefresh = false
     private var isRefreshingPreview = false
     private var timeObserver: Any?
@@ -633,6 +724,26 @@ final class StudioViewModel: ObservableObject {
         commitCaptionText()
         pause()
         seekProject(to: seconds)
+    }
+
+    func jumpToMoment(_ moment: StudioTimelineMap.Moment) {
+        guard isEditable, !isInGesture, let index = markedMoments.firstIndex(of: moment) else { return }
+        commitCaptionText()
+        pause()
+        seekProject(to: moment.projectTime, preferring: moment.clipID)
+        announce(RecordingMoments.announcement(index: index, count: markedMoments.count, at: moment.projectTime))
+    }
+
+    /// Takes every mark out of the project, from every recording on the timeline, as one undo
+    /// step, and says how many there were. Zero, with nothing changed, when there were none.
+    @discardableResult
+    func clearMarkedMoments() -> Int {
+        guard isEditable, !isInGesture, let cleared = editor?.markCount, cleared > 0 else { return 0 }
+        commitCaptionText()
+        edit { _ = $0.clearMarks() }
+        guard editor?.markCount == 0 else { return 0 }
+        announce(RecordingMoments.clearedAnnouncement(count: cleared))
+        return cleared
     }
 
     private func seekProject(to seconds: Double, preferring clipID: String? = nil) {
@@ -1272,6 +1383,7 @@ final class StudioViewModel: ObservableObject {
 
     private func updateTimeline(_ map: StudioTimelineMap?, for manifest: StudioProject) {
         timelineMap = map
+        markedMoments = map?.moments(in: manifest.mediaSources ?? []) ?? []
         if isReviewingChapters {
             let updated = StudioPlanChapters(manifest: manifest, map: map)
             if updated != chapterReview { chapterReview = updated }
@@ -1474,6 +1586,16 @@ final class StudioViewModel: ObservableObject {
     }
 
     func endGesture() {
+        if let draft = editorState.trimDraft {
+            gesturePreviewTask?.cancel()
+            gesturePreviewTask = nil
+            trimChase.reset()
+            editorState.trimDraft = nil
+            if !isTornDown, draft.clipID == selectedClipID {
+                if draft.isStart { setTrimStart(draft.edge) } else { setTrimEnd(draft.edge) }
+                if hasUnsavedEdits, saveTask == nil { scheduleSave() }
+            }
+        }
         editor?.commitEditingGroup()
         guard isInGesture else { return }
         isInGesture = false
@@ -2730,6 +2852,19 @@ final class StudioViewModel: ObservableObject {
         edit { $0.setClickRingsEnabled(value) }
     }
 
+    func setClickRingColor(_ color: Color) {
+        let hex = Self.hexString(for: color)
+        edit { $0.setClickRingColor(hex) }
+    }
+
+    func setClickRing(_ key: WritableKeyPath<StudioClickOverlay, Double>, to value: Double) {
+        edit { $0.setClickRing(key, to: value) }
+    }
+
+    func setCursorClickBounce(_ enabled: Bool) {
+        edit { $0.setCursorClickBounce(enabled) }
+    }
+
     /// Whether the selected clip was recorded without the pointer, so Studio draws it and the
     /// pointer settings apply.
     var drawsPointer: Bool {
@@ -2741,7 +2876,7 @@ final class StudioViewModel: ObservableObject {
     }
 
     func setCursorOverlaySize(_ value: Double) {
-        edit { $0.setCursorOverlaySize(value) }
+        editCanvasGesture(\.project.overlays.cursor.size) { $0.setCursorOverlaySize(value) }
     }
 
     func setCursorOverlaySmoothing(_ value: Double) {
@@ -3439,13 +3574,14 @@ final class StudioViewModel: ObservableObject {
     }
 
     /// Adds an annotation at the playhead, on top of the others, and selects it. The playhead stays.
-    func addAnnotationAtPlayhead(kind: String) {
+    /// A pointer looks as `pointerStyle` says.
+    func addAnnotationAtPlayhead(kind: String, pointerStyle: PointerAnnotationStyle = .arrow) {
         guard isEditable, let frameDuration = player?.currentItem?.videoComposition?.frameDuration else { return }
         let time = annotationStartAtPlayhead(frameDuration: frameDuration)
         let recordedEvents = events
         var result = StudioAnnotationEditResult(changed: false, index: nil)
         editAndSelect { model in
-            result = model.addAnnotation(kind: kind, at: time, events: recordedEvents)
+            result = model.addAnnotation(kind: kind, at: time, events: recordedEvents, pointerStyle: pointerStyle)
             if let index = result.index {
                 return .annotation(index)
             }
@@ -3601,10 +3737,23 @@ final class StudioViewModel: ObservableObject {
         editAnnotationGesture(at: index) { $0.setAnnotationShapeFillOpacity(at: index, to: opacity) }
     }
 
-    /// How opaque the selected text box's fill is; its text stays opaque.
+    /// How opaque the selected text box's fill, or the whole of a pointer or a line, is; a text box's text stays opaque.
     func setSelectedAnnotationFillOpacity(_ opacity: Double) {
         guard let index = selectedAnnotationIndex else { return }
         editAnnotationGesture(at: index) { $0.setAnnotationFillOpacity(at: index, to: opacity) }
+    }
+
+    func setSelectedAnnotationPointerStyle(_ style: PointerAnnotationStyle) {
+        guard let index = selectedAnnotationIndex else { return }
+        editAnnotation(at: index) { $0.setAnnotationPointerStyle(at: index, to: style) }
+    }
+
+    /// Makes the selected text box a callout, or the callout a text box, keeping its box where it is.
+    func setSelectedAnnotationKind(_ kind: String) {
+        guard let index = selectedAnnotationIndex else { return }
+        let time = playhead
+        let recordedEvents = events
+        editAnnotation(at: index) { $0.setAnnotationKind(at: index, to: kind, time: time, events: recordedEvents) }
     }
 
     func setSelectedAnnotationStarPoints(_ points: Double) {
@@ -3769,8 +3918,13 @@ final class StudioViewModel: ObservableObject {
         let height = Double(canvasSize.height)
         let frame = StudioLayoutResolver.resolve(project: project, time: playhead, canvasWidth: width, canvasHeight: height, events: events)
         return StudioAnnotationGeometry.resolveAll(project: project, frame: frame, time: playhead, canvasWidth: width, canvasHeight: height).map { resolved in
-            if resolved.isArrow {
+            if resolved.isArrow || resolved.isLine {
                 return StudioAnnotationHandle(index: resolved.index, kind: resolved.kind, tip: resolved.anchor, tail: resolved.tail, stroke: resolved.stroke, rotation: resolved.rotation)
+            }
+            if resolved.isPointer {
+                // Held by its hotspot, with the box of its outline to take hold of.
+                let bounds = StudioAnnotationGeometry.pointerBounds(anchor: resolved.anchor, style: resolved.pointerStyle, side: resolved.pointerSide)
+                return StudioAnnotationHandle(index: resolved.index, kind: resolved.kind, tip: resolved.anchor, box: bounds, rotation: resolved.rotation)
             }
             if resolved.isArea || resolved.kind == StudioAnnotationKind.magnify {
                 return StudioAnnotationHandle(index: resolved.index, kind: resolved.kind, tip: resolved.anchor, radius: resolved.radius, area: resolved.rect, rotation: resolved.rotation)
@@ -4011,6 +4165,20 @@ final class StudioViewModel: ObservableObject {
     }
 
     // MARK: - Trim
+
+    func draftTrim(isStart: Bool, to time: Double) -> StudioTrimDraft? {
+        guard isEditable, isInGesture, !isTornDown else { return nil }
+        let first = editorState.trimDraft == nil
+        guard editorState.applyTrimSample(isStart: isStart, to: time) else { return editorState.trimDraft }
+        if first {
+            if isPlaying { pause() }
+            saveTask?.cancel()
+            saveTask = nil
+            trimChase.reset()
+        }
+        if let draft = editorState.trimDraft { chaseTrimPreview(draft) }
+        return editorState.trimDraft
+    }
 
     /// Moves the trim start and shows the frame it now starts on.
     func setTrimStart(_ sourceTime: Double) {
@@ -4743,6 +4911,7 @@ final class StudioViewModel: ObservableObject {
 
     /// Asked when the user closes the window. Returns false to keep it open.
     func shouldClose() -> Bool {
+        if editorState.trimDraft != nil { endGesture() }
         commitCaptionText()
         if isChoosingDestination { return false }
         if isBusy {
@@ -4880,6 +5049,7 @@ final class StudioViewModel: ObservableObject {
     /// Called once, when the window is closing for good.
     func tearDown() {
         guard !isTornDown else { return }
+        if !deletesOnClose, editorState.trimDraft != nil { endGesture() }
         if !deletesOnClose { commitCaptionText() }
         isTornDown = true
         destinationScope?.stopAccessingSecurityScopedResource()
@@ -4979,6 +5149,10 @@ final class StudioViewModel: ObservableObject {
             return
         }
 
+        scheduleGesturePreview()
+    }
+
+    private func scheduleGesturePreview() {
         // Never restart the delay on a new sample: even a continuous drag gets live frames.
         guard gesturePreviewTask == nil else { return }
         gesturePreviewTask = Task { [weak self] in
@@ -5302,6 +5476,7 @@ final class StudioViewModel: ObservableObject {
     /// closes no window, so without this the last change made before a quit would be lost.
     func saveBeforeQuitting() {
         guard !isTornDown else { return }
+        if editorState.trimDraft != nil { endGesture() }
         commitCaptionText()
         saveNow()
         markLastUsed()
@@ -5416,6 +5591,54 @@ final class StudioViewModel: ObservableObject {
             toleranceBefore: .zero,
             toleranceAfter: .zero
         )
+    }
+
+    /// Shows the frame at a dragged trim handle without moving the playhead or the selection.
+    /// Only one seek is ever running, and the newest handle position waits for it, so the picture
+    /// follows the handle at the pace the player can seek and the last position is always shown.
+    private func chaseTrimPreview(_ draft: StudioTrimDraft) {
+        guard player != nil, let seconds = trimPreviewTime(for: draft), let next = trimChase.request(seconds) else { return }
+        seekChasing(next, draft: draft)
+    }
+
+    private func seekChasing(_ seconds: Double, draft: StudioTrimDraft) {
+        guard let player, let editor else {
+            trimChase.reset()
+            return
+        }
+        let generation = trimChase.generation
+        var tolerance: (before: Double, after: Double) = (0, 0)
+        if let id = draft.clipID, let clip = timelineMap?.clips.first(where: { $0.id == id }) {
+            let frame = 1 / max(1, editor.manifest.sources.screen.frameRate)
+            tolerance = StudioTrimPreview.dragTolerance(at: seconds, isStart: draft.isStart, clip: clip, frameDuration: frame)
+        }
+        player.seek(
+            to: CMTime(seconds: seconds, preferredTimescale: 48_000),
+            toleranceBefore: CMTime(seconds: tolerance.before, preferredTimescale: 48_000),
+            toleranceAfter: CMTime(seconds: tolerance.after, preferredTimescale: 48_000)
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, !self.isTornDown, let following = self.trimChase.finish(generation: generation) else { return }
+                guard let latest = self.editorState.trimDraft else {
+                    self.trimChase.reset()
+                    return
+                }
+                self.seekChasing(following, draft: latest)
+            }
+        }
+    }
+
+    /// Where the player is seeked for a trim handle: a time in the project for a clip on the
+    /// timeline, in the recording for a project the player still runs in source time.
+    private func trimPreviewTime(for draft: StudioTrimDraft) -> Double? {
+        guard let editor else { return nil }
+        if let id = draft.clipID, let clip = timelineMap?.clips.first(where: { $0.id == id }) {
+            return StudioTrimPreview.projectTime(
+                edge: draft.edge, isStart: draft.isStart, clip: clip,
+                frameDuration: 1 / max(1, editor.manifest.sources.screen.frameRate)
+            )
+        }
+        return editor.clampedSourceTime(draft.edge)
     }
 
     private func observe(_ player: AVPlayer) {
@@ -5551,7 +5774,7 @@ final class StudioViewModel: ObservableObject {
 extension StudioViewModel {
     var demoKitSnapshot: StudioDemoKitSnapshot? {
         guard !isTornDown, canExport, !isInGesture,
-              let manifest, manifest.plan != nil, let paths else { return nil }
+              let manifest, let paths else { return nil }
         return StudioDemoKitSnapshot(project: manifest, events: events, paths: paths)
     }
 

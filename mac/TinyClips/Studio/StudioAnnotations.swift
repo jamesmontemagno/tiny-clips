@@ -54,6 +54,10 @@ enum StudioAnnotationKind {
     static let ellipse = "ellipse"
     static let redact = "redact"
     static let emoji = "emoji"
+    /// An arrow without a head.
+    static let line = "line"
+    /// A mouse cursor, held by its hotspot.
+    static let pointer = "pointer"
 
     static let magnify = "magnify"
     static let star = "star"
@@ -66,9 +70,15 @@ enum StudioAnnotationKind {
     /// Every outline kind, in the order the add menu lists them.
     static let shapes: [String] = [rectangle, ellipse, star, triangle, diamond, polygon, heart, checkmark, xmark]
     static let known: [String] = [arrow, callout, text, rectangle, ellipse, redact, emoji, magnify,
-                                  star, triangle, diamond, polygon, heart, checkmark, xmark]
+                                  star, triangle, diamond, polygon, heart, checkmark, xmark, line, pointer]
 
     static func isKnown(_ kind: String) -> Bool { known.contains(kind) }
+
+    /// A kind whose far end is `offsetX` and `offsetY` from where it is held: an arrow, a line or a callout.
+    static func hasOffset(_ kind: String) -> Bool { kind == arrow || kind == line || kind == callout }
+
+    /// An arrow or a line: a stroke from one end to the other.
+    static func isStroke(_ kind: String) -> Bool { kind == arrow || kind == line }
 
     /// A shape or a redaction: a kind that covers an area instead of pointing at a place.
     static func isArea(_ kind: String) -> Bool { isShape(kind) || kind == redact }
@@ -126,6 +136,8 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
     var starPoints: Double?
     var starInnerRatio: Double?
     var polygonSides: Double?
+    /// How a pointer looks. Anything but hand or text reads as an arrow, which is not written.
+    var pointerStyle: PointerAnnotationStyle
     var extra: [String: StudioJSONValue]
 
     var lens: MagnifyLens {
@@ -148,7 +160,7 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
     /// and lenses have none, and what is not set stays as the annotation was made.
     mutating func applyMarkDefaults(_ defaults: StudioMarkDefaults) {
         switch kind {
-        case StudioAnnotationKind.arrow:
+        case StudioAnnotationKind.arrow, StudioAnnotationKind.line:
             if let color = defaults.arrow.fill { fill = color }
         case StudioAnnotationKind.callout:
             if let color = defaults.callout.fill { fill = color }
@@ -168,9 +180,10 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         }
     }
 
-    /// `fillOpacity` as it is drawn: clamped, and 1 for every kind but text.
+    /// `fillOpacity` as it is drawn: clamped, and 1 for every kind but text, a pointer and a line.
     var resolvedFillOpacity: Double {
-        guard kind == StudioAnnotationKind.text, let fillOpacity, fillOpacity.isFinite else { return 1 }
+        guard kind == StudioAnnotationKind.text || kind == StudioAnnotationKind.pointer || kind == StudioAnnotationKind.line,
+              let fillOpacity, fillOpacity.isFinite else { return 1 }
         return StudioCanvasMath.clamped(fillOpacity, 0, 1)
     }
 
@@ -206,6 +219,7 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         starPoints: Double? = nil,
         starInnerRatio: Double? = nil,
         polygonSides: Double? = nil,
+        pointerStyle: PointerAnnotationStyle = .arrow,
         extra: [String: StudioJSONValue] = [:]
     ) {
         self.id = id
@@ -239,6 +253,7 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         self.starPoints = starPoints
         self.starInnerRatio = starInnerRatio
         self.polygonSides = polygonSides
+        self.pointerStyle = pointerStyle
         self.extra = extra
     }
 
@@ -277,8 +292,10 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         starPoints = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("starPoints"))
         starInnerRatio = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("starInnerRatio"))
         polygonSides = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("polygonSides"))
+        let styleName = try? container.decodeIfPresent(String.self, forKey: StudioJSONKey("pointerStyle"))
+        pointerStyle = kind == StudioAnnotationKind.pointer ? (styleName.flatMap { PointerAnnotationStyle(rawValue: $0) } ?? .arrow) : .arrow
         extra = try StudioJSON.decodeExtra(from: container, excluding: [
-            "zoom", "diameter", "glassOptics", "starPoints", "starInnerRatio", "polygonSides", "fillOpacity",
+            "zoom", "diameter", "glassOptics", "starPoints", "starInnerRatio", "polygonSides", "fillOpacity", "pointerStyle",
             "id", "kind", "attach", "start", "end", "x", "y", "offsetX", "offsetY", "text", "style", "size", "fill", "textColor", "scale",
             "width", "height", "cornerRadius", "shapeFill", "shapeFillOpacity", "redactStyle", "redactLevel", "shadow", "rotation",
         ])
@@ -318,6 +335,7 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         try container.encodeIfPresent(starInnerRatio, forKey: StudioJSONKey("starInnerRatio"))
         try container.encodeIfPresent(polygonSides, forKey: StudioJSONKey("polygonSides"))
         try container.encodeIfPresent(fillOpacity, forKey: StudioJSONKey("fillOpacity"))
+        if pointerStyle != .arrow { try container.encode(pointerStyle.rawValue, forKey: StudioJSONKey("pointerStyle")) }
     }
 }
 
@@ -369,8 +387,13 @@ struct StudioResolvedAnnotation: Equatable, Sendable {
     /// Whether an emoji has a drop shadow.
     var shadow = false
     var rotation: Double = 0
+    /// A pointer's look and the side of the square its art is drawn in, in canvas pixels. 0 for other kinds.
+    var pointerStyle: PointerAnnotationStyle = .arrow
+    var pointerSide: Double = 0
 
     var isArrow: Bool { kind == StudioAnnotationKind.arrow }
+    var isLine: Bool { kind == StudioAnnotationKind.line }
+    var isPointer: Bool { kind == StudioAnnotationKind.pointer }
     var isArea: Bool { StudioAnnotationKind.isArea(kind) }
 }
 
@@ -467,7 +490,7 @@ enum StudioAnnotationGeometry {
             let scale = StudioCanvasMath.clamped(start.scale * max(0.01, (x * dx + y * dy) / distanceSquared), minimumScale, maximumScale)
             let factor = scale / StudioCanvasMath.clamped(start.scale, minimumScale, maximumScale)
             move.scale = scale
-            if start.kind == StudioAnnotationKind.arrow || start.kind == StudioAnnotationKind.callout {
+            if StudioAnnotationKind.hasOffset(start.kind) {
                 move.offsetX = StudioCanvasMath.clamped(start.offsetX * factor, -1, 1)
                 move.offsetY = StudioCanvasMath.clamped(start.offsetY * factor, -1, 1)
             }
@@ -535,6 +558,41 @@ enum StudioAnnotationGeometry {
         return StudioAnnotationPoint(x: screen.source.x + acrossX * screen.source.width, y: screen.source.y + acrossY * screen.source.height)
     }
 
+    /// `annotation` made a text box or a callout, whichever `kind` says, with its text, colors and
+    /// turn as they were. The box stays where it is in the picture: a callout's point goes opposite its
+    /// box, and a callout turned into a text box is held by its box. Any other change of kind is
+    /// not made.
+    static func kindChanged(
+        _ annotation: StudioAnnotation,
+        to kind: String,
+        frame: StudioResolvedFrame,
+        canvasWidth: Double,
+        canvasHeight: Double
+    ) -> StudioAnnotation {
+        let boxKinds = [StudioAnnotationKind.text, StudioAnnotationKind.callout]
+        guard kind != annotation.kind, boxKinds.contains(kind), boxKinds.contains(annotation.kind) else { return annotation }
+        var changed = annotation
+        changed.kind = kind
+        guard canvasWidth > 0, canvasHeight > 0,
+              let (anchor, _) = anchorAndOpacity(annotation, frame: frame, canvasWidth: canvasWidth, canvasHeight: canvasHeight) else {
+            return changed
+        }
+        let shortSide = min(canvasWidth, canvasHeight)
+        let offset = StudioAnnotationPoint(
+            x: StudioCanvasMath.clamped(annotation.offsetX, -1, 1) * shortSide,
+            y: StudioCanvasMath.clamped(annotation.offsetY, -1, 1) * shortSide
+        )
+        let turned = rotate(StudioAnnotationPoint(x: anchor.x + offset.x, y: anchor.y + offset.y), around: anchor, degrees: annotation.rotation)
+        let newAnchor = annotation.kind == StudioAnnotationKind.callout
+            ? turned
+            : StudioAnnotationPoint(x: anchor.x - (turned.x - anchor.x), y: anchor.y - (turned.y - anchor.y))
+        if let moved = point(at: newAnchor, attach: annotation.attach, frame: frame, canvasWidth: canvasWidth, canvasHeight: canvasHeight) {
+            changed.x = moved.x
+            changed.y = moved.y
+        }
+        return changed
+    }
+
     /// The numbers of `point` on the canvas: in the canvas, or in the recording where the frame
     /// shows it. A point beside the screen goes to the screen's edge. Nil with no screen to fix it to.
     private static func point(
@@ -589,7 +647,10 @@ enum StudioAnnotationGeometry {
         let isFarEnd = part == .tail || (part == .box && annotation.kind == StudioAnnotationKind.callout)
         let rotation = normalizeRotation(annotation.rotation)
         // A box pushed inside the canvas is not where its numbers say, and it is what was taken hold of.
-        let from = part == .box ? (drawnBoxCenter ?? (isFarEnd ? far : anchor)) : (isFarEnd ? far : anchor)
+        // A pointer is held by its hotspot, which is its anchor wherever the box around its outline is.
+        let from = part == .box && annotation.kind != StudioAnnotationKind.pointer
+            ? (drawnBoxCenter ?? (isFarEnd ? far : anchor))
+            : (isFarEnd ? far : anchor)
 
         // Everything is drawn turned about the anchor, so the pointer moves what it holds where it
         // is in the picture. The offsets are kept unturned, and are worked out again from there.
@@ -630,7 +691,7 @@ enum StudioAnnotationGeometry {
                 move.offsetY = StudioCanvasMath.clamped((farThere.y - newAnchor.y) / shortSide, -1, 1)
             }
         }
-        if annotation.kind == StudioAnnotationKind.arrow, part != .body,
+        if StudioAnnotationKind.isStroke(annotation.kind), part != .body,
            (move.offsetX * move.offsetX + move.offsetY * move.offsetY).squareRoot() < shortestArrowInShortSides {
             return nil
         }
@@ -862,13 +923,14 @@ enum StudioAnnotationGeometry {
         canvasWidth: Double, canvasHeight: Double
     ) -> StudioResolvedAnnotation? {
         let kind = annotation.kind
-        let isArrow = kind == StudioAnnotationKind.arrow
         guard StudioAnnotationKind.isKnown(kind) else { return nil }
         guard annotation.start <= time, time < annotation.end else { return nil }
         if StudioAnnotationKind.isArea(kind) {
             return resolveArea(annotation, index: index, frame: frame, canvasWidth: canvasWidth, canvasHeight: canvasHeight)
         }
-        if !isArrow, kind != StudioAnnotationKind.magnify, isBlank(annotation.text) { return nil }
+        let isStroke = StudioAnnotationKind.isStroke(kind)
+        let isPointer = kind == StudioAnnotationKind.pointer
+        if !isStroke, !isPointer, kind != StudioAnnotationKind.magnify, isBlank(annotation.text) { return nil }
         guard let (anchor, opacity) = anchorAndOpacity(annotation, frame: frame, canvasWidth: canvasWidth, canvasHeight: canvasHeight),
               opacity > 0 else {
             return nil
@@ -876,8 +938,12 @@ enum StudioAnnotationGeometry {
 
         let shortSide = min(canvasWidth, canvasHeight)
         let styleColors = colors(annotation.style)
-        let fill = customColor(annotation.fill) ?? styleColors.fill
-        let textColor = customColor(annotation.textColor) ?? styleColors.text
+        var fill = customColor(annotation.fill) ?? styleColors.fill
+        var textColor = customColor(annotation.textColor) ?? styleColors.text
+        if isPointer {
+            fill = customColor(annotation.fill) ?? pointerFill
+            textColor = customColor(annotation.textColor) ?? pointerOutline
+        }
         let (fontShare, strokeShare) = sizes(annotation.size)
         let scale = StudioCanvasMath.clamped(annotation.scale, minimumScale, maximumScale)
         let font = shortSide * fontShare * scale
@@ -902,13 +968,32 @@ enum StudioAnnotationGeometry {
             return resolved
         }
 
-        if isArrow {
+        if isPointer {
+            let side = shortSide * pointerShare(annotation.size) * scale
+            guard side > 0 else { return nil }
+            let fade = annotation.resolvedFillOpacity
+            resolved.pointerStyle = annotation.pointerStyle
+            resolved.pointerSide = side
+            resolved.stroke = side * pointerOutlineInSides
+            resolved.shadow = annotation.shadow
+            resolved.fillOpacity = fade
+            resolved.boxCenter = anchor
+            return resolved
+        }
+
+        if isStroke {
             let length = (offsetX * offsetX + offsetY * offsetY).squareRoot()
             guard length > 0 else { return nil }
             let stroke = shortSide * strokeShare * scale
-            let head = min(stroke * headLengthInStrokes, length)
             resolved.stroke = stroke
             resolved.tail = StudioAnnotationPoint(x: anchor.x + offsetX, y: anchor.y + offsetY)
+            if kind == StudioAnnotationKind.line {
+                resolved.headBase = anchor
+                resolved.hasShaft = true
+                resolved.fillOpacity = annotation.resolvedFillOpacity
+                return resolved
+            }
+            let head = min(stroke * headLengthInStrokes, length)
             resolved.headBase = StudioAnnotationPoint(x: anchor.x + offsetX / length * head, y: anchor.y + offsetY / length * head)
             resolved.halfWidth = head * headHalfWidthInLengths
             resolved.hasShaft = head < length
@@ -1168,6 +1253,9 @@ enum StudioAnnotationGeometry {
 
     /// The colors `annotation` is drawn in: its own where it has them, and otherwise its style's.
     static func effectiveColors(_ annotation: StudioAnnotation) -> (fill: String, text: String) {
+        if annotation.kind == StudioAnnotationKind.pointer {
+            return (customColor(annotation.fill) ?? pointerFill, customColor(annotation.textColor) ?? pointerOutline)
+        }
         let style = colors(annotation.style)
         return (customColor(annotation.fill) ?? style.fill, customColor(annotation.textColor) ?? style.text)
     }
@@ -1199,6 +1287,52 @@ enum StudioAnnotationGeometry {
         case .medium: return (0.036, 0.009)
         case .large: return (0.05, 0.013)
         }
+    }
+
+    /// A pointer's fill and outline when it has none of its own.
+    static let pointerFill = "#FFFFFF"
+    static let pointerOutline = "#000000"
+
+    /// A pointer's outline width, as a share of its side.
+    static let pointerOutlineInSides = 0.04
+
+    /// A pointer's shadow: black at this opacity, blurred by and moved down and right by the
+    /// outline width, whichever way the pointer is turned.
+    static let pointerShadowOpacity = 0.35
+
+    /// A pointer's side at a scale of 1, in canvas short sides.
+    static func pointerShare(_ size: StudioAnnotationSize) -> Double {
+        switch size {
+        case .small: return 0.035
+        case .medium: return 0.05
+        case .large: return 0.075
+        }
+    }
+
+    /// The corners of a pointer on the canvas, unturned: the screenshot editor's outline with its
+    /// hotspot on `anchor` and `side` pixels to the unit square.
+    static func pointerOutline(anchor: StudioAnnotationPoint, style: PointerAnnotationStyle, side: Double) -> [StudioAnnotationPoint] {
+        let hotspot = PointerGeometry.hotspot(for: style)
+        return PointerGeometry.outline(for: style).map {
+            StudioAnnotationPoint(x: anchor.x + (Double($0.x) - Double(hotspot.x)) * side,
+                                  y: anchor.y + (Double($0.y) - Double(hotspot.y)) * side)
+        }
+    }
+
+    /// The unit square a pointer is drawn in, unturned, with its hotspot on `anchor`.
+    static func pointerSquare(anchor: StudioAnnotationPoint, style: PointerAnnotationStyle, side: Double) -> StudioRect {
+        let hotspot = PointerGeometry.hotspot(for: style)
+        return StudioRect(x: anchor.x - Double(hotspot.x) * side, y: anchor.y - Double(hotspot.y) * side, width: side, height: side)
+    }
+
+    /// The box that holds a pointer's outline, unturned, which the preview takes hold of.
+    static func pointerBounds(anchor: StudioAnnotationPoint, style: PointerAnnotationStyle, side: Double) -> StudioRect {
+        let corners = pointerOutline(anchor: anchor, style: style, side: side)
+        let minX = corners.map(\.x).min() ?? anchor.x
+        let maxX = corners.map(\.x).max() ?? anchor.x
+        let minY = corners.map(\.y).min() ?? anchor.y
+        let maxY = corners.map(\.y).max() ?? anchor.y
+        return StudioRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
 
     /// An emoji's font, in canvas short sides, before its scale.
@@ -1274,6 +1408,11 @@ struct StudioAnnotationTransfer: Codable, Equatable, Sendable {
         }
         for key in ["zoom", "diameter", "starPoints", "starInnerRatio", "polygonSides", "fillOpacity"] where annotation[key] != nil {
             guard case .number(let value) = annotation[key], value.isFinite else { throw StudioAnnotationTransferError.invalid }
+        }
+        if let pointerStyle = annotation["pointerStyle"] {
+            guard case .string(let name) = pointerStyle, PointerAnnotationStyle(rawValue: name) != nil else {
+                throw StudioAnnotationTransferError.invalid
+            }
         }
         var numbers: [String: Double] = [:]
         for key in ["start", "end", "x", "y", "offsetX", "offsetY", "scale", "rotation", "width", "height", "cornerRadius", "shapeFillOpacity"] {
@@ -1364,9 +1503,9 @@ extension StudioEditorModel {
     }
 
     /// Adds an annotation at `sourceTime`, on top of the others. Text is fixed to the frame, and an
-    /// arrow and a callout to the screen, unless the frame has no screen then. It goes in the
-    /// middle of what is in view.
-    mutating func addAnnotation(kind: String, at sourceTime: Double, events: StudioEvents?) -> StudioAnnotationEditResult {
+    /// arrow, a line, a pointer and a callout to the screen, unless the frame has no screen then. It
+    /// goes in the middle of what is in view. A pointer looks as `pointerStyle` says and has a shadow.
+    mutating func addAnnotation(kind: String, at sourceTime: Double, events: StudioEvents?, pointerStyle: PointerAnnotationStyle = .arrow) -> StudioAnnotationEditResult {
         guard canAddAnnotation, sourceTime.isFinite else { return StudioAnnotationEditResult(changed: false, index: nil) }
         let start = min(max(0, sourceTime), sourceDuration - Self.minimumAnnotationDuration)
         let canvas = StudioCanvasMath.naturalCanvas(project: project)
@@ -1390,8 +1529,10 @@ extension StudioEditorModel {
             end: min(start + Self.newAnnotationDuration, sourceDuration),
             x: point.x,
             y: point.y,
-            text: kind == StudioAnnotationKind.arrow || isArea || isLens ? "" : kind == StudioAnnotationKind.emoji ? Self.newEmoji : Self.newAnnotationText,
-            style: style
+            text: StudioAnnotationKind.isStroke(kind) || kind == StudioAnnotationKind.pointer || isArea || isLens ? "" : kind == StudioAnnotationKind.emoji ? Self.newEmoji : Self.newAnnotationText,
+            style: style,
+            shadow: kind == StudioAnnotationKind.pointer,
+            pointerStyle: kind == StudioAnnotationKind.pointer ? pointerStyle : .arrow
         )
         if isArea {
             // A share of what is in view, so it looks the same size however far in a zoom is.
@@ -1595,11 +1736,18 @@ extension StudioEditorModel {
         return editAnnotation(at: index) { $0.shapeFillOpacity = StudioCanvasMath.clamped(opacity, 0, 1) }
     }
 
-    /// How opaque a text box's fill is, 0 to 1. Other kinds are left as they are.
+    /// How opaque a text box's fill, or a whole pointer or line, is, 0 to 1. Other kinds are left as they are.
     mutating func setAnnotationFillOpacity(at index: Int, to opacity: Double) -> StudioAnnotationEditResult {
         guard opacity.isFinite, project.overlays.annotations.indices.contains(index),
-              project.overlays.annotations[index].kind == StudioAnnotationKind.text else { return annotationUnchanged(index) }
+              [StudioAnnotationKind.text, StudioAnnotationKind.pointer, StudioAnnotationKind.line]
+                  .contains(project.overlays.annotations[index].kind) else { return annotationUnchanged(index) }
         return editAnnotation(at: index) { $0.fillOpacity = StudioCanvasMath.clamped(opacity, 0, 1) }
+    }
+
+    /// The look of a pointer: an arrow, a hand or a text cursor. Other kinds are left as they are.
+    mutating func setAnnotationPointerStyle(at index: Int, to style: PointerAnnotationStyle) -> StudioAnnotationEditResult {
+        guard hasAnnotation(index), project.overlays.annotations[index].kind == StudioAnnotationKind.pointer else { return annotationUnchanged(index) }
+        return editAnnotation(at: index) { $0.pointerStyle = style }
     }
 
     /// A star's points, clamped to whole points the shape allows.
@@ -1636,6 +1784,17 @@ extension StudioEditorModel {
     mutating func setAnnotationEmoji(at index: Int, to emoji: String) -> StudioAnnotationEditResult {
         endAnnotationTyping()
         return editAnnotation(at: index) { $0.text = emoji }
+    }
+
+    /// Makes a text box a callout, or a callout a text box, leaving its text, colors and turn as
+    /// they are and the box where it is in the picture at `sourceTime`. Other kinds are left as they are.
+    mutating func setAnnotationKind(at index: Int, to kind: String, time sourceTime: Double, events: StudioEvents?) -> StudioAnnotationEditResult {
+        guard hasAnnotation(index), kind == StudioAnnotationKind.text || kind == StudioAnnotationKind.callout else { return annotationUnchanged(index) }
+        let canvas = StudioCanvasMath.naturalCanvas(project: project)
+        let frame = StudioLayoutResolver.resolve(project: project, time: sourceTime, canvasWidth: canvas.width, canvasHeight: canvas.height, events: events)
+        return editAnnotation(at: index) {
+            $0 = StudioAnnotationGeometry.kindChanged($0, to: kind, frame: frame, canvasWidth: canvas.width, canvasHeight: canvas.height)
+        }
     }
 
     mutating func setAnnotationShadow(at index: Int, to shadow: Bool) -> StudioAnnotationEditResult {
@@ -1772,6 +1931,8 @@ extension StudioEditorModel {
     static func annotationKindName(_ kind: String) -> String {
         switch kind {
         case StudioAnnotationKind.arrow: return "Arrow"
+        case StudioAnnotationKind.line: return "Line"
+        case StudioAnnotationKind.pointer: return "Mouse pointer"
         case StudioAnnotationKind.callout: return "Callout"
         case StudioAnnotationKind.text: return "Text"
         case StudioAnnotationKind.rectangle: return "Rectangle"
@@ -1828,7 +1989,7 @@ extension StudioEditorModel {
         let name = annotationKindName(annotation.kind)
         if annotation.kind == StudioAnnotationKind.magnify { return "\(name) · \(zoomScaleText(Double(annotation.lens.zoom)))" }
         let words = annotation.text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        guard annotation.kind != StudioAnnotationKind.arrow, !StudioAnnotationKind.isArea(annotation.kind), !words.isEmpty else { return name }
+        guard !StudioAnnotationKind.isStroke(annotation.kind), annotation.kind != StudioAnnotationKind.pointer, !StudioAnnotationKind.isArea(annotation.kind), !words.isEmpty else { return name }
         guard words.count > annotationLabelLength else { return "\(name): \(words)" }
         let shortened = String(words.prefix(annotationLabelLength))
         let trimmed = shortened.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
