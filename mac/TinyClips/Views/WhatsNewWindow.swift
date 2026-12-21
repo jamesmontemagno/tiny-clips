@@ -50,35 +50,41 @@ private struct WhatsNewView: View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: 20) {
-                    VStack(spacing: 6) {
-                        Text("What's new in 2.4")
-                            .font(.largeTitle.bold())
-                            .accessibilityAddTraits(.isHeader)
-                        Text("Plan videos in Studio and make your point with new screenshot drawing tools.")
+                    Text("What's new in 3.0")
+                        .font(.largeTitle.bold())
+                        .multilineTextAlignment(.center)
+                        .accessibilityAddTraits(.isHeader)
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            sectionHeading("One recording, three ways to edit")
+                            Text("Start in the video trimmer. No need to export first.")
+                        }
+                        feature("Annotate This Frame", icon: "pencil.tip",
+                                detail: "Open the paused frame in the screenshot editor to mark up a detail.")
+                        feature("Make GIF from Selection", icon: "film",
+                                detail: "Turn up to 30 seconds of your selection into a silent loop.")
+                        feature("Continue in Studio", icon: "wand.and.stars",
+                                detail: "Take your selection into an editable Studio draft.")
+                        Text("Close the screenshot or GIF editor to return to your paused video with your trim intact.")
+                            .font(.callout)
                             .foregroundStyle(.secondary)
                     }
-                    .multilineTextAlignment(.center)
+                    .padding(18)
+                    .background(Color.accentColor.opacity(0.07), in: RoundedRectangle(cornerRadius: 14))
 
-                    VStack(alignment: .leading, spacing: 14) {
-                        sectionHeading("Studio Plan Mode")
-                        feature("Start with a storyboard", icon: "list.bullet.rectangle",
-                                detail: "Open Studio Recording… from the menu bar and choose Plan a video or Start from a template. Give each segment a script, notes, and a layout.")
-                        feature("Record when you're ready", icon: "video",
-                                detail: "Record screen or camera-only segments in any order, or import footage. The teleprompter shows your segment script, and you can switch takes without losing earlier ones.")
-                        feature("Build one timeline", icon: "film",
-                                detail: "Combine recordings and imported clips in one edit. Split and reorder clips, then join them with fades or cross-dissolves.")
-                    }
-
-                    VStack(alignment: .leading, spacing: 14) {
-                        sectionHeading("Screenshot annotations")
-                        feature("Draw with smoother ink", icon: "pencil.tip",
-                                detail: "Draw freehand with smooth, tapered strokes. Adjust stroke width and opacity after drawing.")
-                        feature("Make arrows your own", icon: "arrow.up.right",
-                                detail: "Start with Classic or Tapered, drag to bend the arrow, and fine-tune the shaft, head, fill, and outline.")
-                        feature("Add callouts and pointers", icon: "text.bubble",
-                                detail: "Turn text into a rectangle, oval, or thought bubble. Place editable arrow, hand, and I-beam pointers to mark the spot.")
-                        feature("Draw beyond the edge", icon: "arrow.up.left.and.arrow.down.right",
-                                detail: "The canvas can expand to fit annotations that extend past the screenshot.")
+                    VStack(alignment: .leading, spacing: 12) {
+                        sectionHeading("More in 3.0")
+                        feature("Keep screenshots in reach", icon: "pin",
+                                detail: "Drag a floating preview into another app, annotate it, or pin it above your windows.")
+                        feature("Try Precision Tools", icon: "ruler",
+                                detail: "Pick a color, measure an area, or read a QR code or barcode right on your screen.")
+                        feature("Reuse your styles", icon: "paintpalette",
+                                detail: "Save your favorite backgrounds, frames, and markup settings for screenshots and Studio videos in Settings → Styles.")
+                        feature("Fine-tune videos and GIFs", icon: "scissors",
+                                detail: "Trim video using the audio waveform. Preview how a GIF loops and fit it to a file size limit.")
+                        feature("Export a Demo Kit", icon: "shippingbox",
+                                detail: "In Studio, choose which files to save together: a video, subtitles, a highlight GIF, a still image, or chapter text.")
                     }
                 }
                 .padding(28)
@@ -105,7 +111,6 @@ private struct WhatsNewView: View {
         Text(title)
             .font(.title2.bold())
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.top, 8)
             .accessibilityAddTraits(.isHeader)
     }
 

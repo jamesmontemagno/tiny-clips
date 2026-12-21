@@ -452,7 +452,7 @@ class CaptureSettings: ObservableObject {
     static let shared = CaptureSettings()
     static let defaultTeleprompterScrollSpeed: Double = 20
     // Bump when release highlights change, independently of the app version.
-    static let whatsNewContentRevision = 4
+    static let whatsNewContentRevision = 5
     static let lastSeenWhatsNewRevisionKey = "lastSeenWhatsNewRevision"
 
     static func shouldShowWhatsNew(in defaults: UserDefaults = .standard) -> Bool {

@@ -13,8 +13,10 @@ public sealed class WhatsNewTests
     [InlineData("rev2;1.8.0", true)]
     [InlineData("rev3;2.0.0", true)]
     [InlineData("rev4;2.3.0", true)]
-    [InlineData("rev5;2.4.0", false)]
-    [InlineData("rev6;2.5.0", false)]
+    [InlineData("rev5;2.4.0", true)]
+    [InlineData("rev5;3.0.0", true)]
+    [InlineData("rev6;3.0.0", false)]
+    [InlineData("rev7;3.0.0", false)]
     [InlineData("revnot-a-number", true)]
     [InlineData("rev-1", true)]
     public void ContentRevision_NotPackageVersion_DecidesWhetherToShow(string seen, bool shouldShow)
@@ -29,9 +31,9 @@ public sealed class WhatsNewTests
     {
         var settings = new CaptureSettings(new MemorySettings());
 
-        WhatsNewViewModel.MarkSeen(settings, "2.4.0");
+        WhatsNewViewModel.MarkSeen(settings, "3.0.0");
 
-        Assert.Equal($"rev{WhatsNewViewModel.ContentRevision};2.4.0", settings.LastSeenWhatsNewVersion);
+        Assert.Equal($"rev{WhatsNewViewModel.ContentRevision};3.0.0", settings.LastSeenWhatsNewVersion);
         Assert.False(WhatsNewViewModel.ShouldShow(settings));
     }
 
@@ -43,7 +45,13 @@ public sealed class WhatsNewTests
         var headings = elements
             .Where(element => element.Attr("AutomationProperties.HeadingLevel") is "Level1" or "Level2")
             .Select(element => element.Attr("Text"));
-        Assert.Equal(new[] { "What's new in 2.4", "Studio Plan Mode", "Screenshot annotations" }, headings);
+        Assert.Equal(new[] { "What's new in 3.0", "One recording, three ways to edit", "More in 3.0" }, headings);
+
+        var featuredRows = elements
+            .TakeWhile(element => element.Attr("Text") != "More in 3.0")
+            .Where(element => element.Name.LocalName == "GuideRow")
+            .Select(element => element.Attr("Title"));
+        Assert.Equal(new[] { "Annotate this frame", "Make GIF from selection", "Continue in Studio" }, featuredRows);
 
         Assert.DoesNotContain(elements, element => element.Name.LocalName == "ToggleSwitch");
         var automationIds = SettingsMarkup.AutomationIds(markup);
