@@ -96,6 +96,8 @@
     <Content Include="Assets\AppIcon-512.png" />
     <Content Include="Assets\TrayIcon.ico" />
     <Content Include="Assets\Wide310x150Logo.scale-200.png" />
+    <Content Include="..\..\..\shared\WhatsNew.xcassets\*.imageset\*.svg"
+             Link="Assets\WhatsNew\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!--

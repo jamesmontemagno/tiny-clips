@@ -36,6 +36,7 @@ own `CHANGELOG.md` at the repository root.
 - **Settings → About** now has **Update now** when an update is found. Nightly installs and direct App Installer installs download it there, and Windows closes and reopens Tiny Clips. This is UI-only.
 
 ### Changed
+- **What's New in 3.0** illustrates how to jump from the video trimmer to the screenshot editor, GIF editor, or Studio without exporting first.
 - Screenshot previews animate in and out when Windows animations are enabled. The screenshot editor no longer has a Close button; Esc, Alt+F4 and the window's close button still close it. It groups Save and Save As under **Save**, with Open Folder, Pin to screen, Replace image and Delete screenshot under **More**; both menus show a chevron, and **Styles** moved to the top bar.
 - Open the Studio save folder from **Open folders**. Studio has a **Styles** menu in the toolbar, one **Canvas** menu for aspect ratio and size, and an accent **Export** menu with **Demo Kit**. Dragging trim handles now shows the frame at the handle while you drag, including past the current range and through cuts, without rebuilding the edit on every move. The marks button matches the height of the other transport buttons.
 - **Settings → Styles** lists screenshot and Studio styles the same way, with a preview and a one-line summary for each. Screenshot styles can now be renamed and duplicated.
