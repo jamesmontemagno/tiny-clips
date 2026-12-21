@@ -36,6 +36,7 @@ Try the new editors with the [Tiny Clips 3 Mac walkthrough](docs/tinyclips3-maco
 - **File Size Limit** in the GIF editor fits a copy under 1, 2, 5, or 10 MB or a custom KB/MB limit. Crop the whole loop, choose **Sharp text** or **Smooth motion**, and compare **Edited** and **Fitted** at **1:1**. **Save Fitted Copy** writes the exact fitted GIF without replacing the original. With fitting off, **Save a Copy** keeps the original and every earlier edit, whether you open a GIF from Recent, Clips Library, or immediately after saving a recording. **Save GIF** creates the first file for an unsaved take or video selection.
 
 ### Changed
+- **What's New in 3.0** illustrates how to jump from the video trimmer to the screenshot editor, GIF editor, or Studio without exporting first.
 - Screenshot previews animate in and out unless Reduce Motion is on. Pins explain how to restore interaction before enabling click-through, and stay on their current screen when focused.
 - The screenshot editor groups Save and Save As under **Save**. **More** contains Open Folder, Pin to Screen, Replace Image and Delete Screenshot. **Styles** moved to the toolbar, and Save and More show menu chevrons.
 - Open the Studio save folder from **Open Capture Folder**. Studio has a **Styles** menu in the toolbar and an accent **Export** menu with **Demo Kit**. Dragging trim handles now shows the frame at the handle while you drag, without rebuilding the edit on every move.

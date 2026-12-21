@@ -335,7 +335,7 @@ final class CaptureSettingsTests: XCTestCase {
 
     func testWhatsNewAppearsForExistingUsersUntilDismissed() {
         defaults.set(true, forKey: "hasCompletedOnboarding")
-        defaults.set(3, forKey: CaptureSettings.lastSeenWhatsNewRevisionKey)
+        defaults.set(4, forKey: CaptureSettings.lastSeenWhatsNewRevisionKey)
         XCTAssertTrue(CaptureSettings.shouldShowWhatsNew(in: defaults))
 
         CaptureSettings.markWhatsNewSeen(in: defaults)

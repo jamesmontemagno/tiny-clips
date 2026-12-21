@@ -552,9 +552,9 @@ recordings. Settings › Studio contains project storage, retention, saved-proje
 controls. On upgrade, a legacy opt-out disables automatic cleanup by setting both cleanup limits
 to zero, preserving existing projects and recordings; users can choose new limits there.
 
-Existing users see What's New once per content revision; it introduces Agent Control, not
-Studio. New installs get the onboarding tour instead. Bump `WhatsNewViewModel.ContentRevision`,
-not the package version, when replacing the highlights.
+Existing users see What's New once per content revision. New installs get the onboarding
+tour instead. Bump `WhatsNewViewModel.ContentRevision`, not the package version, when
+replacing the release highlights in `Views/WhatsNewWindow.xaml`.
 
 - **The tray menu** has a fourth capture button, **Studio**: Screenshot, Video, Studio, GIF.
   It is the Studio recording command: it starts a video recording that is saved as a project
