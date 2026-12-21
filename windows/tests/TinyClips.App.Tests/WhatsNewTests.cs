@@ -47,11 +47,14 @@ public sealed class WhatsNewTests
             .Select(element => element.Attr("Text"));
         Assert.Equal(new[] { "What's new in 3.0", "One recording, three ways to edit", "More in 3.0" }, headings);
 
-        var featuredRows = elements
-            .TakeWhile(element => element.Attr("Text") != "More in 3.0")
-            .Where(element => element.Name.LocalName == "GuideRow")
-            .Select(element => element.Attr("Title"));
+        var featured = elements.TakeWhile(element => element.Attr("Text") != "More in 3.0");
+        var featuredRows = featured
+            .Where(element => element.Attr("AutomationProperties.HeadingLevel") == "Level3")
+            .Select(element => element.Attr("Text"));
         Assert.Equal(new[] { "Annotate this frame", "Make GIF from selection", "Continue in Studio" }, featuredRows);
+        var illustrations = featured.Where(element => element.Name.LocalName == "Image").ToList();
+        Assert.Equal(3, illustrations.Select(image => image.Attr("Source")).Distinct().Count());
+        Assert.All(illustrations, image => Assert.Equal("Raw", image.Attr("AutomationProperties.AccessibilityView")));
 
         Assert.DoesNotContain(elements, element => element.Name.LocalName == "ToggleSwitch");
         var automationIds = SettingsMarkup.AutomationIds(markup);

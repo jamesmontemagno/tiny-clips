@@ -60,11 +60,11 @@ private struct WhatsNewView: View {
                             sectionHeading("One recording, three ways to edit")
                             Text("Start in the video trimmer. No need to export first.")
                         }
-                        feature("Annotate This Frame", icon: "pencil.tip",
+                        handoff("Annotate This Frame", illustration: "AnnotateFrame",
                                 detail: "Open the paused frame in the screenshot editor to mark up a detail.")
-                        feature("Make GIF from Selection", icon: "film",
+                        handoff("Make GIF from Selection", illustration: "LoopSelection",
                                 detail: "Turn up to 30 seconds of your selection into a silent loop.")
-                        feature("Continue in Studio", icon: "wand.and.stars",
+                        handoff("Continue in Studio", illustration: "StudioDraft",
                                 detail: "Take your selection into an editable Studio draft.")
                         Text("Close the screenshot or GIF editor to return to your paused video with your trim intact.")
                             .font(.callout)
@@ -114,6 +114,16 @@ private struct WhatsNewView: View {
             .accessibilityAddTraits(.isHeader)
     }
 
+    private func handoff(_ title: String, illustration: String, detail: String) -> some View {
+        HStack(spacing: 14) {
+            Image(decorative: illustration)
+                .resizable()
+                .scaledToFit()
+                .frame(width: 108, height: 72)
+            featureText(title, detail: detail)
+        }
+    }
+
     private func feature(_ title: String, icon: String, detail: String) -> some View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: icon)
@@ -122,10 +132,14 @@ private struct WhatsNewView: View {
                 .frame(width: 40, height: 40)
                 .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.headline)
-                Text(detail).font(.callout).foregroundStyle(.secondary)
-            }
+            featureText(title, detail: detail)
+        }
+    }
+
+    private func featureText(_ title: String, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.headline)
+            Text(detail).font(.callout).foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .combine)
     }

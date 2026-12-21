@@ -51,18 +51,50 @@
                                 Text="Start in the video trimmer. No need to export first."
                                 TextWrapping="Wrap" />
                         </StackPanel>
-                        <local:GuideRow
-                            Glyph="&#xE70F;"
-                            Title="Annotate this frame"
-                            Subtitle="Open the paused frame in the screenshot editor to mark up a detail." />
-                        <local:GuideRow
-                            Glyph="&#xE8B2;"
-                            Title="Make GIF from selection"
-                            Subtitle="Turn up to 30 seconds of your selection into a silent loop." />
-                        <local:GuideRow
-                            Glyph="&#xE714;"
-                            Title="Continue in Studio"
-                            Subtitle="Take your selection into an editable Studio draft." />
+                        <Grid ColumnSpacing="16" RowSpacing="12">
+                            <Grid.Resources>
+                                <Style x:Key="HandoffDetailStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+                                    <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <Setter Property="TextWrapping" Value="Wrap" />
+                                </Style>
+                            </Grid.Resources>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="108" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <Image Source="ms-appx:///Assets/WhatsNew/AnnotateFrame.svg" Height="72"
+                                   AutomationProperties.AccessibilityView="Raw" />
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                                <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"
+                                           AutomationProperties.HeadingLevel="Level3" Text="Annotate this frame" />
+                                <TextBlock Style="{StaticResource HandoffDetailStyle}"
+                                           Text="Open the paused frame in the screenshot editor to mark up a detail." />
+                            </StackPanel>
+
+                            <Image Grid.Row="1" Source="ms-appx:///Assets/WhatsNew/LoopSelection.svg" Height="72"
+                                   AutomationProperties.AccessibilityView="Raw" />
+                            <StackPanel Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                                <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"
+                                           AutomationProperties.HeadingLevel="Level3" Text="Make GIF from selection" />
+                                <TextBlock Style="{StaticResource HandoffDetailStyle}"
+                                           Text="Turn up to 30 seconds of your selection into a silent loop." />
+                            </StackPanel>
+
+                            <Image Grid.Row="2" Source="ms-appx:///Assets/WhatsNew/StudioDraft.svg" Height="72"
+                                   AutomationProperties.AccessibilityView="Raw" />
+                            <StackPanel Grid.Row="2" Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                                <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"
+                                           AutomationProperties.HeadingLevel="Level3" Text="Continue in Studio" />
+                                <TextBlock Style="{StaticResource HandoffDetailStyle}"
+                                           Text="Take your selection into an editable Studio draft." />
+                            </StackPanel>
+                        </Grid>
                         <TextBlock
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             Text="Close the screenshot or GIF editor to return to your paused video with your trim intact."

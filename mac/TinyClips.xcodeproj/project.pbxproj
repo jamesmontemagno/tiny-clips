@@ -11,6 +11,8 @@
 		B71300000000000000000002 /* BackgroundGallery.swift in Sources */ = {isa = PBXBuildFile; fileRef = A71300000000000000000001 /* BackgroundGallery.swift */; };
 		B71300000000000000000003 /* backgrounds in Resources */ = {isa = PBXBuildFile; fileRef = A71300000000000000000002 /* backgrounds */; };
 		B71300000000000000000004 /* backgrounds in Resources */ = {isa = PBXBuildFile; fileRef = A71300000000000000000002 /* backgrounds */; };
+		B71400000000000000000001 /* WhatsNew.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A71400000000000000000001 /* WhatsNew.xcassets */; };
+		B71400000000000000000002 /* WhatsNew.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A71400000000000000000001 /* WhatsNew.xcassets */; };
 		AB9100000000000000000001 /* MicrophoneInputMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA9100000000000000000001 /* MicrophoneInputMonitor.swift */; };
 		AC9100000000000000000001 /* MicrophoneInputMonitor.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA9100000000000000000001 /* MicrophoneInputMonitor.swift */; };
 		5FB04CC8BAA6FDD5785E4A30 /* CameraTakeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57FF824D33F0BA70A32FEB9B /* CameraTakeTests.swift */; };
@@ -440,6 +442,7 @@
 /* Begin PBXFileReference section */
 		A71300000000000000000001 /* BackgroundGallery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundGallery.swift; sourceTree = "<group>"; };
 		A71300000000000000000002 /* backgrounds */ = {isa = PBXFileReference; lastKnownFileType = folder; name = backgrounds; path = ../shared/backgrounds; sourceTree = SOURCE_ROOT; };
+		A71400000000000000000001 /* WhatsNew.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = WhatsNew.xcassets; path = ../shared/WhatsNew.xcassets; sourceTree = SOURCE_ROOT; };
 		57FF824D33F0BA70A32FEB9B /* CameraTakeTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraTakeTests.swift; sourceTree = "<group>"; };
 		C518198642F94FCDE292EAD3 /* CameraTakeStopPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraTakeStopPanel.swift; sourceTree = "<group>"; };
 		489D0C9EF74F3C5E9D55151C /* CameraTakeSetupPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CameraTakeSetupPanel.swift; sourceTree = "<group>"; };
@@ -742,6 +745,7 @@
 			isa = PBXGroup;
 			children = (
 				A71300000000000000000002 /* backgrounds */,
+				A71400000000000000000001 /* WhatsNew.xcassets */,
 				A10000000000000000000001 /* TinyClipsApp.swift */,
 				A10000000000000000000024 /* CaptureManager.swift */,
 				C10000000000000000000003 /* Models */,
@@ -1158,6 +1162,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B71300000000000000000003 /* backgrounds in Resources */,
+				B71400000000000000000001 /* WhatsNew.xcassets in Resources */,
 				AB700000000000000000001E /* commands.json in Resources */,
 				D51700000000000000000011 /* sensitive-text-patterns.json in Resources */,
 				B61550000000000000000005 /* StudioMagnify.hlsl in Resources */,
@@ -1173,6 +1178,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				B71300000000000000000004 /* backgrounds in Resources */,
+				B71400000000000000000002 /* WhatsNew.xcassets in Resources */,
 				AC700000000000000000001E /* commands.json in Resources */,
 				D51700000000000000000012 /* sensitive-text-patterns.json in Resources */,
 				B61550000000000000000006 /* StudioMagnify.hlsl in Resources */,
