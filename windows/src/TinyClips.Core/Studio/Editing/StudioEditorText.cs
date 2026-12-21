@@ -530,6 +530,8 @@ public static class StudioEditorText
     public static string GetAnnotationKindName(string kind) => kind switch
     {
         StudioAnnotationKinds.Arrow => "Arrow",
+        StudioAnnotationKinds.Line => "Line",
+        StudioAnnotationKinds.Pointer => "Mouse pointer",
         StudioAnnotationKinds.Callout => "Callout",
         StudioAnnotationKinds.Text => "Text",
         StudioAnnotationKinds.Rectangle => "Rectangle",
@@ -548,6 +550,14 @@ public static class StudioEditorText
         _ => "Annotation",
     };
 
+    /// <summary>What a mouse pointer's cursor is called: <c>Arrow</c>, <c>Hand</c> or <c>Text cursor</c>.</summary>
+    public static string GetPointerStyleName(StudioPointerStyle style) => style switch
+    {
+        StudioPointerStyle.Hand => "Hand",
+        StudioPointerStyle.Text => "Text cursor",
+        _ => "Arrow",
+    };
+
     /// <summary>Said when an annotation of a kind has been added: <c>Arrow added.</c></summary>
     public static string GetAnnotationAddedMessage(string kind) => $"{GetAnnotationKindName(kind)} added.";
 
@@ -561,7 +571,7 @@ public static class StudioEditorText
         var name = GetAnnotationKindName(annotation.Kind);
         if (annotation.Kind == StudioAnnotationKinds.Magnify) return $"{name} · {GetZoomScaleText(annotation.Lens.Zoom)}";
         var words = string.Join(' ', annotation.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        if (annotation.Kind == StudioAnnotationKinds.Arrow || StudioAnnotationKinds.IsArea(annotation.Kind) || words.Length == 0)
+        if (annotation.Kind is StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Line or StudioAnnotationKinds.Pointer || StudioAnnotationKinds.IsArea(annotation.Kind) || words.Length == 0)
         {
             return name;
         }

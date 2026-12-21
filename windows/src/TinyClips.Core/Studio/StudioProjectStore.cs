@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using TinyClips.Core.Editing;
 using TinyClips.Core.Services.ClipsLibrary;
 
 namespace TinyClips.Core.Studio;
@@ -771,6 +772,7 @@ public sealed partial class StudioProjectStore : IStudioProjectStore, IStudioTim
         ArgumentNullException.ThrowIfNull(request);
 
         var hasCamera = request.Camera is not null;
+        var moments = RecordingMoments.Playable(request.Moments, request.Screen.Duration, 1 / request.Screen.FrameRate);
         var firstScene = new StudioScene
         {
             Layout = hasCamera ? StudioLayout.Bubble : StudioLayout.Screen,
@@ -794,6 +796,7 @@ public sealed partial class StudioProjectStore : IStudioProjectStore, IStudioTim
                     Height = request.Screen.Height,
                     Duration = request.Screen.Duration,
                     FrameRate = request.Screen.FrameRate,
+                    Moments = moments.Count == 0 ? null : [.. moments],
                 },
                 Camera = request.Camera is null
                     ? null
@@ -1082,6 +1085,7 @@ public sealed record StudioProjectCreationRequest(
     IReadOnlyList<StudioLayoutMarker>? LayoutMarkers = null)
 {
     public StudioAnnotation[] Annotations { get; init; } = [];
+    public double[] Moments { get; init; } = [];
 }
 
 public sealed record StudioProjectPaths(

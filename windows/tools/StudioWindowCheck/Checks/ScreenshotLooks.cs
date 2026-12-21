@@ -37,12 +37,43 @@ internal sealed partial class WindowChecks
                     throw new InvalidOperationException("Could not load the screenshot fixture.");
             }
             OnUi(() => CheckScreenshotLooksAsync(window, other, image)).WaitAsync(TimeSpan.FromSeconds(90)).GetAwaiter().GetResult();
+            OnUi(() => CheckScreenshotTopBarAsync(window)).WaitAsync(TimeSpan.FromSeconds(30)).GetAwaiter().GetResult();
         }
         finally
         {
             OnUi(window.CloseAfterOpenFailure);
             OnUi(other.CloseAfterOpenFailure);
         }
+    }
+
+    private async Task CheckScreenshotTopBarAsync(ScreenshotEditorWindow window)
+    {
+        var root = (FrameworkElement)window.Content;
+        var scale = root.XamlRoot.RasterizationScale;
+        window.AppWindow.Resize(new Windows.Graphics.SizeInt32((int)Math.Round(760 * scale), (int)Math.Round(720 * scale)));
+        await Task.Delay(600);
+        root.UpdateLayout();
+        var bar = (CommandBar)root.FindName("EditorCommands");
+        var styles = DescendantIn<DropDownButton>(root, "EditorLooksButton");
+        var save = DescendantIn<DropDownButton>(root, "EditorSaveButton");
+        var more = DescendantIn<DropDownButton>(root, "EditorMoreButton");
+        var output = DescendantIn<Button>(root, "EditorOutputScaleButton");
+        _report.Check("the top bar has Styles, Save and More as drop-downs and no Close button",
+            styles is not null && save is not null && more is not null && output is not null
+            && DescendantIn<FrameworkElement>(root, "EditorCloseButton") is null
+            && bar.Content is DependencyObject content && DescendantIn<FrameworkElement>(content, "EditorLooksButton") is not null
+            && new[] { save, more, styles }.All(button => FrameworkElementAutomationPeer.CreatePeerForElement(button)
+                .GetPattern(PatternInterface.ExpandCollapse) is IExpandCollapseProvider && button.IsTabStop && button.Flyout is not null));
+        if (styles is null || save is null || more is null || output is null) return;
+
+        Rect Bounds(FrameworkElement element) => element.TransformToVisual(bar).TransformBounds(new(0, 0, element.ActualWidth, element.ActualHeight));
+        var parts = new FrameworkElement[] { styles, output, save, more }.Select(Bounds).OrderBy(bounds => bounds.X).ToArray();
+        var fits = parts.All(bounds => bounds.Width > 0 && bounds.X >= -1 && bounds.Right <= bar.ActualWidth + 1)
+            && parts.Zip(parts.Skip(1)).All(pair => pair.Second.X >= pair.First.Right - 1);
+        _report.Check("at the editor's minimum width Styles, the output size, Save and More fit side by side in the primary bar",
+            fits && !((ICommandBarElement)save.Parent).IsInOverflow && !((ICommandBarElement)more.Parent).IsInOverflow
+            && styles.ActualHeight > 0 && Math.Abs(styles.ActualHeight - save.ActualHeight) <= 1,
+            $"bar {bar.ActualWidth:0} wide; " + string.Join(", ", parts.Select(bounds => $"{bounds.X:0}-{bounds.Right:0}")));
     }
 
     private async Task CheckScreenshotLooksAsync(ScreenshotEditorWindow window, ScreenshotEditorWindow second, string image)
@@ -100,9 +131,9 @@ internal sealed partial class WindowChecks
             editor.StrokeThickness == 17 && editor.FillEnabled && editor.FillColor == navy
             && _services.Settings.ReadScreenshotEditorToolDefaults().Strokes.Arrow.Width == 9
             && !editor.IsDirty && !editor.CanUndo);
-        var inspector = (EditorInspector)((FrameworkElement)window.Content).FindName("Inspector");
+        var picker = (EditorLooksPicker)((FrameworkElement)window.Content).FindName("LooksPicker");
         var requests = new List<Guid?>();
-        inspector.ManageStylesRequested += (_, id) => requests.Add(id);
+        picker.ManageStylesRequested += (_, id) => requests.Add(id);
         await Activate("EditorManageStyles");
         _report.Check("an empty picker can request Settings without changing the editor",
             requests.Count == 1 && requests[0] is null && !editor.IsDirty && catalog.Looks.IsEmpty);
@@ -534,7 +565,7 @@ internal sealed partial class WindowChecks
                 Control<StackPanel>("SensitiveTextSection").Visibility == Visibility.Collapsed
                 && Control<Button>("TextActionButton").Visibility == Visibility.Collapsed
                 && Control<Button>("PointerPlaceAtCenterButton").Visibility == Visibility.Collapsed
-                && Control<DropDownButton>("LooksButton").Visibility == Visibility.Collapsed
+                && Inspector().FindName("LooksButton") is null
                 && !Control<StudioSegmented>("RedactionChoice").IsEnabled);
             Choose(EditTool.Magnify);
             await ExpectRedraw(() => Control<StudioSliderRow>("LensSizeSlider").Value = 45);

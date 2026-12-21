@@ -287,6 +287,31 @@ final class StudioEditorPlanTests: XCTestCase {
     }
 
     @MainActor
+    func testPointerSizeGesturePublishesLiveControlsWithoutRefreshingTheWindow() async throws {
+        let model = try await openPlannedRecording()
+        defer { model.tearDown() }
+        let original = try XCTUnwrap(model.editor?.editableState)
+        model.beginGesture()
+        var full = 0
+        var samples = 0
+        let window = model.objectWillChange.sink { full += 1 }
+        let controls = model.editorState.objectWillChange.sink { samples += 1 }
+        defer { window.cancel(); controls.cancel() }
+
+        model.setCursorOverlaySize(StudioPointerSizeScale.size(at: 30))
+        model.setCursorOverlaySize(StudioPointerSizeScale.size(at: 30))
+        model.setCursorOverlaySize(StudioPointerSizeScale.size(at: Double(StudioPointerSizeScale.lastPosition)))
+        XCTAssertEqual(full, 0)
+        XCTAssertEqual(samples, 2)
+        XCTAssertEqual(model.project?.overlays.cursor.size, 10)
+        model.endGesture()
+        XCTAssertGreaterThan(full, 0)
+        model.undo()
+        XCTAssertEqual(model.editor?.editableState, original)
+        XCTAssertFalse(model.canUndo)
+    }
+
+    @MainActor
     func testPlanOnlyAcquisitionStartsAndReportsAStaleSegment() async throws {
         let store = StudioProjectStore(rootURL: root, now: { StudioPlanFixtures.now })
         let project = try store.createPlannedProject(name: "Basic video", appVersion: "1.0")

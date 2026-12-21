@@ -6,6 +6,26 @@ namespace TinyClips.Core.Tests;
 public sealed class ScreenshotPinNativeLayoutTests
 {
     [Theory]
+    [InlineData(-1920, -240)]
+    [InlineData(2560, 160)]
+    [InlineData(320, -1080)]
+    [InlineData(-640, 1440)]
+    public void RestoringInteractionUsesTheSecondaryDisplayOriginOnlyOnce(int x, int y)
+    {
+        var display = new PixelRect(x, y, 1920, 1080);
+        var desktop = new PixelRect(x + 48, y + 8, 1872, 1072);
+        var relative = new PixelRect(48, 8, 1872, 1072);
+
+        foreach (var work in new[] { desktop, relative })
+        {
+            var area = ScreenshotPinNativeLayout.DesktopWorkArea(display, work);
+            Assert.Equal(desktop, area);
+            var pin = ScreenshotPinNativeLayout.Create(560, 320, 1.5, area, x + 150, y + 100);
+            Assert.Equal(new PixelRect(x + 150, y + 100, 560, 320), pin.Viewport);
+        }
+    }
+
+    [Theory]
     [InlineData(1.0, 3200, 1400)]
     [InlineData(1.25, 2560, 1120)]
     [InlineData(2.0, 1600, 700)]

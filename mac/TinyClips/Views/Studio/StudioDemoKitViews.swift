@@ -2,24 +2,7 @@ import AppKit
 import AVKit
 import SwiftUI
 
-struct StudioDemoKitButton: View {
-    @ObservedObject var viewModel: StudioViewModel
-    @State private var openingSnapshot: StudioDemoKitSnapshot?
-
-    var body: some View {
-        Button("Demo Kit…") { openingSnapshot = viewModel.prepareDemoKit() }
-            .disabled(viewModel.demoKitSnapshot == nil)
-            .help("Choose local files for a release")
-            .sheet(isPresented: Binding(
-                get: { openingSnapshot != nil },
-                set: { if !$0 { openingSnapshot = nil } }
-            )) {
-                if let openingSnapshot { StudioDemoKitSheet(viewModel: viewModel, snapshot: openingSnapshot) }
-            }
-    }
-}
-
-private struct StudioDemoKitSheet: View {
+struct StudioDemoKitSheet: View {
     private struct ChapterDraft: Identifiable {
         let chapter: StudioPlanChapter
         var title: String

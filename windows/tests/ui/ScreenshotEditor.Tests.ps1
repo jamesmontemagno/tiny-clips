@@ -105,6 +105,12 @@ function Get-EditorWindows {
         Where-Object { $_.title -match 'Edit Screenshot' })
 }
 
+# The editor has no Close button; Alt+F4 takes the same path as the title bar's X.
+function Close-Editor {
+    param([Parameter(Mandatory)][string[]]$Target)
+    winapp ui send-keys "alt+f4" @Target --via send-input --allow-system-keys | Out-Null
+}
+
 function Wait-EditorCount {
     param([Parameter(Mandatory)][int]$Expected, [int]$TimeoutMs = 10000)
     $deadline = (Get-Date).AddMilliseconds($TimeoutMs)
@@ -603,7 +609,7 @@ Test-UI "Immediate Reset then close does not reopen the clean second editor" {
     if ($second.Count -ne 1) { throw "Expected one clean second editor." }
     $secondTarget = @("-w", "$($second[0].hwnd)")
     Invoke-UI wait-for "EditorResetButton" @secondTarget -p IsEnabled --value False -t 3000 | Out-Null
-    Invoke-UI invoke "EditorCloseButton" @secondTarget
+    Close-Editor $secondTarget
     Invoke-UI wait-for "ScreenshotEditorTitleBar" @secondTarget --gone -t 5000
     Start-Sleep -Milliseconds 1000
     if (@(Get-EditorWindows).Count -ne 1) { throw "Only the first editor should remain." }
@@ -626,7 +632,7 @@ foreach ($editor in @(Get-EditorWindows)) {
             Invoke-UI wait-for "EditorChooseBackgroundImageButton" @target --gone -t 3000 | Out-Null
         }
     }
-    winapp ui invoke "EditorCloseButton" @target 2>$null | Out-Null
+    Close-Editor $target
 }
 Test-UI "Screenshot editors close" {
     winapp ui wait-for "ScreenshotEditorTitleBar" -a $AppPid --gone -t 5000
@@ -638,7 +644,7 @@ Test-UI "Immediate close after captured-frame editor opens leaves no editor" {
     Invoke-UI invoke "CaptureScreenButton" -a $AppPid
     $capturedEditor = @(Wait-EditorCount -Expected 1)
     $captureTarget = @("-w", "$($capturedEditor[0].hwnd)")
-    Invoke-UI invoke "EditorCloseButton" @captureTarget
+    Close-Editor $captureTarget
     Invoke-UI wait-for "ScreenshotEditorTitleBar" -a $AppPid --gone -t 5000
     Start-Sleep -Milliseconds 1000
     if (@(Get-EditorWindows).Count -ne 0) { throw "A closed capture editor reappeared." }

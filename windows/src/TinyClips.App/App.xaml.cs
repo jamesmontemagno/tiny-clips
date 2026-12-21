@@ -43,7 +43,8 @@ public partial class App : Application
 {
     private static readonly FontFamily FluentIconFont = new("Segoe Fluent Icons");
     private static readonly object NotificationRegistrationGate = new();
-    private const string NotificationActionArgument = "action";
+    private static readonly SavedClipNotifications SavedClips = new(TimeProvider.System, ShowMessageNotification);
+    private const string NotificationActionArgument = SavedClipNotifications.ActionArgument;
     private const string NotificationProjectArgument = "projectId";
     private const string OpenStudioProjectAction = "openStudioProject";
 
@@ -126,8 +127,7 @@ public partial class App : Application
     private bool _activeRecordingWasPickerInitiated;
     private bool _activeRecordingWasStartedByAutomation;
 
-    // Moments marked in the current ordinary video take, in seconds of playable recording time.
-    // Only the trimmer uses them; they never reach the saved video.
+    // Drives panel feedback and the trimmer. The recording service saves Studio marks at stop.
     private readonly List<double> _recordingMoments = [];
     private bool _canMarkRecordingMoments;
 
@@ -159,6 +159,7 @@ public partial class App : Application
     private CaptureTile? _screenshotTile;
     private Button? _trayTextButton;
     private double _trayPopupWidth = TrayPopupLayout.Width;
+    private double _trayPopupHeight = TrayPopupFallbackHeight;
     private bool _isTrayTilesRefreshPending;
     private bool _isTrayWidthRefreshPending;
     private CoalescedAction? _trayWidthInvalidation;
@@ -171,7 +172,9 @@ public partial class App : Application
     private StudioRecentDrafts? _trayDrafts;
     private StudioProjectTracker? _trayProjectTracker;
     private AutomationNotificationAnnouncer? _automationNotificationAnnouncer;
-    private const double TrayPopupHeight = 286;
+    // The popup's height until its content is measured, and where it cannot be.
+    private const double TrayPopupFallbackHeight = 254;
+    private const double TrayPopupContentSpacing = 12;
     private const double TrayPopupFooterHeight = 48;
     private const double TrayPopupFooterButtonSize = 32;
     // Shell_NotifyIcon(NIM_ADD) fails while Explorer's taskbar is not yet up (fresh sign-in,
@@ -195,6 +198,7 @@ public partial class App : Application
     private bool _isExiting;
     private bool _isInStartupPhase = true;
     private static bool _notificationsRegistered;
+    private SavedClipDialogs? _savedClipDialogs;
 
     public static IServiceProvider Services { get; private set; } = null!;
 
@@ -259,7 +263,10 @@ public partial class App : Application
         RunStartupStep(nameof(CreateTrayIcon), CreateTrayIcon);
         RunStartupStep(nameof(RegisterGlobalHotKeys), () => RegisterGlobalHotKeys());
         RunStartupStep(nameof(ShowOnboardingIfNeeded), ShowOnboardingIfNeeded);
-        RunStartupStep(nameof(HandleFileActivation), HandleFileActivation);
+        // Register before reading launch arguments, even on ordinary launches. Otherwise a
+        // previous session's toast can launch a second process before we show our first toast.
+        RunStartupStep(nameof(EnsureNotificationsRegistered), EnsureNotificationsRegistered);
+        RunStartupStep(nameof(HandleLaunchActivation), HandleLaunchActivation);
         // From here on, later launches are forwarded to this process instead of starting another.
         RunStartupStep(nameof(SingleInstance), () => SingleInstance.SetActivationHandler(OnRedirectedActivation));
         // Create the shared D3D capture device off the UI thread so the first capture is instant.
@@ -561,15 +568,21 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// If the app was launched via "Open with → Tiny Clips" on an image file, open that image
-    /// in the screenshot editor. Mirrors the macOS open-in-editor file-activation behaviour.
-    /// A <c>.tinyclips</c> project or a supported video opens in Studio instead.
+    /// Handle a notification click or a file opened with Tiny Clips at launch.
     /// </summary>
-    private void HandleFileActivation()
+    private void HandleLaunchActivation()
     {
         try
         {
-            var activation = SingleInstance.Read(Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs());
+            var args = Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs();
+            if (args?.Kind == Microsoft.Windows.AppLifecycle.ExtendedActivationKind.AppNotification
+                && args.Data is AppNotificationActivatedEventArgs notification)
+            {
+                OnNotificationInvoked(AppNotificationManager.Default, notification);
+                return;
+            }
+
+            var activation = SingleInstance.Read(args);
             if (activation.Kind == Microsoft.Windows.AppLifecycle.ExtendedActivationKind.File)
             {
                 TryOpenActivatedFile(activation.FilePaths);
@@ -577,7 +590,7 @@ public partial class App : Application
         }
         catch (Exception ex)
         {
-            Debug.WriteLine($"File activation handling failed: {ex}");
+            Debug.WriteLine($"Launch activation handling failed: {ex}");
         }
     }
 
@@ -899,7 +912,7 @@ public partial class App : Application
         // Prepare the content ahead of time, but create no window until it is requested.
         // A hidden acrylic window can otherwise leave an empty surface at startup.
         _trayPopup ??= new TrayPopupWindow(_trayLayout);
-        _trayPopup.ShowNearCursor(_trayPopupWidth, TrayPopupHeight);
+        _trayPopup.ShowNearCursor(_trayPopupWidth, _trayPopupHeight);
         ResumeTrayRefresh();
     }
 
@@ -945,10 +958,37 @@ public partial class App : Application
         }
 
         _isTrayWidthRefreshPending = false;
-        _trayPopupWidth = TrayPopupLayout.WidthFor(_captureTiles.Count,
-            _captureTiles.Count > 3 ? WidestCaptureTileLabel() : 0);
+        _trayPopupWidth = Math.Max(_trayLayout.MinWidth, TrayPopupLayout.WidthFor(_captureTiles.Count,
+            _captureTiles.Count > 3 ? WidestCaptureTileLabel() : 0));
         _trayLayout.Width = _trayPopupWidth;
-        _trayPopup?.Resize(_trayPopupWidth, TrayPopupHeight);
+        _trayPopupHeight = MeasureTrayPopupHeight(_trayPopupWidth);
+        _trayPopup?.Resize(_trayPopupWidth, _trayPopupHeight);
+    }
+
+    /// <summary>
+    /// How tall the popup is at this width: its content as tall as it needs to be, and its footer.
+    /// Text drawn larger in Windows makes the content taller, so a fixed height would clip it or
+    /// leave a gap above the footer. The fallback where it cannot be measured.
+    /// </summary>
+    private double MeasureTrayPopupHeight(double width)
+    {
+        if (_trayLayout is null)
+        {
+            return TrayPopupFallbackHeight;
+        }
+
+        try
+        {
+            _trayLayout.InvalidateMeasure();
+            _trayLayout.Measure(new Windows.Foundation.Size(width, double.PositiveInfinity));
+            var height = Math.Ceiling(_trayLayout.DesiredSize.Height);
+            return double.IsFinite(height) && height > TrayPopupFooterHeight ? height : TrayPopupFallbackHeight;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"The tray popup's height could not be measured: {ex}");
+            return TrayPopupFallbackHeight;
+        }
     }
 
     /// <summary>
@@ -982,16 +1022,16 @@ public partial class App : Application
     {
         void Dismiss() => _trayPopup?.Hide();
 
+        // Even 12 DIP between the title row, the tiles, the quick-access row and the footer.
         var content = new StackPanel
         {
-            Padding = new Thickness(TrayPopupLayout.ContentPadding),
-            Spacing = 12,
+            Padding = new Thickness(TrayPopupLayout.ContentPadding, TrayPopupContentSpacing, TrayPopupLayout.ContentPadding, TrayPopupContentSpacing),
+            Spacing = TrayPopupContentSpacing,
         };
 
         content.Children.Add(BuildTrayHeader(new TextBlock
         {
             Text = BuildFlavor.DisplayName,
-            Margin = new Thickness(0, 0, 0, 2),
             Style = ResourceStyle("BodyStrongTextBlockStyle"),
         }));
 
@@ -1061,19 +1101,6 @@ public partial class App : Application
         _recentCapturesButton = recent;
         content.Children.Add(quickAccess);
 
-        var tools = new Grid { ColumnSpacing = 6 };
-        tools.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        tools.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        tools.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        tools.Children.Add(CreatePrecisionToolsButton(Dismiss));
-        _pinnedScreenshotsButton = CreatePinnedScreenshotsButton(Dismiss);
-        Grid.SetColumn(_pinnedScreenshotsButton, 1);
-        tools.Children.Add(_pinnedScreenshotsButton);
-        _focusScreenshotPreviewButton = CreateScreenshotPreviewButton(Dismiss);
-        Grid.SetColumn(_focusScreenshotPreviewButton, 2);
-        tools.Children.Add(_focusScreenshotPreviewButton);
-        content.Children.Add(tools);
-
         var contentArea = new Border
         {
             Style = ResourceStyle("TrayPopupContentBorderStyle"),
@@ -1100,6 +1127,7 @@ public partial class App : Application
             new RelayCommand(OpenClipsManagerWindow),
             Dismiss));
 
+        footerActions.Children.Add(CreatePrecisionToolsButton());
         _trayTextButton = CreateFooterButton(
             GlyphTextRecognition,
             $"Recognize Text ({hotKeys.GetBinding(HotKeyAction.RecognizeText).DisplayString})",
@@ -1157,7 +1185,13 @@ public partial class App : Application
             Dismiss));
         footer.Children.Add(footerActions);
 
-        var layout = new Grid { Width = TrayPopupLayout.Width };
+        var layout = new Grid
+        {
+            Width = TrayPopupLayout.Width,
+            MinWidth = footer.Padding.Left + footer.Padding.Right
+                + footerActions.Children.Count * TrayPopupFooterButtonSize
+                + (footerActions.Children.Count - 1) * footerActions.Spacing,
+        };
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(TrayPopupFooterHeight) });
         layout.Children.Add(contentArea);
@@ -1167,33 +1201,20 @@ public partial class App : Application
         return layout;
     }
 
-    private DropDownButton CreatePrecisionToolsButton(Action dismiss)
+    private Button CreatePrecisionToolsButton()
     {
         var flyout = new MenuFlyout();
-        var button = new DropDownButton
-        {
-            Content = QuickAccessContent("\uEF3C", "Precision tools"),
-            Flyout = flyout,
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Center,
-        };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, "Precision tools");
-        Add("Pick color (HEX)", PrecisionTool.Color);
-        Add("Pick color (RGB)", PrecisionTool.Color, PrecisionColorFormat.Rgb);
-        Add("Pick color (HSL)", PrecisionTool.Color, PrecisionColorFormat.Hsl);
-        flyout.Items.Add(new MenuFlyoutSeparator());
-        Add("Measure area", PrecisionTool.Measure);
-        Add("Read QR or barcode", PrecisionTool.Barcode);
+        var button = CreateFooterButton("\uEF3C", "Precision tools", "TrayPrecisionToolsButton", null, null);
+        button.Flyout = flyout;
+        Add("Pick color", "\uEF3C", PrecisionTool.Color);
+        Add("Measure area", "\uECC6", PrecisionTool.Measure);
+        Add("Read QR or barcode", "\uED14", PrecisionTool.Barcode);
         return button;
 
-        void Add(string label, PrecisionTool tool, PrecisionColorFormat format = PrecisionColorFormat.Hex)
+        void Add(string label, string glyph, PrecisionTool tool)
         {
-            var item = new MenuFlyoutItem { Text = label };
-            item.Click += async (_, _) =>
-            {
-                dismiss();
-                await RunPrecisionToolAsync(tool, format);
-            };
+            var item = new MenuFlyoutItem { Text = label, Icon = new FontIcon { Glyph = glyph, FontFamily = FluentIconFont } };
+            item.Click += async (_, _) => await RunPrecisionToolAsync(tool);
             flyout.Items.Add(item);
         }
     }
@@ -1225,22 +1246,27 @@ public partial class App : Application
             };
             flyout.Items.Add(item);
         }
+        var studio = new MenuFlyoutItem { Text = "Open Studio Folder" };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(studio, "TrayFolderStudioItem");
+        studio.Click += (_, _) =>
+        {
+            dismiss();
+            var settings = Services.GetRequiredService<ICaptureSettings>();
+            OpenFolder(StudioProjectSaveLocation.Prepare(settings.StudioProjectFolder,
+                storage.OutputDirectory(CaptureType.Video), settings.UseDefaultSaveDirectories));
+        };
+        flyout.Items.Add(studio);
         return button;
     }
 
     private DropDownButton? _recentCapturesButton;
     private readonly List<ScreenshotPinWindow> _screenshotPins = new();
-    private DropDownButton? _pinnedScreenshotsButton;
+    private Button? _pinnedScreenshotsButton;
 
-    private DropDownButton CreatePinnedScreenshotsButton(Action dismissTray)
+    private Button CreatePinnedScreenshotsButton(Action dismissTray)
     {
-        var button = new DropDownButton
-        {
-            Content = new FontIcon { Glyph = "\uE718", FontSize = 16 },
-            Visibility = Visibility.Collapsed
-        };
-        ToolTipService.SetToolTip(button, "Pinned screenshots");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, "Pinned screenshots");
+        var button = CreateFooterButton("\uE718", "Pinned screenshots", "TrayPinsButton", null, null);
+        button.Visibility = Visibility.Collapsed;
         var flyout = new MenuFlyout();
         flyout.Opening += (_, _) =>
         {
@@ -1617,7 +1643,7 @@ public partial class App : Application
 
     private Task RecognizeTextAsync() => BeginCaptureAsync(CaptureType.Screenshot, CapturePickerMode.RecognizeText);
 
-    private async Task RunPrecisionToolAsync(PrecisionTool tool, PrecisionColorFormat format = PrecisionColorFormat.Hex)
+    private async Task RunPrecisionToolAsync(PrecisionTool tool)
     {
         _trayPopup?.Hide();
         if (!CanStartEditorCapture())
@@ -1646,15 +1672,17 @@ public partial class App : Application
             if (tool == PrecisionTool.Measure)
             {
                 var scale = monitors.First(m => m.HMonitor == result.HMonitor).ScaleFactor;
-                ActivateWindowToForeground(new PrecisionResultWindow(PrecisionCapture.Measure(result.Region, scale)));
+                ActivateWindowToForeground(new PrecisionResultWindow(PrecisionMeasurement.Create(result.Region, scale)));
                 return;
             }
 
             var frame = result.CropFrozen();
             if (tool == PrecisionTool.Color)
             {
-                await ClipboardService.CopyPrivateTextAsync(PrecisionCapture.ReadColor(frame, format));
-                ShowMessageNotification("Color copied to clipboard.");
+                var color = PrecisionCapture.Sample(frame);
+                var window = new PrecisionResultWindow(color);
+                ActivateWindowToForeground(window);
+                await window.CopyAsync("HEX", color.Hex);
                 return;
             }
 
@@ -3121,7 +3149,8 @@ public partial class App : Application
 
     /// <summary>
     /// Saves the choices made in recording setup as the next recording's defaults. What a plan
-    /// segment chose for itself is used for this recording only, so it is not saved.
+    /// segment chose for itself is used for this recording only, so it is not saved. A setup that
+    /// offered no mouse click choice, as a Studio recording's does not, leaves that default alone.
     /// </summary>
     private static void ApplyRecordingSetup(
         CaptureType type,
@@ -3129,7 +3158,10 @@ public partial class App : Application
         ICaptureSettings settings,
         StudioPlanRecording? sessionOnly = null)
     {
-        settings.SetShowMouseClickVisuals(setup.ShowMouseClicks, type);
+        if (setup.ShowMouseClicks is { } showMouseClicks)
+        {
+            settings.SetShowMouseClickVisuals(showMouseClicks, type);
+        }
 
         if (type != CaptureType.Video)
         {
@@ -4642,14 +4674,13 @@ public partial class App : Application
         ], CaptureFlowTrace.Mark);
     }
 
-    /// <summary>A take offers Mark moment only when it is an ordinary video that opens in the trimmer.</summary>
+    /// <summary>Interactive Studio recordings and ordinary videos that open in the trimmer.</summary>
     private void ConfigureRecordingMoments(CaptureType type)
     {
         _recordingMoments.Clear();
         var offered = type == CaptureType.Video &&
-            !_activeVideoRecordingOptions.RecordForStudio &&
             !_activeRecordingWasStartedByAutomation &&
-            Services.GetRequiredService<ICaptureSettings>().ShowTrimmer;
+            (_activeVideoRecordingOptions.RecordForStudio || Services.GetRequiredService<ICaptureSettings>().ShowTrimmer);
         // The panel is left out of the recording first; if that fails, no moment can be marked.
         _canMarkRecordingMoments = _recordingIndicator?.SetMarkMomentVisible(offered) ?? false;
         if (_canMarkRecordingMoments && _recordingIndicator is { } indicator)
@@ -4660,7 +4691,7 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// Notes the playable recording time for the trimmer. Nothing is added to the picture or sound,
+    /// Notes the playable recording time for the editor. Nothing is added to the picture or sound,
     /// and a mark before the first frame or while paused is ignored.
     /// </summary>
     private void MarkRecordingMoment()
@@ -4678,7 +4709,7 @@ public partial class App : Application
             return;
         }
 
-        if (video.PlayableRecordingTime is not { } time)
+        if (video.MarkRecordingMoment() is not { } time)
         {
             Announce(AutomationNotificationKind.ActionAborted, AutomationNotificationProcessing.MostRecent,
                 "Recording has not started yet. Moment not marked.", "RecordingMoment");
@@ -4789,7 +4820,7 @@ public partial class App : Application
         var elapsed = gif.Elapsed;
         var remaining = plan.Limit - elapsed;
         _recordingIndicator?.UpdateElapsed(elapsed);
-        _recordingIndicator?.UpdateLimit(GifTakeText.RemainingLabel(remaining, plan));
+        _recordingIndicator?.UpdateLimit(GifTakeText.RemainingLabelForElapsed(elapsed, plan));
         if (!_gifLimitWarningAnnounced && plan.LimitSeconds > 3 && remaining <= TimeSpan.FromSeconds(3) && remaining > TimeSpan.Zero)
         {
             _gifLimitWarningAnnounced = true;
@@ -5277,8 +5308,7 @@ public partial class App : Application
         }
     }
 
-    // Register app notifications only when a toast is actually needed. That keeps packaged
-    // process launch lighter and avoids eagerly activating extra Windows App Runtime plumbing.
+    // A later toast can retry if registration failed during startup.
     private static void EnsureNotificationsRegistered()
     {
         if (_notificationsRegistered)
@@ -5308,17 +5338,47 @@ public partial class App : Application
         }
     }
 
-    // Comes on a worker thread. Only a toast about a Studio project does something when clicked:
-    // it brings that project's editor to the front, or opens it again.
+    // Comes on a worker thread. Read the arguments here and run UI actions on the dispatcher.
     private static void OnNotificationInvoked(AppNotificationManager sender, AppNotificationActivatedEventArgs args)
     {
-        if (args.Arguments.TryGetValue(NotificationActionArgument, out var action)
-            && action == OpenStudioProjectAction
+        if (Current is not App app || !args.Arguments.TryGetValue(NotificationActionArgument, out var action))
+            return;
+
+        if (action == OpenStudioProjectAction
             && args.Arguments.TryGetValue(NotificationProjectArgument, out var projectId)
-            && !string.IsNullOrEmpty(projectId)
-            && Current is App app)
+            && !string.IsNullOrEmpty(projectId))
         {
             app._dispatcher?.TryEnqueue(() => app.OpenStudioWindow(projectId));
+        }
+        else if (args.Arguments.TryGetValue(SavedClipNotifications.IdArgument, out var id))
+        {
+            app._dispatcher?.TryEnqueue(() => _ = app.InvokeSavedClipActionAsync(action, id));
+        }
+    }
+
+    private async Task InvokeSavedClipActionAsync(string action, string id)
+    {
+        if (_isExiting) return;
+        try
+        {
+            _savedClipDialogs ??= new SavedClipDialogs(Services.GetRequiredService<ICaptureSettings>(), SavedClips);
+            await SavedClips.InvokeAsync(action, id, ClipboardService.CopySavedClipAsync,
+                _savedClipDialogs.SaveAsAsync, _savedClipDialogs.Share);
+        }
+        catch (OperationCanceledException) { }
+        catch (FileNotFoundException)
+        {
+            ShowMessageNotification("The saved clip is no longer available.");
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Saved clip action failed: {ex}");
+            ShowMessageNotification(action switch
+            {
+                SavedClipNotifications.Copy => "Couldn't copy the saved clip to the clipboard.",
+                SavedClipNotifications.SaveAs => "Couldn't save a copy. Choose a different file or folder.",
+                _ => "Couldn't share the saved clip.",
+            });
         }
     }
 
@@ -5395,21 +5455,12 @@ public partial class App : Application
             var settings = Services.GetRequiredService<ICaptureSettings>();
             if (!settings.ShowSaveNotifications)
             {
+                SavedClips.Retire(path);
                 return;
             }
 
             EnsureNotificationsRegistered();
-            var builder = new AppNotificationBuilder()
-                .AddText("Saved to Tiny Clips")
-                .AddText(Path.GetFileName(path));
-            if (!string.IsNullOrEmpty(detail))
-            {
-                builder.AddText(detail);
-            }
-
-            var notification = builder.BuildNotification();
-
-            AppNotificationManager.Default.Show(notification);
+            AppNotificationManager.Default.Show(SavedClips.Build(path, detail));
         }
         catch (Exception ex)
         {
@@ -5812,7 +5863,7 @@ public partial class App : Application
 
     private void OpenSettingsWindow() => OpenSettingsWindow(section: null);
 
-    internal void OpenSettingsWindow(SettingsSectionKind? section, bool focusStyles = false, Guid? styleId = null)
+    internal void OpenSettingsWindow(SettingsSectionKind? section, bool focusStyles = false, Guid? styleId = null, bool studioStyles = false)
     {
         if (_settingsWindow is null)
         {
@@ -5842,7 +5893,7 @@ public partial class App : Application
 
         if (section is { } kind)
         {
-            _settingsWindow.NavigateTo(kind, focusStyles, styleId);
+            _settingsWindow.NavigateTo(kind, focusStyles, styleId, studioStyles);
         }
 
         ActivateWindowToForeground(_settingsWindow);
@@ -6199,6 +6250,12 @@ public partial class App : Application
             return;
         }
 
+        if (!SavedClips.TryBeginExit())
+        {
+            ShowMessageNotification("A copy is still being saved. Try quitting again when it finishes.");
+            return;
+        }
+
         _isExiting = true;
         DismissScreenshotPreviews();
         var editorOperations = _videoTrimmers.Select(trimmer => trimmer.BeginExit()).ToArray();
@@ -6286,6 +6343,7 @@ public partial class App : Application
         SingleInstance.Release();
         _automationNotificationAnnouncer?.Close();
         _automationNotificationAnnouncer = null;
+        _savedClipDialogs?.Close();
         _settingsWindow?.Close();
         _guideWindow?.Close();
         _clipsManagerWindow?.Close();

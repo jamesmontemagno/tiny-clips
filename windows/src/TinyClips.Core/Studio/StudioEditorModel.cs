@@ -1474,30 +1474,50 @@ public sealed partial class StudioEditorModel
     /// </summary>
     public void SetTrim(double start, double? end)
     {
+        if (ValidatedTrim(start, end) is { } edits)
+        {
+            Mutate(project => project with { Edits = edits });
+        }
+    }
+
+    private StudioEdits? ValidatedTrim(double start, double? end)
+    {
         var edits = ClampedEdits(Project.Edits, start, end);
         if ((edits.Cuts.Length > 0 || edits.Speed.Length > 0) && !LeavesEnoughVideo(edits))
         {
-            return;
+            return null;
         }
 
-        Mutate(project => project with { Edits = edits });
+        return edits;
+    }
+
+    // The handle and the final edit must agree on clamping and on refusals due to cuts or speed.
+    internal StudioEdits? TrimTiming(bool isStart, double value)
+    {
+        var (lower, upper) = TrimBounds;
+        if (isStart)
+        {
+            var latest = Math.Max(lower, TrimEnd - Math.Min(MinimumDuration, SourceDuration));
+            return ValidatedTrim(double.IsFinite(value) ? Math.Min(value, latest) : lower, Project.Edits.TrimEnd);
+        }
+
+        var start = TrimStart;
+        var earliest = Math.Min(upper, start + Math.Min(MinimumDuration, SourceDuration));
+        return ValidatedTrim(start, double.IsFinite(value) ? Math.Max(value, earliest) : upper);
     }
 
     /// <summary>Moves the trim start, leaving the end where it is.</summary>
-    public void SetTrimStart(double value)
-    {
-        var (lower, _) = TrimBounds;
-        var latest = Math.Max(lower, TrimEnd - Math.Min(MinimumDuration, SourceDuration));
-        SetTrim(double.IsFinite(value) ? Math.Min(value, latest) : lower, Project.Edits.TrimEnd);
-    }
+    public void SetTrimStart(double value) => MoveTrimHandle(true, value);
 
     /// <summary>Moves the trim end, leaving the start where it is.</summary>
-    public void SetTrimEnd(double value)
+    public void SetTrimEnd(double value) => MoveTrimHandle(false, value);
+
+    private void MoveTrimHandle(bool isStart, double value)
     {
-        var (_, upper) = TrimBounds;
-        var start = TrimStart;
-        var earliest = Math.Min(upper, start + Math.Min(MinimumDuration, SourceDuration));
-        SetTrim(start, double.IsFinite(value) ? Math.Max(value, earliest) : upper);
+        if (TrimTiming(isStart, value) is { } edits)
+        {
+            Mutate(project => project with { Edits = edits });
+        }
     }
 
     public void SetMuted(bool isMuted) =>
@@ -1520,10 +1540,37 @@ public sealed partial class StudioEditorModel
         }
     }
 
-    public void SetClickRingsEnabled(bool isEnabled) =>
+    public void SetClickRingsEnabled(bool isEnabled) => MutateClicks(clicks => clicks with { Enabled = isEnabled });
+
+    public void SetClickRingColor(string color)
+    {
+        if (StudioMarkDefaults.NormalizeColor(color) is { } hex) MutateClicks(clicks => clicks with { Color = hex });
+    }
+
+    public void SetClickRingSize(double value)
+    {
+        if (double.IsFinite(value)) MutateClicks(clicks => clicks with { Size = Math.Clamp(value, StudioStyleDraft.ClickSizeMinimum, StudioStyleDraft.ClickSizeMaximum) });
+    }
+
+    public void SetClickRingStroke(double value)
+    {
+        if (double.IsFinite(value)) MutateClicks(clicks => clicks with { StrokeWidth = Math.Clamp(value, StudioStyleDraft.ClickStrokeMinimum, StudioStyleDraft.ClickStrokeMaximum) });
+    }
+
+    public void SetClickRingOpacity(double value)
+    {
+        if (double.IsFinite(value)) MutateClicks(clicks => clicks with { Opacity = Math.Clamp(value, StudioStyleDraft.ClickOpacityMinimum, 1) });
+    }
+
+    public void SetClickRingDuration(double value)
+    {
+        if (double.IsFinite(value)) MutateClicks(clicks => clicks with { Duration = Math.Clamp(value, StudioStyleDraft.ClickDurationMinimum, StudioStyleDraft.ClickDurationMaximum) });
+    }
+
+    private void MutateClicks(Func<StudioClickOverlay, StudioClickOverlay> change) =>
         Mutate(project => project with
         {
-            Overlays = project.Overlays with { Clicks = project.Overlays.Clicks with { Enabled = isEnabled } },
+            Overlays = project.Overlays with { Clicks = change(project.Overlays.Clicks) },
         });
 
     public void SetBrandingEnabled(bool isEnabled) =>
@@ -1533,7 +1580,9 @@ public sealed partial class StudioEditorModel
 
     public void SetCursorEnabled(bool isEnabled) => MutateCursor(cursor => cursor with { Enabled = isEnabled });
 
-    /// <summary>How much larger than recorded the pointer is drawn. Kept as given; drawing clamps it to 0.5–3.</summary>
+    public void SetCursorClickBounce(bool enabled) => MutateCursor(cursor => cursor with { ClickBounce = enabled });
+
+    /// <summary>How much larger than recorded the pointer is drawn. Kept as given; drawing clamps it to 0.25–10.</summary>
     public void SetCursorSize(double size)
     {
         if (double.IsFinite(size))

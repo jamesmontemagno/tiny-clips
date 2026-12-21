@@ -873,6 +873,9 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
                 continue
             }
             let drawn: CIImage?
+            // A pointer or a line fades as a whole by its own opacity, on top of how opaque the screen is.
+            let fade = annotation.isPointer || annotation.isLine ? annotation.fillOpacity : 1
+            if fade <= 0 { continue }
             if annotation.kind == StudioAnnotationKind.image {
                 drawn = project.flatMap { project in
                     projectDirectory.flatMap { directory in
@@ -883,6 +886,10 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
                 drawn = areaImage(annotation, renderSize: renderSize)
             } else if annotation.isArrow {
                 drawn = arrowImage(annotation, renderSize: renderSize)
+            } else if annotation.isLine {
+                drawn = lineImage(annotation, renderSize: renderSize)
+            } else if annotation.isPointer {
+                drawn = pointerImage(annotation, renderSize: renderSize)
             } else if annotation.kind == StudioAnnotationKind.emoji {
                 drawn = emojiImage(annotation, renderSize: renderSize)
             } else {
@@ -892,7 +899,8 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             let rotated = drawn.transformed(by: Self.annotationRotation(annotation, renderSize: renderSize))
 
             // Put together whole first, so that its parts do not show through one another.
-            output = (annotation.opacity < 1 ? faded(rotated, opacity: annotation.opacity) : rotated).composited(over: output)
+            let opacity = annotation.opacity * fade
+            output = (opacity < 1 ? faded(rotated, opacity: opacity) : rotated).composited(over: output)
         }
         return output
     }
@@ -1226,6 +1234,100 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             context.addLine(to: CGPoint(x: headBase.x - acrossX, y: headBase.y - acrossY))
             context.closePath()
             context.fillPath()
+            return context.makeImage().map { CIImage(cgImage: $0) }
+        }
+        return image.map { bitmap.placed($0, renderSize: renderSize) }
+    }
+
+    /// A line: a straight stroke from its anchor to its tail, round at both ends.
+    private func lineImage(_ line: StudioResolvedAnnotation, renderSize: CGSize) -> CIImage? {
+        let reach = line.stroke
+        guard let bitmap = AnnotationBitmap(
+            minX: min(line.anchor.x, line.tail.x) - reach,
+            minY: min(line.anchor.y, line.tail.y) - reach,
+            maxX: max(line.anchor.x, line.tail.x) + reach,
+            maxY: max(line.anchor.y, line.tail.y) + reach,
+            renderSize: renderSize,
+            annotation: line
+        ) else {
+            return nil
+        }
+
+        let start = bitmap.point(line.anchor)
+        let end = bitmap.point(line.tail)
+        let key = [
+            "line", line.fill, "\(Int(bitmap.width))x\(Int(bitmap.height))",
+            bitmap.key(Double(start.x)), bitmap.key(Double(start.y)), bitmap.key(Double(end.x)), bitmap.key(Double(end.y)),
+            bitmap.key(line.stroke),
+        ].joined(separator: "|")
+        let image = StudioCompositorImageCache.shared.image(for: key, in: .annotation) {
+            guard let context = bitmap.makeContext() else { return nil }
+            context.setStrokeColor(Self.annotationColor(line.fill))
+            context.setLineWidth(CGFloat(line.stroke))
+            context.setLineCap(.round)
+            context.move(to: start)
+            context.addLine(to: end)
+            context.strokePath()
+            return context.makeImage().map { CIImage(cgImage: $0) }
+        }
+        return image.map { bitmap.placed($0, renderSize: renderSize) }
+    }
+
+    /// A mouse pointer: its outline filled and then stroked, with its shadow under both as one.
+    /// The shadow keeps its direction on the picture whichever way the pointer is turned.
+    private func pointerImage(_ pointer: StudioResolvedAnnotation, renderSize: CGSize) -> CIImage? {
+        let bounds = StudioAnnotationGeometry.pointerBounds(anchor: pointer.anchor, style: pointer.pointerStyle, side: pointer.pointerSide)
+        let width = pointer.stroke
+        let reach = pointer.shadow ? width * 6 : width
+        guard pointer.pointerSide > 0, let bitmap = AnnotationBitmap(
+            minX: bounds.x - reach,
+            minY: bounds.y - reach,
+            maxX: bounds.maxX + reach,
+            maxY: bounds.maxY + reach,
+            renderSize: renderSize,
+            annotation: pointer
+        ) else {
+            return nil
+        }
+
+        let corners = StudioAnnotationGeometry.pointerOutline(anchor: pointer.anchor, style: pointer.pointerStyle, side: pointer.pointerSide)
+            .map { bitmap.point($0) }
+        guard let first = corners.first else { return nil }
+        let key = [
+            "pointer", pointer.fill, pointer.textColor, "\(pointer.shadow)", bitmap.key(pointer.rotation),
+            "\(Int(bitmap.width))x\(Int(bitmap.height))", bitmap.key(width),
+            corners.map { "\(bitmap.key(Double($0.x))),\(bitmap.key(Double($0.y)))" }.joined(separator: ";"),
+        ].joined(separator: "|")
+        let image = StudioCompositorImageCache.shared.image(for: key, in: .annotation) {
+            guard let context = bitmap.makeContext() else { return nil }
+            let path = CGMutablePath()
+            path.move(to: first)
+            for corner in corners.dropFirst() { path.addLine(to: corner) }
+            path.closeSubpath()
+
+            if pointer.shadow {
+                // Moved down and right on the picture: the pointer is drawn unturned and turned after.
+                let local = StudioAnnotationGeometry.rotate(
+                    StudioAnnotationPoint(x: width, y: width),
+                    around: StudioAnnotationPoint(x: 0, y: 0),
+                    degrees: -pointer.rotation
+                )
+                context.setShadow(
+                    offset: CGSize(width: CGFloat(local.x), height: -CGFloat(local.y)),
+                    blur: CGFloat(width * 2),
+                    color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: CGFloat(StudioAnnotationGeometry.pointerShadowOpacity))
+                )
+                context.beginTransparencyLayer(auxiliaryInfo: nil)
+            }
+            context.setFillColor(Self.annotationColor(pointer.fill))
+            context.addPath(path)
+            context.fillPath()
+            context.setStrokeColor(Self.annotationColor(pointer.textColor))
+            context.setLineWidth(CGFloat(width))
+            context.setLineJoin(.round)
+            context.addPath(path)
+            context.strokePath()
+            if pointer.shadow { context.endTransparencyLayer() }
             return context.makeImage().map { CIImage(cgImage: $0) }
         }
         return image.map { bitmap.placed($0, renderSize: renderSize) }

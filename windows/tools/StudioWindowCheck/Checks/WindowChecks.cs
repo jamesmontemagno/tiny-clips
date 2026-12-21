@@ -23,7 +23,7 @@ namespace TinyClips.Tools.StudioWindowCheck.Checks;
 /// </summary>
 internal sealed partial class WindowChecks
 {
-    public static readonly string[] Groups = ["open", "transport", "inspector", "trim", "export", "close", "windows", "accessibility", "themes", "zoom", "zoom-drag", "crop", "scene", "cut", "speed", "project", "annotation", "annotation-drag", "captions", "workspace", "audio", "window-memory", "screenshot-looks"];
+    public static readonly string[] Groups = ["open", "transport", "inspector", "trim", "trim-drag", "export", "close", "windows", "accessibility", "themes", "zoom", "zoom-drag", "crop", "scene", "cut", "speed", "project", "annotation", "annotation-drag", "captions", "workspace", "audio", "window-memory", "screenshot-looks"];
 
     private const int Fps = TestMedia.Fps;
 
@@ -103,15 +103,23 @@ internal sealed partial class WindowChecks
             }
 
             Group("open", "1. Opening a project", Opening);
-            Group("transport", "2. Transport", Transport);
+            Group("transport", "2. Transport", () =>
+            {
+                Transport();
+                MarkedMomentsInTheTransportRow();
+            });
             Group("inspector", "3. The inspector, with undo and redo", () =>
             {
                 Inspector();
                 CameraBackground();
                 KeepingTheProject();
                 InspectorRail();
+                StylesInTheHeader();
+                CanvasInTheHeader();
+                ExportButtonIsAccent();
             });
             Group("trim", "4. Trimming", Trimming);
+            Group("trim-drag", "Trim handle responsiveness", TrimDrag);
             Group("export", "5. Exporting with the real exporter", Exporting);
             Group("close", "6. Closing", Closing);
             Group("windows", "7. More than one window", SeveralWindows);

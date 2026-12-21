@@ -46,6 +46,9 @@
             <Path x:Name="Waveform" Stroke="{ThemeResource TextFillColorPrimaryBrush}" StrokeThickness="1" Opacity="0.65"
                   IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
 
+            <Path x:Name="MomentMarks" Fill="{ThemeResource AccentTextFillColorPrimaryBrush}"
+                  IsHitTestVisible="False" AutomationProperties.AccessibilityView="Raw" />
+
             <local:StudioTrimThumb
                 x:Name="StartThumb"
                 Width="12"

@@ -101,12 +101,21 @@ public partial class App : IAutomationAppActions
     /// <summary>The tray popup's title row, with a button that shows agent control state and toggles it.</summary>
     private Grid BuildTrayHeader(TextBlock title)
     {
-        var header = new Grid { Margin = title.Margin, ColumnSpacing = 8 };
+        // The pin and preview buttons come and go; a row as tall as they are never changes height.
+        var header = new Grid { Margin = title.Margin, ColumnSpacing = 8, MinHeight = TrayPopupFooterButtonSize };
         title.Margin = new Thickness(0);
         title.VerticalAlignment = VerticalAlignment.Center;
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        header.Children.Add(title);
+        var titleActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+        titleActions.Children.Add(title);
+        _pinnedScreenshotsButton = CreatePinnedScreenshotsButton(() => _trayPopup?.Hide());
+        _focusScreenshotPreviewButton = CreateScreenshotPreviewButton(() => _trayPopup?.Hide());
+        var titleButtons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        titleButtons.Children.Add(_pinnedScreenshotsButton);
+        titleButtons.Children.Add(_focusScreenshotPreviewButton);
+        titleActions.Children.Add(titleButtons);
+        header.Children.Add(titleActions);
 
         var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         label.Children.Add(new FontIcon { Glyph = GlyphAgent, FontFamily = FluentIconFont, FontSize = 14 });

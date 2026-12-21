@@ -288,6 +288,32 @@ public class ContractTests
     }
 
     [Fact]
+    public void StudioClickEffectsValidateAndReachBothMcpSchemas()
+    {
+        var command = Contract.Current.Find("studio.project.edit")!;
+        var args = JsonNode.Parse("""
+            {"projectId":"p","expectedModifiedAt":"now","expectedRevision":"rev","patch":{"overlays":{
+              "cursor":{"size":1.5,"clickBounce":true},
+              "clicks":{"enabled":true,"color":"#2288FF","size":60,"strokeWidth":4,"opacity":0.7,"duration":0.5}
+            }}}
+            """)!.AsObject();
+        Assert.Null(Contract.Validate(command, args));
+        var overlays = args["patch"]!["overlays"]!;
+        overlays["clicks"]!["duration"] = 0d;
+        Assert.Contains("duration", Contract.Validate(command, args));
+        overlays["clicks"]!["duration"] = 0.5;
+        overlays["cursor"]!["clickBounce"] = "yes";
+        Assert.Contains("clickBounce", Contract.Validate(command, args));
+        foreach (var platform in new[] { "macos", "windows" })
+        {
+            var tool = McpServer.ListTools(platform).Single(item => item.Name == "tinyclips_studio_project_edit");
+            var fields = JsonNode.Parse(tool.InputSchema.GetRawText())!["properties"]!["patch"]!["properties"]!["overlays"]!["properties"]!;
+            Assert.Equal("boolean", fields["cursor"]!["properties"]!["clickBounce"]!["type"]!.GetValue<string>());
+            Assert.Equal(12, fields["clicks"]!["properties"]!["strokeWidth"]!["maximum"]!.GetValue<int>());
+        }
+    }
+
+    [Fact]
     public void StudioLensPatchReachesBothMcpSchemasAndValidatesTheDiameterUnit()
     {
         var command = Contract.Current.Find("studio.project.edit")!;
@@ -304,6 +330,27 @@ public class ContractTests
         {
             var tool = McpServer.ListTools(platform).Single(item => item.Name == "tinyclips_studio_project_edit");
             Assert.True(JsonNode.DeepEquals(Contract.InputSchema(command), JsonNode.Parse(tool.InputSchema.GetRawText())));
+        }
+    }
+
+    [Fact]
+    public void StudioLineAndPointerAnnotationsValidateAndReachBothMcpSchemas()
+    {
+        var command = Contract.Current.Find("studio.project.edit")!;
+        var patch = JsonNode.Parse("""
+            {"projectId":"p","expectedModifiedAt":"now","expectedRevision":"rev","patch":{"overlays":{"annotations":[
+              {"kind":"line","start":1,"end":4,"x":0.2,"y":0.3,"offsetX":0.1,"offsetY":-0.1,"fillOpacity":0.5,"rotation":30},
+              {"kind":"pointer","start":1,"end":4,"x":0.5,"y":0.5,"pointerStyle":"hand","shadow":true,"fillOpacity":0.8}
+            ]}}}
+            """)!.AsObject();
+        Assert.Null(Contract.Validate(command, patch));
+        patch["patch"]!["overlays"]!["annotations"]![1]!["pointerStyle"] = "future";
+        Assert.Contains("pointerStyle", Contract.Validate(command, patch));
+        foreach (var platform in new[] { "macos", "windows" })
+        {
+            var tool = McpServer.ListTools(platform).Single(item => item.Name == "tinyclips_studio_project_edit");
+            var item = JsonNode.Parse(tool.InputSchema.GetRawText())!["properties"]!["patch"]!["properties"]!["overlays"]!["properties"]!["annotations"]!["items"]!["properties"]!;
+            Assert.Equal(["arrow", "hand", "text"], item["pointerStyle"]!["enum"]!.AsArray().Select(style => style!.GetValue<string>()));
         }
     }
 

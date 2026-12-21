@@ -17,7 +17,9 @@ video (MP4), and animated GIFs of a selected screen region — on **macOS** and 
 ## Features
 
 - **Screenshot** — Select a region, screen, or window and capture a PNG screenshot
+- **Precision Tools** — **Pick Color** copies HEX and shows nearby shades with copy actions for HEX, RGB and HSL. Measure a region or read QR codes and barcodes locally. Results are interactive only, not saved as clips or exposed to agents.
 - **Floating screenshot preview** — Drag the thumbnail into another app, or copy, annotate, pin, or close it. Reveal a saved screenshot in Finder or use **Save As** to export an unsaved copy without adding it to Library or Recent. For keyboard access, choose a thumbnail under **Focus Screenshot Preview** in the menu bar. Set the timeout or turn the preview off under **Settings → Screenshot**.
+- **Screenshot editor** — Choose **Save** for Save and Save As. Use **More** to open the folder, pin the edited image, replace the image or delete the original screenshot.
 - **Video Recording** — Record to MP4 with hardware-accelerated H.264 encoding
 - **GIF Recording** — Record a screen region as an animated GIF
 - **GIF editor** — Trim by frame, change output speed, or crop the whole loop. **Preview Loop Join** plays the end into the start without changing the trim, and **Final Frame Hold** keeps the last image visible longer. Saving edits creates a new copy and keeps the original. Set a **File Size Limit** in KB or MB to fit a copy strictly below it. Compare **Edited** and **Fitted** at **1:1** without changing the file you save. **File size** shows the fitted result; hover for the exact byte count. Fitting is off by default and available in the native editors only. [Timing, fitting and save behavior](docs/macos-gif-timing.md)
@@ -279,12 +281,13 @@ things from a screenshot: a backdrop and frame, a rounded screen card, camera st
 and caption looks, and the colors the Annotate tools give a **new** arrow, shape, callout or text.
 A style never holds your recording, crops, captions text or an image background.
 
-In the Studio editor, open **Styles** beside the background controls to pick a style and preview
-which of its sections will apply: background, frame, screen, camera, annotation colors, clicks and
-captions. **Apply** is one Undo, leaves existing annotations and an image background alone, and
-copies the values into the project, so it looks the same on another computer and after you rename or
-delete the style. **Save current as style** captures the open project's look. **Make default** starts
-new recordings from a style.
+In the Studio editor, open **Styles** in the toolbar, after Undo and Redo. It names the style the project's look
+matches, and says when you've changed the look since. Choose a style to apply it in one Undo. It leaves
+existing annotations and an image background alone, and copies the values into the project, so it looks the
+same on another computer and after you rename or delete the style. **Choose what to apply** picks sections
+(background, frame, screen, camera, annotation colors, clicks and captions) and shows which will change.
+**Save current look as style** captures the open project's look. **Manage styles** opens Settings → Styles,
+where you can also make a style the default for new recordings.
 
 **New from screenshot style** is a one-time copy that brings over as much as it can: the backdrop,
 frame shape, and arrow, shape, callout and text colors exactly; padding, corners and shadow scaled
@@ -332,7 +335,11 @@ If a project already uses the video, open it unchanged and keep the trimmer open
 
 Windows preview speed stays in the trimmer. On macOS, if you changed output speed, you can keep sound at 1x or use the selected speed with silent original audio. Go back and save in the trimmer instead for sound at the selected speed.
 
+Use the recording settings menu to select a microphone for video or Studio, or to show keyboard shortcuts for one Studio take. During a Studio recording, choose **Mark Moment** (`M` with the controls focused). Use the flag menu to jump back to a moment. These bookmarks stay in the v4 project, not in exported media.
+
 One recording starts with its name beside **Clip** and **Add Clip**, above the trim bar, waveform and any populated lanes. **Clip → Split Clip at Playhead** divides the recording into two clips; **Split Scene** changes the camera layout without splitting the clip. Use **Add Clip** or drop a video before or after the clip name. **Show Track** reveals the full clip strip and project playhead; Studio shows them automatically with multiple clips, a plan or narration.
+
+In **Pointer**, tune click highlights and, for a separately recorded cursor, adjust its size, smoothing, idle visibility and bounce on click. Use **Export → Demo Kit** to save a set of deliverables. **Open Studio Folder** in the capture folder menu opens the project save location, not the internal draft store.
 
 In a narrow planned window, choose **Plan** or an inspector panel on the right to switch between them. **Both Panes** keeps both open. Widen the window to restore the panes you left open. **Plan → Chapters** reviews and copies timestamps; it does not embed chapters. Collapse the timeline to keep just playback, frame steps and time. These layout choices are local to the editor, not project edits or Agent Control commands.
 
@@ -360,6 +367,7 @@ On macOS, opening the same unchanged video from Finder or Clips Library returns 
 | Screenshot outputs | Save to disk, copy to clipboard, and open the editor independently; at least one must remain on. Saving defaults to on. |
 | Pin to screen | Float one or more screenshots from the editor, Recent captures, or Clips Library. Right-click or press Space for pin actions; press Esc to close. Use **Pinned screenshots** in the menu bar or tray to re-enable interaction after turning on click-through. Pins are excluded from Tiny Clips captures, disappear on quit, and are UI-only (not available through Agent Control). Pinning doesn't save the screenshot or change your output settings. |
 | Copy to Clipboard | Auto-copy captures to clipboard |
+| Show notification after save | Choose **Copy** for a full screenshot or recording file, **Save As** for a separate copy, or **Share** for the system share picker. On macOS, expand the notification’s options to see these actions. |
 | Reveal in Finder / Explorer | Reveal the saved file after capture |
 | GIF Frame Rate | 5–30 fps (default: 10) |
 | GIF Max Width | 320–1920 px (default: 640) |

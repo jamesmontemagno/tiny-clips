@@ -9,6 +9,22 @@ namespace TinyClips.Core.Tests;
 public sealed class TrayRefreshTests
 {
     [Fact]
+    public void TrayRegistersForExistingNotificationClicksBeforeReadingLaunchArguments()
+    {
+        using var stream = typeof(TrayRefreshTests).Assembly.GetManifestResourceStream("Tray.App.cs")!;
+        using var reader = new StreamReader(stream);
+        var source = reader.ReadToEnd();
+        var launch = source.IndexOf("protected override void OnLaunched(", StringComparison.Ordinal);
+        var register = source.IndexOf("RunStartupStep(nameof(EnsureNotificationsRegistered)", launch, StringComparison.Ordinal);
+        var activate = source.IndexOf("RunStartupStep(nameof(HandleLaunchActivation)", launch, StringComparison.Ordinal);
+        Assert.True(register > launch && activate > register);
+
+        var subscribe = source.IndexOf("NotificationInvoked += OnNotificationInvoked", StringComparison.Ordinal);
+        Assert.True(subscribe >= 0 && source.IndexOf("AppNotificationManager.Default.Register();", StringComparison.Ordinal) > subscribe);
+        Assert.Contains("OnNotificationInvoked(AppNotificationManager.Default, notification);", source);
+    }
+
+    [Fact]
     public void RateAction_IsAccessibleAndOnlyIncludedInTheStoreTray()
     {
         using var stream = typeof(TrayRefreshTests).Assembly.GetManifestResourceStream("Tray.App.cs")!;
@@ -47,7 +63,7 @@ public sealed class TrayRefreshTests
         Assert.Contains("RetryDeferredScreenshotRecovery();", body);
         Assert.Contains("_trayPopup ??= new TrayPopupWindow(_trayLayout)", body);
         Assert.Single(Regex.Matches(source, @"\bnew TrayPopupWindow\("));
-        Assert.Contains("_trayPopup.ShowNearCursor(_trayPopupWidth, TrayPopupHeight)", body);
+        Assert.Contains("_trayPopup.ShowNearCursor(_trayPopupWidth, _trayPopupHeight)", body);
         Assert.Contains("ResourceStyle(\"TrayPopupContentBorderStyle\")", source);
         Assert.DoesNotContain("XamlReader.Load", source);
 

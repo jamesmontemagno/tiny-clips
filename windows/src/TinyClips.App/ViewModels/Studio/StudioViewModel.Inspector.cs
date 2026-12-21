@@ -647,7 +647,7 @@ public sealed partial class StudioViewModel
 
     public string CameraShadowText => StudioEditorText.GetPercentText(CameraShadow);
 
-    // Click highlights in the Screen panel, the badge in Project, and Mute and the volume in Audio
+    // Click highlights in the Pointer panel, the badge in Project, and Mute and the volume in Audio
 
     public bool AreClickRingsEnabled
     {

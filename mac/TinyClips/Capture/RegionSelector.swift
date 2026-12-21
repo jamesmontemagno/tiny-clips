@@ -512,7 +512,7 @@ class RegionSelector {
 }
 
 enum PrecisionTool {
-    case color(PrecisionColorFormat)
+    case color
     case measure
     case barcode
 
@@ -522,12 +522,12 @@ enum PrecisionTool {
     }
 }
 
-enum PrecisionColorFormat: String {
-    case hex = "HEX"
-    case rgb = "RGB"
-    case hsl = "HSL"
+struct SampledColor: Hashable {
+    let red: UInt8
+    let green: UInt8
+    let blue: UInt8
 
-    func string(from image: CGImage) throws -> String {
+    static func sample(from image: CGImage) throws -> Self {
         var rgba = [UInt8](repeating: 0, count: 4)
         let drawn = rgba.withUnsafeMutableBytes { bytes in
             guard image.width == 1, image.height == 1,
@@ -539,7 +539,32 @@ enum PrecisionColorFormat: String {
             return true
         }
         guard drawn else { throw CaptureError.regionCropFailed }
-        return string(red: rgba[0], green: rgba[1], blue: rgba[2])
+        return Self(red: rgba[0], green: rgba[1], blue: rgba[2])
+    }
+
+    func formatted(_ format: PrecisionColorFormat) -> String {
+        format.string(red: red, green: green, blue: blue)
+    }
+
+    var swatches: [Self] {
+        // Keep seven distinct choices even when the sampled color is near black or white.
+        let roomAbove = (255 - Int(min(red, green, blue))) / 16
+        let roomBelow = Int(max(red, green, blue)) / 16
+        let darker = min(roomBelow, max(3, 6 - roomAbove))
+        return (-darker...(6 - darker)).map { step in
+            func shift(_ channel: UInt8) -> UInt8 { UInt8(clamping: Int(channel) + step * 16) }
+            return Self(red: shift(red), green: shift(green), blue: shift(blue))
+        }
+    }
+}
+
+enum PrecisionColorFormat: String, CaseIterable {
+    case hex = "HEX"
+    case rgb = "RGB"
+    case hsl = "HSL"
+
+    func string(from image: CGImage) throws -> String {
+        try SampledColor.sample(from: image).formatted(self)
     }
 
     func string(red: UInt8, green: UInt8, blue: UInt8) -> String {
@@ -571,14 +596,171 @@ extension CaptureRegion {
                      Double(pixelHeight) / Double(scaleFactor))
     }
 
-    var precisionMeasurement: String {
-        let diagonal = hypot(Double(pixelWidth), Double(pixelHeight))
-        let scale = Double(scaleFactor)
-        let area = Int64(pixelWidth) * Int64(pixelHeight)
-        return "\(pixelWidth) × \(pixelHeight) px · \(area) px²\n"
-            + String(format: "%.2f × %.2f pt · %.2f pt²\nDiagonal: %.2f px · %.2f pt",
-                     Double(pixelWidth) / scale, Double(pixelHeight) / scale, Double(area) / (scale * scale),
-                     diagonal, diagonal / scale)
+    /// The region as the frozen frame crops it: pixels from the top-left corner of the display's content.
+    func precisionMeasurement(contentOrigin: CGPoint) -> PrecisionMeasurement {
+        PrecisionMeasurement(
+            x: Int(((sourceRect.minX - contentOrigin.x) * scaleFactor).rounded()),
+            y: Int(((sourceRect.minY - contentOrigin.y) * scaleFactor).rounded()),
+            width: pixelWidth,
+            height: pixelHeight,
+            scale: Double(scaleFactor)
+        )
+    }
+}
+
+/// A measured area written out for the result window: its size, its aspect ratio and every value
+/// worth pasting. The area is in pixels from the top-left corner of its display; the display's
+/// scale turns it into points.
+struct PrecisionMeasurement: Equatable {
+    /// One value of the measurement, listed with its own copy button.
+    struct Row: Identifiable, Equatable {
+        let label: String
+        /// The order of a row of numbers, shown quietly beside the label: "x, y".
+        let hint: String?
+        let value: String
+        /// A unit or note shown quietly after the value: "px", "px²", "pt at 2×".
+        let unit: String?
+        let copyText: String
+        let spokenLabel: String
+        let spokenValue: String
+        /// The row as one line of the block that copies everything.
+        let line: String
+
+        var id: String { label }
+        var accessibilityLabel: String { "Copy \(spokenLabel), \(spokenValue)" }
+    }
+
+    // The largest term a reduced ratio can have and still read as a ratio: 16:9 and 64:27 do,
+    // 683:384 (a 1366 × 768 area) does not.
+    private static let maxRatioTerm = 64
+
+    let x: Int
+    let y: Int
+    let width: Int
+    let height: Int
+    let scale: Double
+
+    init(x: Int, y: Int, width: Int, height: Int, scale: Double) {
+        self.x = x
+        self.y = y
+        self.width = max(1, width)
+        self.height = max(1, height)
+        self.scale = scale.isFinite && scale > 0 ? scale : 1
+    }
+
+    /// Whether the display is scaled, so that points differ from pixels.
+    var isScaled: Bool { abs(scale - 1) >= 0.005 }
+
+    /// The size as the headline shows it, and as the size button copies it: "1280 × 720".
+    var size: String { "\(width) × \(height)" }
+
+    /// The reduced aspect ratio, "16:9", or a decimal one such as "1.78:1" where the reduced one is no ratio.
+    var aspectRatio: String { aspect.ratio }
+
+    var aspectCaption: String { "\(aspectRatio) aspect ratio" }
+
+    /// The size in points, where the display is scaled: "640 × 360 pt at 2×".
+    var scaleCaption: String? { isScaled ? "\(pointSize) pt at \(scaleText)×" : nil }
+
+    var rows: [Row] { groups.flatMap { $0 } }
+
+    /// Every value as one line each, for the button that copies everything.
+    func copyAll() -> String {
+        rows.map(\.line).joined(separator: "\n")
+    }
+
+    /// The rows in the groups they are listed in, with a divider between groups.
+    var groups: [[Row]] {
+        let area = Int64(width) * Int64(height)
+        let diagonal = Self.number(hypot(Double(width), Double(height)))
+        let (ratio, decimal, isExact) = aspect
+        let spokenRatio = ratio.replacingOccurrences(of: ":", with: " to ")
+        let right = x + width
+        let bottom = y + height
+        let position = "\(x), \(y)"
+        let region = "\(x), \(y), \(width), \(height)"
+        let edges = "\(x), \(y), \(right), \(bottom)"
+
+        var dimensions = [
+            Row(label: "Width", hint: nil, value: "\(width)", unit: "px", copyText: "\(width)",
+                spokenLabel: "width", spokenValue: "\(width) pixels", line: "Width: \(width) px"),
+            Row(label: "Height", hint: nil, value: "\(height)", unit: "px", copyText: "\(height)",
+                spokenLabel: "height", spokenValue: "\(height) pixels", line: "Height: \(height) px"),
+            Row(label: "Size", hint: nil, value: size, unit: "px", copyText: size,
+                spokenLabel: "size", spokenValue: "\(width) by \(height) pixels", line: "Size: \(size) px"),
+        ]
+        if isScaled {
+            dimensions.append(
+                Row(label: "Size in points", hint: nil, value: pointSize, unit: "pt at \(scaleText)×", copyText: pointSize,
+                    spokenLabel: "size in points",
+                    spokenValue: "\(Self.number(Double(width) / scale)) by \(Self.number(Double(height) / scale)) points",
+                    line: "Size in points at \(scaleText)×: \(pointSize)")
+            )
+        }
+
+        let measures = [
+            Row(label: "Aspect ratio", hint: nil, value: ratio, unit: isExact ? decimal : "approx.", copyText: ratio,
+                spokenLabel: "aspect ratio",
+                spokenValue: decimal.map { "\(spokenRatio), decimal \($0)" } ?? spokenRatio,
+                line: "Aspect ratio: " + (decimal.map { "\(ratio) (\($0))" } ?? ratio)),
+            Row(label: "Area", hint: nil, value: Self.grouped(area), unit: "px²", copyText: "\(area)",
+                spokenLabel: "area", spokenValue: "\(area) square pixels", line: "Area: \(area) px²"),
+            Row(label: "Diagonal", hint: nil, value: diagonal, unit: "px", copyText: diagonal,
+                spokenLabel: "diagonal", spokenValue: "\(diagonal) pixels", line: "Diagonal: \(diagonal) px"),
+        ]
+
+        let placement = [
+            Row(label: "Position", hint: "x, y", value: position, unit: "px", copyText: position,
+                spokenLabel: "position", spokenValue: "x \(x), y \(y) pixels", line: "Position (x, y): \(position) px"),
+            Row(label: "Region", hint: "x, y, w, h", value: region, unit: "px", copyText: region,
+                spokenLabel: "region", spokenValue: "x \(x), y \(y), width \(width), height \(height) pixels",
+                line: "Region (x, y, width, height): \(region) px"),
+            Row(label: "Edges", hint: "l, t, r, b", value: edges, unit: "px", copyText: edges,
+                spokenLabel: "edges", spokenValue: "left \(x), top \(y), right \(right), bottom \(bottom) pixels",
+                line: "Edges (left, top, right, bottom): \(edges) px"),
+        ]
+        return [dimensions, measures, placement]
+    }
+
+    private var pointSize: String {
+        "\(Self.number(Double(width) / scale)) × \(Self.number(Double(height) / scale))"
+    }
+
+    private var scaleText: String { Self.number(scale) }
+
+    /// The reduced ratio, its decimal where there is one, and whether the ratio is exact.
+    private var aspect: (ratio: String, decimal: String?, isExact: Bool) {
+        let divisor = Self.greatestCommonDivisor(width, height)
+        let reducedWidth = width / divisor
+        let reducedHeight = height / divisor
+        let quotient = Double(width) / Double(height)
+        if max(reducedWidth, reducedHeight) <= Self.maxRatioTerm {
+            return ("\(reducedWidth):\(reducedHeight)", reducedWidth == reducedHeight ? nil : Self.number(quotient), true)
+        }
+        return width >= height
+            ? ("\(Self.number(quotient)):1", nil, false)
+            : ("1:\(Self.number(1 / quotient))", nil, false)
+    }
+
+    private static func greatestCommonDivisor(_ a: Int, _ b: Int) -> Int {
+        b == 0 ? a : greatestCommonDivisor(b, a % b)
+    }
+
+    /// At most two decimals, without trailing zeros or a trailing point.
+    private static func number(_ value: Double) -> String {
+        var text = String(format: "%.2f", value)
+        while text.hasSuffix("0") { text.removeLast() }
+        if text.hasSuffix(".") { text.removeLast() }
+        return text
+    }
+
+    private static func grouped(_ value: Int64) -> String {
+        var text = ""
+        for (offset, digit) in String(value).reversed().enumerated() {
+            if offset > 0, offset % 3 == 0 { text.append(",") }
+            text.append(digit)
+        }
+        return String(text.reversed())
     }
 }
 
@@ -1789,8 +1971,8 @@ private class RegionSelectionView: NSView {
         default: action = confirmRegionSelection ? "review" : "capture"
         }
         let text: String
-        if case let .color(format) = precisionTool {
-            text = "Click or press Return to copy \(format.rawValue) · Arrows to aim · Esc to cancel"
+        if case .color = precisionTool {
+            text = "Click or press Return to copy HEX and see colors · Arrows to aim · Esc to cancel"
         } else if keyboardPreparation {
             text = "Preparing pixel coordinates…  ·  Esc to cancel"
         } else if keyboardGeometryUnavailable {

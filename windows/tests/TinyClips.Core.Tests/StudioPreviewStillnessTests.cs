@@ -143,6 +143,25 @@ public sealed class StudioPreviewStillnessTests
     }
 
     [Fact]
+    public void StationaryPointerBounceNeedsNewFramesEvenWithRingsOff()
+    {
+        var project = Project() with
+        {
+            Overlays = new StudioOverlays { Clicks = new() { Enabled = false }, Cursor = new() { ClickBounce = true } },
+        };
+        var events = new StudioEvents
+        {
+            Capture = new() { CursorInVideo = false },
+            Cursor = [new StudioCursorSample { Shape = "arrow", X = 0.5, Y = 0.5 }],
+            CursorShapes = [new StudioCursorShape { Id = "arrow", Width = 20, Height = 30 }],
+            Clicks = [new StudioClickEvent { T = 5, X = 0.5, Y = 0.5 }],
+        };
+        Assert.True(Same(project, 140, 149, events));
+        Assert.False(Same(project, 150, 155, events));
+        Assert.True(Same(project, 159, 166, events));
+    }
+
+    [Fact]
     public void TheRingOfAClick_ChangesTheSceneForAsLongAsItShows()
     {
         // A click at 5 s; its ring shows for 0.45 s: in the frames 150 to 162, whose middles

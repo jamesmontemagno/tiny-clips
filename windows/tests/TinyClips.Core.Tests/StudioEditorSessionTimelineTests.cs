@@ -146,6 +146,97 @@ public sealed class StudioEditorSessionTimelineTests : StudioEditorSessionTestBa
         Assert.Equal(2, session.TimelineMap!.Clips.Count);
     }
 
+    private async Task<StudioEditorSession> OpenMarkedAsync()
+    {
+        var id = CreateProject();
+        Projects.SaveEvents(id, new StudioEvents());
+        var project = StudioTimelineEditing.ToTimelineProject(Projects.Load(id));
+        var first = Assert.Single(project.MediaSources!);
+        StudioSources Marked(StudioSources sources, params double?[] moments) =>
+            sources with { Screen = sources.Screen with { Moments = moments } };
+        var firstSources = Marked(first.Sources, 1, 3);
+        var second = first with { Id = "second-source", Sources = Marked(first.Sources, 2) };
+        Projects.Save(project with
+        {
+            Sources = firstSources,
+            MediaSources = [first with { Sources = firstSources }, second],
+            Timeline = project.Timeline! with
+            {
+                Clips = [project.Timeline.Clips[0], project.Timeline.Clips[0] with { Id = "second-clip", SourceId = second.Id }],
+            },
+        });
+        return await OpenAsync(id);
+    }
+
+    [Fact]
+    public async Task ClearMarks_TakesEveryMarkOutOfEveryRecordingAsOneUndoStepAndKeepsTheOtherEdits()
+    {
+        var session = await OpenMarkedAsync();
+        Assert.Equal(3, session.MarkCount);
+        Assert.Equal(3, session.TimelineMap!.GetMoments(session.Manifest!.MediaSources!).Count);
+        session.SetTrimEnd(8);
+        var before = session.Manifest!;
+
+        Assert.Equal(3, session.ClearMarks());
+
+        var after = session.Manifest!;
+        Assert.Equal(0, session.MarkCount);
+        Assert.Null(after.Sources.Screen.Moments);
+        Assert.All(after.MediaSources!, source => Assert.Null(source.Sources.Screen.Moments));
+        Assert.Empty(session.TimelineMap!.GetMoments(after.MediaSources!));
+        Assert.Equal(before.Timeline!.Clips.Select(clip => clip.Id), after.Timeline!.Clips.Select(clip => clip.Id));
+        Assert.Equal(8, after.Timeline.Clips[0].Edits!.TrimEnd!.Value, Precision);
+        Assert.Equal(before.Canvas.Aspect, after.Canvas.Aspect);
+        Assert.Equal(before.Canvas.Size, after.Canvas.Size);
+        Assert.Equal(before.Canvas.Padding, after.Canvas.Padding);
+        Assert.Equal(0, session.ClearMarks());
+
+        session.Undo();
+        Assert.Equal(3, session.MarkCount);
+        Assert.Equal(new double?[] { 1, 3 }, session.Manifest!.Sources.Screen.Moments);
+        Assert.Equal(new double?[] { 2 }, session.Manifest.MediaSources![1].Sources.Screen.Moments);
+        Assert.Equal(8, session.Manifest.Timeline!.Clips[0].Edits!.TrimEnd!.Value, Precision);
+
+        session.Redo();
+        Assert.Equal(0, session.MarkCount);
+        Assert.Null(session.Manifest!.MediaSources![1].Sources.Screen.Moments);
+    }
+
+    [Fact]
+    public async Task ClearMarks_IsSavedWithTheProjectAndSoIsItsUndo()
+    {
+        var session = await OpenMarkedAsync();
+        var id = session.Manifest!.Id;
+
+        Assert.Equal(3, session.ClearMarks());
+        Advance(600);
+        var cleared = Projects.Load(id);
+        Assert.Null(cleared.Sources.Screen.Moments);
+        Assert.All(cleared.MediaSources!, source => Assert.Null(source.Sources.Screen.Moments));
+        Assert.Equal(2, cleared.Timeline!.Clips.Length);
+        Assert.False(session.HasUnsavedEdits);
+
+        session.Undo();
+        Advance(600);
+        var restored = Projects.Load(id);
+        Assert.Equal(new double?[] { 1, 3 }, restored.Sources.Screen.Moments);
+        Assert.Equal(new double?[] { 1, 3 }, restored.MediaSources![0].Sources.Screen.Moments);
+        Assert.Equal(new double?[] { 2 }, restored.MediaSources[1].Sources.Screen.Moments);
+        Assert.Empty(Errors);
+    }
+
+    [Fact]
+    public async Task ClearMarks_WithNoMarksChangesNothingAndLeavesNoUndoStep()
+    {
+        var session = await OpenTimelineAsync();
+        Assert.Equal(0, session.MarkCount);
+
+        Assert.Equal(0, session.ClearMarks());
+
+        Assert.False(session.CanUndo);
+        Assert.False(session.HasUnsavedEdits);
+    }
+
     [Fact]
     public async Task ClipTransitionIsOneUndoStep()
     {

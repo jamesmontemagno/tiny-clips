@@ -16,13 +16,19 @@ In [Xcode](../CONTRIBUTING.md#project-setup), run **TinyClips** (Cmd-R). Allow s
 
 ## Precision tools
 
-1. Open **Precision Tools → Pick Color (HEX)**. Try a sharp color boundary on both a Retina and
+In the menu bar, **Clips Library** is directly above **Open Capture Folder**. Check **Open Studio
+Folder** with both a shared save folder and separate folders. **Precision Tools** is in the lower section.
+
+1. Open **Precision Tools → Pick Color**. Try a sharp color boundary on both a Retina and
    a non-Retina display. The outlined magnifier cell is the pixel copied. Use the arrow keys
    and Return to copy without the mouse, or click without moving the pointer after using the
-   arrows to copy the same highlighted pixel. Press Esc to leave the clipboard alone. RGB and HSL are
-   available in the same menu; set a global HEX shortcut in **Settings → Shortcuts**.
+   arrows to copy the same highlighted pixel. Cancel selection with Esc to leave the clipboard alone.
+   Verify HEX, RGB, HSL and **Copy All**, then pick a nearby shade and return to the original.
+   Set a global HEX shortcut in **Settings → Shortcuts**.
 2. Choose **Measure Area** and drag, or press **S** to snap to a window or nearby edge. The
-   result includes width, height, area and diagonal in capture pixels and points.
+   result shows the size, aspect ratio and a to-scale diagram. Copy width, height, size, area,
+   diagonal, position, region and edges individually (plus point size on a Retina display), or use
+   **Copy Size** and **Copy All**.
 3. Choose **Read QR or Barcode** and select a region containing a QR code and a linear barcode.
    Use **Previous Code** and **Next Code** to revisit results and **Copy** to copy decoded text.
    For a web link, verify that **Open Link…** shows the URL and that Cancel does not launch the
@@ -42,7 +48,7 @@ In [Xcode](../CONTRIBUTING.md#project-setup), run **TinyClips** (Cmd-R). Allow s
 
 ## Replace a screenshot
 
-1. Open two screenshots. In the first, add an arrow, a numbered step, a mask over a **dummy** field and a magnifier. Choose **Replace Image → Capture Replacement**. Try Region, Screen, Window only and Window area, including on a second display with a different scale. Cancel once during selection and once in the preview. Only the first editor should hide and regain focus; neither edit, Recent nor the clipboard should change.
+1. Open two screenshots. In the first, add an arrow, a numbered step, a mask over a **dummy** field and a magnifier. Choose **More → Replace Image → Capture Replacement**. Try Region, Screen, Window only and Window area, including on a second display with a different scale. Cancel once during selection and once in the preview. Only the first editor should hide and regain focus; neither edit, Recent nor the clipboard should change.
 2. Choose a file showing the same UI at a different size with the field moved. With the keyboard and VoiceOver, switch placement, bring an outside mark into frame and apply. Undo and redo once. Verify the image and editable marks switch together. Copy, Save and Save As, including their shortcuts, must be unavailable until you confirm review.
 3. Move the mask onto the new field and inspect the magnifier. Confirm review, move the arrow and save to a new file. Moving the mask again should block export. After another review, save again and reopen the flattened copy in Preview. Check the field and magnifier, and that neither input changed.
 
@@ -56,11 +62,13 @@ In [Xcode](../CONTRIBUTING.md#project-setup), run **TinyClips** (Cmd-R). Allow s
 
    Correct a line and **Apply**. Fresh Studio recordings need no v4 upgrade; trimmer drafts do. Toggle **Show in video**: the movie changes, but **Export subtitles** works either way. Mute narration and expect a review warning.
 
-4. **Styles.** In **Settings → Styles → Screenshot**, make or pick a style with an orange arrow and a navy gradient. Under **Studio**, choose **New from screenshot style**. Expect the backdrop, frame shape and mark colors to match, and a summary listing what did not carry over. Make it the default and record a Studio clip: the background and new arrows should already match. In the Studio editor, open **Styles**, turn off **Screen** and **Camera**, preview, then **Apply**. Undo should restore everything in one step, and an arrow you drew earlier should keep its color. Save the project, rename or delete the style, and reopen it: the look stays.
+4. **Styles.** In **Settings → Styles → Screenshot**, make or pick a style with an orange arrow and a navy gradient. Under **Studio**, choose **New from screenshot style**. Expect the backdrop, frame shape and mark colors to match, and a summary listing what did not carry over. Make it the default and record a Studio clip: the background and new arrows should already match. In the Studio editor, open the toolbar's **Styles** menu, pick the style (or choose **Choose what to apply** and turn off **Screen** and **Camera**), then **Apply**. Undo should restore everything in one step, and an arrow you drew earlier should keep its color. **Manage styles…** opens Settings at Styles. Save the project, rename or delete the style, and reopen it: the look stays.
 
 5. **Highlights and Demo Kit.** Use the Feature announcement plan. In the **Quick demo** step's standalone preview, mark In and Out around a short action and save a Highlight. Close and reopen the project, then shorten an earlier step: the Highlight should still replay the same action. Switch to a same-length take for **Quick demo**: expect **Needs review**, and check that ordinary export and chapter review still work. Switch back or mark new bounds.
 
-   Open **Demo Kit** and choose only GIF, PNG and chapters. Preview the Highlight, choose a frame with an annotation and a redaction, edit the public chapter titles, and save to a test folder. Verify only the chosen files are written, and check the GIF limit and the PNG's edits. Add MP4 and choose a GIF limit that cannot fit: verify the movie succeeds, then retry just the GIF with a larger limit. Open the workflow again and check that the preset retains choices but not the previous media selections, reviews or folder.
+   Open **Export → Demo Kit** and choose only GIF, PNG and chapters. Preview the Highlight, choose a frame with an annotation and a redaction, edit the public chapter titles, and save to a test folder. Verify only the chosen files are written, and check the GIF limit and the PNG's edits. Add MP4 and choose a GIF limit that cannot fit: verify the movie succeeds, then retry just the GIF with a larger limit. Open the workflow again and check that the preset retains choices but not the previous media selections, reviews or folder.
+
+6. **Moments, pointer and annotations.** Select the mic and enable shortcut labels from recording settings. Mark a moment before and after a pause. Reopen the project, jump to both flags and drag the trim handles: the preview should show the frame at the handle while you drag. A trimmed-out flag should disappear and return on Undo. Open the marks menu and choose **Clear All Marks**, then Undo. In **Pointer**, drag the size slider from 25% to 1000%, enable bounce and customize click highlights. Compare with the MP4: the cursor and click effects should match the preview, with no flags in the picture. Add a **Line**, a **Mouse pointer** in each style, and a **Text** and a **Callout** from the Text menu; check the Callout style choice, then rotate, time and export them.
 
 ## Timed GIF
 

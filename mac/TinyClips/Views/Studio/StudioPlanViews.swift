@@ -477,15 +477,10 @@ struct StudioPlanSidebar: View {
                 .disabled(!viewModel.canEditPlan || segments.count >= StudioPlanTemplate.maxSegments)
                 templatesMenu
             }
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(StudioPlanText.summary(segments))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 4)
-                StudioDemoKitButton(viewModel: viewModel)
-                    .buttonStyle(.borderless)
-                    .fixedSize()
-            }
+            Text(StudioPlanText.summary(segments))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 10)

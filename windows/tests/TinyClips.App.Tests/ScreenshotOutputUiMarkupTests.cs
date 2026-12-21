@@ -38,10 +38,49 @@ public sealed class ScreenshotOutputUiMarkupTests
         Assert.DoesNotContain("ShowMessageNotification", source);
     }
 
-    private static string Read(string name)
+    [Fact]
+    public void EditorTopBarHasStylesAndDropDownSaveAndMoreButWhereTheCloseButtonWas()
+    {
+        var document = XDocument.Parse(Read("ScreenshotEditorWindow.xaml"));
+        var elements = document.Descendants().ToList();
+        Assert.DoesNotContain(elements, element => Attribute(element, "AutomationProperties.AutomationId") == "EditorCloseButton"
+            || Attribute(element, "Click") == "OnClose");
+
+        var bar = Assert.Single(elements, element => Attribute(element, "Name") == "EditorCommands");
+        var content = Assert.Single(bar.Elements(), element => element.Name.LocalName == "CommandBar.Content");
+        var topBar = content.Descendants().ToList();
+        var styles = Assert.Single(topBar, element => element.Name.LocalName == "EditorLooksPicker");
+        Assert.True(styles.IsBefore(Assert.Single(topBar, element => Attribute(element, "Name") == "OutputScaleButton")));
+
+        foreach (var (id, name) in new[] { ("EditorSaveButton", "Save"), ("EditorMoreButton", "More") })
+        {
+            var button = Assert.Single(elements, element => Attribute(element, "AutomationProperties.AutomationId") == id);
+            Assert.Equal("DropDownButton", button.Name.LocalName);
+            Assert.Equal(name, Attribute(button, "AutomationProperties.Name"));
+            Assert.Equal("{StaticResource EditorCommandDropDownButtonStyle}", Attribute(button, "Style"));
+            Assert.Equal("AppBarElementContainer", button.Parent!.Name.LocalName);
+            Assert.Contains(button.Descendants(), element => element.Name.LocalName == "MenuFlyout");
+        }
+        Assert.Contains(elements, element => Attribute(element, "AutomationProperties.AutomationId") == "EditorSaveItem");
+        Assert.Contains(elements, element => Attribute(element, "AutomationProperties.AutomationId") == "EditorSaveAsButton");
+
+        var style = XDocument.Parse(Read("EditorCommandStyles.xaml", "ScreenshotEditorMarkup."));
+        Assert.Contains(style.Descendants(), element => Attribute(element, "Name") == "ChevronIcon"
+            && Attribute(element, "Glyph") == "\uE70D");
+
+        var picker = XDocument.Parse(Read("EditorLooksPicker.xaml", "ScreenshotEditorMarkup."));
+        Assert.Equal("{StaticResource EditorCommandDropDownButtonStyle}", Attribute(Assert.Single(picker.Descendants(),
+            element => Attribute(element, "AutomationProperties.AutomationId") == "EditorLooksButton"), "Style"));
+        Assert.Equal("BottomEdgeAlignedLeft", Attribute(Assert.Single(picker.Descendants(),
+            element => Attribute(element, "Name") == "LooksFlyout"), "Placement"));
+    }
+
+    private static string Read(string name) => Read(name, "ScreenshotOutputMarkup.");
+
+    private static string Read(string name, string prefix)
     {
         using var stream = typeof(ScreenshotOutputUiMarkupTests).Assembly
-            .GetManifestResourceStream("ScreenshotOutputMarkup." + name)!;
+            .GetManifestResourceStream(prefix + name)!;
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();
     }

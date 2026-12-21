@@ -52,7 +52,7 @@ public sealed partial class ScreenshotEditorWindow
         if (!_controller.HasReplacement || _controller.IsLayoutFrozen) return;
 
         OpenSaveFolderButton.IsEnabled = HasPermanentSave;
-        ToolTipService.SetToolTip(SaveButton, HasPermanentSave ? "Update the edited copy" : "Save a new edited copy");
+        ToolTipService.SetToolTip(SaveItem, HasPermanentSave ? "Update the edited copy" : "Save a new edited copy");
         var review = _controller.NeedsPrivacyReview;
         var outside = _controller.OutsideMarks().Any();
         PrivacyBanner.Visibility = review || outside ? Visibility.Visible : Visibility.Collapsed;
@@ -74,7 +74,7 @@ public sealed partial class ScreenshotEditorWindow
     private bool CanStartPreview()
     {
         if (_isClosed || IsPreviewBusy || _isOutputBusy || _isChoosingBackground || _isDeletingSource ||
-            _isClosePromptOpen || _isSensitiveTextReviewOpen || Inspector.IsLooksOpen || Inspector.HasOpenBackgroundColorDialog)
+            _isClosePromptOpen || _isSensitiveTextReviewOpen || LooksPicker.IsOpen || Inspector.HasOpenBackgroundColorDialog)
             return false;
         if (_controller.CanApplyLook) return true;
         ShowOutputWarning("Finish the current edit or apply or cancel the crop first.");
@@ -172,7 +172,7 @@ public sealed partial class ScreenshotEditorWindow
                 UpdateCommandButtonStates();
                 if (applied) Canvas.Fit();
                 Control focus = applied || (review && _controller.NeedsPrivacyReview) ? ReviewButton :
-                    review ? SaveButton : ReplaceImageButton;
+                    review ? SaveButton : MoreButton;
                 if (!focus.Focus(FocusState.Programmatic)) OutputScaleButton.Focus(FocusState.Programmatic);
                 if (find)
                 {

@@ -44,47 +44,6 @@
         <ScrollViewer x:Name="PropertiesScroll" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
             <!--  Reserve 16px for the overlay scrollbar without narrowing the controls.  -->
             <StackPanel Padding="12,14,28,14" Spacing="14">
-                <DropDownButton
-                    x:Name="LooksButton"
-                    HorizontalAlignment="Stretch"
-                    HorizontalContentAlignment="Stretch"
-                    AutomationProperties.AutomationId="EditorLooksButton"
-                    AutomationProperties.Name="Styles, Default"
-                    ToolTipService.ToolTip="Choose a style for the canvas and your next mark">
-                    <Grid ColumnSpacing="8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
-                        <TextBlock FontWeight="SemiBold" Text="Styles" />
-                        <TextBlock x:Name="LookName" Grid.Column="1" Text="Default" TextTrimming="CharacterEllipsis" />
-                        <TextBlock x:Name="LookModified" Grid.Column="2" VerticalAlignment="Center"
-                                   Style="{StaticResource CaptionTextBlockStyle}" Text="Modified" Visibility="Collapsed" />
-                    </Grid>
-                    <DropDownButton.Flyout>
-                        <Flyout x:Name="LooksFlyout" Placement="LeftEdgeAlignedTop" Opening="OnLooksOpening">
-                            <StackPanel Width="302" Spacing="10">
-                                <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Styles" />
-                                <StackPanel Spacing="8">
-                                    <TextBlock x:Name="LookHint" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap" />
-                                    <ScrollViewer MaxHeight="220" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
-                                        <StackPanel x:Name="LookRows" Padding="0,0,12,0" Spacing="2" />
-                                    </ScrollViewer>
-                                    <Button x:Name="RestyleButton" HorizontalAlignment="Stretch"
-                                            AutomationProperties.AutomationId="EditorRestyleMarkup"
-                                            Click="OnRestyleMarkup" Content="Restyle existing markup (0)" />
-                                    <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
-                                    <Button HorizontalAlignment="Stretch" AutomationProperties.AutomationId="EditorManageStyles"
-                                            Click="OnManageStyles" Content="Manage styles…" />
-                                </StackPanel>
-                                <TextBlock x:Name="LookError" AutomationProperties.LiveSetting="Assertive"
-                                           Foreground="{ThemeResource SystemFillColorCriticalBrush}"
-                                           TextWrapping="Wrap" Visibility="Collapsed" />
-                            </StackPanel>
-                        </Flyout>
-                    </DropDownButton.Flyout>
-                </DropDownButton>
                 <TextBlock
                     x:Name="InspectorTitle"
                     Style="{StaticResource BodyStrongTextBlockStyle}"

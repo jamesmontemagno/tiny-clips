@@ -88,8 +88,7 @@ enum VideoTrimRange {
     }
 }
 
-/// Moments marked while recording, in seconds of playable recording time. They only guide the
-/// trimmer's playhead: nothing about them is written to a saved movie, GIF or Studio draft.
+/// Moments guide the trimmer or Studio playhead. Only Studio projects persist them, never exports.
 enum RecordingMoments {
     /// Marks closer together than this count once.
     static let tolerance = 0.01
@@ -136,6 +135,11 @@ enum RecordingMoments {
 
     static func announcement(index: Int, count: Int, at seconds: Double) -> String {
         "Moment \(index + 1) of \(count), \(VideoTrimRange.formatTime(seconds))."
+    }
+
+    /// Said when Studio has taken every mark out of a project.
+    static func clearedAnnouncement(count: Int) -> String {
+        count == 1 ? "Cleared 1 mark." : "Cleared \(count) marks."
     }
 }
 

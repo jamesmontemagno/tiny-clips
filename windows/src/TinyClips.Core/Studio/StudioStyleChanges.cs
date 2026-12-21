@@ -1,6 +1,6 @@
 namespace TinyClips.Core.Studio;
 
-/// <summary>One line of the "What will change" list of the Studio Styles flyout.</summary>
+/// <summary>One line of the "What will change" list in the Studio Styles menu.</summary>
 /// <param name="Differs">Whether applying the section would change the project's look.</param>
 /// <param name="Skipped">Why the section can not be applied (see <see cref="StudioStyleSkipReasons"/>), or null.</param>
 /// <param name="IsOnByDefault">Whether its toggle starts on.</param>
@@ -11,6 +11,11 @@ public sealed record StudioStyleChange(
     string? Skipped,
     bool IsOnByDefault,
     string Summary);
+
+/// <summary>The saved style a project's look stands for, for the Styles button's name.</summary>
+/// <param name="Style">The style, or null when the look is none of the saved styles.</param>
+/// <param name="IsModified">Whether the look has moved away from <paramref name="Style"/> since it was chosen.</param>
+public sealed record StudioStyleStatus(StudioSavedStyle? Style, bool IsModified);
 
 /// <summary>Compares what a project looks like with a saved style, one section at a time. Never changes anything.</summary>
 public static class StudioStyleChanges
@@ -60,6 +65,37 @@ public static class StudioStyleChanges
     {
         ArgumentNullException.ThrowIfNull(rows);
         return [.. rows.Where(row => row.IsOnByDefault && row.Skipped is null).Select(row => row.Section)];
+    }
+
+    /// <summary>
+    /// Whether applying <paramref name="chosen"/> as it is applied by default would change nothing:
+    /// no section that is on by default and not skipped differs. The Frame is not compared, as it is
+    /// not part of a plain apply.
+    /// </summary>
+    public static bool Matches(StudioStyle current, StudioStyle chosen, bool hasImageBackground) =>
+        !Compare(current, chosen, hasImageBackground).Any(row => row.Differs && row.IsOnByDefault);
+
+    /// <summary>
+    /// The saved style the project's look stands for. The style the user applied or saved last
+    /// (<paramref name="chosenId"/>) while it is in <paramref name="styles"/>, with whether the look has since
+    /// moved away from it. Without one, the first saved style the look matches, never modified. Else none.
+    /// </summary>
+    public static StudioStyleStatus Status(
+        StudioStyle current,
+        IEnumerable<StudioSavedStyle> styles,
+        Guid? chosenId,
+        bool hasImageBackground)
+    {
+        ArgumentNullException.ThrowIfNull(current);
+        ArgumentNullException.ThrowIfNull(styles);
+        var list = styles as IReadOnlyList<StudioSavedStyle> ?? [.. styles];
+        if (chosenId is { } id && list.FirstOrDefault(saved => saved.Id == id) is { } chosen)
+        {
+            return new StudioStyleStatus(chosen, !Matches(current, chosen.Style, hasImageBackground));
+        }
+
+        var match = list.FirstOrDefault(saved => Matches(current, saved.Style, hasImageBackground));
+        return new StudioStyleStatus(match, false);
     }
 
     /// <summary>

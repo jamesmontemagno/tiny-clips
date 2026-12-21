@@ -104,14 +104,16 @@ public sealed partial class StudioEditorModel
     /// <summary>
     /// Adds an annotation at <paramref name="sourceTime"/>, on top of the others, lasting
     /// <see cref="NewAnnotationDuration"/> or up to the end of the recording. Text is fixed to the
-    /// frame, and an arrow and a callout to the screen, unless the frame has no screen then. It
-    /// goes in the middle of what is in view.
+    /// frame, and an arrow, a line, a pointer and a callout to the screen, unless the frame has no
+    /// screen then. It goes in the middle of what is in view. A pointer has <paramref name="pointerStyle"/>,
+    /// a shadow, and the colors of the screenshot editor's.
     /// </summary>
     public StudioAnnotationEditResult AddAnnotation(
         string kind,
         double sourceTime,
         StudioEvents? events,
         double? layoutSampleTime = null,
+        StudioPointerStyle pointerStyle = StudioPointerStyle.Arrow,
         StudioOverlaySource? mediaSource = null)
     {
         ArgumentNullException.ThrowIfNull(kind);
@@ -172,7 +174,7 @@ public sealed partial class StudioEditorModel
             X = point.X,
             Y = point.Y,
             Text = kind == StudioAnnotationKinds.Emoji ? NewAnnotationEmoji
-                : kind is StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Magnify || isArea ? string.Empty : NewAnnotationText,
+                : kind is StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Line or StudioAnnotationKinds.Pointer or StudioAnnotationKinds.Magnify || isArea ? string.Empty : NewAnnotationText,
             Width = width,
             Height = height,
             Style = kind switch
@@ -181,6 +183,8 @@ public sealed partial class StudioEditorModel
                 StudioAnnotationKinds.Text => StudioAnnotationStyle.White,
                 _ => StudioAnnotationStyle.Red,
             },
+            PointerStyle = kind == StudioAnnotationKinds.Pointer && Enum.IsDefined(pointerStyle) ? pointerStyle : StudioPointerStyle.Arrow,
+            Shadow = kind == StudioAnnotationKinds.Pointer,
         };
         Mutate(
             project => WithAnnotations(project, [.. project.Overlays.Annotations, project.Canvas.MarkDefaults?.ApplyTo(annotation) ?? annotation]),
@@ -356,9 +360,9 @@ public sealed partial class StudioEditorModel
             ShapeFillOpacity = Math.Clamp(opacity, 0, 1),
         });
 
-    /// <summary>How opaque a text box's fill is, 0 to 1. Other kinds are left as they are.</summary>
+    /// <summary>How opaque a text box's fill, or a whole pointer or line, is, 0 to 1. Other kinds are left as they are.</summary>
     public StudioAnnotationEditResult SetAnnotationFillOpacity(int index, double opacity) =>
-        !double.IsFinite(opacity) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => annotation.Kind == StudioAnnotationKinds.Text
+        !double.IsFinite(opacity) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => annotation.Kind is StudioAnnotationKinds.Text or StudioAnnotationKinds.Pointer or StudioAnnotationKinds.Line
             ? annotation with { FillOpacity = Math.Clamp(opacity, 0, 1) }
             : annotation);
 
@@ -367,6 +371,31 @@ public sealed partial class StudioEditorModel
         !double.IsFinite(opacity) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => annotation.Kind == StudioAnnotationKinds.Image
             ? annotation with { MediaOpacity = Math.Clamp(opacity, 0, 1) is var clamped && clamped < 1 ? clamped : null }
             : annotation);
+
+    /// <summary>The look of a pointer: an arrow, a hand or a text cursor. Other kinds are left as they are.</summary>
+    public StudioAnnotationEditResult SetAnnotationPointerStyle(int index, StudioPointerStyle style) =>
+        !Enum.IsDefined(style) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => annotation.Kind == StudioAnnotationKinds.Pointer
+            ? annotation with { PointerStyle = style }
+            : annotation);
+
+    /// <summary>
+    /// Makes a text box a callout, or a callout a text box, leaving its text, colors and turn as they
+    /// are and its box where it is in the picture at <paramref name="sampleTime"/>.
+    /// </summary>
+    public StudioAnnotationEditResult SetAnnotationKind(int index, string kind, StudioEvents? events, double sampleTime)
+    {
+        ArgumentNullException.ThrowIfNull(kind);
+        if (!HasAnnotation(index) || kind is not (StudioAnnotationKinds.Text or StudioAnnotationKinds.Callout))
+        {
+            return AnnotationUnchanged(index);
+        }
+
+        var canvas = StudioCanvasMath.NaturalSize(Project);
+        var frame = StudioLayoutResolver.Resolve(Project, events, Math.Clamp(sampleTime, 0, SourceDuration), canvas.Width, canvas.Height);
+        return EditAnnotation(index, annotation => annotation.Kind is StudioAnnotationKinds.Text or StudioAnnotationKinds.Callout
+            ? StudioAnnotationGeometry.GetKindChanged(annotation, kind, frame, canvas.Width, canvas.Height)
+            : annotation);
+    }
 
     /// <summary>How round the corners of a rectangle are, as a share of the canvas's short side.</summary>
     public StudioAnnotationEditResult SetAnnotationCornerRadius(int index, double radius) =>

@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using TinyClips.App.ViewModels.Studio;
+using TinyClips.Core.Editing;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
 using Windows.System;
@@ -236,6 +237,10 @@ public sealed partial class StudioTimeline : UserControl
             UpdateTrimBar();
             UpdateLanes();
         }
+        else if (e.PropertyName == nameof(StudioViewModel.TrimDraft))
+        {
+            UpdateTrimBar();
+        }
         else if (e.PropertyName == nameof(StudioViewModel.PlayheadText))
         {
             // Raised with the playhead, after it: both are current by now.
@@ -244,23 +249,62 @@ public sealed partial class StudioTimeline : UserControl
         }
     }
 
+    private void OnMomentsClick(object sender, RoutedEventArgs e)
+    {
+        var menu = new MenuFlyout();
+        foreach (var (index, moment) in ViewModel.MarkedMoments.Index())
+        {
+            var item = new MenuFlyoutItem { Text = $"Moment {index + 1} at {VideoTrimRange.FormatTime(moment.ProjectTime)}" };
+            item.Click += (_, _) => ViewModel.JumpToMoment(index, moment);
+            menu.Items.Add(item);
+        }
+        if (menu.Items.Count == 0) return;
+
+        menu.Items.Add(new MenuFlyoutSeparator());
+        var clear = new MenuFlyoutItem
+        {
+            Text = "Clear all marks",
+            Icon = new FontIcon { Glyph = StudioGlyphs.Delete },
+        };
+        AutomationProperties.SetAutomationId(clear, "StudioClearMarksMenuItem");
+        clear.Click += (_, _) =>
+        {
+            // The button goes away with the last mark, so the focus it had is given to the play button.
+            if (ViewModel.ClearMarkedMoments() > 0) PlayPauseButton.Focus(FocusState.Programmatic);
+        };
+        menu.Items.Add(clear);
+        menu.ShowAt(MomentsButton);
+    }
+
     // The bar is given what the editor holds after every change, so a handle that was asked for
     // a place it did not get, as it can be once there are cuts, shows where it really is.
     private void UpdateTrimBar()
     {
-        ViewModel.LoadOriginalAudioPeaks();
-        TrimBar.SetWaveform(ViewModel.OriginalAudioPeaks, ViewModel.Project);
+        var draft = ViewModel.TrimDraft;
+        if (draft is null)
+        {
+            ViewModel.LoadOriginalAudioPeaks();
+            TrimBar.SetWaveform(ViewModel.OriginalAudioPeaks, ViewModel.Project);
+            var moments = ViewModel.MarkedMoments;
+            MomentsButton.Visibility = moments.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            MomentsButton.IsEnabled = ViewModel.IsEditable;
+            MomentCount.Text = moments.Count.ToString(System.Globalization.CultureInfo.CurrentCulture);
+            AutomationProperties.SetItemStatus(MomentsButton, moments.Count == 1 ? "1 marked moment" : $"{MomentCount.Text} marked moments");
+            var selected = ViewModel.SelectedClipId;
+            TrimBar.SetMoments(moments.Where(moment => moment.ClipId == selected).Select(moment => moment.SourceTime).ToArray());
+        }
         TrimBar.Update(
             ViewModel.SourceDuration,
             ViewModel.TrimStart,
             ViewModel.TrimEnd,
             ViewModel.KeptSegments,
-            ViewModel.Playhead,
+            draft?.Edge ?? ViewModel.Playhead,
             ViewModel.FrameDuration,
             ViewModel.TrimStep,
             ViewModel.TrimStartText,
             ViewModel.TrimEndText,
-            ViewModel.PlayheadText);
+            draft is null ? ViewModel.PlayheadText
+                : $"{StudioEditorModel.FormatTime(draft.Map.SourceToOutput(draft.Edge))} of {StudioEditorModel.FormatTime(draft.Map.OutputDuration)}");
     }
 
     // Keep the label outside the track: drags, handles and playheads share the same origin and width.

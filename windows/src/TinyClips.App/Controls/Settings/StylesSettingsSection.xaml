@@ -18,24 +18,9 @@
                 Style="{StaticResource SubtitleTextBlockStyle}"
                 Text="Styles" />
 
-            <TextBlock
-                Margin="4,4,0,0"
-                AutomationProperties.HeadingLevel="Level2"
-                Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="Screenshot" />
             <Border x:Name="ScreenshotStylesHost" />
 
-            <TextBlock
-                Margin="4,16,0,0"
-                AutomationProperties.HeadingLevel="Level2"
-                Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="Studio" />
-            <TextBlock
-                Margin="4,0,0,4"
-                Style="{StaticResource CaptionTextBlockStyle}"
-                Text="A Studio style is the look of a project: background, frame, screen card, camera, new marks, click rings and captions."
-                TextWrapping="Wrap" />
-            <Border x:Name="StudioStylesHost" />
+            <Border x:Name="StudioStylesHost" Margin="0,16,0,0" />
         </StackPanel>
     </Border>
 </UserControl>

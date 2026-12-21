@@ -33,6 +33,10 @@ public sealed partial class StudioSceneRenderer
     private ID2D1StrokeStyle? _arrowStroke;
     private ID2D1StrokeStyle? _openShapeStroke;
 
+    // A pointer with a shadow, drawn in black by itself before the frame, for its shadow to be made
+    // from, at the side it is drawn at. Kept for as long as it is drawn, as an emoji's is.
+    private readonly Dictionary<(StudioPointerStyle Style, float Side), (ID2D1Bitmap1 Picture, float Margin)> _pointerPictures = new();
+
     // What is under a redaction is copied here, and then blurred or pixelated back over it.
     private ID2D1Bitmap1? _redactPicture;
     private Crop? _redactCrop;
@@ -64,6 +68,7 @@ public sealed partial class StudioSceneRenderer
             }
         }
         PrepareEmojiPictures();
+        PreparePointerPictures();
         PrepareImageShadows();
         return hasLenses;
     }
@@ -167,6 +172,14 @@ public sealed partial class StudioSceneRenderer
                 {
                     DrawArrow(resolved);
                 }
+                else if (resolved.IsLine)
+                {
+                    DrawLine(resolved);
+                }
+                else if (resolved.IsPointer)
+                {
+                    DrawPointer(resolved);
+                }
                 else if (resolved.IsEmoji)
                 {
                     DrawEmoji(resolved, width, height);
@@ -232,6 +245,192 @@ public sealed partial class StudioSceneRenderer
             EndFade(fades);
         }
     }
+
+    /// <summary>A straight stroke from the anchor to the tail with round ends and no head. It fades as one.</summary>
+    private void DrawLine(in StudioResolvedAnnotation line)
+    {
+        var start = ToVector(line.Anchor);
+        var end = ToVector(line.Tail);
+        var stroke = (float)line.Stroke;
+        var reach = (stroke / 2) + 1;
+        var bounds = new StudioFrameRect(
+            Math.Min(start.X, end.X) - reach,
+            Math.Min(start.Y, end.Y) - reach,
+            Math.Abs(start.X - end.X) + (2 * reach),
+            Math.Abs(start.Y - end.Y) + (2 * reach));
+
+        _brush.Color = ParseColor(line.Fill, White);
+        var fades = BeginFade((float)(line.Opacity * line.FillOpacity), bounds, null);
+        try
+        {
+            _context.DrawLine(start, end, _brush, stroke, GetRoundStroke());
+        }
+        finally
+        {
+            EndFade(fades);
+        }
+    }
+
+    /// <summary>
+    /// A mouse pointer: the outline the screenshot editor's pointer has, filled and then outlined
+    /// with round corners, over its shadow. The shadow is the same cursor in black, blurred, and
+    /// moved down and right on the screen whichever way the pointer is turned.
+    /// </summary>
+    private void DrawPointer(in StudioResolvedAnnotation pointer)
+    {
+        var outlineWidth = (float)pointer.Stroke;
+        var points = StudioAnnotationGeometry.GetPointerOutline(pointer.Anchor, pointer.PointerStyle, pointer.PointerSide);
+        var box = StudioAnnotationGeometry.GetPointerBounds(pointer.Anchor, pointer.PointerStyle, pointer.PointerSide);
+        var reach = (outlineWidth / 2) + 1;
+        if (pointer.HasShadow)
+        {
+            reach += (outlineWidth * 3) + (outlineWidth * 1.5f);
+        }
+
+        var bounds = new StudioFrameRect(box.X - reach, box.Y - reach, box.Width + (2 * reach), box.Height + (2 * reach));
+        using var geometry = CreatePointerGeometry(points);
+        var fades = BeginFade((float)(pointer.Opacity * pointer.FillOpacity), bounds, null);
+        Shadow? shadow = null;
+        try
+        {
+            if (pointer.HasShadow && _pointerPictures.TryGetValue((pointer.PointerStyle, (float)pointer.PointerSide), out var cached))
+            {
+                var square = StudioAnnotationGeometry.GetPointerSquare(pointer.Anchor, pointer.PointerStyle, pointer.PointerSide);
+                var turn = Matrix3x2.CreateRotation((float)(-pointer.Rotation * Math.PI / 180));
+                var offset = Vector2.Transform(new Vector2(outlineWidth, outlineWidth), turn);
+                shadow = new Shadow(_context) { Optimization = ShadowOptimization.Balanced, Color = new Vector4(0, 0, 0, (float)StudioAnnotationGeometry.PointerShadowOpacity) };
+                shadow.SetInput(0, cached.Picture, true);
+                shadow.BlurStandardDeviation = Math.Min(MaxRedactBlur, outlineWidth);
+                _context.DrawImage(
+                    shadow,
+                    new Vector2((float)square.X - cached.Margin, (float)square.Y - cached.Margin) + offset,
+                    InterpolationMode.Linear,
+                    CompositeMode.SourceOver);
+            }
+
+            _brush.Color = ParseColor(pointer.Fill, White);
+            _context.FillGeometry(geometry, _brush);
+            if (outlineWidth > 0)
+            {
+                _brush.Color = ParseColor(pointer.TextColor, Black);
+                _context.DrawGeometry(geometry, _brush, outlineWidth, GetRoundStroke());
+            }
+        }
+        finally
+        {
+            EndFade(fades);
+            shadow?.Dispose();
+        }
+    }
+
+    private ID2D1PathGeometry CreatePointerGeometry(IReadOnlyList<StudioPoint> points)
+    {
+        var geometry = _factory.CreatePathGeometry();
+        using (var sink = geometry.Open())
+        {
+            sink.BeginFigure(ToVector(points[0]), FigureBegin.Filled);
+            for (var i = 1; i < points.Count; i++)
+            {
+                sink.AddLine(ToVector(points[i]));
+            }
+
+            sink.EndFigure(FigureEnd.Closed);
+            sink.Close();
+        }
+
+        return geometry;
+    }
+
+    /// <summary>
+    /// Has the black picture of every pointer with a shadow in this frame ready, at the side it is
+    /// drawn at. Outside BeginDraw, because each is drawn into a target of its own.
+    /// </summary>
+    private void PreparePointerPictures()
+    {
+        HashSet<(StudioPointerStyle Style, float Side)>? used = null;
+        foreach (var pointer in _annotations)
+        {
+            if (!pointer.IsPointer || !pointer.HasShadow)
+            {
+                continue;
+            }
+
+            var key = (Style: pointer.PointerStyle, Side: (float)pointer.PointerSide);
+            (used ??= []).Add(key);
+            if (_pointerPictures.ContainsKey(key))
+            {
+                continue;
+            }
+
+            var outlineWidth = (float)pointer.Stroke;
+            var margin = MathF.Ceiling(outlineWidth) + 2;
+            var size = Math.Max(1, (int)MathF.Ceiling(key.Side + (2 * margin)));
+            var picture = CreateLayerBitmap(size, size);
+            try
+            {
+                var square = StudioAnnotationGeometry.GetPointerSquare(default, key.Style, key.Side);
+                var points = StudioAnnotationGeometry.GetPointerOutline(new StudioPoint(margin - square.X, margin - square.Y), key.Style, key.Side);
+                using var geometry = CreatePointerGeometry(points);
+                DrawInto(picture, () =>
+                {
+                    _context.Clear(new Color4(0, 0, 0, 0));
+                    _brush.Color = Black;
+                    _context.FillGeometry(geometry, _brush);
+                    if (outlineWidth > 0)
+                    {
+                        _context.DrawGeometry(geometry, _brush, outlineWidth, GetRoundStroke());
+                    }
+                });
+            }
+            catch
+            {
+                picture.Dispose();
+                throw;
+            }
+
+            _pointerPictures[key] = (picture, margin);
+        }
+
+        var keep = Math.Max(MaxCachedTextLayouts, used?.Count ?? 0);
+        if (_pointerPictures.Count > keep)
+        {
+            foreach (var key in _pointerPictures.Keys.ToArray())
+            {
+                if (used?.Contains(key) == true)
+                {
+                    continue;
+                }
+
+                _pointerPictures[key].Picture.Dispose();
+                _pointerPictures.Remove(key);
+                if (_pointerPictures.Count <= keep)
+                {
+                    break;
+                }
+            }
+        }
+    }
+
+    private void ForgetPointerPictures()
+    {
+        foreach (var (picture, _) in _pointerPictures.Values)
+        {
+            picture.Dispose();
+        }
+
+        _pointerPictures.Clear();
+    }
+
+    /// <summary>Round ends and corners, for a line and for the outline of a pointer or an open shape.</summary>
+    private ID2D1StrokeStyle GetRoundStroke() => _openShapeStroke ??= _factory.CreateStrokeStyle(new StrokeStyleProperties
+    {
+        StartCap = CapStyle.Round,
+        EndCap = CapStyle.Round,
+        DashCap = CapStyle.Round,
+        LineJoin = LineJoin.Round,
+        MiterLimit = 10,
+        DashStyle = DashStyle.Solid,
+    });
 
     private void DrawAnnotationBox(in StudioResolvedAnnotation annotation, int width, int height)
     {
@@ -801,7 +1000,7 @@ public sealed partial class StudioSceneRenderer
     {
         ForgetTextLayouts();
         ForgetEmojiPictures();
-        _arrowStroke?.Dispose();
+        ForgetPointerPictures();
         _openShapeStroke?.Dispose();
         DisposeRedaction();
         DisposeLenses();

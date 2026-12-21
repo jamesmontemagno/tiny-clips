@@ -1302,6 +1302,38 @@ struct StudioEditorModel: Equatable, Sendable {
         restore(StudioEditableState(project: updated))
     }
 
+    // MARK: - Marks
+
+    /// How many marks the project's recordings carry: the moments a person marked while
+    /// recording, counted once for each recording even where several clips play it. Marks are
+    /// shown only in a project of clips, so any other project has none to clear.
+    var markCount: Int {
+        guard manifest.schemaVersion >= 2 else { return 0 }
+        if let sources = manifest.mediaSources, !sources.isEmpty {
+            return sources.reduce(0) { $0 + ($1.sources.screen.moments?.count ?? 0) }
+        }
+        return manifest.sources.screen.moments?.count ?? 0
+    }
+
+    /// Takes every mark out of every recording of the project as one undo step that leaves every
+    /// other edit alone. Both places the marks are written in go: the project's own sources and
+    /// the registry of recordings the clips play. Returns how many marks there were; zero, with
+    /// nothing changed, when there were none.
+    @discardableResult
+    mutating func clearMarks() -> Int {
+        let cleared = markCount
+        guard cleared > 0 else { return 0 }
+        var state = editableState
+        state.timelineSources?.screen.moments = nil
+        state.mediaSources = state.mediaSources?.map { source in
+            var copy = source
+            copy.sources.screen.moments = nil
+            return copy
+        }
+        applyManifestEdit(state)
+        return cleared
+    }
+
     // MARK: - Cuts
     //
     // Stretches of the recording the video leaves out. They are stored in source time, so a cut
@@ -1688,23 +1720,41 @@ struct StudioEditorModel: Equatable, Sendable {
     /// least `minimumDuration` long (or the whole recording when it is shorter). A trim that would
     /// leave less video than that, between the cuts and at the speed of what is left, is not made.
     mutating func setTrim(start: Double, end: Double?) {
-        let edits = clampedEdits(project.edits, trimStart: start, trimEnd: end)
-        guard (edits.cuts.isEmpty && edits.speed.isEmpty) || leavesEnoughVideo(edits) else { return }
+        guard let edits = validatedTrim(start: start, end: end) else { return }
         mutate { $0.edits = edits }
+    }
+
+    private func validatedTrim(start: Double, end: Double?) -> StudioEdits? {
+        let edits = clampedEdits(project.edits, trimStart: start, trimEnd: end)
+        guard (edits.cuts.isEmpty && edits.speed.isEmpty) || leavesEnoughVideo(edits) else { return nil }
+        return edits
+    }
+
+    /// A refused move leaves the handle at its last valid position, even if the pointer goes on.
+    func trimTiming(isStart: Bool, to value: Double) -> StudioEdits? {
+        let minimum = min(Self.minimumDuration, sourceDuration)
+        let current = project.edits
+        let clip = selectedClip
+        if isStart {
+            let lower = clip?.sourceStart ?? 0
+            let latest = max(lower, (current.trimEnd ?? sourceDuration) - minimum)
+            return validatedTrim(start: min(max(value, lower), latest), end: current.trimEnd)
+        }
+        let upper = clip?.sourceEnd ?? sourceDuration
+        let earliest = min(upper, current.trimStart + minimum)
+        return validatedTrim(start: current.trimStart, end: max(min(value, upper), earliest))
     }
 
     /// Moves the trim start, leaving the end where it is.
     mutating func setTrimStart(_ value: Double) {
-        let end = trimEnd
-        let latest = max(0, end - min(Self.minimumDuration, sourceDuration))
-        setTrim(start: min(value, latest), end: project.edits.trimEnd)
+        guard let edits = trimTiming(isStart: true, to: value) else { return }
+        mutate { $0.edits = edits }
     }
 
     /// Moves the trim end, leaving the start where it is.
     mutating func setTrimEnd(_ value: Double) {
-        let start = trimStart
-        let earliest = min(sourceDuration, start + min(Self.minimumDuration, sourceDuration))
-        setTrim(start: start, end: max(value, earliest))
+        guard let edits = trimTiming(isStart: false, to: value) else { return }
+        mutate { $0.edits = edits }
     }
 
     mutating func setMuted(_ isMuted: Bool) {
@@ -1827,6 +1877,28 @@ struct StudioEditorModel: Equatable, Sendable {
 
     mutating func setClickRingsEnabled(_ isEnabled: Bool) {
         mutate { $0.overlays.clicks.enabled = isEnabled }
+    }
+
+    mutating func setClickRingColor(_ color: String) {
+        guard let hex = StudioStyle.normalizedColor(color) else { return }
+        mutate { $0.overlays.clicks.color = hex }
+    }
+
+    mutating func setClickRing(_ key: WritableKeyPath<StudioClickOverlay, Double>, to value: Double) {
+        guard value.isFinite else { return }
+        let range: ClosedRange<Double>
+        switch key {
+        case \StudioClickOverlay.size: range = StudioStyle.clickSizeRange
+        case \StudioClickOverlay.strokeWidth: range = StudioStyle.clickStrokeWidthRange
+        case \StudioClickOverlay.opacity: range = StudioStyle.clickOpacityRange
+        case \StudioClickOverlay.duration: range = StudioStyle.clickDurationRange
+        default: return
+        }
+        mutate { $0.overlays.clicks[keyPath: key] = StudioCanvasMath.clamped(value, range.lowerBound, range.upperBound) }
+    }
+
+    mutating func setCursorClickBounce(_ enabled: Bool) {
+        mutate { $0.overlays.cursor.clickBounce = enabled }
     }
 
     mutating func setCursorOverlayEnabled(_ isEnabled: Bool) {

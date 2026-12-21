@@ -19,7 +19,7 @@ namespace TinyClips.App.RecordingSetup;
 /// </summary>
 /// <remarks>
 /// The static option groups (shape, corner, size, rounded-corner value) are built exactly once, in
-/// the constructor, and never rebuilt — only their cached <see cref="ToggleMenuFlyoutItem"/>s'
+/// <see cref="Initialize"/>, and never rebuilt — only their cached <see cref="ToggleMenuFlyoutItem"/>s'
 /// <c>IsChecked</c> flips when the selection changes. The camera device group is the only part
 /// that ever gets rebuilt, and only when the enumerated webcam collection actually changes or
 /// loading starts/ends (see <see cref="SetWebcams"/> and <see cref="SetWebcamsLoading"/>); an
@@ -60,7 +60,6 @@ public sealed partial class WebcamOptionsControl : UserControl
         InitializeComponent();
 
         _webcams.Add(new WebcamDeviceInfo(string.Empty, "System default"));
-        BuildFlyout();
     }
 
     /// <summary>Raised when the user checks the webcam toggle while it was previously off, meaning
@@ -106,7 +105,7 @@ public sealed partial class WebcamOptionsControl : UserControl
     {
         var visibility = isVideo ? Visibility.Visible : Visibility.Collapsed;
         WebcamToggle.Visibility = visibility;
-        WebcamSettingsButton.Visibility = visibility;
+        WebcamSettingsButton.Visibility = isVideo && _cameraOnly ? Visibility.Visible : Visibility.Collapsed;
     }
 
     /// <summary>
@@ -117,6 +116,7 @@ public sealed partial class WebcamOptionsControl : UserControl
     {
         _cameraOnly = true;
         WebcamToggle.Visibility = Visibility.Collapsed;
+        WebcamSettingsButton.Visibility = Visibility.Visible;
 
         _cameraOnlyLabel = new TextBlock
         {
@@ -150,7 +150,8 @@ public sealed partial class WebcamOptionsControl : UserControl
         WebcamShape shape,
         WebcamSizePreset sizePreset,
         WebcamCornerPosition cornerPosition,
-        double? cornerRadius)
+        double? cornerRadius,
+        MenuFlyout? recordingSettings = null)
     {
         _captureType = captureType;
         _webcamEnabled = webcamEnabled;
@@ -159,6 +160,7 @@ public sealed partial class WebcamOptionsControl : UserControl
         _webcamSizePreset = sizePreset;
         _webcamCornerPosition = cornerPosition;
         _webcamCornerRadius = cornerRadius ?? -1;
+        BuildFlyout(recordingSettings ?? WebcamSettingsFlyout);
 
         _suppressEvents = true;
         try
@@ -259,36 +261,36 @@ public sealed partial class WebcamOptionsControl : UserControl
         _webcamEnabled = isChecked;
         UpdateWebcamVisual();
         UpdateWebcamSettingsEnabled();
+        UpdateWebcamSettingsSummary();
         ReadinessChanged?.Invoke(this, EventArgs.Empty);
         PreviewSourceChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private void BuildFlyout()
+    private void BuildFlyout(MenuFlyout flyout)
     {
-        _cameraMenu = new MenuFlyoutSubItem { Text = "Camera" };
+        _cameraMenu = new MenuFlyoutSubItem { Text = "Webcam", Icon = new FontIcon { Glyph = "\uE722" } };
         RebuildCameraItems();
         RenderCameraMenu();
-        WebcamSettingsFlyout.Items.Add(_cameraMenu);
-        WebcamSettingsFlyout.Items.Add(new MenuFlyoutSeparator());
+        flyout.Items.Add(_cameraMenu);
 
         var shapeMenu = new MenuFlyoutSubItem { Text = "Shape" };
         AddStaticItem(shapeMenu, _shapeItems, "Rectangle", WebcamShape.Rectangle, OnShapeItemClick, _webcamShape == WebcamShape.Rectangle);
         AddStaticItem(shapeMenu, _shapeItems, "Rounded rectangle", WebcamShape.RoundedRectangle, OnShapeItemClick, _webcamShape == WebcamShape.RoundedRectangle);
         AddStaticItem(shapeMenu, _shapeItems, "Circle", WebcamShape.Circle, OnShapeItemClick, _webcamShape == WebcamShape.Circle);
-        WebcamSettingsFlyout.Items.Add(shapeMenu);
+        flyout.Items.Add(shapeMenu);
 
         var cornerMenu = new MenuFlyoutSubItem { Text = "Corner" };
         AddStaticItem(cornerMenu, _cornerItems, "Top left", WebcamCornerPosition.TopLeft, OnCornerItemClick, _webcamCornerPosition == WebcamCornerPosition.TopLeft);
         AddStaticItem(cornerMenu, _cornerItems, "Top right", WebcamCornerPosition.TopRight, OnCornerItemClick, _webcamCornerPosition == WebcamCornerPosition.TopRight);
         AddStaticItem(cornerMenu, _cornerItems, "Bottom left", WebcamCornerPosition.BottomLeft, OnCornerItemClick, _webcamCornerPosition == WebcamCornerPosition.BottomLeft);
         AddStaticItem(cornerMenu, _cornerItems, "Bottom right", WebcamCornerPosition.BottomRight, OnCornerItemClick, _webcamCornerPosition == WebcamCornerPosition.BottomRight);
-        WebcamSettingsFlyout.Items.Add(cornerMenu);
+        flyout.Items.Add(cornerMenu);
 
         var sizeMenu = new MenuFlyoutSubItem { Text = "Size" };
         AddStaticItem(sizeMenu, _sizeItems, "Small", WebcamSizePreset.Small, OnSizeItemClick, _webcamSizePreset == WebcamSizePreset.Small);
         AddStaticItem(sizeMenu, _sizeItems, "Medium", WebcamSizePreset.Medium, OnSizeItemClick, _webcamSizePreset == WebcamSizePreset.Medium);
         AddStaticItem(sizeMenu, _sizeItems, "Large", WebcamSizePreset.Large, OnSizeItemClick, _webcamSizePreset == WebcamSizePreset.Large);
-        WebcamSettingsFlyout.Items.Add(sizeMenu);
+        flyout.Items.Add(sizeMenu);
 
         _radiusMenu = new MenuFlyoutSubItem
         {
@@ -300,7 +302,7 @@ public sealed partial class WebcamOptionsControl : UserControl
             AddStaticItem(_radiusMenu, _radiusItems, FormatCornerRadius(radius), radius, OnRadiusItemClick, Math.Abs(_webcamCornerRadius - radius) < 0.1);
         }
 
-        WebcamSettingsFlyout.Items.Add(_radiusMenu);
+        flyout.Items.Add(_radiusMenu);
     }
 
     private static void AddStaticItem<T>(
@@ -538,9 +540,11 @@ public sealed partial class WebcamOptionsControl : UserControl
         }
 
         var state = _webcamEnabled ? "On" : "Off";
-        var summary = $"Webcam settings: {state}, {deviceName}, {_webcamShape}, {_webcamSizePreset}, {FormatCorner(_webcamCornerPosition)}";
-        ToolTipService.SetToolTip(WebcamSettingsButton, summary);
-        AutomationProperties.SetName(WebcamSettingsButton, summary);
+        var summary = $"Webcam: {state}, {deviceName}, {_webcamShape}, {_webcamSizePreset}, {FormatCorner(_webcamCornerPosition)}";
+        ToolTipService.SetToolTip(WebcamToggle, summary);
+        AutomationProperties.SetHelpText(WebcamToggle, summary);
+        AutomationProperties.SetName(_cameraMenu, $"Webcam, {deviceName}");
+        ToolTipService.SetToolTip(_cameraMenu, deviceName);
     }
 
     private static string FormatCorner(WebcamCornerPosition corner) => corner switch

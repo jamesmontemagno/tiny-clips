@@ -460,6 +460,20 @@ final class ScreenshotLookCatalog: ObservableObject {
         return look
     }
 
+    /// A copy named "<name> copy", "<name> copy 2" and so on, never "Custom" or a name in use.
+    func duplicate(_ look: ScreenshotLook) throws -> ScreenshotLook {
+        guard looks.contains(look) else { throw Failure.changed }
+        func key(_ name: String) -> String { name.folding(options: .caseInsensitive, locale: nil) }
+        let taken = Set(looks.map { key($0.name) } + ["custom"])
+        var count = 1
+        var name = "\(look.name) copy"
+        while taken.contains(key(name)) {
+            count += 1
+            name = "\(look.name) copy \(count)"
+        }
+        return try create(name: name, style: look.style)
+    }
+
     func rename(_ look: ScreenshotLook, to name: String) throws {
         try saveEdit(look, name: name, style: look.style)
     }

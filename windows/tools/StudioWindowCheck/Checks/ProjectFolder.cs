@@ -174,9 +174,9 @@ internal sealed partial class WindowChecks
         var stops = TabStops(editor);
         File.WriteAllLines(Path.Combine(_output, "tab-order-project-folder.txt"), stops);
 
-        // Undo is no stop while there is nothing to undo, as now: Canvas size is then the next
-        // one, and the canvas's choice after it.
-        var (menuStop, undoStop, sizeStop, canvasStop) = (stops.IndexOf(ProjectMenuId), stops.IndexOf("StudioUndoButton"), stops.IndexOf("StudioCanvasSizeButton"), stops.IndexOf("StudioCanvasComboBox"));
+        // Undo is no stop while there is nothing to undo, as now: Styles is then the next one, then
+        // Canvas.
+        var (menuStop, undoStop, stylesStop, sizeStop) = (stops.IndexOf(ProjectMenuId), stops.IndexOf("StudioUndoButton"), stops.IndexOf("StudioStylesButton"), stops.IndexOf("StudioCanvasSizeButton"));
         var lines = ProjectMenu(editor);
         // Each picture is the glyph that has the command's name (StudioGlyphs), so the Delete
         // of the menu is the bin of the other Delete buttons, and Save the disk.
@@ -195,11 +195,11 @@ internal sealed partial class WindowChecks
         ];
         var read = lines.Select(line => $"{line.Kind}|{line.Text}|{line.Id}|{line.Keys}|{line.Glyph}").ToArray();
         _report.Check(
-            "the header has one Project button, the first stop of the Tab key in the editor, before Undo, Canvas size and Canvas: a button with a menu, called Project, that says what it is for, and whose picture and word are nothing of their own to a screen reader; its menu has Open recent, Open project\u2026 with Ctrl+O, Save project\u2026 with Ctrl+S and Delete project\u2026, each with its picture, and all of them can be chosen",
+            "the header has one Project button, the first stop of the Tab key in the editor, before Undo, Styles and Canvas: a button with a menu, called Project, that says what it is for, and whose picture and word are nothing of their own to a screen reader; its menu has Open recent, Open project\u2026 with Ctrl+O, Save project\u2026 with Ctrl+S and Delete project\u2026, each with its picture, and all of them can be chosen",
             button is { ControlType: ControlTypeNames.Button, Name: "Project", IsEnabled: true, IsKeyboardFocusable: true } && button.HelpText == ProjectHelp && button.IsExpanded == false
-                && inside.Length == 0 && menuStop >= 0 && sizeStop == menuStop + (undoStop < 0 ? 1 : 3) && canvasStop == sizeStop + 1 && (undoStop < 0 || undoStop == menuStop + 1)
+                && inside.Length == 0 && menuStop >= 0 && stylesStop == menuStop + (undoStop < 0 ? 1 : 3) && sizeStop == stylesStop + 1 && (undoStop < 0 || undoStop == menuStop + 1)
                 && read.SequenceEqual(wanted) && lines.All(line => line.IsEnabled) && lines.Where(line => line.Kind == "item").All(line => line.AcceleratorKey == line.Keys),
-            $"{button}, described as \"{button?.HelpText}\", patterns {button?.Patterns}; inside it for a screen reader: {(inside.Length == 0 ? "nothing" : string.Join(", ", inside))}; of the {stops.Count} stops of the Tab key it is number {menuStop}, Undo {undoStop}, Canvas size {sizeStop} and Canvas {canvasStop} (saved as tab-order-project-folder.txt); the menu: {string.Join("; ", lines.Select(line => line.ToString()))}");
+            $"{button}, described as \"{button?.HelpText}\", patterns {button?.Patterns}; inside it for a screen reader: {(inside.Length == 0 ? "nothing" : string.Join(", ", inside))}; of the {stops.Count} stops of the Tab key it is number {menuStop}, Undo {undoStop}, Styles {stylesStop} and Canvas {sizeStop} (saved as tab-order-project-folder.txt); the menu: {string.Join("; ", lines.Select(line => line.ToString()))}");
 
         // The two buttons of the Project panel.
         ShowPanel(editor, StudioInspectorPanel.Project);

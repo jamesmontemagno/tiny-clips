@@ -358,6 +358,11 @@ final class RecordingMomentsTests: XCTestCase {
         XCTAssertEqual(RecordingMoments.announcement(index: 1, count: 3, at: 7), "Moment 2 of 3, 0:07.000.")
     }
 
+    func testClearedAnnouncementSaysHowManyMarksWereTakenOut() {
+        XCTAssertEqual(RecordingMoments.clearedAnnouncement(count: 1), "Cleared 1 mark.")
+        XCTAssertEqual(RecordingMoments.clearedAnnouncement(count: 3), "Cleared 3 marks.")
+    }
+
     func testWebcamLeadInMovesMarksAndDropsThoseBeforeIt() {
         XCTAssertEqual(RecordingMoments.rebased([1, 2, 6], leadingTrim: 2), [0, 4])
         XCTAssertEqual(RecordingMoments.rebased([1, 6], leadingTrim: 0), [1, 6])

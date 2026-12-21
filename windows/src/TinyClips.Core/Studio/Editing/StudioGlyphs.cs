@@ -32,6 +32,12 @@ public static class StudioGlyphs
     /// <summary>Arrow, in the Annotate panel: an arrow (Forward).</summary>
     public static string AddArrow => "\uE72A";
 
+    /// <summary>Line, in the Annotate panel: a straight stroke, a dash like the screenshot editor's Line.</summary>
+    public static string AddLine => "\uE73C";
+
+    /// <summary>Mouse pointer, in the Annotate panel: a pointer, as in the screenshot editor (TouchPointer).</summary>
+    public static string AddPointer => "\uE7C9";
+
     /// <summary>Callout, in the Annotate panel: a speech bubble (Message).</summary>
     public static string AddCallout => "\uE8BD";
 
@@ -97,7 +103,7 @@ public static class StudioGlyphs
     /// <summary>Save project: the disk that saves the screen recording.</summary>
     public static string SaveProject => SaveRecording;
 
-    /// <summary>Styles, on the Background panel: a palette (Color), apart from the panel's own glyph.</summary>
+    /// <summary>The palette on the header's Styles button.</summary>
     public static string Styles => "\uE790";
 
     /// <summary>Delete project: the bin of the other Delete buttons.</summary>
@@ -107,7 +113,7 @@ public static class StudioGlyphs
     public static IReadOnlyList<string> All =>
     [
         .. StudioInspectorPanels.All.Select(StudioInspectorPanels.GetGlyph),
-        SplitScene, AddZoom, AddCut, AddSpeed, AddArrow, AddCallout, AddText, AddRectangle, AddEllipse, AddShape, AddRedaction, AddEmoji, AddMagnify, BringForward, SendBack, SuggestZooms, RemoveSuggestions, Delete, MergeCaptions,
+        SplitScene, AddZoom, AddCut, AddSpeed, AddArrow, AddLine, AddPointer, AddCallout, AddText, AddRectangle, AddEllipse, AddShape, AddRedaction, AddEmoji, AddMagnify, BringForward, SendBack, SuggestZooms, RemoveSuggestions, Delete, MergeCaptions,
         TrimStart, TrimEnd, ResetCrop, ShowScene, SaveRecording, AddSilence, AddNarration,
         OpenProject, OpenRecentProject, SaveProject, DeleteProject, Styles,
     ];

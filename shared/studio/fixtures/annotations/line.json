@@ -1,0 +1,615 @@
+{
+  "description": "Line: an arrow's shaft with no head and a round cap at both ends, from the anchor to the other end; thickness from size and scale, color from the fill or the style, opacity from fillOpacity; a zero-length line, a line without an end and one not yet started are not drawn; rotation turns it about the anchor",
+  "project": {
+    "schemaVersion": 1,
+    "id": "00000000-0000-0000-0000-000000000001",
+    "sources": {
+      "screen": {
+        "width": 1920,
+        "height": 1080,
+        "duration": 20
+      }
+    },
+    "canvas": {
+      "padding": 0
+    },
+    "screen": {
+      "cornerRadius": 0,
+      "shadow": 0
+    },
+    "scenes": [
+      {
+        "start": 0,
+        "layout": "screen"
+      }
+    ],
+    "overlays": {
+      "annotations": [
+        {
+          "id": "plain",
+          "kind": "line",
+          "attach": "frame",
+          "start": 0,
+          "end": 9,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "id": "thick-blue",
+          "kind": "line",
+          "attach": "frame",
+          "start": 0,
+          "end": 9,
+          "x": 0.2,
+          "y": 0.3,
+          "offsetX": 0.3,
+          "offsetY": 0,
+          "style": "blue",
+          "size": "large",
+          "scale": 2,
+          "fill": "#00ff88",
+          "fillOpacity": 0.4,
+          "rotation": 45
+        },
+        {
+          "id": "none",
+          "kind": "line",
+          "attach": "frame",
+          "start": 0,
+          "end": 9,
+          "x": 0.5,
+          "y": 0.5,
+          "offsetX": 0,
+          "offsetY": 0
+        },
+        {
+          "id": "clamped",
+          "kind": "line",
+          "attach": "frame",
+          "start": 0,
+          "end": 9,
+          "x": -1,
+          "y": 2,
+          "offsetX": 5,
+          "offsetY": -5,
+          "rotation": 450
+        },
+        {
+          "id": "short",
+          "kind": "line",
+          "attach": "frame",
+          "start": 0,
+          "end": 9,
+          "x": 0.5,
+          "y": 0.25,
+          "offsetX": 0.01,
+          "offsetY": 0,
+          "size": "small",
+          "scale": 0.1
+        },
+        {
+          "id": "no-colour-text",
+          "kind": "line",
+          "attach": "frame",
+          "start": 0,
+          "end": 9,
+          "x": 0.8,
+          "y": 0.8,
+          "offsetX": -0.2,
+          "offsetY": -0.1,
+          "style": "yellow",
+          "textColor": "#123456",
+          "text": "ignored",
+          "rotation": -90,
+          "fillOpacity": 7
+        },
+        {
+          "id": "later",
+          "kind": "line",
+          "attach": "frame",
+          "start": 5,
+          "end": 9,
+          "x": 0.1,
+          "y": 0.1
+        },
+        {
+          "id": "never",
+          "kind": "line",
+          "attach": "frame",
+          "start": 0,
+          "x": 0.1,
+          "y": 0.9
+        }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "time": 1,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "textSize": {
+        "width": 300,
+        "height": 40
+      },
+      "expected": [
+        {
+          "index": 0,
+          "kind": "line",
+          "opacity": 1,
+          "fill": "#FF453A",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 960.0,
+            "y": 540.0
+          },
+          "stroke": 9.72,
+          "tail": {
+            "x": 830.4,
+            "y": 669.6
+          },
+          "headBase": {
+            "x": 960.0,
+            "y": 540.0
+          },
+          "halfWidth": 0,
+          "hasShaft": true,
+          "fillOpacity": 1,
+          "rotation": 0.0,
+          "turnedTail": {
+            "x": 830.4,
+            "y": 669.6
+          }
+        },
+        {
+          "index": 1,
+          "kind": "line",
+          "opacity": 1,
+          "fill": "#00FF88",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 384.0,
+            "y": 324.0
+          },
+          "stroke": 28.08,
+          "tail": {
+            "x": 708.0,
+            "y": 324.0
+          },
+          "headBase": {
+            "x": 384.0,
+            "y": 324.0
+          },
+          "halfWidth": 0,
+          "hasShaft": true,
+          "fillOpacity": 0.4,
+          "rotation": 45,
+          "turnedTail": {
+            "x": 613.102597104,
+            "y": 553.102597104
+          }
+        },
+        {
+          "index": 3,
+          "kind": "line",
+          "opacity": 1,
+          "fill": "#FF453A",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 0.0,
+            "y": 1080
+          },
+          "stroke": 9.72,
+          "tail": {
+            "x": 1080,
+            "y": 0.0
+          },
+          "headBase": {
+            "x": 0.0,
+            "y": 1080
+          },
+          "halfWidth": 0,
+          "hasShaft": true,
+          "fillOpacity": 1,
+          "rotation": 90,
+          "turnedTail": {
+            "x": 1080.0,
+            "y": 2160.0
+          }
+        },
+        {
+          "index": 4,
+          "kind": "line",
+          "opacity": 1,
+          "fill": "#FF453A",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 960.0,
+            "y": 270.0
+          },
+          "stroke": 3.24,
+          "tail": {
+            "x": 970.8,
+            "y": 270.0
+          },
+          "headBase": {
+            "x": 960.0,
+            "y": 270.0
+          },
+          "halfWidth": 0,
+          "hasShaft": true,
+          "fillOpacity": 1,
+          "rotation": 0.0,
+          "turnedTail": {
+            "x": 970.8,
+            "y": 270.0
+          }
+        },
+        {
+          "index": 5,
+          "kind": "line",
+          "opacity": 1,
+          "fill": "#FFD60A",
+          "textColor": "#123456",
+          "anchor": {
+            "x": 1536.0,
+            "y": 864.0
+          },
+          "stroke": 9.72,
+          "tail": {
+            "x": 1320.0,
+            "y": 756.0
+          },
+          "headBase": {
+            "x": 1536.0,
+            "y": 864.0
+          },
+          "halfWidth": 0,
+          "hasShaft": true,
+          "fillOpacity": 1,
+          "rotation": -90,
+          "turnedTail": {
+            "x": 1428.0,
+            "y": 1080.0
+          }
+        }
+      ]
+    },
+    {
+      "time": 1,
+      "canvas": {
+        "width": 720,
+        "height": 1280
+      },
+      "textSize": {
+        "width": 300,
+        "height": 40
+      },
+      "expected": [
+        {
+          "index": 0,
+          "kind": "line",
+          "opacity": 1,
+          "fill": "#FF453A",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 360.0,
+            "y": 640.0
+          },
+          "stroke": 6.48,
+          "tail": {
+            "x": 273.6,
+            "y": 726.4
+          },
+          "headBase": {
+            "x": 360.0,
+            "y": 640.0
+          },
+          "halfWidth": 0,
+          "hasShaft": true,
+          "fillOpacity": 1,
+          "rotation": 0.0,
+          "turnedTail": {
+            "x": 273.6,
+            "y": 726.4
+          }
+        },
+        {
+          "index": 1,
+          "kind": "line",
+          "opacity": 1,
+          "fill": "#00FF88",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 144.0,
+            "y": 384.0
+          },
+          "stroke": 18.72,
+          "tail": {
+            "x": 360.0,
+            "y": 384.0
+          },
+          "headBase": {
+            "x": 144.0,
+            "y": 384.0
+          },
+          "halfWidth": 0,
+          "hasShaft": true,
+          "fillOpacity": 0.4,
+          "rotation": 45,
+          "turnedTail": {
+            "x": 296.735064736,
+            "y": 536.735064736
+          }
+        },
+        {
+          "index": 3,
+          "kind": "line",
+          "opacity": 1,
+          "fill": "#FF453A",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 0.0,
+            "y": 1280
+          },
+          "stroke": 6.48,
+          "tail": {
+            "x": 720,
+            "y": 560
+          },
+          "headBase": {
+            "x": 0.0,
+            "y": 1280
+          },
+          "halfWidth": 0,
+          "hasShaft": true,
+          "fillOpacity": 1,
+          "rotation": 90,
+          "turnedTail": {
+            "x": 720.0,
+            "y": 2000.0
+          }
+        },
+        {
+          "index": 4,
+          "kind": "line",
+          "opacity": 1,
+          "fill": "#FF453A",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 360.0,
+            "y": 320.0
+          },
+          "stroke": 2.16,
+          "tail": {
+            "x": 367.2,
+            "y": 320.0
+          },
+          "headBase": {
+            "x": 360.0,
+            "y": 320.0
+          },
+          "halfWidth": 0,
+          "hasShaft": true,
+          "fillOpacity": 1,
+          "rotation": 0.0,
+          "turnedTail": {
+            "x": 367.2,
+            "y": 320.0
+          }
+        },
+        {
+          "index": 5,
+          "kind": "line",
+          "opacity": 1,
+          "fill": "#FFD60A",
+          "textColor": "#123456",
+          "anchor": {
+            "x": 576.0,
+            "y": 1024.0
+          },
+          "stroke": 6.48,
+          "tail": {
+            "x": 432.0,
+            "y": 952.0
+          },
+          "headBase": {
+            "x": 576.0,
+            "y": 1024.0
+          },
+          "halfWidth": 0,
+          "hasShaft": true,
+          "fillOpacity": 1,
+          "rotation": -90,
+          "turnedTail": {
+            "x": 504.0,
+            "y": 1168.0
+          }
+        }
+      ]
+    },
+    {
+      "time": 6,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "textSize": {
+        "width": 300,
+        "height": 40
+      },
+      "expected": [
+        {
+          "index": 0,
+          "kind": "line",
+          "opacity": 1,
+          "fill": "#FF453A",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 960.0,
+            "y": 540.0
+          },
+          "stroke": 9.72,
+          "tail": {
+            "x": 830.4,
+            "y": 669.6
+          },
+          "headBase": {
+            "x": 960.0,
+            "y": 540.0
+          },
+          "halfWidth": 0,
+          "hasShaft": true,
+          "fillOpacity": 1,
+          "rotation": 0.0,
+          "turnedTail": {
+            "x": 830.4,
+            "y": 669.6
+          }
+        },
+        {
+          "index": 1,
+          "kind": "line",
+          "opacity": 1,
+          "fill": "#00FF88",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 384.0,
+            "y": 324.0
+          },
+          "stroke": 28.08,
+          "tail": {
+            "x": 708.0,
+            "y": 324.0
+          },
+          "headBase": {
+            "x": 384.0,
+            "y": 324.0
+          },
+          "halfWidth": 0,
+          "hasShaft": true,
+          "fillOpacity": 0.4,
+          "rotation": 45,
+          "turnedTail": {
+            "x": 613.102597104,
+            "y": 553.102597104
+          }
+        },
+        {
+          "index": 3,
+          "kind": "line",
+          "opacity": 1,
+          "fill": "#FF453A",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 0.0,
+            "y": 1080
+          },
+          "stroke": 9.72,
+          "tail": {
+            "x": 1080,
+            "y": 0.0
+          },
+          "headBase": {
+            "x": 0.0,
+            "y": 1080
+          },
+          "halfWidth": 0,
+          "hasShaft": true,
+          "fillOpacity": 1,
+          "rotation": 90,
+          "turnedTail": {
+            "x": 1080.0,
+            "y": 2160.0
+          }
+        },
+        {
+          "index": 4,
+          "kind": "line",
+          "opacity": 1,
+          "fill": "#FF453A",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 960.0,
+            "y": 270.0
+          },
+          "stroke": 3.24,
+          "tail": {
+            "x": 970.8,
+            "y": 270.0
+          },
+          "headBase": {
+            "x": 960.0,
+            "y": 270.0
+          },
+          "halfWidth": 0,
+          "hasShaft": true,
+          "fillOpacity": 1,
+          "rotation": 0.0,
+          "turnedTail": {
+            "x": 970.8,
+            "y": 270.0
+          }
+        },
+        {
+          "index": 5,
+          "kind": "line",
+          "opacity": 1,
+          "fill": "#FFD60A",
+          "textColor": "#123456",
+          "anchor": {
+            "x": 1536.0,
+            "y": 864.0
+          },
+          "stroke": 9.72,
+          "tail": {
+            "x": 1320.0,
+            "y": 756.0
+          },
+          "headBase": {
+            "x": 1536.0,
+            "y": 864.0
+          },
+          "halfWidth": 0,
+          "hasShaft": true,
+          "fillOpacity": 1,
+          "rotation": -90,
+          "turnedTail": {
+            "x": 1428.0,
+            "y": 1080.0
+          }
+        },
+        {
+          "index": 6,
+          "kind": "line",
+          "opacity": 1,
+          "fill": "#FF453A",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 192.0,
+            "y": 108.0
+          },
+          "stroke": 9.72,
+          "tail": {
+            "x": 62.4,
+            "y": 237.6
+          },
+          "headBase": {
+            "x": 192.0,
+            "y": 108.0
+          },
+          "halfWidth": 0,
+          "hasShaft": true,
+          "fillOpacity": 1,
+          "rotation": 0.0,
+          "turnedTail": {
+            "x": 62.4,
+            "y": 237.6
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -10,43 +10,40 @@ struct ScreenshotStyleSettings: View {
     }
 
     @State private var draft: ScreenshotStyleDraft?
+    @State private var renaming: ScreenshotLook?
     @State private var deleting: ScreenshotLook?
     @State private var errorMessage: String?
 
     var body: some View {
         SettingsFormSection("Screenshot styles", icon: "camera",
                             footer: "Choose a style in the screenshot editor to apply it to the canvas and your next mark.") {
-            SettingsActionRow(title: catalog.looks.isEmpty ? "Create your first style" : "Saved styles") {
+            StyleListHeaderRow(count: catalog.looks.count) {
                 Button("New style…") { draft = ScreenshotStyleDraft() }
                     .focused($focusedRow, equals: "new-style")
-                    .disabled(errorMessage != nil)
             }
+            .disabled(errorMessage != nil)
             .id("new-style")
+            if catalog.looks.isEmpty && errorMessage == nil {
+                StyleListEmptyRow(message: "No saved screenshot styles yet. Choose New style… to create one.")
+            }
             ForEach(catalog.looks) { look in
-                LabeledContent {
-                    HStack {
-                        Button("Edit…") { draft = ScreenshotStyleDraft(look) }
-                            .focused($focusedRow, equals: look.id.uuidString)
-                            .accessibilityLabel("Edit or rename \(look.name)")
-                            .help("Edit or rename this style.")
-                        Button("Delete…", role: .destructive) { deleting = look }
-                            .accessibilityLabel("Delete \(look.name)")
-                    }
-                    .disabled(errorMessage != nil)
-                } label: {
-                    HStack {
-                        ScreenshotLookPreview(style: look.style)
-                        Text(look.name).lineLimit(1).help(look.name)
-                    }
+                StyleListRow(
+                    name: look.name,
+                    detail: StyleSummary.text(for: look.style),
+                    isEnabled: errorMessage == nil,
+                    focus: $focusedRow,
+                    focusID: look.id.uuidString,
+                    onEdit: { draft = ScreenshotStyleDraft(look) },
+                    onRename: { renaming = look },
+                    onDuplicate: { run { _ = try catalog.duplicate(look) } },
+                    onDelete: { deleting = look }
+                ) {
+                    ScreenshotLookPreview(style: look.style)
                 }
                 .id(look.id.uuidString)
             }
             if let errorMessage {
-                LabeledContent {
-                    Button("Reload styles") { reload() }
-                } label: {
-                    Text(errorMessage).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
-                }
+                StyleListErrorRow(message: errorMessage, reload: reload)
             }
         }
         .onAppear { reload() }
@@ -61,20 +58,28 @@ struct ScreenshotStyleSettings: View {
         .sheet(item: $draft, onDismiss: reload) { value in
             ScreenshotStyleEditor(catalog: catalog, draft: value)
         }
+        .sheet(item: $renaming) { look in
+            StudioStyleNameSheet(title: "Rename style", confirmTitle: "Rename", name: look.name) { name in
+                try catalog.rename(look, to: name)
+            }
+        }
         .confirmationDialog(
             "Delete “\(deleting?.name ?? "")”?",
             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
             titleVisibility: .visible, presenting: deleting
         ) { look in
             Button("Delete style", role: .destructive) {
-                do { try catalog.delete(look) }
-                catch { report(error) }
+                run { try catalog.delete(look) }
             }
             Button("Cancel", role: .cancel) {}
                 .keyboardShortcut(.defaultAction)
         } message: { _ in
             Text("Open screenshots keep their current style.")
         }
+    }
+
+    private func run(_ work: () throws -> Void) {
+        do { try work() } catch { report(error) }
     }
 
     private func reload() {

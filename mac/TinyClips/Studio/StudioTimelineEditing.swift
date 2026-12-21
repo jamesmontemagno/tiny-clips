@@ -146,6 +146,33 @@ struct StudioTimelineMap: Equatable, Sendable {
         return clip.projectStart + clip.timeMap.sourceToOutput(sourceTime)
     }
 
+    struct Moment: Equatable, Sendable {
+        let clipID: String
+        let sourceTime: Double
+        let projectTime: Double
+    }
+
+    /// Kept source intervals are half-open, so a mark at a split belongs to the second clip only.
+    func moments(in sources: [StudioMediaSource]) -> [Moment] {
+        var bySource: [String: [Double]] = [:]
+        for source in sources {
+            let screen = source.sources.screen
+            guard let marks = screen.moments, !marks.isEmpty else { continue }
+            bySource[source.id] = RecordingMoments.playable(marks, videoEnd: screen.duration, frame: 1 / screen.frameRate)
+        }
+        guard !bySource.isEmpty else { return [] }
+        var result: [Moment] = []
+        for clip in clips {
+            guard let marks = bySource[clip.sourceId] else { continue }
+            for time in marks where clip.timeMap.segments.contains(where: { $0.start <= time && time < $0.end }) {
+                result.append(Moment(clipID: clip.id, sourceTime: time,
+                                     projectTime: clip.projectStart + clip.timeMap.sourceToOutput(time)))
+            }
+        }
+        // Two clips can overlap during a dissolve.
+        return result.sorted { $0.projectTime < $1.projectTime }
+    }
+
     /// Where the project frame the preview shows, with the playhead at `sourceTime` in clip
     /// `clipID`, starts in that clip's source time, never after the playhead. The player shows
     /// whole frames of the project, and the clip's recording frames need not line up with them:

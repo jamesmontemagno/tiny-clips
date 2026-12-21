@@ -5,16 +5,37 @@ namespace TinyClips.Core.Capture;
 
 public enum PrecisionColorFormat { Hex, Rgb, Hsl }
 
+public readonly record struct SampledColor(byte Red, byte Green, byte Blue)
+{
+    public string Hex => Format(PrecisionColorFormat.Hex);
+
+    public string Format(PrecisionColorFormat format) => PrecisionCapture.FormatColor(Red, Green, Blue, format);
+
+    public IEnumerable<SampledColor> Swatches()
+    {
+        // Shift the ramp near black or white so all seven choices stay distinct.
+        var darker = Math.Clamp(3, 6 - (255 - Math.Min(Red, Math.Min(Green, Blue))) / 16,
+            Math.Max(Red, Math.Max(Green, Blue)) / 16);
+        for (var step = -darker; step <= 6 - darker; step++)
+        {
+            byte Shift(byte channel) => (byte)Math.Clamp(channel + step * 16, 0, 255);
+            yield return new(Shift(Red), Shift(Green), Shift(Blue));
+        }
+    }
+}
+
 public static class PrecisionCapture
 {
-    public static string ReadColor(CapturedFrame pixel, PrecisionColorFormat format)
+    public static SampledColor Sample(CapturedFrame pixel)
     {
         if (pixel.Width != 1 || pixel.Height != 1 || pixel.BgraPixels.Length != 4)
             throw new ArgumentException("Color sampling requires exactly one BGRA pixel.", nameof(pixel));
 
         var bgra = pixel.BgraPixels;
-        return FormatColor(bgra[2], bgra[1], bgra[0], format);
+        return new(bgra[2], bgra[1], bgra[0]);
     }
+
+    public static string ReadColor(CapturedFrame pixel, PrecisionColorFormat format) => Sample(pixel).Format(format);
 
     public static string FormatColor(byte red, byte green, byte blue, PrecisionColorFormat format)
     {

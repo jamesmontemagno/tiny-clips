@@ -28,13 +28,17 @@ winapp ui set-value "TextDialogEntry" "delete screenshot regression" -a $AppPid
 winapp ui invoke "OK" -a $AppPid
 winapp ui wait-for "TextDialogEntry" -a $AppPid --gone -t 5000
 
-winapp ui invoke "EditorDeleteScreenshotButton" @target
+winapp ui invoke "EditorMoreButton" @target
+winapp ui wait-for "EditorDeleteScreenshotButton" -a $AppPid -t 3000
+winapp ui invoke "EditorDeleteScreenshotButton" -a $AppPid
 winapp ui wait-for "EditorDeleteScreenshotDialog" -a $AppPid -t 5000
 winapp ui invoke "Cancel" -a $AppPid
 winapp ui wait-for "EditorDeleteScreenshotDialog" -a $AppPid --gone -t 5000
 winapp ui wait-for "ScreenshotEditorTitleBar" @target -t 3000
 
-winapp ui invoke "EditorDeleteScreenshotButton" @target
+winapp ui invoke "EditorMoreButton" @target
+winapp ui wait-for "EditorDeleteScreenshotButton" -a $AppPid -t 3000
+winapp ui invoke "EditorDeleteScreenshotButton" -a $AppPid
 winapp ui wait-for "EditorDeleteScreenshotDialog" -a $AppPid -t 5000
 winapp ui invoke "Delete screenshot" -a $AppPid
 winapp ui wait-for "ScreenshotEditorTitleBar" @target --gone -t 5000

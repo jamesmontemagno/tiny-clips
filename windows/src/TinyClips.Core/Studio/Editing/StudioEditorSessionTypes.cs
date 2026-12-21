@@ -159,9 +159,18 @@ public enum StudioEditorChanges
     CanvasPadding = 16384,
     GradientDirection = 32768,
     CameraPlacement = 65536,
+    TrimDraft = 131072,
+
+    /// <summary>Only the pointer's size changed during a slider gesture.</summary>
+    PointerSize = 262144,
 
     All = State | Project | Playback | Export | Selection | Scene | ScreenRecording | Inspector | ProjectFolder | Captions
-        | Preview | AnnotationGeometry | ZoomFocus | AnnotationSlider | CanvasPadding | GradientDirection | CameraPlacement,
+        | Preview | AnnotationGeometry | ZoomFocus | AnnotationSlider | CanvasPadding | GradientDirection | CameraPlacement | TrimDraft | PointerSize,
+}
+
+public sealed record StudioTrimDraft(string? ClipId, bool IsStart, double Start, double End, StudioTimeMap Map)
+{
+    public double Edge => IsStart ? Start : End;
 }
 
 public sealed class StudioEditorChangedEventArgs(StudioEditorChanges changes) : EventArgs

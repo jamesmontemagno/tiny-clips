@@ -58,7 +58,6 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         Assert.Contains(nameof(StudioViewModel.LayoutIndex), names);
         Assert.Contains(nameof(StudioViewModel.IsMuted), names);
         Assert.Contains(nameof(StudioViewModel.Volume), names);
-        Assert.Contains(nameof(StudioViewModel.CanvasAspectIndex), names);
         Assert.Contains(nameof(StudioViewModel.HasError), names);
         Assert.Equal("ComboBox", _controls.Find(nameof(StudioViewModel.BackgroundStyleIndex)).Control);
 
@@ -95,6 +94,39 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         Assert.Equal(original, viewModel.SpeedRate);
         Assert.True(viewModel.HasSelectedSpeed);
         Assert.Empty(_controls.OutOfStep());
+    }
+
+    [Fact]
+    public async Task TrimHandles_KeepTheLastValidEdgeWithoutRefreshingTheWindow()
+    {
+        var vm = await OpenAsync(CreateProject(project => project with
+        {
+            Edits = new() { Cuts = [new() { Start = 0.05, End = 3 }] },
+        }), _controls);
+        var changes = new List<string?>();
+        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        vm.BeginGesture();
+        vm.SetTrimEnd(5);
+        vm.SetTrimEnd(4);
+        vm.SetTrimEnd(2);
+        Pump();
+
+        Assert.DoesNotContain(string.Empty, changes);
+        Assert.Contains(nameof(vm.TrimEndText), changes);
+        Assert.Contains(nameof(vm.KeptSegments), changes);
+        Assert.Equal(4, vm.TrimEnd, Precision);
+        Assert.Equal("4.0 seconds", vm.TrimEndText);
+        Assert.Equal(4, vm.KeptSegments[^1].End, Precision);
+        Assert.Null(vm.Project!.Edits.TrimEnd);
+        vm.EndGesture();
+        Pump();
+
+        Assert.Single(changes, string.IsNullOrEmpty);
+        Assert.Equal(4, vm.Playhead, Precision);
+        Assert.Equal(4, vm.Project.Edits.TrimEnd);
+        vm.Undo();
+        Assert.False(vm.CanUndo);
+        Assert.Equal(10, vm.TrimEnd, Precision);
     }
 
     [Fact]
@@ -192,6 +224,146 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         vm.Undo();
         Pump();
         Assert.Empty(_controls.OutOfStep());
+        await CloseAsync(vm);
+    }
+
+    [Fact]
+    public async Task AMousePointerAndALine_ShowTheirOwnControls_AndTheirSlidersTakeTheGestureFastPath()
+    {
+        var vm = await OpenAsync(CreateEditedProject(), _controls);
+        vm.SelectAnnotation(5);
+        Pump();
+        Assert.Equal((true, true, false, true, 1, "Size", "Outline", "Opacity"),
+            (vm.HasAnnotationPointer, vm.HasAnnotationShadow, vm.HasAnnotationStyleChips, vm.HasAnnotationFillOpacity,
+                vm.AnnotationPointerStyleIndex, vm.AnnotationScaleTitle, vm.AnnotationTextColorTitle, vm.AnnotationFillOpacityTitle));
+        var changes = new List<string?>();
+        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        vm.BeginGesture();
+        vm.AnnotationFillOpacity = 0.5;
+        vm.AnnotationScale = 2;
+        Pump();
+        Assert.Contains(nameof(vm.AnnotationFillOpacityText), changes);
+        Assert.Contains(nameof(vm.AnnotationHandles), changes);
+        Assert.Contains(nameof(vm.AnnotationScaleText), changes);
+        Assert.DoesNotContain(string.Empty, changes);
+        Assert.Empty(_controls.OutOfStep());
+        vm.EndGesture();
+        Assert.Single(changes, name => name == string.Empty);
+        var pointer = LastProject().Overlays.Annotations[5];
+        Assert.Equal((0.5, 2d), (pointer.FillOpacity, pointer.Scale));
+
+        vm.AnnotationPointerStyleIndex = 2;
+        Assert.Equal(StudioPointerStyle.Text, LastProject().Overlays.Annotations[5].PointerStyle);
+        vm.AnnotationPointerStyleIndex = 7;
+        Assert.Equal(2, vm.AnnotationPointerStyleIndex);
+
+        vm.SelectAnnotation(6);
+        Pump();
+        Assert.Equal((false, false, true, true, -1, "Thickness"),
+            (vm.HasAnnotationPointer, vm.HasAnnotationShadow, vm.HasAnnotationStyleChips, vm.HasAnnotationFillOpacity,
+                vm.AnnotationPointerStyleIndex, vm.AnnotationScaleTitle));
+        Assert.Empty(_controls.OutOfStep());
+        await CloseAsync(vm);
+    }
+
+    [Fact]
+    public async Task TheCalloutStyleChoice_TurnsATextIntoACalloutAndBack_AsOneUndoStepEach()
+    {
+        var vm = await OpenAsync(CreateEditedProject(), _controls);
+        vm.SelectAnnotation(4);
+        Pump();
+        Assert.Equal((0, "Fill opacity"), (vm.AnnotationCalloutStyleIndex, vm.AnnotationFillOpacityTitle));
+
+        vm.AnnotationCalloutStyleIndex = 1;
+        Pump();
+        Assert.Equal((StudioAnnotationKinds.Callout, "Title"), (LastProject().Overlays.Annotations[4].Kind, LastProject().Overlays.Annotations[4].Text));
+        Assert.Equal(1, vm.AnnotationCalloutStyleIndex);
+        Assert.Empty(_controls.OutOfStep());
+
+        vm.Undo();
+        Pump();
+        Assert.Equal(StudioAnnotationKinds.Text, LastProject().Overlays.Annotations[4].Kind);
+        Assert.Equal(0, vm.AnnotationCalloutStyleIndex);
+
+        vm.SelectAnnotation(5);
+        Assert.Equal(-1, vm.AnnotationCalloutStyleIndex);
+        vm.AnnotationCalloutStyleIndex = 1;
+        Assert.Equal(StudioAnnotationKinds.Pointer, LastProject().Overlays.Annotations[5].Kind);
+        await CloseAsync(vm);
+    }
+
+    [Fact]
+    public async Task PointerSizeSlider_UpdatesItsReadoutWithoutRefreshingTheWindow_AndResetsAsOneStep()
+    {
+        var id = CreateProject();
+        Projects.SaveEvents(id, new StudioEvents
+        {
+            Capture = new StudioCaptureInfo { Width = 1920, Height = 1080, CursorInVideo = false },
+            Cursor = [new StudioCursorSample { T = 0, X = 0.5, Y = 0.5, Shape = "1" }],
+            CursorShapes = [new StudioCursorShape { Id = "1", Width = 16, Height = 24 }],
+        });
+        var vm = await OpenAsync(id, _controls);
+        var slider = _controls.Find(nameof(StudioViewModel.PointerSizePosition));
+        Assert.Equal(0, slider.Minimum);
+        Assert.Equal(StudioPointerSizeScale.LastPosition, slider.Maximum);
+        Assert.Equal(StudioPointerSizeScale.DefaultPosition, vm.PointerSizePosition);
+        Assert.Equal("100%", vm.PointerSizeText);
+        Assert.False(vm.CanResetPointerSize);
+        var changes = new List<string?>();
+        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+
+        vm.BeginGesture();
+        _controls.Move(slider, 20);
+        _controls.Move(slider, StudioPointerSizeScale.LastPosition);
+        Pump();
+        Assert.DoesNotContain(string.Empty, changes);
+        Assert.Contains(nameof(vm.PointerSizeText), changes);
+        Assert.Equal("1000%", vm.PointerSizeText);
+        Assert.Equal(10, vm.Project!.Overlays.Cursor.Size);
+        Assert.True(vm.CanResetPointerSize);
+        Assert.Empty(_controls.OutOfStep());
+        vm.EndGesture();
+        Assert.Single(changes, name => name == string.Empty);
+
+        vm.ResetPointerSize();
+        Pump();
+        Assert.Equal(1, vm.Project.Overlays.Cursor.Size);
+        Assert.Equal("100%", vm.PointerSizeText);
+        Assert.False(vm.CanResetPointerSize);
+        Assert.Empty(_controls.OutOfStep());
+        vm.Undo();
+        Pump();
+        Assert.Equal(10, vm.Project.Overlays.Cursor.Size);
+        vm.Undo();
+        Pump();
+        Assert.Equal(1, vm.Project.Overlays.Cursor.Size);
+        Assert.Empty(_controls.OutOfStep());
+        await CloseAsync(vm);
+    }
+
+    [Fact]
+    public async Task PointerSizeSlider_KeepsASizeBetweenItsStopsUntilItIsMoved()
+    {
+        var id = CreateProject(project => project with
+        {
+            Overlays = project.Overlays with { Cursor = project.Overlays.Cursor with { Size = 1.375 } },
+        });
+        Projects.SaveEvents(id, new StudioEvents
+        {
+            Capture = new StudioCaptureInfo { Width = 1920, Height = 1080, CursorInVideo = false },
+            Cursor = [new StudioCursorSample { T = 0, X = 0.5, Y = 0.5, Shape = "1" }],
+            CursorShapes = [new StudioCursorShape { Id = "1", Width = 16, Height = 24 }],
+        });
+        var vm = await OpenAsync(id, _controls);
+        var slider = _controls.Find(nameof(StudioViewModel.PointerSizePosition));
+        Assert.Equal("137.5%", vm.PointerSizeText);
+
+        _controls.Move(slider, vm.PointerSizePosition);
+        Pump();
+        Assert.Equal(1.375, vm.Project!.Overlays.Cursor.Size);
+        _controls.Move(slider, vm.PointerSizePosition + 1);
+        Pump();
+        Assert.Equal(1.45, vm.Project.Overlays.Cursor.Size, Precision);
         await CloseAsync(vm);
     }
 
@@ -1136,6 +1308,11 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
                     // A tenth of the slider's way, upwards while there is room.
                     var tenth = (binding.Maximum!.Value - binding.Minimum!.Value) / 10;
                     var asked = Math.Round(shown + tenth <= binding.Maximum.Value ? shown + tenth : shown - tenth, 6);
+                    if (binding.Property is nameof(StudioViewModel.PointerSizePosition))
+                    {
+                        // The pointer size slider stops at whole positions, as the real one does.
+                        asked = Math.Round(asked);
+                    }
                     _controls.Move(binding, asked);
                     Pump();
                     Assert.True(
@@ -1185,7 +1362,7 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         var groups = _controls.Bindings.Where(binding => binding.Control == "StudioSegmented"
             || binding.Property is nameof(StudioViewModel.LayoutIndex) or nameof(StudioViewModel.CameraShapeIndex)
                 or nameof(StudioViewModel.BackgroundStyleIndex)).ToArray();
-        Assert.Equal(12, groups.Length);
+        Assert.Equal(14, groups.Length);
 
         foreach (var group in groups)
         {
@@ -1326,6 +1503,7 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
                 nameof(StudioViewModel.AnnotationStarPoints) or nameof(StudioViewModel.AnnotationStarInnerRatio) => 2,
                 nameof(StudioViewModel.AnnotationPolygonSides) => 3,
                 nameof(StudioViewModel.AnnotationFillOpacity) => 4,
+                nameof(StudioViewModel.AnnotationPointerStyleIndex) => 5,
                 _ => 0,
             });
         }
@@ -1382,6 +1560,8 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
                 new StudioAnnotation { Id = "star", Kind = StudioAnnotationKinds.Star, Start = 2, End = 4 },
                 new StudioAnnotation { Id = "polygon", Kind = StudioAnnotationKinds.Polygon, Start = 2, End = 4 },
                 new StudioAnnotation { Id = "title", Kind = StudioAnnotationKinds.Text, Start = 2, End = 4, Text = "Title" },
+                new StudioAnnotation { Id = "pointer", Kind = StudioAnnotationKinds.Pointer, Start = 2, End = 4, PointerStyle = StudioPointerStyle.Hand },
+                new StudioAnnotation { Id = "line", Kind = StudioAnnotationKinds.Line, Start = 2, End = 4 },
             ],
         },
     });

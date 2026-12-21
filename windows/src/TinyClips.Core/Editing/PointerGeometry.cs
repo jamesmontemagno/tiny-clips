@@ -72,6 +72,22 @@ public static class PointerGeometry
         _ => throw new ArgumentOutOfRangeException(nameof(style)),
     };
 
+    /// <summary>The box that holds the outline in the unit square, which is what a click on the pointer is tested against.</summary>
+    public static RectD OutlineBounds(PointerStyle style)
+    {
+        var points = Outline(style);
+        double left = double.MaxValue, top = double.MaxValue, right = double.MinValue, bottom = double.MinValue;
+        foreach (var point in points)
+        {
+            left = Math.Min(left, point.X);
+            top = Math.Min(top, point.Y);
+            right = Math.Max(right, point.X);
+            bottom = Math.Max(bottom, point.Y);
+        }
+
+        return new RectD(left, top, right - left, bottom - top);
+    }
+
     public static RectD Fit(RectD bounds)
     {
         var side = Math.Min(bounds.Width, bounds.Height);

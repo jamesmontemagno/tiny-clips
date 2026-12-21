@@ -30,6 +30,7 @@ internal sealed partial class WindowChecks
         (StudioInspectorPanel.Scene, "StudioLayoutChoice"),
         (StudioInspectorPanel.Background, "StudioBackgroundStyleChoice"),
         (StudioInspectorPanel.Screen, "StudioScreenCornerRadiusSlider"),
+        (StudioInspectorPanel.Pointer, "StudioClickRingsCheckBox"),
         (StudioInspectorPanel.Camera, "StudioCameraSizeSlider"),
         (StudioInspectorPanel.Zoom, "StudioZoomSectionAddButton"),
         (StudioInspectorPanel.Annotate, "StudioAddArrowButton"),
@@ -88,10 +89,11 @@ internal sealed partial class WindowChecks
 
         using var heard = UiaEvents.Listen(_uia, editor.Root);
         var all = StudioInspectorPanels.All;
-        string[] titles = ["Scene", "Background", "Screen", "Camera", "Zoom", "Annotate", "Cut", "Speed", "Captions", "Audio", "Project"];
+        string[] titles = ["Scene", "Background", "Screen", "Pointer", "Camera", "Zoom", "Annotate", "Cut", "Speed", "Captions", "Audio", "Project"];
         string[] summaries =
         [
-            "Scene: layout, splits, and transitions", "Background and padding", "Screen: corners, shadow, clicks, and crop", "Camera: placement, appearance, and crop",
+            "Scene: layout, splits, and transitions", "Background and padding",
+            "Screen: corners, shadow, and crop", "Pointer: size, motion, and click highlights", "Camera: placement, appearance, and crop",
             "Zooms", "Annotations: arrows, callouts, text, shapes, emoji, redaction, and magnifying lenses", "Cuts", "Speed changes", "Captions: import, edit, and export", "Audio: narration, silences, mute and volume", "Project: badge, storage, and project folder",
         ];
 
@@ -100,7 +102,7 @@ internal sealed partial class WindowChecks
         var (rail, items) = RailOf(editor);
         var title = editor.Root.FindAsItIs(InspectorTitleId);
         _report.Check(
-            "a recording with a camera opens on the Scene panel: its name is over the inspector as a text, and the rail is a list called Inspector panels with eleven items in the order Scene, Background, Screen, Camera, Zoom, Annotate, Cut, Speed, Captions, Audio, Project; each is a list item that can be selected and can take the keyboard focus, is called by its panel's name, says what the panel holds as its description, and has an automation id; Scene is the selected one and no other is",
+            "a camera recording opens on Scene; the inspector rail lists the panels in order, with keyboard focus, help, unique automation IDs and only Scene selected",
             rail is { ControlType: ControlTypeNames.List, Name: "Inspector panels", IsEnabled: true } && rail.Patterns.Contains("Selection", StringComparison.Ordinal)
                 && title is { ControlType: ControlTypeNames.Text, Name: "Scene" }
                 && items.Select(item => item.Name).SequenceEqual(titles) && items.Select(item => item.HelpText).SequenceEqual(summaries)
@@ -709,9 +711,9 @@ internal sealed partial class WindowChecks
 
         var opened = PanelShown(editor, "Background", 2);
         var (rail, items) = RailOf(editor);
-        string[] titles = ["Background", "Screen", "Zoom", "Annotate", "Cut", "Speed", "Captions", "Audio", "Project"];
+        string[] titles = ["Background", "Screen", "Pointer", "Zoom", "Annotate", "Cut", "Speed", "Captions", "Audio", "Project"];
         _report.Check(
-            "a recording without a camera opens on the Background panel, and its rail has nine items: Background, Screen, Zoom, Annotate, Cut, Speed, Captions, Audio, Project. There is no Scene and no Camera item",
+            "a recording without a camera opens on Background and omits only Scene and Camera",
             IsShown(opened, "Background") && items.Select(item => item.Name).SequenceEqual(titles) && rail?.SelectedNames.SequenceEqual(["Background"]) == true
                 && StudioInspectorPanels.GetAvailable(false).Select(StudioInspectorPanels.GetTitle).SequenceEqual(titles),
             $"{PanelWords(opened)}; items: {string.Join(", ", items.Select(item => item.Name))}");
@@ -738,7 +740,7 @@ internal sealed partial class WindowChecks
         var ofThose = tree.Select(entry => entry.Element.Id).Where(id => PlaceOf(id) is { Panel: StudioInspectorPanel.Scene or StudioInspectorPanel.Camera }).Distinct().ToArray();
         var inPanels = tree.Select(entry => entry.Element.Id).Where(id => PlaceOf(id) is not null).Distinct().Count();
         _report.Check(
-            "with each of the seven panels on show in turn, no control of the Scene panel or of the Camera panel is in what a screen reader walks, and every element has a name",
+            "with each panel on show in turn, no control of the Scene panel or of the Camera panel is in what a screen reader walks, and every element has a name",
             ofThose.Length == 0 && problems.Count == 0 && inPanels > 20,
             problems.Count > 0 ? string.Join("; ", problems) : $"{elements} elements, {inPanels} of them controls of the panels; {(ofThose.Length == 0 ? "none of Scene or Camera" : "of Scene or Camera: " + string.Join(", ", ofThose))}; saved as {saved}");
         CloseQuietly(editor);

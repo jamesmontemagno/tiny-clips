@@ -105,6 +105,13 @@ public sealed partial class StudioViewModel
         nameof(AnnotationRedactStyleIndex),
         nameof(AnnotationRedactLevelIndex),
         nameof(HasAnnotationEmoji),
+        nameof(HasAnnotationPointer),
+        nameof(HasAnnotationShadow),
+        nameof(HasAnnotationStyleChips),
+        nameof(AnnotationPointerStyleIndex),
+        nameof(AnnotationCalloutStyleIndex),
+        nameof(AnnotationFillOpacityTitle),
+        nameof(AnnotationTextColorTitle),
         nameof(AnnotationEmoji),
         nameof(AnnotationShadow),
         nameof(AnnotationSizeIndex),
@@ -216,7 +223,16 @@ public sealed partial class StudioViewModel
 
     public bool HasAnnotationText => SelectedAnnotation?.Kind is StudioAnnotationKinds.Callout or StudioAnnotationKinds.Text;
 
-    public bool HasAnnotationOffset => SelectedAnnotation?.Kind is StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Callout;
+    public bool HasAnnotationOffset => SelectedAnnotation?.Kind is StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Line or StudioAnnotationKinds.Callout;
+
+    /// <summary>A mouse pointer: its cursor, its fill and outline, its shadow and its size, and no style of its own.</summary>
+    public bool HasAnnotationPointer => SelectedAnnotation?.Kind == StudioAnnotationKinds.Pointer;
+
+    /// <summary>An emoji or a mouse pointer can have a soft shadow.</summary>
+    public bool HasAnnotationShadow => SelectedAnnotation?.Kind is StudioAnnotationKinds.Emoji or StudioAnnotationKinds.Pointer;
+
+    /// <summary>The style chips are the preset looks of a kind: a pointer has its own fill and outline instead.</summary>
+    public bool HasAnnotationStyleChips => HasAnnotationColor && !HasAnnotationPointer;
 
     /// <summary>A rectangle, an ellipse, a star or another shape: an outline, drawn at a width.</summary>
     public bool HasAnnotationShape => StudioAnnotationKinds.IsShape(SelectedAnnotation?.Kind);
@@ -269,7 +285,12 @@ public sealed partial class StudioViewModel
     /// <summary>A redaction has nothing that the size of the others makes thicker or bigger.</summary>
     public bool HasAnnotationScale => HasAnnotationStyle && !HasAnnotationRedaction;
 
-    public string AnnotationScaleTitle => HasAnnotationShape ? "Outline width" : "Size";
+    public string AnnotationScaleTitle => SelectedAnnotation?.Kind switch
+    {
+        StudioAnnotationKinds.Line => "Thickness",
+        _ when HasAnnotationShape => "Outline width",
+        _ => "Size",
+    };
 
     public string AnnotationRedactNote => StudioEditorText.AnnotationRedactNote;
 
@@ -277,6 +298,7 @@ public sealed partial class StudioViewModel
     public string? AnnotationChipGlyph => SelectedAnnotation?.Kind switch
     {
         StudioAnnotationKinds.Arrow => StudioGlyphs.AddArrow,
+        StudioAnnotationKinds.Line => StudioGlyphs.AddLine,
         StudioAnnotationKinds.Rectangle => StudioGlyphs.AddRectangle,
         StudioAnnotationKinds.Ellipse => StudioGlyphs.AddEllipse,
         StudioAnnotationKinds.Redact => StudioGlyphs.AddRedaction,
@@ -374,7 +396,7 @@ public sealed partial class StudioViewModel
         }
     }
 
-    /// <summary>Whether the selected emoji or image overlay has a soft shadow under it.</summary>
+    /// <summary>Whether the selected emoji, mouse pointer, or image overlay has a soft shadow under it.</summary>
     public bool AnnotationShadow
     {
         get => SelectedAnnotation?.Shadow ?? false;
@@ -401,6 +423,44 @@ public sealed partial class StudioViewModel
             }
 
             ResyncIfDifferent(value, AnnotationSizeIndex);
+        }
+    }
+
+    /// <summary>The selected mouse pointer's cursor: 0 an arrow, 1 a hand, 2 a text cursor. -1 for another kind.</summary>
+    public int AnnotationPointerStyleIndex
+    {
+        get => SelectedAnnotation is { Kind: StudioAnnotationKinds.Pointer } annotation ? (int)annotation.PointerStyle : -1;
+        set
+        {
+            if (value >= 0 && HasAnnotationPointer && value != AnnotationPointerStyleIndex && SelectedAnnotationIndex is { } index && Enum.IsDefined((StudioPointerStyle)value))
+            {
+                _session.SetAnnotationPointerStyle(index, (StudioPointerStyle)value);
+            }
+
+            ResyncIfDifferent(value, AnnotationPointerStyleIndex);
+        }
+    }
+
+    /// <summary>
+    /// What a text box has: 0 no callout, only its text, and 1 a callout, with a tail to what it is about.
+    /// Either is a box of text, and the other one is a choice of how it is drawn. -1 for another kind.
+    /// </summary>
+    public int AnnotationCalloutStyleIndex
+    {
+        get => SelectedAnnotation?.Kind switch
+        {
+            StudioAnnotationKinds.Text => 0,
+            StudioAnnotationKinds.Callout => 1,
+            _ => -1,
+        };
+        set
+        {
+            if (value is 0 or 1 && HasAnnotationText && value != AnnotationCalloutStyleIndex && SelectedAnnotationIndex is { } index)
+            {
+                _session.SetAnnotationKind(index, value == 0 ? StudioAnnotationKinds.Text : StudioAnnotationKinds.Callout);
+            }
+
+            ResyncIfDifferent(value, AnnotationCalloutStyleIndex);
         }
     }
 
@@ -465,17 +525,23 @@ public sealed partial class StudioViewModel
 
     public string AnnotationFillTitle => SelectedAnnotation?.Kind switch
     {
-        StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Redact => "Color",
+        StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Line or StudioAnnotationKinds.Redact => "Color",
         { } kind when StudioAnnotationKinds.IsShape(kind) => "Outline",
         _ => "Fill",
     };
 
-    public bool HasAnnotationTextColor => SelectedAnnotation?.Kind is StudioAnnotationKinds.Callout or StudioAnnotationKinds.Text;
+    /// <summary>A text box has text in its color. A mouse pointer has an outline.</summary>
+    public bool HasAnnotationTextColor => SelectedAnnotation?.Kind is StudioAnnotationKinds.Callout or StudioAnnotationKinds.Text or StudioAnnotationKinds.Pointer;
 
-    /// <summary>Whether the selected annotation is a text box, whose fill can be see-through.</summary>
-    public bool HasAnnotationFillOpacity => SelectedAnnotation?.Kind == StudioAnnotationKinds.Text;
+    public string AnnotationTextColorTitle => HasAnnotationPointer ? "Outline" : "Text color";
 
-    /// <summary>How opaque the selected text box's fill is, 0 to 1. The text stays opaque.</summary>
+    /// <summary>A text box's fill can be see-through, and a mouse pointer or a line can fade as a whole.</summary>
+    public bool HasAnnotationFillOpacity => SelectedAnnotation?.Kind is StudioAnnotationKinds.Text or StudioAnnotationKinds.Pointer or StudioAnnotationKinds.Line;
+
+    /// <summary>What the opacity is of: a text box's fill, with its text kept opaque, or the whole of a pointer or a line.</summary>
+    public string AnnotationFillOpacityTitle => SelectedAnnotation?.Kind == StudioAnnotationKinds.Text ? "Fill opacity" : "Opacity";
+
+    /// <summary>How opaque the selected text box's fill, or the whole of the selected pointer or line, is: 0 to 1.</summary>
     public double AnnotationFillOpacity
     {
         get => SelectedAnnotation?.ResolvedFillOpacity ?? 1;
@@ -889,6 +955,11 @@ public sealed partial class StudioViewModel
 
     public void AddArrowAtPlayhead() => AddAnnotationAtPlayhead(StudioAnnotationKinds.Arrow);
 
+    public void AddLineAtPlayhead() => AddAnnotationAtPlayhead(StudioAnnotationKinds.Line);
+
+    /// <summary>Adds a mouse pointer, as an arrow, a hand or a text cursor, with its tip at the middle of the picture.</summary>
+    public void AddPointerAtPlayhead(StudioPointerStyle style = StudioPointerStyle.Arrow) =>
+        AddAnnotationAtPlayhead(StudioAnnotationKinds.Pointer, style);
     public void AddCalloutAtPlayhead() => AddAnnotationAtPlayhead(StudioAnnotationKinds.Callout);
 
     public void AddTextAtPlayhead() => AddAnnotationAtPlayhead(StudioAnnotationKinds.Text);
@@ -983,7 +1054,7 @@ public sealed partial class StudioViewModel
         }
     }
 
-    private void AddAnnotationAtPlayhead(string kind)
+    private void AddAnnotationAtPlayhead(string kind, StudioPointerStyle pointerStyle = StudioPointerStyle.Arrow)
     {
         if (!IsEditable)
         {
@@ -991,7 +1062,7 @@ public sealed partial class StudioViewModel
         }
 
         Announce(
-            _session.AddAnnotationAtPlayhead(kind).Changed
+            _session.AddAnnotationAtPlayhead(kind, pointerStyle).Changed
                 ? StudioEditorText.GetAnnotationAddedMessage(kind)
                 : StudioEditorText.NoRoomForAnnotationMessage,
             AnnotationActivityId,

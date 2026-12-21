@@ -5,13 +5,15 @@
   xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:uap5="http://schemas.microsoft.com/appx/manifest/uap/windows10/5"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap uap5 rescap">
+  IgnorableNamespaces="uap uap5 desktop com rescap">
 
   <Identity
     Name="Refractored.TinyClips"
     Publisher="CN=Refractored LLC, O=Refractored LLC, L=Seattle, S=Washington, C=US"
-    Version="2.0.0.0" />
+    Version="3.0.0.0" />
 
   <mp:PhoneIdentity PhoneProductId="D90CE0D4-542A-47D3-89A4-CF82BF4E244B" PhonePublisherId="00000000-0000-0000-0000-000000000000"/>
 
@@ -44,6 +46,16 @@
         <uap:SplashScreen Image="Assets\SplashScreen.png" />
       </uap:VisualElements>
       <Extensions>
+        <desktop:Extension Category="windows.toastNotificationActivation">
+          <desktop:ToastNotificationActivation ToastActivatorCLSID="FE2045FC-49B0-401B-A6D4-0D4E7D127CE1" />
+        </desktop:Extension>
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:ExeServer Executable="TinyClips.App.exe" DisplayName="Tiny Clips" Arguments="----AppNotificationActivated:">
+              <com:Class Id="FE2045FC-49B0-401B-A6D4-0D4E7D127CE1" />
+            </com:ExeServer>
+          </com:ComServer>
+        </com:Extension>
         <uap5:Extension
           Category="windows.startupTask"
           Executable="TinyClips.App.exe"

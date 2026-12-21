@@ -215,8 +215,8 @@ DEFAULT_CURSOR_OVERLAY = {
 }
 CURSOR_MOST_SMOOTHING = 0.3
 CURSOR_FADE = 0.25
-CURSOR_SMALLEST = 0.5
-CURSOR_LARGEST = 3
+CURSOR_SMALLEST = 0.25
+CURSOR_LARGEST = 10
 CURSOR_IDLE_LEAST = 0.5
 CURSOR_IDLE_MOST = 10
 
@@ -2854,13 +2854,31 @@ def generate_cursors():
     fixtures["size-zoom-and-retina.json"] = f
 
     f = cursor_fixture(
-        "size is clamped to 0.5 to 3 when used.",
-        screen_project(911, "Size clamp", cursor={"size": 9, "smoothing": 0}),
+        "size is clamped to 0.25 to 10 when used: 40 is drawn as 10.",
+        screen_project(911, "Size clamp", cursor={"size": 40, "smoothing": 0}),
         separate_cursor_events(cursor=[pointer(0, 0.5, 0.5)]),
         [(0, canvas)],
     )
-    assert_close(f["cases"][0]["expected"]["rect"]["width"], 17 * 3, "size clamp")
+    assert_close(f["cases"][0]["expected"]["rect"]["width"], 17 * 10, "size clamp")
     fixtures["size-clamp.json"] = f
+
+    f = cursor_fixture(
+        "A size below 0.25 is drawn as 0.25.",
+        screen_project(913, "Size clamp low", cursor={"size": 0.1, "smoothing": 0}),
+        separate_cursor_events(cursor=[pointer(0, 0.5, 0.5)]),
+        [(0, canvas)],
+    )
+    assert_close(f["cases"][0]["expected"]["rect"]["width"], 17 * 0.25, "size clamp low")
+    fixtures["size-clamp-low.json"] = f
+
+    f = cursor_fixture(
+        "A size of 10 (1000%) is drawn ten times as large around the hotspot, which stays on the point. At the edge of the frame the pointer reaches past the canvas; its rectangle is not cut to it.",
+        screen_project(914, "Size 1000 percent", cursor={"size": 10, "smoothing": 0}),
+        separate_cursor_events(cursor=[pointer(0, 0.5, 0.5), pointer(1, 0.95, 0.9)]),
+        [(0, canvas), (0, size(960, 540)), (1, canvas)],
+    )
+    assert_close(f["cases"][0]["expected"]["rect"]["width"], 170, "size 1000 percent")
+    fixtures["size-1000-percent.json"] = f
 
     return fixtures
 

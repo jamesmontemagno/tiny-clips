@@ -92,6 +92,38 @@ public static class AutomationStudioTimeline
         };
     }
 
+    public static void ValidatePointerEffects(JsonObject patch)
+    {
+        if (patch["overlays"] is not JsonObject overlays) return;
+
+        void Validate(string name, string[] switches, params (string Key, double Min, double Max)[] ranges)
+        {
+            if (!overlays.ContainsKey(name)) return;
+            if (overlays[name] is not JsonObject settings) throw Invalid($"overlays.{name} must be an object.");
+            foreach (var key in switches)
+                if (settings.ContainsKey(key) && settings[key]?.GetValueKind() is not (JsonValueKind.True or JsonValueKind.False))
+                    throw Invalid($"overlays.{name}.{key} must be true or false.");
+            foreach (var (key, min, max) in ranges)
+            {
+                if (!settings.ContainsKey(key)) continue;
+                var value = Number(settings, key);
+                if (value < min || value > max) throw Invalid($"overlays.{name}.{key} must be between {min} and {max}.");
+            }
+        }
+
+        Validate("cursor", ["enabled", "clickBounce", "hideWhenIdle"],
+            ("size", StudioPointer.SmallestSize, StudioPointer.LargestSize), ("smoothing", 0, 1),
+            ("idleDelay", StudioPointer.LeastIdleDelay, StudioPointer.MostIdleDelay));
+        Validate("clicks", ["enabled"], ("size", StudioStyleDraft.ClickSizeMinimum, StudioStyleDraft.ClickSizeMaximum),
+            ("strokeWidth", StudioStyleDraft.ClickStrokeMinimum, StudioStyleDraft.ClickStrokeMaximum),
+            ("opacity", StudioStyleDraft.ClickOpacityMinimum, 1),
+            ("duration", StudioStyleDraft.ClickDurationMinimum, StudioStyleDraft.ClickDurationMaximum));
+        if (overlays["clicks"] is JsonObject clicks && clicks.ContainsKey("color")
+            && !(clicks["color"] is JsonValue color && color.TryGetValue(out string? text)
+                && text is { Length: 7 } && StudioMarkDefaults.NormalizeColor(text) is not null))
+            throw Invalid("overlays.clicks.color must be a #RRGGBB color.");
+    }
+
     public static void ValidateAnnotationLenses(JsonObject patch)
     {
         if (patch["overlays"] is not JsonObject overlays || overlays["annotations"] is not JsonArray items) return;
@@ -117,8 +149,14 @@ public static class AutomationStudioTimeline
             throw Invalid("starPoints and starInnerRatio are only used by star.");
         if (item.ContainsKey("polygonSides") && kind != StudioAnnotationKinds.Polygon)
             throw Invalid("polygonSides is only used by polygon.");
-        if (item.ContainsKey("fillOpacity") && kind != StudioAnnotationKinds.Text)
-            throw Invalid("fillOpacity is only used by text.");
+        if (item.ContainsKey("fillOpacity") && kind is not (StudioAnnotationKinds.Text or StudioAnnotationKinds.Pointer or StudioAnnotationKinds.Line))
+            throw Invalid("fillOpacity is only used by text, pointer and line.");
+        if (item.ContainsKey("pointerStyle"))
+        {
+            if (kind != StudioAnnotationKinds.Pointer) throw Invalid("pointerStyle is only used by pointer.");
+            if (item["pointerStyle"] is not JsonValue style || !style.TryGetValue<string>(out var styleName) || styleName is not ("arrow" or "hand" or "text"))
+                throw Invalid("pointerStyle must be arrow, hand or text.");
+        }
         foreach (var field in new[] { "starPoints", "starInnerRatio", "polygonSides", "fillOpacity" })
             if (item.ContainsKey(field)) _ = Number(item, field);
     }

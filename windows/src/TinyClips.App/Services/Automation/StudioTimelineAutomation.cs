@@ -328,6 +328,7 @@ internal sealed class StudioTimelineAutomation(
             or "edits" or "audio" or "overlays" or "captions")))
             throw Invalid("patch may contain editable Studio properties only.");
         AutomationStudioTimeline.ValidateAnnotationLenses(patch);
+        AutomationStudioTimeline.ValidatePointerEffects(patch);
         AutomationStudioStyles.ValidateMarkDefaults(patch);
         var root = JsonNode.Parse(StudioProjectJson.WriteProject(project))!.AsObject();
         if (project.SchemaVersion == 1 || (patch.Count == 1 && patch["canvas"] is JsonObject))

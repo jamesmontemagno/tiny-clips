@@ -64,6 +64,16 @@ public sealed partial class StudioEditorSession
     /// <summary>The join before a clip, or null for the first clip.</summary>
     public StudioClipTransition? GetClipTransition(string clipId) => Model?.GetClipTransition(clipId);
 
+    /// <summary>How many marks the project's recordings carry. Zero while no project is open.</summary>
+    public int MarkCount => Model?.MarkCount ?? 0;
+
+    /// <summary>
+    /// Takes every mark out of every recording of the project. One undo step, saved with the
+    /// project like any edit, and no other edit is touched.
+    /// </summary>
+    /// <returns>How many marks were taken out. Zero, with nothing changed, when there were none or the editor is busy.</returns>
+    public int ClearMarks() => Edit(model => model.ClearMarks(), 0);
+
     /// <summary>
     /// Takes note of what the project on disk says of its exports, name and dates, after something
     /// other than this editor recorded an export. Nothing that was edited changes, and neither

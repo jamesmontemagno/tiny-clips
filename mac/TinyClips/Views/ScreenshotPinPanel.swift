@@ -5,6 +5,15 @@ struct ScreenshotPinNativeLayout {
     let imageSize: NSSize
     let frame: NSRect
 
+    static func restoredFrame(_ frame: NSRect, in workArea: NSRect) -> NSRect {
+        let scale = min(1, workArea.width / max(1, frame.width), workArea.height / max(1, frame.height))
+        let width = frame.width * scale
+        let height = frame.height * scale
+        return NSRect(x: min(max(frame.minX, workArea.minX), workArea.maxX - width),
+                      y: min(max(frame.maxY - height, workArea.minY), workArea.maxY - height),
+                      width: width, height: height)
+    }
+
     init(pixels: NSSize, scale: CGFloat, workArea: NSRect, anchor: NSPoint) {
         imageSize = NSSize(width: pixels.width / scale, height: pixels.height / scale)
         let width = min(imageSize.width, workArea.width)
@@ -104,8 +113,13 @@ final class ScreenshotPinPanel: NSPanel, NSWindowDelegate {
 
     func restoreInteraction() {
         ignoresMouseEvents = false
-        if !NSScreen.screens.contains(where: { $0.visibleFrame.intersects(frame) }), let visible = NSScreen.main?.visibleFrame {
-            setFrameOrigin(visible.origin)
+        if let target = screen ?? NSScreen.main ?? NSScreen.screens.first {
+            if atNativeSize {
+                fitNativePixels(to: target)
+            } else {
+                let restored = ScreenshotPinNativeLayout.restoredFrame(frame, in: target.visibleFrame)
+                if restored != frame { setFrame(restored, display: true) }
+            }
         }
         makeKeyAndOrderFront(nil)
         NSApp.activate()
@@ -150,20 +164,41 @@ final class ScreenshotPinPanel: NSPanel, NSWindowDelegate {
     }
 
     @objc private func showNativePixels() {
-        guard let visible = screen?.visibleFrame else { return }
-        let scale = backingScaleFactor
+        guard let screen else { return }
+        fitNativePixels(to: screen)
+    }
+
+    private func fitNativePixels(to screen: NSScreen) {
         let layout = ScreenshotPinNativeLayout(
-            pixels: NSSize(width: pixels.width, height: pixels.height), scale: scale,
-            workArea: visible, anchor: NSPoint(x: frame.minX, y: frame.maxY)
+            pixels: NSSize(width: pixels.width, height: pixels.height), scale: screen.backingScaleFactor,
+            workArea: screen.visibleFrame, anchor: NSPoint(x: frame.minX, y: frame.maxY)
         )
         atNativeSize = true
-        setFrame(layout.frame, display: true)
+        if frame != layout.frame { setFrame(layout.frame, display: true) }
         layoutPicture()
     }
 
     @objc private func makeSmaller() { resize(by: 0.8) }
     @objc private func makeLarger() { resize(by: 1.25) }
-    @objc private func enableClickThrough() { ignoresMouseEvents = true }
+    @objc private func toggleClickThrough() {
+        if ignoresMouseEvents {
+            restoreInteraction()
+            return
+        }
+        let guidanceKey = "screenshotPinClickThroughExplained"
+        if !UserDefaults.standard.bool(forKey: guidanceKey) {
+            let alert = NSAlert()
+            alert.alertStyle = .informational
+            alert.window.level = .modalPanel
+            alert.messageText = String(localized: "Enable Click-Through?")
+            alert.informativeText = String(localized: "Clicks will go to the window behind this screenshot.\n\nTo use the pin again, open Tiny Clips in the menu bar, choose Pinned Screenshots, then select your screenshot and choose Focus and Enable Interaction.")
+            alert.addButton(withTitle: String(localized: "Enable Click-Through"))
+            alert.addButton(withTitle: String(localized: "Cancel"))
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+            UserDefaults.standard.set(true, forKey: guidanceKey)
+        }
+        ignoresMouseEvents = true
+    }
 
     @objc private func changeOpacity(_ sender: NSMenuItem) {
         alphaValue = CGFloat(sender.tag) / 100
@@ -249,7 +284,9 @@ final class ScreenshotPinPanel: NSPanel, NSWindowDelegate {
             item.state = abs(alphaValue * 100 - CGFloat(percent)) < 1 ? .on : .off
         }
         menu.addItem(withTitle: String(localized: "Opacity"), action: nil, keyEquivalent: "").submenu = opacity
-        _ = add(String(localized: "Enable Click-Through"), #selector(enableClickThrough), to: menu)
+        let clickThroughTitle = ignoresMouseEvents ? String(localized: "Disable Click-Through")
+                                                  : String(localized: "Enable Click-Through")
+        _ = add(clickThroughTitle, #selector(toggleClickThrough), to: menu)
         menu.addItem(.separator())
         _ = add(String(localized: "Copy"), #selector(copyPin), to: menu)
         _ = add(String(localized: "Open in Editor"), #selector(openPinInEditor), to: menu)

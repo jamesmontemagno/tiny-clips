@@ -76,7 +76,7 @@ internal sealed partial class WindowChecks
     /// </summary>
     private void HeaderControlsLineUp(Editor editor)
     {
-        List<string> ids = ["StudioProjectMenuButton", "StudioUndoButton", "StudioRedoButton", "StudioCanvasSizeButton", "StudioCanvasComboBox", "StudioExportButton"];
+        List<string> ids = ["StudioProjectMenuButton", "StudioUndoButton", "StudioRedoButton", "StudioStylesButton", "StudioCanvasSizeButton", "StudioExportButton"];
         var placed = OnUi(() =>
         {
             var root = editor.Window.Content;
@@ -95,7 +95,7 @@ internal sealed partial class WindowChecks
         var undo = placed.FirstOrDefault(item => item.Id == "StudioUndoButton").Box;
         var redo = placed.FirstOrDefault(item => item.Id == "StudioRedoButton").Box;
         _report.Check(
-            "the header's Project, Undo, Redo, Canvas size, aspect ratio and Export controls are as tall as each other and level, and Undo and Redo are the same size",
+            "the header's Project, Undo, Redo, Styles, Canvas and Export controls are as tall as each other and level, and Undo and Redo are the same size",
             placed.Length == ids.Count && level && undo.Width > 0 && Math.Abs(undo.Width - redo.Width) <= 0.5 && Math.Abs(undo.Height - redo.Height) <= 0.5,
             string.Join("; ", placed.Select(item => $"{item.Id} {F(item.Box.Width, "0.#")}x{F(item.Box.Height, "0.#")} at y {F(item.Box.Y, "0.#")}")));
 

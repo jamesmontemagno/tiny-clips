@@ -444,6 +444,34 @@ final class StudioAnnotationTests: XCTestCase {
                 }
                 continue
             }
+            if item.isLine {
+                near(item.stroke, expected.stroke ?? .nan, "\(name) stroke")
+                near(item.halfWidth, expected.halfWidth ?? .nan, "\(name) halfWidth")
+                XCTAssertEqual(item.hasShaft, expected.hasShaft, "\(name) hasShaft")
+                near(item.tail, expected.tail, "\(name) tail")
+                near(item.headBase, expected.headBase, "\(name) headBase")
+                near(item.fillOpacity, expected.fillOpacity ?? 1, "\(name) fillOpacity")
+                near(item.rotation, expected.rotation ?? .nan, "\(name) rotation")
+                near(StudioAnnotationGeometry.rotate(item.tail, around: item.anchor, degrees: item.rotation), expected.turnedTail, "\(name) turnedTail")
+                continue
+            }
+            if item.isPointer {
+                XCTAssertEqual(item.pointerStyle.rawValue, expected.pointerStyle, "\(name) pointerStyle")
+                near(item.pointerSide, expected.side ?? .nan, "\(name) side")
+                near(item.stroke, expected.stroke ?? .nan, "\(name) stroke")
+                XCTAssertEqual(item.shadow, expected.shadow, "\(name) shadow")
+                near(item.fillOpacity, expected.fillOpacity ?? 1, "\(name) fillOpacity")
+                near(item.rotation, expected.rotation ?? .nan, "\(name) rotation")
+                near(StudioAnnotationGeometry.pointerBounds(anchor: item.anchor, style: item.pointerStyle, side: item.pointerSide), expected.bounds, "\(name) bounds")
+                let corners = StudioAnnotationGeometry.pointerOutline(anchor: item.anchor, style: item.pointerStyle, side: item.pointerSide)
+                XCTAssertEqual(corners.count, expected.corners?.count, "\(name) corner count")
+                for (cornerIndex, corner) in corners.enumerated() {
+                    guard let wanted = expected.corners?[safe: cornerIndex], let turned = expected.turnedCorners?[safe: cornerIndex] else { continue }
+                    near(corner, wanted, "\(name) corner \(cornerIndex)")
+                    near(StudioAnnotationGeometry.rotate(corner, around: item.anchor, degrees: item.rotation), turned, "\(name) turned corner \(cornerIndex)")
+                }
+                continue
+            }
             if item.isArrow {
                 near(item.stroke, expected.stroke ?? .nan, "\(name) stroke")
                 near(item.halfWidth, expected.halfWidth ?? .nan, "\(name) halfWidth")
@@ -502,6 +530,81 @@ final class StudioAnnotationTests: XCTestCase {
         XCTAssertEqual(first.extra["later"], .object(["keep": .bool(true)]))
         XCTAssertEqual(again.overlays.annotations[1].kind, "highlight")
         XCTAssertEqual(again.overlays.annotations[1].extra["strength"], .number(3))
+    }
+
+    func testAPointerKeepsItsStyleOnlyWhenNotTheArrowAndReadsAnUnknownStyleAsTheArrow() throws {
+        let project = try project(overlays: #"""
+        { "annotations": [
+          { "id": "a", "kind": "pointer", "pointerStyle": "hand", "fillOpacity": 0.5 },
+          { "id": "b", "kind": "pointer", "pointerStyle": "banana" },
+          { "id": "c", "kind": "pointer", "pointerStyle": 4 },
+          { "id": "d", "kind": "line", "fillOpacity": 0.25 },
+          { "id": "e", "kind": "pointer-3d", "pointerStyle": "hand" }
+        ] }
+        """#)
+        let annotations = project.overlays.annotations
+        XCTAssertEqual(annotations.map(\.pointerStyle), [.hand, .arrow, .arrow, .arrow, .arrow])
+        XCTAssertEqual(annotations[4].kind, "pointer-3d")
+        XCTAssertEqual(annotations[4].extra["pointerStyle"], nil)
+
+        let encoded = try XCTUnwrap(String(data: StudioJSON.makeEncoder().encode(project), encoding: .utf8))
+        XCTAssertEqual(encoded.components(separatedBy: "\"pointerStyle\"").count - 1, 1, "Only the hand is written")
+        let again = try StudioJSON.makeDecoder().decode(StudioProject.self, from: Data(encoded.utf8))
+        XCTAssertEqual(again.overlays.annotations, annotations)
+    }
+
+    func testTheClipboardRejectsAPointerStyleItDoesNotKnow() throws {
+        var annotation = StudioAnnotation(kind: StudioAnnotationKind.pointer, end: 5)
+        annotation.pointerStyle = .text
+        let valid = try StudioAnnotationTransfer(annotation: annotation, outputDurationSeconds: 3).encoded()
+        XCTAssertEqual(try StudioAnnotationTransfer.decode(valid).annotation.pointerStyle, .text)
+
+        let input = try StudioJSON.makeDecoder().decode([String: StudioJSONValue].self, from: valid)
+        for value in [StudioJSONValue.string("banana"), .number(1)] {
+            var fields = input
+            guard case .object(var inner) = fields["annotation"] else { return XCTFail("Missing annotation") }
+            inner["pointerStyle"] = value
+            fields["annotation"] = .object(inner)
+            XCTAssertThrowsError(try StudioAnnotationTransfer.decode(StudioJSON.makeEncoder().encode(fields)))
+        }
+    }
+
+    func testAPointerIsHeldByItsHotspotAndTurnsAboutIt() throws {
+        let project = try project(overlays: #"""
+        { "annotations": [ { "id": "a", "kind": "pointer", "pointerStyle": "hand", "x": 0.5, "y": 0.5, "rotation": 90, "end": 5 } ] }
+        """#)
+        let frame = StudioLayoutResolver.resolve(project: project, time: 1, canvasWidth: 1000, canvasHeight: 500, events: nil)
+        let resolved = try XCTUnwrap(StudioAnnotationGeometry.resolveAll(project: project, frame: frame, time: 1, canvasWidth: 1000, canvasHeight: 500).first)
+        XCTAssertTrue(resolved.isPointer)
+        near(resolved.anchor, StudioAnnotationPoint(x: 500, y: 250), "anchor")
+        near(resolved.pointerSide, 500 * 0.05, "side")
+        near(resolved.stroke, resolved.pointerSide * 0.04, "outline width")
+        let corner = StudioAnnotationGeometry.pointerOutline(anchor: resolved.anchor, style: .hand, side: resolved.pointerSide)[0]
+        near(StudioAnnotationGeometry.rotate(corner, around: resolved.anchor, degrees: 90), StudioAnnotationPoint(x: 500, y: 250), "the hotspot stays")
+    }
+
+    func testALineIsNothingAtLengthZeroAndMovesItsAnchorWithItsBody() throws {
+        let project = try project(overlays: #"""
+        { "annotations": [ { "id": "a", "kind": "line", "x": 0.5, "y": 0.5, "offsetX": 0, "offsetY": 0, "end": 5 },
+                           { "id": "b", "kind": "line", "x": 0.5, "y": 0.5, "offsetX": -0.2, "offsetY": 0, "fillOpacity": 0.4, "end": 5 } ] }
+        """#)
+        let frame = StudioLayoutResolver.resolve(project: project, time: 1, canvasWidth: 1000, canvasHeight: 500, events: nil)
+        let resolved = StudioAnnotationGeometry.resolveAll(project: project, frame: frame, time: 1, canvasWidth: 1000, canvasHeight: 500)
+        let line = try XCTUnwrap(resolved.first { $0.index == 1 })
+        XCTAssertTrue(line.isLine)
+        near(line.tail, StudioAnnotationPoint(x: 300, y: 250), "tail")
+        near(line.fillOpacity, 0.4, "fillOpacity")
+        near(line.stroke, 500 * 0.009, "stroke")
+    }
+
+    func testChoosingCalloutStyleSwitchesBetweenTextAndCallout() {
+        var model = self.model()
+        _ = model.addAnnotation(kind: StudioAnnotationKind.text, at: 10, events: nil)
+        XCTAssertTrue(model.setAnnotationKind(at: 0, to: StudioAnnotationKind.callout, time: 10, events: nil).changed)
+        XCTAssertEqual(model.project.overlays.annotations[0].kind, StudioAnnotationKind.callout)
+        XCTAssertTrue(model.setAnnotationKind(at: 0, to: StudioAnnotationKind.text, time: 10, events: nil).changed)
+        XCTAssertEqual(model.project.overlays.annotations[0].kind, StudioAnnotationKind.text)
+        XCTAssertFalse(model.setAnnotationKind(at: 0, to: StudioAnnotationKind.arrow, time: 10, events: nil).changed)
     }
 
     func testAProjectWithoutAnnotationsReadsAnEmptyList() throws {
@@ -1402,8 +1505,19 @@ final class StudioAnnotationTests: XCTestCase {
             var zoom: Double?
             var glassOptics: Bool?
             var shadow: Bool?
+            var pointerStyle: String?
+            var side: Double?
+            var bounds: StudioRect?
+            var corners: [StudioAnnotationPoint]?
+            var turnedCorners: [StudioAnnotationPoint]?
+            var turnedTail: StudioAnnotationPoint?
+            var rotation: Double?
         }
     }
+}
+
+private extension Array {
+    subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
 }
 
 /// Whether what the geometry works out reaches the picture: the compositor's drawing, read back.

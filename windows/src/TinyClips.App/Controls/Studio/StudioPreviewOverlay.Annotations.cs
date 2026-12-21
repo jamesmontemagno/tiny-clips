@@ -172,7 +172,7 @@ public sealed partial class StudioPreviewOverlay
         UpdateGrip(rotate, new AnnotationGrip(handle.Index, StudioAnnotationPart.Rotate,
             Anchor: handle.Tip, HandlePoint: rotate), pixelsPerDip);
 
-        if (handle.Kind is StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Callout)
+        if (handle.Kind is StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Line or StudioAnnotationKinds.Callout)
         {
             UpdateGrip(handle.Tip, new AnnotationGrip(handle.Index, StudioAnnotationPart.Tip), pixelsPerDip);
         }

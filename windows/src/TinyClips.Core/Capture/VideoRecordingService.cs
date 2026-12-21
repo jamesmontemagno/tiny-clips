@@ -64,6 +64,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
     private IReadOnlyList<MouseClickSample> _studioClickSamples = [];
     private StudioShortcutMonitor? _studioShortcutMonitor;
     private IReadOnlyList<StudioShortcutSample> _studioShortcutSamples = [];
+    private readonly List<double> _studioMoments = [];
     private int _studioCaptureOriginX;
     private int _studioCaptureOriginY;
     private double _studioCaptureScale = 1;
@@ -143,6 +144,23 @@ public sealed class VideoRecordingService : IVideoRecordingService
                 IsPaused || timeline?.IsPaused == true,
                 _encoderWrites.HasWrittenVideo,
                 timeline?.Elapsed ?? TimeSpan.Zero);
+        }
+    }
+
+    public TimeSpan? MarkRecordingMoment()
+    {
+        // Never queue a mark across a pause, restart or automatic stop.
+        if (!_gate.Wait(0)) return null;
+        try
+        {
+            var time = PlayableRecordingTime;
+            if (_activeOptions.RecordForStudio && time is { } mark)
+                _studioMoments.Add(mark.TotalSeconds);
+            return time;
+        }
+        finally
+        {
+            _gate.Release();
         }
     }
 
@@ -2547,6 +2565,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
                 cameraCorners) with
             {
                 Annotations = StudioShortcutMonitor.BuildAnnotations(_studioShortcutSamples, screen.Duration),
+                Moments = _studioMoments.ToArray(),
             };
 
             // A named timeline event file is required on reopen. Publish only layers we saved.
@@ -2734,6 +2753,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
 
         _studioClickSamples = [];
         _studioShortcutSamples = [];
+        _studioMoments.Clear();
         _studioWindowPointer = null;
     }
 

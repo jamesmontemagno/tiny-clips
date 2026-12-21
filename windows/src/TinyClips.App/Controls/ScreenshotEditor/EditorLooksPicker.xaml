@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<UserControl
+    x:Class="TinyClips.App.ScreenshotEditor.EditorLooksPicker"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="ms-appx:///Controls/ScreenshotEditor/EditorCommandStyles.xaml" />
+            </ResourceDictionary.MergedDictionaries>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <DropDownButton
+        x:Name="LooksButton"
+        MaxWidth="320"
+        AutomationProperties.AutomationId="EditorLooksButton"
+        AutomationProperties.Name="Styles, Default"
+        Style="{StaticResource EditorCommandDropDownButtonStyle}"
+        ToolTipService.ToolTip="Choose a style for the canvas and your next mark">
+        <Grid ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <FontIcon FontSize="16" Glyph="&#xE790;" />
+            <TextBlock Grid.Column="1" VerticalAlignment="Center" FontWeight="SemiBold" Text="Styles" />
+            <TextBlock
+                x:Name="LookName"
+                Grid.Column="2"
+                VerticalAlignment="Center"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Text="Default"
+                TextTrimming="CharacterEllipsis" />
+            <TextBlock
+                x:Name="LookModified"
+                Grid.Column="3"
+                VerticalAlignment="Center"
+                Style="{StaticResource CaptionTextBlockStyle}"
+                Text="Modified"
+                Visibility="Collapsed" />
+        </Grid>
+        <DropDownButton.Flyout>
+            <Flyout x:Name="LooksFlyout" Opening="OnLooksOpening" Placement="BottomEdgeAlignedLeft">
+                <StackPanel Width="302" Spacing="10">
+                    <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Styles" />
+                    <StackPanel Spacing="8">
+                        <TextBlock x:Name="LookHint" Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap" />
+                        <ScrollViewer MaxHeight="220" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+                            <StackPanel x:Name="LookRows" Padding="0,0,12,0" Spacing="2" />
+                        </ScrollViewer>
+                        <Button
+                            x:Name="RestyleButton"
+                            HorizontalAlignment="Stretch"
+                            AutomationProperties.AutomationId="EditorRestyleMarkup"
+                            Click="OnRestyleMarkup"
+                            Content="Restyle existing markup (0)" />
+                        <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}" />
+                        <Button
+                            HorizontalAlignment="Stretch"
+                            AutomationProperties.AutomationId="EditorManageStyles"
+                            Click="OnManageStyles"
+                            Content="Manage styles…" />
+                    </StackPanel>
+                    <TextBlock
+                        x:Name="LookError"
+                        AutomationProperties.LiveSetting="Assertive"
+                        Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                        TextWrapping="Wrap"
+                        Visibility="Collapsed" />
+                </StackPanel>
+            </Flyout>
+        </DropDownButton.Flyout>
+    </DropDownButton>
+</UserControl>

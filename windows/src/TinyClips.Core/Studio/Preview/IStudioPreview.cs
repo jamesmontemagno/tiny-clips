@@ -7,6 +7,22 @@ internal interface IStudioInitialSeek
 }
 
 /// <summary>
+/// A timeline preview that can show a clip at a time of its own recording, outside what the
+/// project plays, without rebuilding anything. A trim handle that is being dragged needs it: the
+/// frames it uncovers are not on the project's clock yet.
+/// </summary>
+internal interface IStudioSourceSeek
+{
+    /// <summary>
+    /// Shows the frame of clip <paramref name="clipId"/> at <paramref name="sourceTime"/> until the
+    /// next <see cref="IStudioPreview.Seek"/> or <see cref="IStudioPreview.UpdateProject"/>. Newer
+    /// requests replace those not yet drawn. False, with nothing changed, when the preview is
+    /// playing or has no such clip; the caller then seeks the project clock instead.
+    /// </summary>
+    bool SeekSource(string clipId, double sourceTime);
+}
+
+/// <summary>
 /// The live preview of one Studio project: it decodes the recording, draws the scene for the
 /// current project, and shows it. V1 times are source seconds; v2 times are project seconds.
 /// </summary>

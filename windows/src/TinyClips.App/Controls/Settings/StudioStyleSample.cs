@@ -41,6 +41,13 @@ public sealed partial class StudioStyleSample : UserControl
         Unloaded += OnUnloaded;
     }
 
+    /// <summary>The corner radius of the illustration. A small one is for previews inside a list row.</summary>
+    public double FrameRadius
+    {
+        get => _host.CornerRadius.TopLeft;
+        set => _host.CornerRadius = new CornerRadius(value);
+    }
+
     /// <summary>Shows <paramref name="style"/>. Many calls in one frame redraw once.</summary>
     public void Show(StudioStyle style)
     {
@@ -113,6 +120,9 @@ public sealed partial class StudioStyleSample : UserControl
         var geometry = StudioStyleSampleLayout.Compute(StudioStyleDraft.Normalize(_style));
         var scale = Math.Min(sender.ActualWidth / geometry.CanvasWidth, sender.ActualHeight / geometry.CanvasHeight);
         var session = args.DrawingSession;
+        var radius = (float)Math.Max(0, FrameRadius);
+        using var frame = CanvasGeometry.CreateRoundedRectangle(session, new Rect(0, 0, sender.ActualWidth, sender.ActualHeight), radius, radius);
+        using var layer = session.CreateLayer(1f, frame);
         session.Transform = Matrix3x2.CreateScale((float)scale) * Matrix3x2.CreateTranslation(
             (float)((sender.ActualWidth - (geometry.CanvasWidth * scale)) / 2),
             (float)((sender.ActualHeight - (geometry.CanvasHeight * scale)) / 2));

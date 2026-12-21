@@ -52,6 +52,35 @@ public sealed partial class StudioTrimBar : UserControl
     private readonly DispatcherTimer _edgeScroll = new() { Interval = TimeSpan.FromMilliseconds(33) };
     private StudioSourceAudioPeaks? _audioPeaks;
     private StudioProject? _audioProject;
+    private IReadOnlyList<double> _moments = [];
+
+    internal void SetMoments(IReadOnlyList<double> moments)
+    {
+        if (_moments.SequenceEqual(moments)) return;
+        _moments = moments;
+        DrawMoments();
+    }
+
+    private void DrawMoments()
+    {
+        MomentMarks.Data = null;
+        if (_moments.Count == 0 || _window.Span <= 0 || Root.ActualHeight <= 0) return;
+        var geometry = new PathGeometry { FillRule = FillRule.Nonzero };
+        foreach (var time in _moments)
+        {
+            var fraction = Fraction(time);
+            if (fraction is < 0 or > 1) continue;
+            var x = HandleWidth + fraction * UsableWidth;
+            var flag = new PathFigure { StartPoint = new Point(x - 5, 0), IsClosed = true };
+            flag.Segments.Add(new LineSegment { Point = new Point(x + 5, 0) });
+            flag.Segments.Add(new LineSegment { Point = new Point(x + 1, 6) });
+            flag.Segments.Add(new LineSegment { Point = new Point(x + 1, Root.ActualHeight) });
+            flag.Segments.Add(new LineSegment { Point = new Point(x - 1, Root.ActualHeight) });
+            flag.Segments.Add(new LineSegment { Point = new Point(x - 1, 6) });
+            geometry.Figures.Add(flag);
+        }
+        MomentMarks.Data = geometry;
+    }
 
     internal void SetWaveform(StudioSourceAudioPeaks? peaks, StudioProject? project)
     {
@@ -159,7 +188,8 @@ public sealed partial class StudioTrimBar : UserControl
         string playheadText)
     {
         var length = double.IsFinite(duration) ? Math.Max(duration, 0) : 0;
-        if (length != _window.Duration) _window = new(0, length, length);
+        var durationChanged = length != _window.Duration;
+        if (durationChanged) _window = new(0, length, length);
         _trimStart = trimStart;
         _trimEnd = trimEnd;
         _keptSegments = keptSegments;
@@ -169,7 +199,7 @@ public sealed partial class StudioTrimBar : UserControl
         StartThumb.Update(0, length, trimStart, trimStep, trimLargeStep, trimStartText);
         EndThumb.Update(0, length, trimEnd, trimStep, trimLargeStep, trimEndText);
         PlayheadThumb.Update(0, length, playhead, frameDuration, Math.Max(frameDuration, Math.Min(1, length)), playheadText);
-        PlaceParts();
+        PlaceParts(redrawWaveform: durationChanged);
     }
 
     /// <summary>Moves only the playhead, which changes many times a second while playing.</summary>
@@ -201,9 +231,13 @@ public sealed partial class StudioTrimBar : UserControl
         if (!IsEnabled) EndScrub();
     }
 
-    private void PlaceParts()
+    private void PlaceParts(bool redrawWaveform = true)
     {
-        DrawWaveform();
+        if (redrawWaveform)
+        {
+            DrawWaveform();
+            DrawMoments();
+        }
         var height = Root.ActualHeight;
         var usable = UsableWidth;
         var startX = Fraction(_trimStart) * usable;

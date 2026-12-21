@@ -701,6 +701,21 @@ final class StudioStyleTests: XCTestCase {
         }
     }
 
+    func testStyleSummaryNamesTheBackgroundAspectAndCamera() {
+        var style = StudioStyle.builtIn
+        style.canvas.background.style = .gradient
+        style.canvas.aspect = .auto
+        style.camera.shape = .circle
+        XCTAssertEqual(StyleSummary.text(for: style), "Gradient background · Circle camera")
+        style.canvas.background.style = .solid
+        style.canvas.aspect = .landscape16x9
+        style.camera.shape = .squircle
+        XCTAssertEqual(StyleSummary.text(for: style), "Solid background · 16:9 · Squircle camera")
+        style.canvas.background.style = .none
+        style.canvas.aspect = .portrait9x16
+        XCTAssertEqual(StyleSummary.text(for: style), "No background · 9:16 · Squircle camera")
+    }
+
     @MainActor
     func testCatalogCreatesRenamesUpdatesDuplicatesAndDeletes() throws {
         let (catalog, url, store) = makeCatalog()

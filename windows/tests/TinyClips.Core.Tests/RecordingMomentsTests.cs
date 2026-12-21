@@ -51,4 +51,11 @@ public sealed class RecordingMomentsTests
         Assert.Null(RecordingMoments.Previous(moments, 2));
         Assert.Equal("Moment 2 of 3, 00:07.000.", RecordingMoments.Announcement(1, 3, 7));
     }
+
+    [Fact]
+    public void ClearedAnnouncement_SaysHowManyMarksWereTakenOut()
+    {
+        Assert.Equal("Cleared 1 mark.", RecordingMoments.ClearedAnnouncement(1));
+        Assert.Equal("Cleared 3 marks.", RecordingMoments.ClearedAnnouncement(3));
+    }
 }

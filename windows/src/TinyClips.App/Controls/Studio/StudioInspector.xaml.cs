@@ -57,7 +57,6 @@ public sealed partial class StudioInspector : UserControl
         InitializeComponent();
         StudioGlyphRow.Attach(ZoomAddRow);
         StudioNarrationFlyout.Attach(InspectorNarrationButton, viewModel);
-        StudioStylesFlyout.Attach(InspectorStylesButton, viewModel);
         ConfigureSilenceTimes();
 
         foreach (var layout in Enum.GetValues<StudioLayout>())
@@ -102,6 +101,8 @@ public sealed partial class StudioInspector : UserControl
         AddSwatches(GradientSwatches, StudioSwatch.Gradient);
         AddCaptionLooks();
         AddShapeChoices();
+        AddTextChoices();
+        AddPointerChoices();
         CaptionsHeaderIcon.Glyph = StudioInspectorPanels.GetGlyph(StudioInspectorPanel.Captions);
         CaptionRetryButton.Content = StudioCaptionPanelText.TryAnotherModel;
         StudioGlyphRow.Attach(CaptionEditRow);
@@ -136,6 +137,61 @@ public sealed partial class StudioInspector : UserControl
             item.Click += (_, _) => ViewModel.AddShapeAtPlayhead(kind);
             AddShapeMenu.Items.Add(item);
         }
+    }
+
+    // Text and a callout are one tool. The menu offers the two kinds, as the shapes offer theirs.
+    private void AddTextChoices()
+    {
+        AddTextChoice("Text", "Add text", "StudioAddPlainTextButton", StudioGlyphs.AddText, "T", () => ViewModel.AddTextAtPlayhead());
+        AddTextChoice("Callout", "Add callout", "StudioAddCalloutButton", StudioGlyphs.AddCallout, "C", () => ViewModel.AddCalloutAtPlayhead());
+    }
+
+    private void AddTextChoice(string text, string name, string id, string glyph, string key, Action add)
+    {
+        var item = new MenuFlyoutItem
+        {
+            Text = text,
+            Icon = new FontIcon { Glyph = glyph },
+            KeyboardAcceleratorTextOverride = key,
+        };
+        AutomationProperties.SetAutomationId(item, id);
+        AutomationProperties.SetName(item, name);
+        item.Click += (_, _) => add();
+        AddTextMenu.Items.Add(item);
+    }
+
+    // The mouse pointer is offered in the cursors the screenshot editor has, each drawn from the same outline.
+    private void AddPointerChoices()
+    {
+        foreach (var style in Enum.GetValues<StudioPointerStyle>())
+        {
+            var name = StudioEditorText.GetPointerStyleName(style);
+            var item = new MenuFlyoutItem { Text = name, Icon = CreatePointerIcon(style) };
+            AutomationProperties.SetAutomationId(item, $"StudioAddPointer{style}Button");
+            AutomationProperties.SetName(item, style == StudioPointerStyle.Text ? "Add text cursor" : $"Add {name.ToLowerInvariant()} pointer");
+            item.Click += (_, _) => ViewModel.AddPointerAtPlayhead(style);
+            AddPointerMenu.Items.Add(item);
+        }
+    }
+
+    private static PathIcon CreatePointerIcon(StudioPointerStyle style)
+    {
+        const double side = 16;
+        var origin = StudioAnnotationGeometry.GetPointerSquare(new StudioPoint(0, 0), style, side);
+        var outline = StudioAnnotationGeometry.GetPointerOutline(new StudioPoint(0, 0), style, side);
+        var figure = new PathFigure
+        {
+            StartPoint = new Point(outline[0].X - origin.X, outline[0].Y - origin.Y),
+            IsClosed = true,
+        };
+        for (var i = 1; i < outline.Length; i++)
+        {
+            figure.Segments.Add(new LineSegment { Point = new Point(outline[i].X - origin.X, outline[i].Y - origin.Y) });
+        }
+
+        var geometry = new PathGeometry();
+        geometry.Figures.Add(figure);
+        return new PathIcon { Data = geometry };
     }
 
     private static bool s_isAnnotationAdvancedExpanded;
@@ -619,6 +675,7 @@ public sealed partial class StudioInspector : UserControl
         SetVisible(ScenePanel, panel == StudioInspectorPanel.Scene);
         SetVisible(BackgroundPanel, panel == StudioInspectorPanel.Background);
         SetVisible(ScreenPanel, panel == StudioInspectorPanel.Screen);
+        SetVisible(PointerPanel, panel == StudioInspectorPanel.Pointer);
         SetVisible(CameraPanel, panel == StudioInspectorPanel.Camera);
         SetVisible(ZoomPanel, panel == StudioInspectorPanel.Zoom);
         SetVisible(CutPanel, panel == StudioInspectorPanel.Cut);
@@ -1606,6 +1663,14 @@ public sealed partial class StudioInspector : UserControl
 
         // The two lists share one choice, and taking the selection off a swatch chooses nothing.
         SyncSwatches();
+    }
+
+    private void OnRingColorOpening(object sender, object args) => RingColorPicker.Color = ViewModel.ClickRingColor;
+
+    private void OnApplyRingColor(object sender, RoutedEventArgs e)
+    {
+        ViewModel.SetClickRingColor(RingColorPicker.Color);
+        RingColorFlyout.Hide();
     }
 
     private void OnBackgroundPrimaryColorChanged(object? sender, Color color) =>

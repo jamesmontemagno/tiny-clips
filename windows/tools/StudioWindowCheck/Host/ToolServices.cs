@@ -70,6 +70,7 @@ internal sealed class ToolServices : IDisposable
             new StudioCaptionGenerator(new StudioCaptionModelStore(Path.Combine(root, "SpeechModels"), new HttpClient())))
         {
             ActivateWindow = Show,
+            StyleCatalog = new StudioStyleCatalog(Path.Combine(root, "StudioStyles.json"), Settings),
 
             // The app asks whether the model that finds people is next to it. No such file is
             // next to the tool, and none is put there: the tool says what the answer is.

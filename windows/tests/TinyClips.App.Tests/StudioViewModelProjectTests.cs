@@ -19,6 +19,64 @@ public sealed class StudioViewModelProjectTests : StudioViewModelTestBase, IDisp
     }
 
     [Fact]
+    public async Task MarkedMoments_JumpAcrossOverlappingClipsWithoutEditingTheProject()
+    {
+        var id = CreateNativeRecording();
+        var project = Projects.Load(id);
+        var source = Assert.Single(project.MediaSources!);
+        var clip = Assert.Single(project.Timeline!.Clips);
+        var screen = source.Sources.Screen with { Moments = [0.25, 9.875] };
+        var sources = source.Sources with { Screen = screen };
+        Projects.Save(project with
+        {
+            Sources = sources,
+            MediaSources = [source with { Sources = sources }],
+            Timeline = project.Timeline with
+            {
+                Clips = [clip, clip with { Id = "repeat", TransitionIn = StudioClipTransition.CrossDissolve }],
+            },
+        });
+
+        var viewModel = await OpenAsync(id);
+        var moments = viewModel.MarkedMoments;
+        Assert.Equal([0.25, 9.75, 9.875, 19.375], moments.Select(mark => mark.ProjectTime));
+        viewModel.TogglePlayback();
+        viewModel.JumpToMoment(1, moments[1]);
+        Assert.False(viewModel.IsPlaying);
+        Assert.Equal("repeat", viewModel.SelectedClipId);
+        Assert.Equal(9.75, Preview.Position);
+        viewModel.JumpToMoment(2, moments[2]);
+        Assert.Equal(clip.Id, viewModel.SelectedClipId);
+        Assert.Equal(9.875, Preview.Position);
+        Assert.False(viewModel.CanUndo);
+        await CloseAsync(viewModel);
+    }
+
+    [Fact]
+    public async Task ClearMarkedMoments_HidesEveryMarkAsOneUndoableEditAndSaysHowManyWereCleared()
+    {
+        var id = CreateNativeRecording();
+        var project = Projects.Load(id);
+        var source = Assert.Single(project.MediaSources!);
+        var sources = source.Sources with { Screen = source.Sources.Screen with { Moments = [0.25, 9.875] } };
+        Projects.Save(project with { Sources = sources, MediaSources = [source with { Sources = sources }] });
+
+        var viewModel = await OpenAsync(id);
+        Assert.Equal(2, viewModel.MarkedMoments.Count);
+        Assert.False(viewModel.CanUndo);
+
+        Assert.Equal(2, viewModel.ClearMarkedMoments());
+        Assert.Empty(viewModel.MarkedMoments);
+        Assert.True(viewModel.CanUndo);
+        Assert.Contains("Cleared 2 marks.", Announcements);
+        Assert.Equal(0, viewModel.ClearMarkedMoments());
+
+        viewModel.Undo();
+        Assert.Equal([0.25, 9.875], viewModel.MarkedMoments.Select(mark => mark.SourceTime));
+        await CloseAsync(viewModel);
+    }
+
+    [Fact]
     public async Task ImportedVideoSupportsSaveSaveAsAndLinkedSavesWithoutChangingOriginal()
     {
         var path = Path.Combine(_outside, "external.mp4");

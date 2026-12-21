@@ -39,6 +39,8 @@ public sealed partial class StudioAnnotationBlock : StudioRangeBlock
         KindIcon.Glyph = annotation.Kind switch
         {
             StudioAnnotationKinds.Arrow => StudioGlyphs.AddArrow,
+            StudioAnnotationKinds.Line => StudioGlyphs.AddLine,
+            StudioAnnotationKinds.Pointer => StudioGlyphs.AddPointer,
             StudioAnnotationKinds.Callout => StudioGlyphs.AddCallout,
             StudioAnnotationKinds.Text => StudioGlyphs.AddText,
             StudioAnnotationKinds.Rectangle => StudioGlyphs.AddRectangle,

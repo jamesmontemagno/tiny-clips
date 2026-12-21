@@ -253,7 +253,8 @@ internal sealed partial class WindowChecks
     private void AnnotationTransformControls()
     {
         var kinds = new[] { StudioAnnotationKinds.Arrow, StudioAnnotationKinds.Callout, StudioAnnotationKinds.Text,
-            StudioAnnotationKinds.Rectangle, StudioAnnotationKinds.Ellipse, StudioAnnotationKinds.Redact, StudioAnnotationKinds.Emoji };
+            StudioAnnotationKinds.Rectangle, StudioAnnotationKinds.Ellipse, StudioAnnotationKinds.Redact, StudioAnnotationKinds.Emoji,
+            StudioAnnotationKinds.Line, StudioAnnotationKinds.Pointer };
         var folder = NewScreenProject("Annotation transforms", project => project with
         {
             Overlays = project.Overlays with
@@ -303,9 +304,10 @@ internal sealed partial class WindowChecks
         SetSlider(editor, "StudioPlayhead", 2.0);
 
         _report.Check(
-            "a recording without annotations has no annotation lane, the header offers the seven tools, and the Annotate panel says how to add one",
+            "a recording without annotations has no annotation lane, the header offers the eight tools, and the Annotate panel says how to add one",
             Absent(editor, AnnotationLane, 0.5) && Find(editor, "StudioAddArrowButton") is { IsEnabled: true, Name: "Add arrow" }
-                && Find(editor, "StudioAddCalloutButton") is { IsEnabled: true, Name: "Add callout" } && Find(editor, "StudioAddTextButton") is { IsEnabled: true, Name: "Add text" }
+                && Find(editor, "StudioAddLineButton") is { IsEnabled: true, Name: "Add line" } && Find(editor, "StudioAddTextButton") is { IsEnabled: true, Name: "Add text" }
+                && Find(editor, "StudioAddPointerButton") is { IsEnabled: true, Name: "Add mouse pointer" }
                 && Find(editor, "StudioAddShapeButton") is { IsEnabled: true, Name: "Add shape" }
                 && Find(editor, "StudioAddRedactionButton") is { IsEnabled: true, Name: "Add redaction" } && Find(editor, "StudioAddEmojiButton") is { IsEnabled: true, Name: "Add emoji" }
                 && Find(editor, "StudioAddMagnifyButton") is { IsEnabled: true, Name: "Add magnifying lens" }
@@ -336,15 +338,16 @@ internal sealed partial class WindowChecks
             return (Width: grid.ActualWidth, Buttons: buttons);
         });
         var tools = toolLayout.Buttons;
-        var toolsFit = tools.Length == 7
+        var toolsFit = tools.Length == 8
             && tools.All(tool => tool.Width > 0 && tool.Height > 0 && tool.X >= -0.5 && tool.X + tool.Width <= toolLayout.Width + 0.5 && tool.LabelFits)
             && tools.Take(4).All(tool => Same(tool.Y, tools[0].Y, 0.5))
             && tools.Skip(4).All(tool => Same(tool.Y, tools[4].Y, 0.5))
             && tools[4].Y >= tools[0].Y + tools[0].Height
             && Enumerable.Range(1, 3).All(index => tools[index].X >= tools[index - 1].X + tools[index - 1].Width - 0.5)
-            && Enumerable.Range(0, 3).All(index => Same(tools[index].X, tools[index + 4].X, 0.5));
+            && Enumerable.Range(0, 4).All(index => Same(tools[index].X, tools[index + 4].X, 0.5))
+            && tools.Select(tool => tool.Label).SequenceEqual(["Arrow", "Line", "Text", "Pointer", "Shapes", "Redact", "Emoji", "Magnify"]);
         _report.Check(
-            "the seven annotation tools fit in four columns and two rows with their labels visible",
+            "the eight annotation tools fit in four columns and two rows with their labels visible, in the order they are tabbed to",
             toolsFit,
             $"grid width {toolLayout.Width:0.#}; " + string.Join("; ", tools.Select(tool =>
                 $"{tool.Label} {tool.Width:0.#}x{tool.Height:0.#} at ({tool.X:0.#},{tool.Y:0.#}), label {tool.LabelWidth:0.#} of {tool.LabelWants:0.#} wanted, fits {tool.LabelFits}")));
@@ -365,15 +368,22 @@ internal sealed partial class WindowChecks
         _report.Check("a screen reader is told \"Arrow added.\"", said.Said, $"sent: {said.Heard}");
 
         // A tool and a key add the others on top, and the list says so.
-        Timeline.Mark("16: a callout by its tool, and text by T");
-        var pressed = Invoke(editor, "StudioAddCalloutButton");
+        Timeline.Mark("16: a callout from the Text tool's menu, and text by T");
+        var textMenu = ToolMenu(editor, "StudioAddTextButton");
+        var pointerMenu = ToolMenu(editor, "StudioAddPointerButton");
+        var pressed = ChooseFromTool(editor, "StudioAddTextButton", "StudioAddCalloutButton");
         var two = Until(() => AnnotationsOf(editor).Length, count => count == 2, 1.5);
         var keyForText = Key(editor, StudioShortcutKey.T);
         var three = Until(() => AnnotationsOf(editor).Length, count => count == 3, 1.5);
         var all = AnnotationsOf(editor);
         var rows = AnnotationRows(editor);
         _report.Check(
-            "the Callout tool and what T runs add on top: the last one added is selected, the lane has all three, and the list has them top first",
+            "the Text tool is one button with a menu of Text and Callout, and the Pointer tool a menu of its three cursors, each with a name",
+            textMenu.SequenceEqual([("StudioAddPlainTextButton", "Add text"), ("StudioAddCalloutButton", "Add callout")])
+                && pointerMenu.SequenceEqual([("StudioAddPointerArrowButton", "Add arrow pointer"), ("StudioAddPointerHandButton", "Add hand pointer"), ("StudioAddPointerTextButton", "Add text cursor")]),
+            $"text: {string.Join(", ", textMenu)}; pointer: {string.Join(", ", pointerMenu)}");
+        _report.Check(
+            "the Callout choice and what T runs add on top: the last one added is selected, the lane has all three, and the list has them top first",
             pressed && two == 2 && three == 3 && keyForText == StudioShortcutAction.AddText
                 && all.Select(item => item.Kind).SequenceEqual([StudioAnnotationKinds.Arrow, StudioAnnotationKinds.Callout, StudioAnnotationKinds.Text])
                 && all.Select(item => item.Id).Distinct().Count() == 3 && SelectedAnnotationOf(editor) == 2 && LaneItems(editor, AnnotationLane).Count == 3
@@ -384,6 +394,25 @@ internal sealed partial class WindowChecks
         DeletingAnnotations(editor, heard);
         CloseQuietly(editor);
     }
+
+    /// <summary>The ids and names of the items of a tool's menu, in order, as a screen reader meets them.</summary>
+    private (string Id, string Name)[] ToolMenu(Editor editor, string toolId) => OnUi<(string Id, string Name)[]>(() =>
+        Descendant<Button>(editor.Window.Content, toolId)?.Flyout is MenuFlyout menu
+            ? [.. menu.Items.OfType<MenuFlyoutItem>().Select(item => (Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(item), Microsoft.UI.Xaml.Automation.AutomationProperties.GetName(item)))]
+            : []);
+
+    /// <summary>Chooses an item of a tool's menu the way a screen reader does, without opening the menu.</summary>
+    private bool ChooseFromTool(Editor editor, string toolId, string itemId) => OnUi(() =>
+    {
+        if (Descendant<Button>(editor.Window.Content, toolId) is not { IsEnabled: true, Flyout: MenuFlyout menu }
+            || menu.Items.OfType<MenuFlyoutItem>().FirstOrDefault(item => Microsoft.UI.Xaml.Automation.AutomationProperties.GetAutomationId(item) == itemId) is not { IsEnabled: true } choice)
+        {
+            return false;
+        }
+
+        new Microsoft.UI.Xaml.Automation.Peers.MenuFlyoutItemAutomationPeer(choice).Invoke();
+        return true;
+    });
 
     private void EditingTheSelectedAnnotation(Editor editor, UiaEvents heard)
     {

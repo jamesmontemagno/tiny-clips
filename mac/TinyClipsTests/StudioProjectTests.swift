@@ -274,6 +274,61 @@ final class StudioProjectTests: XCTestCase {
         XCTAssertEqual(unknown.audio, StudioAudio())
     }
 
+    func testMarkedMomentsSurviveReopeningAndFollowKeptFramesAcrossSplitAndReorder() throws {
+        let store = StudioProjectStore(rootURL: directoryURL, now: { self.fixedDate })
+        var request = creationRequest()
+        request.screenFrameRate = 2
+        request.moments = [6, 0.1, 1, 1.004, 3, 4, 5, 8, 11, -1, .nan]
+        let original = try store.completeRecording(id: store.beginRecording().id, request: request)
+        var project = try store.load(id: original.id)
+        XCTAssertEqual(project.schemaVersion, 4)
+        let source = try XCTUnwrap(project.mediaSources?.first)
+        XCTAssertEqual(source.sources.screen.moments, [0.1, 1, 3, 4, 5, 6, 8, 9.5])
+        XCTAssertEqual(source.sources.screen.moments, project.sources.screen.moments)
+        let lane = try XCTUnwrap(project.timeline)
+        XCTAssertEqual(lane.clips[0].overlays?.annotations, [])
+        var split = try XCTUnwrap(StudioTimelineEditing.splitClip(id: lane.clips[0].id, at: 5, in: lane))
+        split.clips[0].edits.cuts = [StudioTimeRange(start: 3, end: 4)]
+        split.clips[1].edits.trimEnd = 8
+        split.clips[1].edits.speed = [StudioSpeedRange(start: 5, end: 7, rate: 2)]
+        split.clips.reverse()
+        project.timeline = split
+        try store.save(project)
+        let reopened = try store.load(id: original.id)
+        let map = try XCTUnwrap(StudioTimelineMap(project: reopened))
+        let marks = map.moments(in: try XCTUnwrap(reopened.mediaSources))
+        XCTAssertEqual(marks.map(\.sourceTime), [5, 6, 1, 4])
+        XCTAssertEqual(marks.map(\.projectTime), [0, 0.5, 2.75, 4.75])
+        XCTAssertEqual(marks.first?.clipID, split.clips[0].id)
+        XCTAssertEqual(source.sources.screen.moments, reopened.mediaSources?.first?.sources.screen.moments)
+    }
+
+    func testClearedMarksStaySavedWhenTheProjectIsReopenedAndComeBackWithUndo() throws {
+        let store = StudioProjectStore(rootURL: directoryURL, now: { self.fixedDate })
+        var request = creationRequest()
+        request.moments = [1, 3]
+        let created = try store.completeRecording(id: store.beginRecording().id, request: request)
+        let saved = try store.load(id: created.id)
+        XCTAssertEqual(saved.mediaSources?.first?.sources.screen.moments, [1, 3])
+        var editor = StudioEditorModel(project: saved)
+        XCTAssertEqual(editor.markCount, 2)
+
+        XCTAssertEqual(editor.clearMarks(), 2)
+        _ = try store.saveEdits(editor.editableState, id: saved.id, expected: StudioEditableState(project: saved))
+        let cleared = try store.load(id: saved.id)
+        XCTAssertNil(cleared.sources.screen.moments)
+        XCTAssertNil(cleared.mediaSources?.first?.sources.screen.moments)
+        let map = try XCTUnwrap(StudioTimelineMap(project: cleared))
+        XCTAssertEqual(map.moments(in: cleared.mediaSources ?? []), [])
+        XCTAssertEqual(StudioEditorModel(project: cleared).markCount, 0)
+
+        editor.undo()
+        _ = try store.saveEdits(editor.editableState, id: saved.id, expected: StudioEditableState(project: cleared))
+        let restored = try store.load(id: saved.id)
+        XCTAssertEqual(restored.sources.screen.moments, [1, 3])
+        XCTAssertEqual(restored.mediaSources?.first?.sources.screen.moments, [1, 3])
+    }
+
     func testTheVolumeOfTheWholeSoundIsReadAndWritten() throws {
         let decoder = StudioJSON.makeDecoder()
         let encoder = StudioJSON.makeEncoder()
@@ -2593,6 +2648,14 @@ final class StudioProjectTests: XCTestCase {
 
     func testAPointerSettingChangeIsOneUndoStep() {
         var model = StudioEditorModel(project: makeProject(id: validID))
+        model.setClickRing(\.size, to: 78)
+        model.setCursorClickBounce(true)
+        XCTAssertTrue(model.project.overlays.cursor.clickBounce)
+        model.undo()
+        XCTAssertFalse(model.project.overlays.cursor.clickBounce)
+        XCTAssertEqual(model.project.overlays.clicks.size, 78)
+        model.undo()
+        XCTAssertFalse(model.canUndo)
         let before = model.project.overlays.cursor
         model.setCursorOverlaySize(2)
         model.setCursorOverlayHideWhenIdle(true)
@@ -2609,6 +2672,77 @@ final class StudioProjectTests: XCTestCase {
         model.undo()
         XCTAssertEqual(model.project.overlays.cursor, before)
         XCTAssertFalse(model.canUndo)
+    }
+
+    func testThePointerSizeGoesFromAQuarterToTenAndAnOlderSizeStaysAsItWas() throws {
+        var model = StudioEditorModel(project: makeProject(id: validID))
+        model.setCursorOverlaySize(10)
+        XCTAssertEqual(model.project.overlays.cursor.size, 10)
+        model.setCursorOverlaySize(40)
+        XCTAssertEqual(model.project.overlays.cursor.size, 10)
+        model.setCursorOverlaySize(0.1)
+        XCTAssertEqual(model.project.overlays.cursor.size, 0.25)
+        model.setCursorOverlaySize(.nan)
+        XCTAssertEqual(model.project.overlays.cursor.size, 0.25)
+
+        let older = try StudioJSON.makeDecoder().decode(StudioOverlays.self, from: Data(#"{"cursor":{"size":3}}"#.utf8))
+        XCTAssertEqual(older.cursor.size, 3)
+        let largest = try StudioJSON.makeDecoder().decode(StudioOverlays.self, from: Data(#"{"cursor":{"size":10}}"#.utf8))
+        XCTAssertEqual(largest.cursor.size, 10)
+    }
+
+    func testAPointerSizeDraggedThroughManySizesIsOneUndoStep() {
+        var model = StudioEditorModel(project: makeProject(id: validID))
+        let before = model.project.overlays.cursor
+        model.beginEditingGroup()
+        for position in stride(from: 15, through: 67, by: 4) {
+            model.setCursorOverlaySize(StudioPointerSizeScale.size(at: Double(position)))
+        }
+        model.commitEditingGroup()
+        XCTAssertEqual(model.project.overlays.cursor.size, 10)
+        model.undo()
+        XCTAssertEqual(model.project.overlays.cursor, before)
+        XCTAssertFalse(model.canUndo)
+        model.redo()
+        XCTAssertEqual(model.project.overlays.cursor.size, 10)
+    }
+
+    func testThePointerSizeSliderStopsEveryFivePercentThenEveryTwentyFive() {
+        XCTAssertEqual(StudioPointerSizeScale.lastPosition, 67)
+        XCTAssertEqual(StudioPointerSizeScale.size(at: 0), 0.25)
+        XCTAssertEqual(StudioPointerSizeScale.size(at: Double(StudioPointerSizeScale.defaultPosition)), 1)
+        XCTAssertEqual(StudioPointerSizeScale.size(at: 35), 2)
+        XCTAssertEqual(StudioPointerSizeScale.size(at: 36), 2.25)
+        XCTAssertEqual(StudioPointerSizeScale.size(at: 39), 3)
+        XCTAssertEqual(StudioPointerSizeScale.size(at: 67), 10)
+        XCTAssertEqual(StudioPointerSizeScale.size(at: 500), 10)
+        XCTAssertEqual(StudioPointerSizeScale.size(at: -3), 0.25)
+        XCTAssertEqual(StudioPointerSizeScale.size(at: .nan), 1)
+        for position in 0...StudioPointerSizeScale.lastPosition {
+            let size = StudioPointerSizeScale.size(at: Double(position))
+            XCTAssertEqual(StudioPointerSizeScale.position(for: size), Double(position), "\(size)")
+        }
+
+        // A size no stop has reads as the nearest, and is not changed until the slider moves.
+        XCTAssertEqual(StudioPointerSizeScale.position(for: 1.375), 23)
+        XCTAssertEqual(StudioPointerSizeScale.position(for: 40), 67)
+        XCTAssertEqual(StudioPointerSizeScale.position(for: 0.1), 0)
+        XCTAssertEqual(StudioPointerSizeScale.text(for: 1), "100%")
+        XCTAssertEqual(StudioPointerSizeScale.text(for: 10), "1000%")
+        XCTAssertEqual(StudioPointerSizeScale.text(for: 1.375), "137.5%")
+        XCTAssertEqual(StudioPointerSizeScale.text(for: 40), "1000%")
+    }
+
+    func testThePointerSizeSettingOfTheSystemIsAScaleFromOneToFour() {
+        XCTAssertEqual(StudioCursorShapeRecorder.pointerScale(fromSetting: nil), 1)
+        XCTAssertEqual(StudioCursorShapeRecorder.pointerScale(fromSetting: NSNumber(value: 1.0)), 1)
+        XCTAssertEqual(StudioCursorShapeRecorder.pointerScale(fromSetting: NSNumber(value: 2.5)), 2.5)
+        XCTAssertEqual(StudioCursorShapeRecorder.pointerScale(fromSetting: NSNumber(value: 4)), 4)
+        XCTAssertEqual(StudioCursorShapeRecorder.pointerScale(fromSetting: NSNumber(value: 9)), 4)
+        XCTAssertEqual(StudioCursorShapeRecorder.pointerScale(fromSetting: NSNumber(value: 0)), 1)
+        XCTAssertEqual(StudioCursorShapeRecorder.pointerScale(fromSetting: NSNumber(value: Double.nan)), 1)
+        XCTAssertEqual(StudioCursorShapeRecorder.pointerScale(fromSetting: "large"), 1)
+        XCTAssertTrue((1.0...4.0).contains(StudioCursorShapeRecorder.systemPointerScale()))
     }
 
     private func makeProject(id: String) -> StudioProject {

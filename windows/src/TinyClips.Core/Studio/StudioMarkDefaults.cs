@@ -68,7 +68,7 @@ public sealed record StudioMarkDefaults
         ArgumentNullException.ThrowIfNull(annotation);
         switch (annotation.Kind)
         {
-            case StudioAnnotationKinds.Arrow when Arrow is { } arrow:
+            case StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Line when Arrow is { } arrow:
                 return annotation with { Fill = arrow.Fill ?? annotation.Fill };
             case StudioAnnotationKinds.Callout when Callout is { } callout:
                 return annotation with { Fill = callout.Fill ?? annotation.Fill, TextColor = callout.TextColor ?? annotation.TextColor };

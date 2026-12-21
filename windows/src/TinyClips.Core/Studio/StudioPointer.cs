@@ -3,7 +3,10 @@ using System.Runtime.CompilerServices;
 namespace TinyClips.Core.Studio;
 
 /// <summary>The pointer Studio draws at one instant, in source pixels of the screen recording (section 6.11).</summary>
-public readonly record struct StudioPointerState(double X, double Y, string Shape, double Opacity);
+public readonly record struct StudioPointerState(double X, double Y, string Shape, double Opacity)
+{
+    public double BounceScale { get; init; } = 1;
+}
 
 /// <summary>
 /// Where and how Studio draws the pointer of a recording made without it, following section 6.11
@@ -18,8 +21,9 @@ public static class StudioPointer
     /// <summary>Seconds over which an idle pointer fades.</summary>
     public const double Fade = 0.25;
 
-    public const double SmallestSize = 0.5;
-    public const double LargestSize = 3;
+    /// <summary>The size multiplier range of the pointer: 25% to 1000%.</summary>
+    public const double SmallestSize = 0.25;
+    public const double LargestSize = 10;
     public const double LeastIdleDelay = 0.5;
     public const double MostIdleDelay = 10;
 
@@ -75,7 +79,10 @@ public static class StudioPointer
             return false;
         }
 
-        state = new StudioPointerState(x, y, shape, opacity);
+        state = new StudioPointerState(x, y, shape, opacity)
+        {
+            BounceScale = overlay.ClickBounce ? track.Bounce(time) : 1,
+        };
         return true;
     }
 
@@ -214,6 +221,19 @@ public static class StudioPointer
             }
 
             return (x, y);
+        }
+
+        // Take the strongest overlapping pulse. A double click must not compound the scale.
+        public double Bounce(double time)
+        {
+            var pulse = 0.0;
+            for (var i = FirstAfter(_clickTimes, time - 0.3); i < _clickTimes.Length && _clickTimes[i] <= time; i++)
+            {
+                var elapsed = time - _clickTimes[i];
+                pulse = Math.Max(pulse, elapsed < 0.1 ? elapsed / 0.1 : (0.3 - elapsed) / 0.2);
+            }
+
+            return 1 + (0.35 * Ease(pulse));
         }
 
         public double IdleOpacity(double time, double h, StudioCursorOverlay overlay)

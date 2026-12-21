@@ -36,8 +36,7 @@ final class ScreenshotPreviewStack: ObservableObject {
         panels.insert(panel, at: 0)
         previewIDs.insert(panel.previewID, at: 0)
         layout(on: screen)
-        panel.orderFrontRegardless()
-        panel.restartTimeout()
+        panel.showPreview()
     }
 
     func dismissAll() {
@@ -69,6 +68,7 @@ private final class ScreenshotPreviewPanel: NSPanel {
     private var isHovered = false
     private var isBusy = false
     private var isDraggingFile = false
+    private var isLeaving = false
     private var keyboardMode = false
     private(set) var isPinned = false
     var isInteracting: Bool { isBusy || isDraggingFile || keyboardMode || isHovered }
@@ -98,6 +98,7 @@ private final class ScreenshotPreviewPanel: NSPanel {
         isOpaque = false
         backgroundColor = .clear
         hasShadow = true
+        animationBehavior = .none
         hidesOnDeactivate = false
         sharingType = .none
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
@@ -105,27 +106,31 @@ private final class ScreenshotPreviewPanel: NSPanel {
         contentView = NSHostingView(rootView: ScreenshotPreviewCard(
             image: image, url: url, canAnnotate: canAnnotate, isTemporary: lease != nil,
             copy: { [weak self] in
+                guard let self, !self.isLeaving else { return }
                 guard SaveService.shared.copyScreenshotToClipboard(from: url) else {
                     SaveService.shared.showError("Could not copy the screenshot.")
                     return
                 }
-                self?.dismiss()
+                leavePreview()
             },
             annotate: { [weak self] in
+                guard let self, !self.isLeaving else { return }
                 annotate()
-                self?.dismiss()
+                leavePreview()
             },
             saveOrShow: { [weak self] in
-                self?.isBusy = true
+                guard let self, !self.isLeaving else { return }
+                isBusy = true
+                restartTimeout()
                 let completed = saveOrShow()
-                self?.isBusy = false
-                if completed { self?.dismiss() } else { self?.restartTimeout() }
+                isBusy = false
+                if completed { leavePreview() } else { restartTimeout() }
             },
             pin: { [weak self] pinned in
                 self?.isPinned = pinned
                 self?.restartTimeout()
             },
-            close: { [weak self] in self?.dismiss() },
+            close: { [weak self] in self?.leavePreview() },
             hover: { [weak self] hovering in
                 self?.isHovered = hovering
                 self?.restartTimeout()
@@ -137,10 +142,30 @@ private final class ScreenshotPreviewPanel: NSPanel {
         ))
     }
 
-    override var canBecomeKey: Bool { keyboardMode }
+    override var canBecomeKey: Bool { keyboardMode && !isLeaving }
     override var canBecomeMain: Bool { false }
 
+    func showPreview() {
+        let animate = !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let target = frame
+        if animate {
+            alphaValue = 0
+            setFrameOrigin(NSPoint(x: target.minX, y: target.minY - 10))
+        }
+        orderFrontRegardless()
+        if animate {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0.16
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                animator().alphaValue = 1
+                animator().setFrame(target, display: true)
+            }
+        }
+        restartTimeout()
+    }
+
     func focusForKeyboard() {
+        guard !isLeaving else { return }
         keyboardMode = true
         restartTimeout()
         makeKeyAndOrderFront(nil)
@@ -157,12 +182,31 @@ private final class ScreenshotPreviewPanel: NSPanel {
     func restartTimeout() {
         timer?.invalidate()
         timer = nil
-        guard onDismiss != nil, !isPinned, !isInteracting else { return }
+        guard onDismiss != nil, !isLeaving, !isPinned, !isInteracting else { return }
         timer = .scheduledTimer(withTimeInterval: timeout, repeats: false) { [weak self] _ in
-            MainActor.assumeIsolated { self?.dismiss() }
+            MainActor.assumeIsolated { self?.leavePreview() }
         }
     }
 
+    private func leavePreview() {
+        guard onDismiss != nil, !isLeaving else { return }
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else {
+            dismiss()
+            return
+        }
+        isLeaving = true
+        timer?.invalidate()
+        ignoresMouseEvents = true
+        // Remain in the stack's capture exclusions until the panel is actually hidden.
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.10
+            animator().alphaValue = 0
+        } completionHandler: { [weak self] in
+            Task { @MainActor [weak self] in self?.dismiss() }
+        }
+    }
+
+    // Eviction and disabling previews must remove the panel synchronously.
     func dismiss() {
         guard let onDismiss else { return }
         self.onDismiss = nil
@@ -188,33 +232,54 @@ private struct ScreenshotPreviewCard: View {
     @State private var pinned = false
 
     var body: some View {
-        VStack(spacing: 6) {
+        VStack(spacing: 8) {
             ScreenshotPreviewDragImage(image: image, url: url, drag: drag)
-                .frame(height: 112)
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+                .background(.quaternary)
+                .clipShape(RoundedRectangle(cornerRadius: 7))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 7)
+                        .strokeBorder(Color(nsColor: .separatorColor))
+                        .allowsHitTesting(false)
+                }
                 .accessibilityLabel("Screenshot thumbnail")
+                .accessibilityHint("Drag the screenshot into another app.")
                 .help("Drag the screenshot into another app")
-            HStack {
-                action("Copy", icon: "document.on.document", perform: copy)
-                if canAnnotate { action("Annotate", icon: "pencil", perform: annotate) }
+            HStack(spacing: 4) {
+                action("Copy screenshot", icon: "document.on.document", perform: copy)
+                    .buttonStyle(.borderedProminent)
+                if canAnnotate { action("Annotate screenshot", icon: "pencil", perform: annotate) }
                 action(isTemporary ? "Save As…" : "Show in Finder",
                        icon: isTemporary ? "square.and.arrow.down" : "folder", perform: saveOrShow)
                 Spacer(minLength: 4)
-                action(pinned ? "Unpin preview" : "Pin preview", icon: pinned ? "pin.fill" : "pin") {
-                    pinned.toggle()
-                    pin(pinned)
+                Divider().frame(height: 18).padding(.horizontal, 3)
+                Toggle(isOn: Binding(get: { pinned }, set: { pinned = $0; pin($0) })) {
+                    Label("Pin preview", systemImage: pinned ? "pin.fill" : "pin")
+                        .labelStyle(.iconOnly)
+                        .frame(width: 20, height: 22)
                 }
-                action("Close", icon: "xmark", perform: close)
+                .toggleStyle(.button)
+                .accessibilityHint("Keep the preview open until you close or unpin it.")
+                .help(pinned ? "Unpin preview" : "Pin preview")
+                action("Close preview", icon: "xmark", perform: close)
                     .keyboardShortcut(.cancelAction)
             }
+            .buttonStyle(.borderless)
         }
         .padding(10)
         .frame(width: ScreenshotPreviewPanel.width, height: ScreenshotPreviewPanel.height)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14))
+        .overlay {
+            RoundedRectangle(cornerRadius: 14)
+                .strokeBorder(Color(nsColor: .separatorColor))
+                .allowsHitTesting(false)
+        }
         .onHover(perform: hover)
     }
 
     private func action(_ title: LocalizedStringKey, icon: String, perform: @escaping () -> Void) -> some View {
-        Button(action: perform) { Label(title, systemImage: icon).labelStyle(.iconOnly).frame(width: 22, height: 20) }
+        Button(action: perform) { Label(title, systemImage: icon).labelStyle(.iconOnly).frame(width: 26, height: 24) }
+            .accessibilityLabel(Text(title))
             .help(Text(title))
     }
 }

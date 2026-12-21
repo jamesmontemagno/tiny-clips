@@ -552,20 +552,24 @@ private struct ScreenshotLookPicker: View {
         } label: {
             HStack(spacing: 6) {
                 Label("Styles", systemImage: "paintpalette")
-                Spacer(minLength: 2)
+                    .labelStyle(.titleAndIcon)
                 Text(styleName)
+                    .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                    .frame(maxWidth: 140, alignment: .leading)
                 if modified { Text("Modified").font(.caption).foregroundStyle(.secondary) }
-                Image(systemName: "chevron.down").font(.caption)
+                Image(systemName: "chevron.down")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.bordered)
         .accessibilityLabel("Styles")
         .accessibilityValue("\(styleName)\(modified ? ", modified" : "")")
         .help("Choose a style for the canvas and your next mark.")
-        .popover(isPresented: $isPresented, arrowEdge: .trailing) {
+        .popover(isPresented: $isPresented, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 10) {
                 picker
                 if let defaultToolsError = editor.defaultToolsError {
@@ -1570,6 +1574,10 @@ extension ScreenshotEditorView {
             Text("This removes all annotations from the screenshot.")
         }
         .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                ScreenshotLookPicker(editor: viewModel, isPresented: $isLookPickerPresented)
+                    .disabled(viewModel.isEditingText || isAnnotationTextFocused || isEmojiTextEntryFocused)
+            }
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
                     viewModel.undo()
@@ -1597,15 +1605,6 @@ extension ScreenshotEditorView {
                 .disabled(!viewModel.hasAnnotations)
                 .help("Clear all annotations.")
 
-                Menu {
-                    Button("Choose File…", action: chooseReplacement)
-                    Button("Capture Replacement…", action: captureReplacement)
-                } label: {
-                    Label("Replace Image", systemImage: "photo.on.rectangle")
-                }
-                .disabled(!canReplace)
-                .help("Replace the screenshot and keep your editable marks. Finish any text or crop edit first.")
-
                 Button {
                     viewModel.copyToClipboard()
                 } label: {
@@ -1614,36 +1613,18 @@ extension ScreenshotEditorView {
                 .disabled(!viewModel.canPublishImage)
                 .help("Copy the edited image to the clipboard (⌘C).")
 
-                Button {
-                    guard let pixels = viewModel.renderFinalImage()?.cgImage else {
-                        SaveService.shared.showError("Could not render the edited screenshot to pin it.")
-                        return
-                    }
-                    ScreenshotPins.shared.pin(image: pixels)
-                } label: {
-                    Label("Pin to Screen", systemImage: "pin")
-                }
-                .disabled(!viewModel.canPublishImage)
-                .help("Keep the edited screenshot floating above other windows.")
-
-                Button {
-                    saveCurrentImage()
+                Menu {
+                    Button("Save", systemImage: "internaldrive", action: saveCurrentImage)
+                        .keyboardShortcut("s", modifiers: .command)
+                    Button("Save As…", systemImage: "square.and.arrow.down.on.square", action: beginSaveAs)
+                        .keyboardShortcut("s", modifiers: [.command, .shift])
                 } label: {
                     Label("Save", systemImage: "internaldrive")
                         .labelStyle(.titleAndIcon)
                 }
-                .keyboardShortcut("s", modifiers: .command)
                 .disabled(!viewModel.canPublishImage)
-                .help(viewModel.replacementSaves.protectsInputs ? "Save the flattened copy." : "Save the edited image to the current file.")
-
-                Button {
-                    activePopover = .saveOptions
-                } label: {
-                    Label("Save As", systemImage: "square.and.arrow.down.on.square")
-                        .labelStyle(.titleAndIcon)
-                }
-                .disabled(!viewModel.canPublishImage)
-                .help("Choose export options and save the edited image to a new file.")
+                .help("Save the edited image or choose a new file.")
+                .menuIndicator(.visible)
                 .popover(item: $activePopover) { item in
                     switch item {
                     case .saveOptions:
@@ -1651,16 +1632,36 @@ extension ScreenshotEditorView {
                     }
                 }
 
-                if canDeleteSource {
-                    Button(role: .destructive) {
-                        showDeleteConfirmation = true
-                    } label: {
-                        Label("Delete Screenshot", systemImage: "trash")
+                Menu {
+                    Button("Open Folder", systemImage: "folder", action: openSaveFolder)
+                    Button("Pin to Screen", systemImage: "pin") {
+                        guard let pixels = viewModel.renderFinalImage()?.cgImage else {
+                            SaveService.shared.showError("Could not render the edited screenshot to pin it.")
+                            return
+                        }
+                        ScreenshotPins.shared.pin(image: pixels)
                     }
-                    .help("Delete the original screenshot.")
-                    .accessibilityLabel("Delete original screenshot")
-                    .accessibilityHint("Permanently deletes the original screenshot after confirmation.")
+                    .disabled(!viewModel.canPublishImage)
+                    Menu("Replace Image", systemImage: "photo.on.rectangle") {
+                        Button("Choose File…", action: chooseReplacement)
+                        Button("Capture Replacement…", action: captureReplacement)
+                    }
+                    .disabled(!canReplace)
+                    if canDeleteSource {
+                        Divider()
+                        Button(role: .destructive) {
+                            showDeleteConfirmation = true
+                        } label: {
+                            Label("Delete Screenshot…", systemImage: "trash")
+                        }
+                        .accessibilityLabel("Delete original screenshot")
+                        .accessibilityHint("Permanently deletes the original screenshot after confirmation.")
+                    }
+                } label: {
+                    Label("More", systemImage: "ellipsis.circle")
                 }
+                .help("More screenshot actions")
+                .menuIndicator(.visible)
             }
         }
     }
@@ -1772,10 +1773,6 @@ extension ScreenshotEditorView {
 
     private var sidebar: some View {
         List {
-            ScreenshotLookPicker(editor: viewModel, isPresented: $isLookPickerPresented)
-                .disabled(viewModel.isEditingText || isAnnotationTextFocused || isEmojiTextEntryFocused)
-                .listRowInsets(EdgeInsets(top: 4, leading: 2, bottom: 2, trailing: 2))
-
             Section("Tools") {
                 toolGrid
                     .listRowInsets(EdgeInsets(top: 2, leading: 2, bottom: 4, trailing: 2))
@@ -2974,13 +2971,6 @@ extension ScreenshotEditorView {
             .accessibilityValue(nativeSizeSelected ? "Selected" : "Not selected")
 
             Spacer()
-
-            Button {
-                openSaveFolder()
-            } label: {
-                Label("Open Folder", systemImage: "folder")
-            }
-            .help("Open the folder for the current save location.")
         }
     }
 

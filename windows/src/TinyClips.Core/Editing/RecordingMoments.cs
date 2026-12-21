@@ -1,8 +1,7 @@
 namespace TinyClips.Core.Editing;
 
 /// <summary>
-/// Moments marked while recording, in seconds of playable recording time. They only guide the
-/// trimmer's playhead: nothing about them is written to a saved video, GIF or Studio draft.
+/// Moments guide the trimmer or Studio playhead. Only Studio projects persist them, never exports.
 /// </summary>
 public static class RecordingMoments
 {
@@ -76,4 +75,8 @@ public static class RecordingMoments
 
     public static string Announcement(int index, int count, double seconds) =>
         $"Moment {index + 1} of {count}, {VideoTrimRange.FormatTime(seconds)}.";
+
+    /// <summary>What Clear all marks says it did, for a screen reader: "Cleared 3 marks." or "Cleared 1 mark."</summary>
+    public static string ClearedAnnouncement(int count) =>
+        count == 1 ? "Cleared 1 mark." : $"Cleared {count} marks.";
 }

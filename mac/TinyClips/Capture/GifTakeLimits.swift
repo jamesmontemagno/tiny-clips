@@ -107,7 +107,7 @@ struct GifCapacity: Equatable, Sendable {
         return GifTakePlan(duration: duration, limitSeconds: manualLimitSeconds, maxFrames: slots, framesPerSecond: framesPerSecond, byteBudget: byteBudget)
     }
 
-    /// "Manual · up to 12.9 s".
+    /// "Manual · up to 12 s".
     var manualLabel: String {
         canRecord ? "Manual · up to \(GifTakeText.seconds(manualLimitSeconds))" : "Manual"
     }
@@ -141,37 +141,23 @@ enum GifTakeText {
         formatter.usesGroupingSeparator = false
         formatter.minimumFractionDigits = minimumFractionDigits
         formatter.maximumFractionDigits = maximumFractionDigits
-        // Callers round to tenths first; this only renders them.
         formatter.roundingMode = .halfEven
         return formatter.string(from: NSNumber(value: value)) ?? String(value)
     }
 
-    private static func floorTenths(_ seconds: Double) -> Double {
-        ((max(0, seconds) * 10 + 1e-6).rounded(.down)) / 10
-    }
-
-    /// Tenths, rounded down so capacity is never overstated: 12.9 s, 90 s.
     static func seconds(_ seconds: TimeInterval) -> String {
-        format(floorTenths(seconds), minimumFractionDigits: 0, maximumFractionDigits: 1) + " s"
+        if seconds > 0 && seconds < 1 { return "<1 s" }
+        return format(max(0, seconds).rounded(.down), minimumFractionDigits: 0, maximumFractionDigits: 0) + " s"
     }
 
     static func fps(_ fps: Double) -> String {
         format(fps, minimumFractionDigits: 0, maximumFractionDigits: 1) + " fps"
     }
 
-    /// Time left, rounded up so it never reads 0 while recording. Whole seconds, or tenths when
-    /// the whole limit is under a second.
-    static func remaining(_ remaining: TimeInterval, limit: TimeInterval) -> String {
-        let seconds = max(0, remaining)
-        if limit < 1 {
-            let tenths = (seconds * 10 - 1e-6).rounded(.up) / 10
-            return format(max(0, tenths), minimumFractionDigits: 1, maximumFractionDigits: 1) + " s"
-        }
-        return format(max(0, (seconds - 1e-6).rounded(.up)), minimumFractionDigits: 0, maximumFractionDigits: 0) + " s"
-    }
-
-    static func remainingLabel(_ remainingSeconds: TimeInterval, plan: GifTakePlan) -> String {
-        let text = remaining(remainingSeconds, limit: plan.limitSeconds)
+    /// Round the deadline down once, then tick with the elapsed clock, not the fractional deadline.
+    static func remainingLabel(elapsed: TimeInterval, plan: GifTakePlan) -> String {
+        let seconds = plan.limitSeconds.rounded(.down) - max(0, elapsed).rounded(.down)
+        let text = seconds > 0 ? "\(Int(seconds)) s" : (elapsed < plan.limitSeconds ? "<1 s" : "0 s")
         return plan.isPreset ? "\(text) left" : "\(text) to limit"
     }
 
@@ -189,8 +175,9 @@ enum GifTakeText {
 
     /// "5 seconds", for VoiceOver, which would otherwise read "5 s".
     static func spokenSeconds(_ seconds: TimeInterval) -> String {
-        let tenths = floorTenths(seconds)
-        return format(tenths, minimumFractionDigits: 0, maximumFractionDigits: 1) + (tenths == 1 ? " second" : " seconds")
+        if seconds > 0 && seconds < 1 { return "less than one second" }
+        let whole = max(0, seconds).rounded(.down)
+        return format(whole, minimumFractionDigits: 0, maximumFractionDigits: 0) + (whole == 1 ? " second" : " seconds")
     }
 
     static func finishingAnnouncement(reason: GifLimitReason, duration: GifTakeDuration) -> String {

@@ -1,6 +1,7 @@
 import AppKit
 import AVFoundation
 import Combine
+import UniformTypeIdentifiers
 import UserNotifications
 
 struct RecentCaptureItem: Identifiable, Codable {
@@ -349,19 +350,104 @@ private final class WeakSaveService: @unchecked Sendable {
     }
 }
 
+enum SavedCaptureNotification {
+    enum Action: Equatable {
+        case reveal(URL)
+        case copy(URL, CaptureType)
+        case saveAs(URL)
+        case share(URL)
+        case unavailable
+    }
+
+    private static let urlKey = "savedFileURL"
+    private static let typeKey = "captureType"
+    private static let modifiedKey = "savedFileModified"
+    private static let copyID = "copySavedCapture"
+    private static let saveAsID = "saveCaptureAs"
+    private static let shareID = "shareSavedCapture"
+
+    static let category = UNNotificationCategory(
+        identifier: "savedCapture",
+        actions: [
+            UNNotificationAction(identifier: copyID, title: "Copy", options: .authenticationRequired),
+            UNNotificationAction(identifier: saveAsID, title: "Save As…", options: .foreground),
+            UNNotificationAction(identifier: shareID, title: "Share…", options: .foreground)
+        ],
+        intentIdentifiers: [],
+        options: []
+    )
+
+    static func content(type: CaptureType, url: URL, detail: String? = nil) -> UNNotificationContent {
+        let content = UNMutableNotificationContent()
+        content.title = "\(type.label) Saved"
+        content.body = detail.map { "\(url.lastPathComponent)\n\($0)" } ?? url.lastPathComponent
+        content.sound = .default
+        content.userInfo = [urlKey: url.path]
+        // Exporting all GIF frames reports a folder, which can only be revealed.
+        if let modified = modificationDate(of: url) {
+            content.categoryIdentifier = category.identifier
+            content.userInfo[typeKey] = type.rawValue
+            content.userInfo[modifiedKey] = modified.timeIntervalSinceReferenceDate
+        }
+        return content
+    }
+
+    struct FileVersion: Equatable, Sendable {
+        let fileNumber: Int
+        let size: Int
+        let modified: Date
+
+        init?(of url: URL) {
+            guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+                  attributes[.type] as? FileAttributeType == .typeRegular,
+                  let fileNumber = attributes[.systemFileNumber] as? Int,
+                  let size = attributes[.size] as? Int,
+                  let modified = attributes[.modificationDate] as? Date else { return nil }
+            self.fileNumber = fileNumber
+            self.size = size
+            self.modified = modified
+        }
+    }
+
+    static func modificationDate(of url: URL) -> Date? {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
+              attributes[.type] as? FileAttributeType == .typeRegular else { return nil }
+        return attributes[.modificationDate] as? Date
+    }
+
+    static func action(for identifier: String, content: UNNotificationContent) -> Action? {
+        guard let path = content.userInfo[urlKey] as? String, path.hasPrefix("/") else { return nil }
+        let url = URL(fileURLWithPath: path)
+        if identifier == UNNotificationDefaultActionIdentifier { return .reveal(url) }
+        guard content.categoryIdentifier == category.identifier,
+              category.actions.contains(where: { $0.identifier == identifier }),
+              let rawType = content.userInfo[typeKey] as? String,
+              let type = CaptureType(rawValue: rawType) else { return nil }
+        // A later capture can reuse the filename after the original is removed.
+        guard let modified = content.userInfo[modifiedKey] as? Double,
+              modificationDate(of: url)?.timeIntervalSinceReferenceDate == modified,
+              FileManager.default.isReadableFile(atPath: path) else { return .unavailable }
+        switch identifier {
+        case copyID: return .copy(url, type)
+        case saveAsID: return .saveAs(url)
+        case shareID: return .share(url)
+        default: return nil
+        }
+    }
+}
+
 class SaveService: NSObject, UNUserNotificationCenterDelegate {
     static let shared = SaveService()
-    private let notificationURLKey = "savedFileURL"
     private let notificationStudioProjectKey = "studioProjectID"
     @MainActor private var noticePanel: NSPanel?
+    @MainActor private var notificationShare: (anchor: NSPanel, picker: NSSharingServicePicker)?
     @MainActor private var recordingAlerts: [ObjectIdentifier: (alert: NSAlert, observer: AnyCancellable)] = [:]
 
     override init() {
         super.init()
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            UNUserNotificationCenter.current().delegate = self
-        }
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.setNotificationCategories([SavedCaptureNotification.category])
     }
 
 #if APPSTORE
@@ -680,7 +766,9 @@ class SaveService: NSObject, UNUserNotificationCenterDelegate {
         case .video, .gif:
             let pasteboard = NSPasteboard.general
             pasteboard.clearContents()
-            pasteboard.writeObjects([url as NSURL])
+            if !pasteboard.writeObjects([url as NSURL]) {
+                showNotice("Could not copy the file to the clipboard.")
+            }
         }
     }
 
@@ -763,15 +851,9 @@ class SaveService: NSObject, UNUserNotificationCenterDelegate {
     }
 
     private func showNotification(type: CaptureType, url: URL, detail: String? = nil) {
-        let content = UNMutableNotificationContent()
-        content.title = "\(type.label) Saved"
-        content.body = detail.map { "\(url.lastPathComponent)\n\($0)" } ?? url.lastPathComponent
-        content.sound = .default
-        content.userInfo = [notificationURLKey: url.path]
-
         let request = UNNotificationRequest(
             identifier: UUID().uuidString,
-            content: content,
+            content: SavedCaptureNotification.content(type: type, url: url, detail: detail),
             trigger: nil
         )
 
@@ -788,29 +870,106 @@ class SaveService: NSObject, UNUserNotificationCenterDelegate {
 
     func userNotificationCenter(
         _ center: UNUserNotificationCenter,
-        didReceive response: UNNotificationResponse,
-        withCompletionHandler completionHandler: @escaping () -> Void
-    ) {
-        defer { completionHandler() }
+        didReceive response: UNNotificationResponse
+    ) async {
+        let content = response.notification.request.content
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+           let studioProjectID = content.userInfo[notificationStudioProjectKey] as? String {
+            await StudioWindowRegistry.shared.open(projectID: studioProjectID)
+        } else if let action = SavedCaptureNotification.action(for: response.actionIdentifier, content: content) {
+            await handleSavedCaptureAction(action)
+        }
+    }
 
-        let userInfo = response.notification.request.content.userInfo
-        if let studioProjectID = userInfo[notificationStudioProjectKey] as? String {
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated {
-                    StudioWindowRegistry.shared.open(projectID: studioProjectID)
-                }
+    @MainActor
+    private func handleSavedCaptureAction(_ action: SavedCaptureNotification.Action) async {
+        switch action {
+        case .reveal(let url):
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        case .copy(let url, let type):
+            copyToClipboard(url: url, type: type)
+        case .saveAs(let url):
+            await saveCopy(of: url)
+        case .share(let url):
+            shareSavedCapture(url)
+        case .unavailable:
+            showNotice("The saved capture is no longer available.")
+        }
+    }
+
+    @MainActor
+    private func saveCopy(of url: URL) async {
+        let panel = NSSavePanel()
+        panel.title = "Save As"
+        panel.nameFieldStringValue = Self.appendingStemSuffix("copy", to: url.lastPathComponent)
+        if let type = UTType(filenameExtension: url.pathExtension) {
+            panel.allowedContentTypes = [type]
+        }
+        var destination: URL
+        var replacing: SavedCaptureNotification.FileVersion?
+        repeat {
+            guard panel.runModal() == .OK, let chosen = panel.url else { return }
+            destination = chosen
+            // The panel's overwrite confirmation covers the file as it is now, not a later version.
+            replacing = SavedCaptureNotification.FileVersion(of: chosen)
+        } while CloudFolderWarning.confirm(directory: destination.deletingLastPathComponent(), action: .save) != .proceed
+        guard TinyClipsTemporaryFiles.canSaveScreenshotPermanently(at: destination) else {
+            showError("Choose a location outside the temporary screenshot folder.")
+            return
+        }
+        do {
+            try await Task.detached(priority: .userInitiated) { [destination, replacing] in
+                try Self.saveCopy(of: url, to: destination, replacing: replacing)
+            }.value
+            AccessibilityAnnouncementService.shared.announce("Saved \(destination.lastPathComponent).", priority: .medium)
+        } catch {
+            showError("Could not save a copy: \(error.localizedDescription)")
+        }
+    }
+
+    /// Copies `source` to `destination`. An existing destination is replaced only when it still
+    /// matches `replacing`, the version the user confirmed; otherwise it is left untouched.
+    static func saveCopy(
+        of source: URL, to destination: URL, replacing: SavedCaptureNotification.FileVersion?
+    ) throws {
+        guard source.standardizedFileURL != destination.standardizedFileURL else { throw CaptureError.saveFailed }
+        let files = FileManager.default
+        let directory = try files.url(
+            for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: destination, create: true
+        )
+        defer { try? files.removeItem(at: directory) }
+        let staged = directory.appendingPathComponent(destination.lastPathComponent)
+        try files.copyItem(at: source, to: staged)
+        if let replacing {
+            guard SavedCaptureNotification.FileVersion(of: destination) == replacing else {
+                throw CaptureError.saveFailed
             }
-            return
+            _ = try files.replaceItemAt(destination, withItemAt: staged)
+        } else {
+            try files.moveItem(at: staged, to: destination)
         }
+    }
 
-        guard let savedFilePath = userInfo[notificationURLKey] as? String else {
-            return
-        }
-
-        let savedFileURL = URL(fileURLWithPath: savedFilePath)
-        DispatchQueue.main.async {
-            NSWorkspace.shared.activateFileViewerSelecting([savedFileURL])
-        }
+    @MainActor
+    private func shareSavedCapture(_ url: URL) {
+        notificationShare?.picker.close()
+        // A menu-bar capture may have no window to anchor the system share picker.
+        let anchor = NSPanel(
+            contentRect: NSRect(origin: NSEvent.mouseLocation, size: NSSize(width: 1, height: 1)),
+            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false
+        )
+        anchor.isReleasedWhenClosed = false
+        anchor.isOpaque = false
+        anchor.backgroundColor = .clear
+        anchor.hasShadow = false
+        anchor.ignoresMouseEvents = true
+        anchor.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        guard let view = anchor.contentView else { return }
+        let picker = NSSharingServicePicker(items: [url])
+        picker.delegate = self
+        notificationShare = (anchor, picker)
+        anchor.orderFrontRegardless()
+        picker.show(relativeTo: view.bounds, of: view, preferredEdge: .minY)
     }
 
     @MainActor
@@ -959,5 +1118,14 @@ class SaveService: NSObject, UNUserNotificationCenterDelegate {
             panel.orderOut(nil)
             self?.noticePanel = nil
         }
+    }
+}
+
+extension SaveService: NSSharingServicePickerDelegate {
+    @MainActor
+    func sharingServicePicker(_ sharingServicePicker: NSSharingServicePicker, didChoose service: NSSharingService?) {
+        guard notificationShare?.picker === sharingServicePicker else { return }
+        notificationShare?.anchor.orderOut(nil)
+        notificationShare = nil
     }
 }

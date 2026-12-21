@@ -30,7 +30,9 @@ public sealed class GifTakeLimitsTests
 
         Assert.True(capacity.Fits(GifTakeDuration.FiveSeconds));
         Assert.False(capacity.Fits(GifTakeDuration.TenSeconds));
-        Assert.Equal("Manual · up to 6.4 s", capacity.ManualLabel);
+        Assert.Equal("Manual · up to 6 s", capacity.ManualLabel);
+        Assert.Equal("6 seconds", GifTakeText.SpokenSeconds(capacity.ManualLimitSeconds));
+        Assert.Equal("<1 s", GifTakeText.Seconds(0.6));
     }
 
     [Fact]
@@ -47,7 +49,7 @@ public sealed class GifTakeLimitsTests
         Assert.Equal(15, short1.Slots);
         Assert.False(short1.Fits(GifTakeDuration.FiveSeconds));
         Assert.Equal(
-            "Up to 4.6 s at 3.2 fps. For 5 s, select a smaller region or lower the GIF frame rate.",
+            "Up to 4 s at 3.2 fps. For 5 s, select a smaller region or lower the GIF frame rate.",
             short1.UnavailableReason(GifTakeDuration.FiveSeconds));
     }
 
@@ -177,14 +179,27 @@ public sealed class GifTakeLimitsTests
         Assert.Equal(2, Assert.Single(timing).DelayCentiseconds);
     }
 
+    [Theory]
+    [InlineData(0, "12 s to limit")]
+    [InlineData(0.999, "12 s to limit")]
+    [InlineData(1, "11 s to limit")]
+    [InlineData(11.999, "1 s to limit")]
+    [InlineData(12, "<1 s to limit")]
+    [InlineData(13, "0 s to limit")]
+    public void Text_FractionalLimitTicksAtWholeElapsedSeconds(double elapsed, string expected)
+    {
+        var plan = new GifTakePlan(GifTakeDuration.Manual, 12.9, 129, 10, 1);
+        Assert.Equal(expected, GifTakeText.RemainingLabelForElapsed(TimeSpan.FromSeconds(elapsed), plan));
+    }
+
     [Fact]
-    public void Text_RemainingRoundsUpAndUsesTenthsForSubsecondLimits()
+    public void Text_PresetsAndSubsecondLimits()
     {
         var preset = new GifTakePlan(GifTakeDuration.FiveSeconds, 5, 50, 10, 1);
         var manual = new GifTakePlan(GifTakeDuration.Manual, 0.6, 6, 10, 1);
 
-        Assert.Equal("3 s left", GifTakeText.RemainingLabel(TimeSpan.FromSeconds(2.2), preset));
-        Assert.Equal("0.4 s to limit", GifTakeText.RemainingLabel(TimeSpan.FromSeconds(0.35), manual));
+        Assert.Equal("3 s left", GifTakeText.RemainingLabelForElapsed(TimeSpan.FromSeconds(2.8), preset));
+        Assert.Equal("<1 s to limit", GifTakeText.RemainingLabelForElapsed(TimeSpan.FromSeconds(0.25), manual));
         Assert.Equal("5 s complete", GifTakeText.FinishingTitle(GifLimitReason.Duration, GifTakeDuration.FiveSeconds));
         Assert.Equal("GIF limit reached", GifTakeText.FinishingTitle(GifLimitReason.Capacity, GifTakeDuration.Manual));
     }

@@ -22,11 +22,19 @@ public static class StudioAnnotationKinds
     public const string Heart = "heart";
     public const string Checkmark = "checkmark";
     public const string XMark = "xmark";
+    public const string Pointer = "pointer";
+    public const string Line = "line";
 
     /// <summary>Every outlined shape, in the order the add menu lists them.</summary>
     public static readonly IReadOnlyList<string> Shapes = [Rectangle, Ellipse, Star, Triangle, Diamond, Polygon, Heart, Checkmark, XMark];
 
-    public static bool IsKnown(string? kind) => kind is Arrow or Callout or Text or Redact or Emoji or Magnify or Image || IsShape(kind);
+    public static bool IsKnown(string? kind) => kind is Arrow or Line or Callout or Text or Pointer or Redact or Emoji or Magnify or Image || IsShape(kind);
+
+    /// <summary>Whether a kind runs from a point to a second point set by an offset: an arrow, a line, and a callout's box.</summary>
+    public static bool HasOffset(string? kind) => kind is Arrow or Line or Callout;
+
+    /// <summary>Whether a kind is a stroke between two points: an arrow or a line.</summary>
+    public static bool IsStroke(string? kind) => kind is Arrow or Line;
 
     /// <summary>Whether a kind is an outlined shape stretched to its area: a rectangle, an ellipse, a star and the rest.</summary>
     public static bool IsShape(string? kind) => kind is Rectangle or Ellipse or Star or Triangle or Diamond or Polygon or Heart or Checkmark or XMark;
@@ -68,6 +76,21 @@ public readonly record struct StudioResolvedAnnotation(
 {
     public bool IsArrow => Kind == StudioAnnotationKinds.Arrow;
 
+    /// <summary>Whether it is a straight stroke with no head.</summary>
+    public bool IsLine => Kind == StudioAnnotationKinds.Line;
+
+    /// <summary>Whether it runs from <see cref="Anchor"/> to <see cref="Tail"/>: an arrow or a line.</summary>
+    public bool IsStroke => IsArrow || IsLine;
+
+    /// <summary>Whether it is a mouse cursor, which is drawn with no box around it.</summary>
+    public bool IsPointer => Kind == StudioAnnotationKinds.Pointer;
+
+    /// <summary>Which cursor a pointer is. Meaningless for any other kind.</summary>
+    public StudioPointerStyle PointerStyle { get; init; }
+
+    /// <summary>The side of the unit square a pointer is drawn in, in canvas pixels. 0 for any other kind.</summary>
+    public double PointerSide { get; init; }
+
     /// <summary>Whether it covers <see cref="Rect"/> (a rectangle, an ellipse or a redaction).</summary>
     public bool IsArea => StudioAnnotationKinds.IsArea(Kind);
 
@@ -81,7 +104,7 @@ public readonly record struct StudioResolvedAnnotation(
 
     public double ShapeFillOpacity { get; init; }
 
-    /// <summary>How opaque a text box's fill is, 0 to 1. Always 1 for other kinds.</summary>
+    /// <summary>How opaque a text box's fill is, 0 to 1, or the whole of a pointer or a line. Always 1 for other kinds.</summary>
     public double FillOpacity { get; init; } = 1;
 
     /// <summary>A star's points and pointiness and a polygon's sides, clamped.</summary>
@@ -95,7 +118,7 @@ public readonly record struct StudioResolvedAnnotation(
     /// <summary>Whether it is an emoji, which is drawn in color with no box around it.</summary>
     public bool IsEmoji => Kind == StudioAnnotationKinds.Emoji;
 
-    /// <summary>Whether an emoji has a drop shadow under it.</summary>
+    /// <summary>Whether an emoji or a pointer has a drop shadow under it.</summary>
     public bool HasShadow { get; init; }
     public double Rotation { get; init; }
     public string? MediaSourceId { get; init; }
@@ -264,7 +287,7 @@ public static class StudioAnnotationGeometry
 
         var scale = Math.Clamp(start.Scale * Math.Max(0.01, (x * dx + y * dy) / distanceSquared), MinimumScale, MaximumScale);
         var factor = scale / Math.Clamp(start.Scale, MinimumScale, MaximumScale);
-        var hasOffset = start.Kind is StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Callout;
+        var hasOffset = StudioAnnotationKinds.HasOffset(start.Kind);
         return move with
         {
             Scale = scale,
@@ -306,14 +329,18 @@ public static class StudioAnnotationGeometry
         }
 
         var isArrow = kind == StudioAnnotationKinds.Arrow;
+        var isLine = kind == StudioAnnotationKinds.Line;
         var isLens = kind == StudioAnnotationKinds.Magnify;
-        if (!isArrow && !isLens && kind is not (StudioAnnotationKinds.Callout or StudioAnnotationKinds.Text or StudioAnnotationKinds.Emoji))
+        var isPointer = kind == StudioAnnotationKinds.Pointer;
+        var isStroke = isArrow || isLine;
+        var hasText = !isStroke && !isLens && !isPointer;
+        if (!isStroke && !isLens && !isPointer && kind is not (StudioAnnotationKinds.Callout or StudioAnnotationKinds.Text or StudioAnnotationKinds.Emoji))
         {
             return false;
         }
 
         if (!(annotation.Start <= time && time < annotation.End)
-            || (!isArrow && !isLens && IsBlank(annotation.Text))
+            || (hasText && IsBlank(annotation.Text))
             || !TryAnchor(annotation, frame, canvasWidth, canvasHeight, out var anchor, out var opacity)
             || !(opacity > 0))
         {
@@ -336,6 +363,20 @@ public static class StudioAnnotationGeometry
             };
             return true;
         }
+        if (isPointer)
+        {
+            // The pointer sits on its own side: a share of the short side, times the scale.
+            var side = shortSide * PointerSizes(annotation.Size) * scale;
+            resolved = new StudioResolvedAnnotation(
+                index, kind, opacity, fill, textColor, anchor, side * PointerOutlineInSides, default, default, 0, false, anchor, 0, 0, 0, string.Empty)
+            {
+                PointerStyle = annotation.PointerStyle,
+                PointerSide = side,
+                HasShadow = annotation.Shadow,
+                FillOpacity = annotation.ResolvedFillOpacity,
+            };
+            return true;
+        }
         if (kind == StudioAnnotationKinds.Emoji)
         {
             // An emoji does not wrap, so it has no widest line.
@@ -351,7 +392,7 @@ public static class StudioAnnotationGeometry
             Math.Clamp(annotation.OffsetX, -1, 1) * shortSide,
             Math.Clamp(annotation.OffsetY, -1, 1) * shortSide);
 
-        if (isArrow)
+        if (isStroke)
         {
             var tail = new StudioPoint(anchor.X + offset.X, anchor.Y + offset.Y);
             var length = Math.Sqrt((offset.X * offset.X) + (offset.Y * offset.Y));
@@ -361,6 +402,17 @@ public static class StudioAnnotationGeometry
             }
 
             var stroke = shortSide * strokeShare * scale;
+            if (isLine)
+            {
+                // A line is a shaft all the way, with no head: its head base is where it starts.
+                resolved = new StudioResolvedAnnotation(
+                    index, kind, opacity, fill, textColor, anchor, stroke, tail, anchor, 0, true, default, 0, 0, 0, string.Empty)
+                {
+                    FillOpacity = annotation.ResolvedFillOpacity,
+                };
+                return true;
+            }
+
             var head = Math.Min(stroke * HeadLengthInStrokes, length);
             var headBase = new StudioPoint(anchor.X + (offset.X / length * head), anchor.Y + (offset.Y / length * head));
             resolved = new StudioResolvedAnnotation(
@@ -830,6 +882,45 @@ public static class StudioAnnotationGeometry
     }
 
     /// <summary>
+    /// A text box made a callout, or a callout made a text box, in the same place in the picture:
+    /// the middle of the box stays where it was and so does its turn. A text box is held by its
+    /// middle and a callout by the point of its tail, which is its offset away, so the anchor moves
+    /// by that. Only the kind changes where the annotation is not in the picture, or is neither.
+    /// </summary>
+    public static StudioAnnotation GetKindChanged(StudioAnnotation annotation, string kind, in StudioResolvedFrame frame, double canvasWidth, double canvasHeight)
+    {
+        ArgumentNullException.ThrowIfNull(annotation);
+        ArgumentNullException.ThrowIfNull(kind);
+        var isChange = kind != annotation.Kind
+            && kind is StudioAnnotationKinds.Text or StudioAnnotationKinds.Callout
+            && annotation.Kind is StudioAnnotationKinds.Text or StudioAnnotationKinds.Callout;
+        var changed = annotation with { Kind = kind };
+        if (!isChange || !(canvasWidth > 0) || !(canvasHeight > 0)
+            || !TryAnchor(annotation, frame, canvasWidth, canvasHeight, out var anchor, out _))
+        {
+            return changed;
+        }
+
+        var shortSide = Math.Min(canvasWidth, canvasHeight);
+        var offset = new StudioPoint(Math.Clamp(annotation.OffsetX, -1, 1) * shortSide, Math.Clamp(annotation.OffsetY, -1, 1) * shortSide);
+        var rotation = NormalizeRotation(annotation.Rotation);
+        StudioPoint newAnchor;
+        if (annotation.Kind == StudioAnnotationKinds.Callout)
+        {
+            newAnchor = Rotate(new StudioPoint(anchor.X + offset.X, anchor.Y + offset.Y), anchor, rotation);
+        }
+        else
+        {
+            var turned = Rotate(new StudioPoint(anchor.X + offset.X, anchor.Y + offset.Y), anchor, rotation);
+            newAnchor = new StudioPoint(anchor.X - (turned.X - anchor.X), anchor.Y - (turned.Y - anchor.Y));
+        }
+
+        return TryGetPointAt(newAnchor, annotation.Attach, frame, canvasWidth, canvasHeight) is { } moved
+            ? changed with { X = moved.X, Y = moved.Y }
+            : changed;
+    }
+
+    /// <summary>
     /// The numbers an annotation has once a part of it is dragged by some canvas pixels from where
     /// it was at the start of the drag, with where its box was drawn then, if it has one. What is not dragged stays where it is in the picture: the
     /// tail of an arrow whose tip moves, the box of a callout whose point moves. Whatever is dragged
@@ -861,7 +952,10 @@ public static class StudioAnnotationGeometry
         var rotation = NormalizeRotation(annotation.Rotation);
 
         // A box pushed inside the canvas is not where its numbers say, and it is what was taken hold of.
-        var from = part == StudioAnnotationPart.Box && drawnBoxCenter is { } center ? center : isFarEnd ? far : anchor;
+        // A pointer is held by its hotspot, which is its anchor wherever the box around its outline is.
+        var from = part == StudioAnnotationPart.Box && drawnBoxCenter is { } center && annotation.Kind != StudioAnnotationKinds.Pointer
+            ? center
+            : isFarEnd ? far : anchor;
 
         // Everything is drawn turned about the anchor, so the pointer moves what it holds where it
         // is in the picture. The offsets are kept unturned, and are worked out again from there.
@@ -909,7 +1003,7 @@ public static class StudioAnnotationGeometry
             }
         }
 
-        var isTooShort = annotation.Kind == StudioAnnotationKinds.Arrow && part != StudioAnnotationPart.Body
+        var isTooShort = StudioAnnotationKinds.IsStroke(annotation.Kind) && part != StudioAnnotationPart.Body
             && Math.Sqrt((move.OffsetX * move.OffsetX) + (move.OffsetY * move.OffsetY)) < ShortestArrowInShortSides;
         return isTooShort ? null : move;
     }
@@ -1009,12 +1103,80 @@ public static class StudioAnnotationGeometry
     private static bool Contains(in StudioFrameRect box, StudioPoint point) =>
         point.X >= box.X && point.X <= box.X + box.Width && point.Y >= box.Y && point.Y <= box.Y + box.Height;
 
-    /// <summary>The colors an annotation is drawn in: its own where it has them, and otherwise its style's.</summary>
+    /// <summary>The colors an annotation is drawn in: its own where it has them, and otherwise its style's. A pointer has no style: white with a black outline.</summary>
     public static (string Fill, string Text) GetEffectiveColors(StudioAnnotation annotation)
     {
         ArgumentNullException.ThrowIfNull(annotation);
+        if (annotation.Kind == StudioAnnotationKinds.Pointer)
+        {
+            return (GetCustomColor(annotation.Fill) ?? PointerFill, GetCustomColor(annotation.TextColor) ?? PointerOutline);
+        }
+
         var style = GetStyleColors(annotation.Style);
         return (GetCustomColor(annotation.Fill) ?? style.Fill, GetCustomColor(annotation.TextColor) ?? style.Text);
+    }
+
+    /// <summary>The fill of a pointer that has none of its own.</summary>
+    public const string PointerFill = "#FFFFFF";
+
+    /// <summary>The outline of a pointer that has none of its own.</summary>
+    public const string PointerOutline = "#000000";
+
+    /// <summary>A pointer's outline width, as a share of its side.</summary>
+    public const double PointerOutlineInSides = 0.04;
+
+    /// <summary>A pointer's shadow: black at this opacity, blurred and offset down and right by <see cref="PointerOutlineInSides"/> of the side, whichever way it is turned.</summary>
+    public const double PointerShadowOpacity = 0.35;
+
+    /// <summary>A pointer's side at a scale of 1, in canvas short sides.</summary>
+    public static double PointerSizes(StudioAnnotationSize size) => size switch
+    {
+        StudioAnnotationSize.Small => 0.035,
+        StudioAnnotationSize.Large => 0.075,
+        _ => 0.05,
+    };
+
+    private static TinyClips.Core.Editing.PointerStyle ToEditorStyle(StudioPointerStyle style) => style switch
+    {
+        StudioPointerStyle.Hand => TinyClips.Core.Editing.PointerStyle.Hand,
+        StudioPointerStyle.Text => TinyClips.Core.Editing.PointerStyle.Text,
+        _ => TinyClips.Core.Editing.PointerStyle.Arrow,
+    };
+
+    /// <summary>
+    /// The corners of a pointer on the canvas, unturned: the shared outline of the screenshot
+    /// editor's pointer, moved so its hotspot is at <paramref name="anchor"/>, and
+    /// <paramref name="side"/> pixels to the unit square.
+    /// </summary>
+    public static StudioPoint[] GetPointerOutline(StudioPoint anchor, StudioPointerStyle style, double side)
+    {
+        var editorStyle = ToEditorStyle(style);
+        var hotspot = TinyClips.Core.Editing.PointerGeometry.Hotspot(editorStyle);
+        var outline = TinyClips.Core.Editing.PointerGeometry.Outline(editorStyle);
+        var points = new StudioPoint[outline.Count];
+        for (var i = 0; i < points.Length; i++)
+        {
+            points[i] = new StudioPoint(anchor.X + ((outline[i].X - hotspot.X) * side), anchor.Y + ((outline[i].Y - hotspot.Y) * side));
+        }
+
+        return points;
+    }
+
+    /// <summary>The unit square a pointer is drawn in, unturned: <paramref name="side"/> pixels wide, placed so its hotspot is at <paramref name="anchor"/>.</summary>
+    public static StudioFrameRect GetPointerSquare(StudioPoint anchor, StudioPointerStyle style, double side)
+    {
+        var hotspot = TinyClips.Core.Editing.PointerGeometry.Hotspot(ToEditorStyle(style));
+        return new StudioFrameRect(anchor.X - (hotspot.X * side), anchor.Y - (hotspot.Y * side), side, side);
+    }
+
+    /// <summary>The box that holds a pointer's outline, unturned, which is what the preview takes hold of.</summary>
+    public static StudioFrameRect GetPointerBounds(StudioPoint anchor, StudioPointerStyle style, double side)
+    {
+        var editorStyle = ToEditorStyle(style);
+        var hotspot = TinyClips.Core.Editing.PointerGeometry.Hotspot(editorStyle);
+        var bounds = TinyClips.Core.Editing.PointerGeometry.OutlineBounds(editorStyle);
+        return new StudioFrameRect(
+            anchor.X + ((bounds.X - hotspot.X) * side), anchor.Y + ((bounds.Y - hotspot.Y) * side), bounds.Width * side, bounds.Height * side);
     }
 
     /// <summary>A text in capitals when it is <c>#RRGGBB</c>. Null for anything else, which leaves the style's color.</summary>

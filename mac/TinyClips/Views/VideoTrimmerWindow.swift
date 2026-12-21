@@ -1476,7 +1476,7 @@ private struct TrimRangeSlider: View {
 }
 
 /// A pin for a marked moment: a small flag above the track and a thin line through it.
-private struct TrimMomentMarker: Shape {
+struct TrimMomentMarker: Shape {
     func path(in rect: CGRect) -> Path {
         var path = Path()
         path.move(to: CGPoint(x: rect.minX, y: rect.minY))

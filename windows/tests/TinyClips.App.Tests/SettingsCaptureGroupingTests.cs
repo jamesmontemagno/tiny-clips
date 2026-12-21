@@ -27,12 +27,18 @@ public sealed class SettingsCaptureGroupingTests
     [Fact]
     public void ScreenshotStyles_NameTheEditorControlsAndRequireASeparateDeleteConfirmation()
     {
-        var settings = SettingsMarkup.Elements("ScreenshotStylesPanel.xaml");
-        var delete = Assert.Single(settings, e => e.Attr(Id) == "DeleteScreenshotStyle");
-        Assert.Null(delete.Attr("Click"));
-        var confirm = Assert.Single(delete.Descendants(), e => e.Attr(Id) == "ConfirmDeleteScreenshotStyle");
-        Assert.Contains(confirm.Ancestors(), e => e.Name.LocalName == "Flyout");
+        // Screenshot and Studio styles share one list: a row's Delete only asks, and this panel deletes.
+        var list = SettingsMarkup.Elements("StyleListView.xaml");
+        var confirm = Assert.Single(list, e => e.Attr("Name") == "ConfirmDeleteButton");
         Assert.NotNull(confirm.Attr("Click"));
+        Assert.Contains(confirm.Ancestors(), e => e.Attr("Name") == "ConfirmPanel");
+        Assert.Contains(list, e => e.Attr("Name") == "ConfirmCancelButton");
+        Assert.Equal("Assertive", Assert.Single(list, e => e.Attr("Name") == "PromptError").Attr("AutomationProperties.LiveSetting"));
+
+        var row = SettingsMarkup.Elements("StyleListRow.xaml");
+        Assert.Contains(row, e => e.Attr("Name") == "EditButton");
+        Assert.Contains(row, e => e.Attr("Name") == "MoreButton");
+        Assert.Equal("True", row[0].Attr("IsTabStop"));
 
         var editor = SettingsMarkup.Elements("ScreenshotStyleEditor.xaml");
         Assert.All(editor.Where(e => e.Name.LocalName is "TextBox" or "CheckBox" or "SwatchColorPicker" or "ComboBox" or "StudioSegmented"),

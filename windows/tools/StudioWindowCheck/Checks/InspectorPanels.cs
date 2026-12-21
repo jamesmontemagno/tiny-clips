@@ -73,8 +73,9 @@ internal sealed partial class WindowChecks
             "StudioSolidSwatches", "StudioGradientSwatches", "StudioPaddingSlider",
             "StudioBackgroundStyleChoice", "StudioBackgroundStyleSolid", "StudioBackgroundStyleGradient", "StudioBackgroundPrimaryColorPicker", "StudioBackgroundSecondaryColorPicker",
             "StudioGradientDirectionSlider");
+        Add(StudioInspectorPanel.Pointer, CropGroup.None, "StudioClickRingsCheckBox", "StudioPointerShowCheckBox", "StudioPointerBounceCheckBox", "StudioPointerSizeSlider", "StudioPointerSizeResetButton");
         Add(StudioInspectorPanel.Screen, CropGroup.None,
-            "StudioNoCameraNote", "StudioScreenCornerRadiusSlider", "StudioScreenShadowSlider", "StudioClickRingsCheckBox", "StudioScreenCropGroup",
+            "StudioNoCameraNote", "StudioScreenCornerRadiusSlider", "StudioScreenShadowSlider", "StudioScreenCropGroup",
             "StudioScreenCroppedText");
         Add(StudioInspectorPanel.Screen, CropGroup.Screen,
             "StudioScreenCropLeftSlider", "StudioScreenCropTopSlider", "StudioScreenCropRightSlider", "StudioScreenCropBottomSlider",
@@ -106,10 +107,12 @@ internal sealed partial class WindowChecks
             "StudioSpeedStartLaterButton", "StudioSpeedStartAtPlayheadButton", "StudioSpeedEndText", "StudioSpeedEndEarlierButton",
             "StudioSpeedEndLaterButton", "StudioSpeedEndAtPlayheadButton", "StudioSpeedLengthText", "StudioSpeedSilentNote", "StudioDeleteSpeedButton");
         Add(StudioInspectorPanel.Annotate, CropGroup.None,
-            "StudioAnnotationTools", "StudioAddArrowButton", "StudioAddCalloutButton", "StudioAddTextButton", "StudioAddShapeButton", "StudioAddRedactionButton", "StudioAddEmojiButton",
+            "StudioAnnotationTools", "StudioAddArrowButton", "StudioAddLineButton", "StudioAddTextButton", "StudioAddPointerButton", "StudioAddShapeButton", "StudioAddRedactionButton", "StudioAddEmojiButton",
             "StudioAddMagnifyButton", "StudioAnnotationLensZoomSlider", "StudioAnnotationLensSizeSlider", "StudioAnnotationLensOpticsToggle",
             "StudioPreviousAnnotationButton", "StudioAnnotationPositionText", "StudioAnnotationDetailText", "StudioNextAnnotationButton",
             "StudioAnnotationEmptyHint", "StudioAnnotationHint", "StudioAnnotationLayerList", "StudioAnnotationNotDrawnNote", "StudioAnnotationTextBox",
+            "StudioAnnotationCalloutStyleChoice", "StudioAnnotationCalloutStyleNone", "StudioAnnotationCalloutStyleCallout",
+            "StudioAnnotationPointerStyleChoice", "StudioAnnotationPointerStyleArrow", "StudioAnnotationPointerStyleHand", "StudioAnnotationPointerStyleText",
             "StudioAnnotationEmojiChoice", "StudioAnnotationEmojiTextBox", "StudioAnnotationMoreEmojiButton", "StudioAnnotationMoreEmojiHint", "StudioAnnotationShadowToggle",
             "StudioAnnotationStyleChoice", "StudioAnnotationCustomNote", "StudioAnnotationFillColorPicker", "StudioAnnotationFillOpacitySlider", "StudioAnnotationTextColorPicker", "StudioAnnotationScaleSlider", "StudioAnnotationRotationSlider",
             "StudioAnnotationRedactStyleChoice", "StudioAnnotationRedactStyleBlur", "StudioAnnotationRedactStylePixelate", "StudioAnnotationRedactStyleSolid",

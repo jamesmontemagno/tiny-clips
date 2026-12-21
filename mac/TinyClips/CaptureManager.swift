@@ -691,9 +691,9 @@ class CaptureManager: ObservableObject {
         }
     }
     @Published var isRecordingPaused = false
-    /// Whether this take offers Mark Moment: an ordinary video recording that opens in the trimmer.
+    /// Interactive Studio recordings and ordinary videos that open in the trimmer.
     @Published private(set) var canMarkRecordingMoments = false
-    /// Moments marked in this take, in seconds of playable recording time. Only the trimmer uses them.
+    /// Moments marked in this take, in seconds of playable recording time.
     @Published private(set) var recordingMoments: [Double] = []
     @Published var recordingSystemAudioEnabled = false
     @Published var recordingMicrophoneEnabled = false
@@ -917,8 +917,8 @@ class CaptureManager: ObservableObject {
     /// How long the processing indicator stays up at least, so a GIF that ended on its own can
     /// say why before the trimmer replaces it.
     private var processingIndicatorMinimumVisibleDuration: TimeInterval = 0.35
-    /// "3 s left" or "8 s to limit" while a GIF records; nil otherwise.
-    @Published private(set) var gifRemainingLabel: String?
+    /// Both labels must advance together on the GIF writer's pause-aware clock.
+    @Published private(set) var gifClock: (elapsed: TimeInterval, remainingLabel: String)?
     private var gifLimitTimer: Timer?
     private var gifLimitWarningAnnounced = false
     private var isStoppingRecording = false
@@ -1105,7 +1105,7 @@ class CaptureManager: ObservableObject {
                     case .copyTextFromRegion:
                         self.copyTextFromRegion()
                     case .pickScreenColor:
-                        self.runPrecisionTool(.color(.hex))
+                        self.runPrecisionTool(.color)
                     case .screenshotRegion:
                         self.takeScreenshotInMode(.region)
                     case .screenshotWindow:
@@ -1208,6 +1208,8 @@ class CaptureManager: ObservableObject {
         }
     }
 
+    private var precisionResultWindow: PrecisionResultWindow?
+
     func runPrecisionTool(_ tool: PrecisionTool) {
         closeCapturePickerIfReplaced(by: nil)
         guard !isRecording, !isCaptureActionInProgress else { return }
@@ -1230,18 +1232,16 @@ class CaptureManager: ObservableObject {
                 let screen = NSScreen.screens.first { CaptureRegion.fullScreen(for: $0)?.displayID == region.displayID }
                 if case .measure = tool {
                     try frame.validate(region, currentScreenFrame: screen?.frame)
-                    let alert = NSAlert()
-                    alert.messageText = "Screen Measurement"
-                    alert.informativeText = region.precisionMeasurement
-                    alert.addButton(withTitle: "Done")
-                    alert.runModal()
+                    showPrecisionResult(.measurement(
+                        region.precisionMeasurement(contentOrigin: frame.geometry.contentRect.origin)
+                    ))
                     return
                 }
 
                 let image = try frame.crop(region, currentScreenFrame: screen?.frame)
                 switch tool {
-                case .color(let format):
-                    copyPrecisionText(try format.string(from: image), announcement: "Color copied.")
+                case .color:
+                    showPrecisionResult(.color(try SampledColor.sample(from: image)))
                 case .barcode:
                     let values = try await Task.detached(priority: .userInitiated) {
                         try PrecisionBarcode.read(from: image)
@@ -1249,7 +1249,7 @@ class CaptureManager: ObservableObject {
                     if values.isEmpty {
                         SaveService.shared.showError("No readable QR code or barcode was found in the selected area.")
                     } else {
-                        showPrecisionBarcodes(values)
+                        showPrecisionResult(.codes(values))
                     }
                 case .measure:
                     break
@@ -1260,60 +1260,16 @@ class CaptureManager: ObservableObject {
         }
     }
 
-    private func copyPrecisionText(_ text: String, announcement: String) {
-        guard SaveService.shared.copyTextToClipboard(text, privateCopy: true) else {
-            SaveService.shared.showError("Could not copy to the clipboard.")
-            return
-        }
-        AccessibilityAnnouncementService.shared.announce(announcement, priority: .medium)
-    }
-
-    private func showPrecisionBarcodes(_ values: [String]) {
-        var index = 0
-        while values.indices.contains(index) {
-            let text = values[index]
-            let alert = NSAlert()
-            alert.messageText = values.count == 1 ? "Code Found" : "Code \(index + 1) of \(values.count)"
-            let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 320, height: 98))
-            scroll.hasVerticalScroller = true
-            let payload = NSTextView(frame: scroll.bounds)
-            payload.string = text
-            payload.isEditable = false
-            payload.isAutomaticLinkDetectionEnabled = false
-            payload.isVerticallyResizable = true
-            payload.autoresizingMask = [.width]
-            payload.setAccessibilityLabel("Decoded text")
-            scroll.documentView = payload
-            alert.accessoryView = scroll
-            let done = alert.addButton(withTitle: "Done")
-            done.keyEquivalent = "\u{1b}"
-            alert.addButton(withTitle: "Copy")
-            let link = PrecisionBarcode.webLink(in: text)
-            let open = link.map { _ in alert.addButton(withTitle: "Open Link…") }
-            let previous = index > 0 ? alert.addButton(withTitle: "Previous Code") : nil
-            let next = index + 1 < values.count ? alert.addButton(withTitle: "Next Code") : nil
-            while true {
-                let response = alert.runModal()
-                let buttonIndex = response.rawValue - NSApplication.ModalResponse.alertFirstButtonReturn.rawValue
-                guard alert.buttons.indices.contains(buttonIndex) else { return }
-                let button = alert.buttons[buttonIndex]
-                if button === previous { index -= 1; break }
-                if button === next { index += 1; break }
-                if response == .alertSecondButtonReturn {
-                    copyPrecisionText(text, announcement: "Decoded text copied.")
-                    continue
-                }
-                guard button === open, let link else { return }
-                let confirmation = NSAlert()
-                confirmation.messageText = "Open Link in Your Browser?"
-                confirmation.informativeText = link.absoluteString
-                confirmation.addButton(withTitle: "Cancel").keyEquivalent = "\u{1b}"
-                confirmation.addButton(withTitle: "Open Link")
-                if confirmation.runModal() == .alertSecondButtonReturn, !NSWorkspace.shared.open(link) {
-                    SaveService.shared.showError("Could not open the link.")
-                }
+    private func showPrecisionResult(_ result: PrecisionResultWindow.Result) {
+        precisionResultWindow?.close()
+        let window = PrecisionResultWindow(result: result) { [weak self] closed in
+            DispatchQueue.main.async { [weak self] in
+                if self?.precisionResultWindow === closed { self?.precisionResultWindow = nil }
             }
         }
+        precisionResultWindow = window
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
     }
 
     private func showScreenshotPicker(cursorScreen: NSScreen? = nil) {
@@ -2988,10 +2944,8 @@ class CaptureManager: ObservableObject {
                     self.isRecordingSetupInProgress = false
                     self.isRecordingPaused = false
                     self.recordingMoments = []
-                    self.canMarkRecordingMoments = studioCoordinator == nil
-                        && self.studioSegmentReceiver == nil
-                        && !self.activeRecordingWasStartedByAutomation
-                        && CaptureSettings.shared.showTrimmer
+                    self.canMarkRecordingMoments = !self.activeRecordingWasStartedByAutomation
+                        && (isStudioRecording || (self.studioSegmentReceiver == nil && CaptureSettings.shared.showTrimmer))
                     self.activeRecordingRequest = .video(
                         target: target,
                         systemAudio: systemAudio,
@@ -3332,10 +3286,11 @@ class CaptureManager: ObservableObject {
 
     private func updateGifRemaining(for writer: GifWriter) {
         guard let plan = writer.activePlan else { return }
-        let remaining = max(0, plan.limitSeconds - writer.elapsed)
-        let label = GifTakeText.remainingLabel(remaining, plan: plan)
-        if gifRemainingLabel != label {
-            gifRemainingLabel = label
+        let elapsed = writer.elapsed
+        let remaining = max(0, plan.limitSeconds - elapsed)
+        let label = GifTakeText.remainingLabel(elapsed: elapsed, plan: plan)
+        if gifClock?.remainingLabel != label {
+            gifClock = (elapsed, label)
         }
         // One warning near the end, never during a pause.
         if !gifLimitWarningAnnounced, !isRecordingPaused, plan.limitSeconds > 3, remaining <= 3, remaining > 0 {
@@ -3351,8 +3306,8 @@ class CaptureManager: ObservableObject {
         gifLimitTimer?.invalidate()
         gifLimitTimer = nil
         gifLimitWarningAnnounced = false
-        if gifRemainingLabel != nil {
-            gifRemainingLabel = nil
+        if gifClock != nil {
+            gifClock = nil
         }
     }
 
@@ -3467,7 +3422,7 @@ class CaptureManager: ObservableObject {
         }
     }
 
-    /// Notes the playable recording time for the trimmer. Nothing is added to the picture or sound,
+    /// Notes the playable recording time for the editor. Nothing is added to the picture or sound,
     /// and a mark before the first frame or during a pause is ignored.
     func markRecordingMoment() {
         guard isRecording, canMarkRecordingMoments, !isStoppingRecording else { return }
@@ -3967,6 +3922,7 @@ class CaptureManager: ObservableObject {
                         branding: showBrandingOverlay,
                         appVersion: Self.appVersionString(),
                         style: StudioStyleCatalog.shared.defaultStyle()?.style,
+                        recordingMoments: recordingMoments,
                         requiresCompleteLayers: isStudioSegment
                     )
                 } catch where isStudioSegment {
