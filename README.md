@@ -360,6 +360,7 @@ On macOS, opening the same unchanged video from Finder or Clips Library returns 
 | Screenshot outputs | Save to disk, copy to clipboard, and open the editor independently; at least one must remain on. Saving defaults to on. |
 | Pin to screen | Float one or more screenshots from the editor, Recent captures, or Clips Library. Right-click or press Space for pin actions; press Esc to close. Use **Pinned screenshots** in the menu bar or tray to re-enable interaction after turning on click-through. Pins are excluded from Tiny Clips captures, disappear on quit, and are UI-only (not available through Agent Control). Pinning doesn't save the screenshot or change your output settings. |
 | Copy to Clipboard | Auto-copy captures to clipboard |
+| Show notification after save | Choose **Copy** for a full screenshot or recording file, **Save As** for a separate copy, or **Share** for the system share picker. On macOS, expand the notification’s options to see these actions. |
 | Reveal in Finder / Explorer | Reveal the saved file after capture |
 | GIF Frame Rate | 5–30 fps (default: 10) |
 | GIF Max Width | 320–1920 px (default: 640) |

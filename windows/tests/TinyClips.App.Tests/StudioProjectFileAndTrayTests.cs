@@ -9,7 +9,7 @@ using TinyClips.Core.Tests;
 namespace TinyClips.App.Tests;
 
 /// <summary>
-/// File associations in the two package manifests and how activation routes each file type.
+/// File associations and notification activation in the package manifests.
 /// </summary>
 public sealed class StudioProjectFileTypeTests
 {
@@ -18,6 +18,24 @@ public sealed class StudioProjectFileTypeTests
     public static TheoryData<string> Manifests => ["Package.appxmanifest", "Package.Store.appxmanifest", "Package.Nightly.appxmanifest"];
 
     private static readonly XNamespace Foundation = "http://schemas.microsoft.com/appx/manifest/foundation/windows10";
+
+    [Theory]
+    [MemberData(nameof(Manifests))]
+    public void PackageRoutesToastActionsToTheAppNotificationActivator(string manifest)
+    {
+        XNamespace desktop = "http://schemas.microsoft.com/appx/manifest/desktop/windows10";
+        XNamespace com = "http://schemas.microsoft.com/appx/manifest/com/windows10";
+        var package = Read(manifest);
+        var activation = Assert.Single(package.Descendants(desktop + "ToastNotificationActivation"));
+        Assert.Equal("windows.toastNotificationActivation", activation.Parent?.Attribute("Category")?.Value);
+        var server = Assert.Single(package.Descendants(com + "ExeServer"));
+        Assert.Equal("windows.comServer", server.Parent?.Parent?.Attribute("Category")?.Value);
+        Assert.Equal("TinyClips.App.exe", server.Attribute("Executable")?.Value);
+        Assert.Equal("----AppNotificationActivated:", server.Attribute("Arguments")?.Value);
+        var id = activation.Attribute("ToastActivatorCLSID")?.Value;
+        Assert.True(Guid.TryParse(id, out _));
+        Assert.Equal(id, server.Element(com + "Class")?.Attribute("Id")?.Value);
+    }
 
     [Fact]
     public void NightlyPackage_DisplaysTheNightlyNameInWindows()

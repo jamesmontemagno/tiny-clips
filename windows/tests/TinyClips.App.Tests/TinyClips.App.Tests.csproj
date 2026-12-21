@@ -34,6 +34,10 @@
     <Compile Include="..\..\src\TinyClips.App\Settings\TeleprompterTranscriptSaveScheduler.cs" Link="TeleprompterTranscriptSaveScheduler.cs" />
     <Compile Include="..\..\src\TinyClips.App\Services\ClipboardService.cs" Link="ClipboardService.cs" />
     <Compile Include="..\..\src\TinyClips.App\Services\ClipboardPublisher.cs" Link="ClipboardPublisher.cs" />
+    <Compile Include="..\..\src\TinyClips.App\Services\SavedClipNotifications.cs" Link="SavedClipNotifications.cs" />
+    <Compile Include="..\..\src\TinyClips.App\Services\SavedClipDialogs.cs" Link="SavedClipDialogs.cs" />
+    <Compile Include="..\..\src\TinyClips.App\Services\CloudFolderWarning.cs" Link="CloudFolderWarning.cs" />
+    <Compile Include="..\..\src\TinyClips.App\Services\ClipsLibrary\ShareService.cs" Link="ClipsLibrary\ShareService.cs" />
     <Compile Include="..\..\src\TinyClips.App\Services\VideoFrameCopyOperation.cs" Link="VideoFrameCopyOperation.cs" />
     <Compile Include="..\..\src\TinyClips.App\Services\QuickBugReport.cs" Link="QuickBugReport.cs" />
     <Compile Include="..\..\src\TinyClips.App\Infrastructure\BuildFlavor.cs" Link="BuildFlavor.cs" />
