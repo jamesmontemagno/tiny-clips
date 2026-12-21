@@ -592,7 +592,8 @@ final class StudioAnnotationTests: XCTestCase {
         let resolved = StudioAnnotationGeometry.resolveAll(project: project, frame: frame, time: 1, canvasWidth: 1000, canvasHeight: 500)
         let line = try XCTUnwrap(resolved.first { $0.index == 1 })
         XCTAssertTrue(line.isLine)
-        near(line.tail, StudioAnnotationPoint(x: 300, y: 250), "tail")
+        // Offsets are shares of the short side (500), as on Windows: 500 - 0.2 * 500.
+        near(line.tail, StudioAnnotationPoint(x: 400, y: 250), "tail")
         near(line.fillOpacity, 0.4, "fillOpacity")
         near(line.stroke, 500 * 0.009, "stroke")
     }
