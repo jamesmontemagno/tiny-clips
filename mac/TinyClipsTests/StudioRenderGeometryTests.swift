@@ -464,7 +464,7 @@ final class StudioRenderGeometryTests: XCTestCase {
             style: .pulse, center: CGPoint(x: 1, y: 1), progress: 0.5, size: 40, strokeWidth: 4, opacity: 0, clickTime: 0
         ).isEmpty)
         XCTAssertTrue(StudioRenderGeometry.clickPrimitives(
-            style: .burst, center: CGPoint(x: .nan, y: 1), progress: 0.5, size: 40, strokeWidth: 4, opacity: 1, clickTime: 0
+            style: .burst, center: CGPoint(x: CGFloat.nan, y: 1), progress: 0.5, size: 40, strokeWidth: 4, opacity: 1, clickTime: 0
         ).isEmpty)
         XCTAssertTrue(StudioRenderGeometry.clickPrimitives(
             style: .ring, center: CGPoint(x: 1, y: 1), progress: 0.5, size: .infinity, strokeWidth: 4, opacity: 1, clickTime: 0
