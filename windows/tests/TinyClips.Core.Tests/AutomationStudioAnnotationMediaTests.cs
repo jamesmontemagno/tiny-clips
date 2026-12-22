@@ -278,7 +278,9 @@ public sealed class StudioAnnotationMediaStoreTests : StudioProjectFolderTestBas
 
         var loaded = Store.Load(project.Id);
         Assert.Equal(StudioOverlaySource.MinimumSchemaVersion, loaded.SchemaVersion);
-        Assert.Equal(prepared.Source, Assert.Single(loaded.OverlaySources!));
+        var registered = Assert.Single(loaded.OverlaySources!);
+        Assert.Equal(prepared.Source.Id, registered.Id);
+        Assert.True(prepared.Source.IsSameMedia(registered));
         Assert.Equal(annotation.Id, Assert.Single(loaded.Timeline!.Clips[0].Overlays!.Annotations).Id);
         Assert.Equal([prepared.Source.File], AddedFiles(project.Id));
         Assert.Equal(File.ReadAllBytes(path), File.ReadAllBytes(Path.Combine(Store.GetPaths(project.Id).ProjectDirectory, prepared.Source.File)));

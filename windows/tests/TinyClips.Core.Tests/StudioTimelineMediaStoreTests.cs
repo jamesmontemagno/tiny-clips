@@ -174,7 +174,8 @@ public sealed class StudioTimelineMediaStoreTests : StudioProjectFolderTestBase
     {
         var store = FakeStore();
         var destination = Store.Load(MakeProject(camera: false));
-        var single = Store.Load(MakeProject(camera: false));
+        // A v4 recording names events.json only when it was written, so give this one its events.
+        var single = Store.Load(MakeProject(camera: false, events: true));
         var recordingPaths = Store.GetPaths(single);
         var picture = Path.Combine(recordingPaths.ProjectDirectory, "badge.png");
         using (var image = new Bitmap(4, 4))
