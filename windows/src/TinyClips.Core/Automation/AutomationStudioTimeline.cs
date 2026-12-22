@@ -285,13 +285,23 @@ public static class AutomationStudioTimeline
     public static StudioTimeline Insert(StudioTimeline lane, StudioTimelineClip clip, StudioMediaSource[] sources, double? time) =>
         time is { } at && lane.Clips.Length > 0 ? StudioTimelineEditing.InsertAtProjectTime(lane, clip, at, sources) : StudioTimelineEditing.Append(lane, clip);
 
-    public static string ResolveImportPath(string path, IEnumerable<string> folders, IEnumerable<string> recentPaths)
+    public static string ResolveImportPath(string path, IEnumerable<string> folders, IEnumerable<string> recentPaths) =>
+        ResolveCaptureFile(path, [".mp4", ".mov"], "Choose an absolute MP4 or MOV path from a capture folder or the Library.",
+            "video", folders, recentPaths);
+
+    /// <summary>
+    /// The resolved path of a regular file with one of <paramref name="extensions"/> directly in one
+    /// of <paramref name="folders"/>, or exactly one of <paramref name="recentPaths"/>. Links, other
+    /// folders and anything that resolves outside the folder are not found.
+    /// </summary>
+    internal static string ResolveCaptureFile(string path, IReadOnlyCollection<string> extensions, string invalidMessage,
+        string noun, IEnumerable<string> folders, IEnumerable<string> recentPaths)
     {
         if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\?\", StringComparison.Ordinal)
             || path.StartsWith(@"\\.\", StringComparison.Ordinal)
             || !StudioProjectFolder.IsFileNameInFolder(Path.GetFileName(path))
-            || Path.GetExtension(path).ToLowerInvariant() is not (".mp4" or ".mov"))
-            throw Invalid("Choose an absolute MP4 or MOV path from a capture folder or the Library.");
+            || !extensions.Contains(Path.GetExtension(path).ToLowerInvariant()))
+            throw Invalid(invalidMessage);
 
         var full = Path.GetFullPath(path);
         var parent = Path.GetDirectoryName(full)!;
@@ -300,13 +310,13 @@ public static class AutomationStudioTimeline
                 || string.Equals(StudioExportTarget.ResolvePath(folder), parent, StringComparison.OrdinalIgnoreCase));
         if (allowedFolder is null && !recentPaths.Any(recent =>
                 string.Equals(Path.GetFullPath(recent), full, StringComparison.OrdinalIgnoreCase)))
-            throw NotFound();
+            throw NotFound(noun);
         if (!File.Exists(full) || (File.GetAttributes(full) & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device)) != 0)
-            throw NotFound();
+            throw NotFound(noun);
         var actual = StudioExportTarget.ResolvePath(full);
         if (allowedFolder is not null && !string.Equals(
             StudioExportTarget.ResolvePath(allowedFolder), Path.GetDirectoryName(actual), StringComparison.OrdinalIgnoreCase))
-            throw NotFound();
+            throw NotFound(noun);
         return actual;
     }
 
@@ -354,7 +364,7 @@ public static class AutomationStudioTimeline
         throw Invalid($"{key} must be a finite number.");
     }
 
-    private static AutomationException NotFound() => new(AutomationErrorCodes.NotFound,
-        "Choose a regular video directly in a configured capture folder or the Clips Library.");
+    private static AutomationException NotFound(string noun) => new(AutomationErrorCodes.NotFound,
+        $"Choose a regular {noun} directly in a configured capture folder or the Clips Library.");
     private static AutomationException Invalid(string message) => new(AutomationErrorCodes.InvalidParams, message);
 }

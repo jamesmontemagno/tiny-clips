@@ -287,7 +287,7 @@ public sealed partial class StudioViewModel
     public bool HasAnnotationCornerRadius => SelectedAnnotation?.Kind is StudioAnnotationKinds.Rectangle || HasAnnotationMedia;
 
     public double AnnotationWidthMaximum => MediaNormalizedHeightPerWidth is { } ratio
-        ? Math.Max(StudioEditorModel.MinimumAreaSize, Math.Min(1, 1 / ratio))
+        ? StudioEditorModel.MediaWidthMaximum(ratio)
         : 1;
 
     public double AnnotationMediaOpacity
@@ -777,11 +777,14 @@ public sealed partial class StudioViewModel
         {
             if (SelectedAnnotationIndex is { } index && IsRequest(value, AnnotationWidth))
             {
-                var width = Math.Clamp(value, StudioEditorModel.MinimumAreaSize, AnnotationWidthMaximum);
-                var height = MediaNormalizedHeightPerWidth is { } ratio
-                    ? Math.Clamp(width * ratio, StudioEditorModel.MinimumAreaSize, 1)
-                    : AnnotationHeight;
-                _session.SetAnnotationSize(index, width, height);
+                if (MediaNormalizedHeightPerWidth is not null)
+                {
+                    _session.SetAnnotationMediaWidth(index, value);
+                }
+                else
+                {
+                    _session.SetAnnotationSize(index, Math.Clamp(value, StudioEditorModel.MinimumAreaSize, 1), AnnotationHeight);
+                }
             }
         }
     }
@@ -797,9 +800,7 @@ public sealed partial class StudioViewModel
             {
                 if (MediaNormalizedHeightPerWidth is { } ratio)
                 {
-                    var height = Math.Clamp(value, StudioEditorModel.MinimumAreaSize, 1);
-                    var width = Math.Clamp(height / ratio, StudioEditorModel.MinimumAreaSize, AnnotationWidthMaximum);
-                    _session.SetAnnotationSize(index, width, Math.Clamp(width * ratio, StudioEditorModel.MinimumAreaSize, 1));
+                    _session.SetAnnotationMediaWidth(index, Math.Clamp(value, StudioEditorModel.MinimumAreaSize, 1) / ratio);
                 }
                 else
                 {
@@ -811,18 +812,9 @@ public sealed partial class StudioViewModel
 
     public string AnnotationHeightText => PercentText(AnnotationHeight);
 
-    private double? MediaNormalizedHeightPerWidth
-    {
-        get
-        {
-            if (!HasAnnotationMedia || SelectedAnnotation?.MediaSourceId is not { } sourceId || Project is not { } project)
-                return null;
-            var source = project.OverlaySources?.FirstOrDefault(candidate => candidate.Id == sourceId);
-            if (source is not { Width: > 0, Height: > 0 }) return null;
-            var canvas = StudioCanvasMath.NaturalSize(project);
-            return source.Height / (double)source.Width * canvas.Height / canvas.Width;
-        }
-    }
+    // The selected image's or video's height per unit of width, in the numbers of what it is attached to.
+    private double? MediaNormalizedHeightPerWidth =>
+        SelectedAnnotationIndex is { } index ? _session.Model?.MediaHeightPerWidth(index) : null;
 
     /// <summary>Blur, Pixelate or Solid, or -1 with none selected.</summary>
     public int AnnotationRedactStyleIndex

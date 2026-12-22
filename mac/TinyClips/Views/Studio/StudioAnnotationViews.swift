@@ -948,7 +948,7 @@ struct StudioAnnotationInspectorSection: View {
         StudioInspectorSection(title: "Size") {
             if StudioAnnotationKind.isMedia(annotation.kind), let aspectRatio = viewModel.selectedImageNormalizedHeightPerWidth {
                 let noun = annotation.kind == StudioAnnotationKind.video ? "video" : "image"
-                let maximumWidth = max(StudioEditorModel.minimumAreaSize, min(1, 1 / aspectRatio))
+                let maximumWidth = StudioEditorModel.mediaWidthMaximum(aspectRatio)
                 slider("Width", annotation.width, StudioEditorModel.minimumAreaSize...maximumWidth, accessibilityTitle: "\(noun.capitalized) overlay width") {
                     viewModel.setSelectedImageWidth($0)
                 }

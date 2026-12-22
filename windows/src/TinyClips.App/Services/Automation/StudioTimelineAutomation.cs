@@ -10,7 +10,8 @@ namespace TinyClips.App;
 internal sealed class StudioTimelineAutomation(
     IStudioProjectStore store, Func<string, StudioViewModel?> editorFor,
     Func<string, string> resolveImportPath, Action<TimelineRequest> checkAccess,
-    Func<string, StudioPlanTemplate>? templateFor = null, Func<string, StudioStyle>? styleFor = null)
+    Func<string, StudioPlanTemplate>? templateFor = null, Func<string, StudioStyle>? styleFor = null,
+    Func<string, StudioOverlaySourceKind, string>? resolveAnnotationMediaPath = null)
 {
     private StudioProject CheckedTimelineProject(TimelineRequest request)
     {
@@ -43,6 +44,8 @@ internal sealed class StudioTimelineAutomation(
     {
         var id = request.ProjectId;
         var command = request.Command;
+        if (command == AutomationStudioAnnotationMedia.Command)
+            return await AddAnnotationMediaAsync(request, cancellationToken);
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -264,6 +267,77 @@ internal sealed class StudioTimelineAutomation(
         }
     }
 
+    // Copies the file into the project only after the request, the clip and the file's place are
+    // checked, and publishes it with the annotation as one edit: one undo step in an open editor.
+    private async Task<JsonNode> AddAnnotationMediaAsync(TimelineRequest request, CancellationToken cancellationToken)
+    {
+        const string changedFile = "The file changed while it was being added. Try again.";
+        var id = request.ProjectId;
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var current = CheckedTimelineProject(request);
+            var media = AutomationStudioAnnotationMedia.Parse(current, request.Parameters);
+            if (store is not StudioProjectStore projects || resolveAnnotationMediaPath is null)
+                throw new AutomationException(AutomationErrorCodes.NotSupported, "Studio can't add images or videos here.");
+            using var projectUse = store.AcquireProjectUse(id);
+            var editor = editorFor(id);
+            var start = editor?.BeginTimelineChange();
+            if (start is { Succeeded: false })
+                throw EditorFailure(start.Failure, start.Message);
+            using var lease = start?.Lease;
+            if (lease is not null)
+            {
+                var flushed = lease.BaseProject;
+                if (AutomationStudioTimeline.Revision(flushed with { ModifiedAt = current.ModifiedAt })
+                    != AutomationStudioTimeline.Revision(current))
+                    throw TimelineConflict("The Studio project changed while flushing the editor.");
+                current = flushed;
+            }
+            var revision = AutomationStudioTimeline.Revision(current);
+            var resolved = resolveAnnotationMediaPath(media.Path, media.Kind);
+            var identity = StudioMediaFileIdentity.Capture(resolved);
+
+            using var prepared = await projects.StageAnnotationMediaAsync(current, resolved, media.Kind, identity, cancellationToken);
+            var (proposal, annotation) = AutomationStudioAnnotationMedia.Build(prepared.Edit.BaseProject, media, prepared.Source);
+            StudioProject Commit(StudioProject project)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                checkAccess(request);
+                if (AutomationStudioTimeline.Revision(ReadProject(id, store, editor)) != revision)
+                    throw TimelineConflict("The Studio project changed before the edit could be saved.");
+                if (!StringComparer.OrdinalIgnoreCase.Equals(resolved, resolveAnnotationMediaPath(media.Path, media.Kind))
+                    || identity != StudioMediaFileIdentity.Capture(resolved))
+                    throw TimelineConflict(changedFile);
+                return prepared.Edit.Commit(project, cancellationToken);
+            }
+
+            if (!ReferenceEquals(editor, editorFor(id)))
+                throw TimelineConflict("The Studio editor opened or closed while preparing the edit.");
+            var saved = editor is null ? Commit(proposal)
+                : Saved(editor.CommitTimelineChange(lease!, proposal, Commit, media.ClipId));
+            return AutomationStudioAnnotationMedia.Result(saved, media, annotation);
+        }
+        catch (StudioMediaFileChangedException)
+        {
+            throw TimelineConflict(changedFile);
+        }
+        catch (Exception ex) when (ex is StudioProjectStaleException or StudioProjectInUseException)
+        {
+            throw TimelineConflict(ex.Message);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException
+            or StudioProjectFolderException { Problem: StudioProjectFolderProblem.MissingFile })
+        {
+            throw new AutomationException(AutomationErrorCodes.NotFound, "The file is no longer available.");
+        }
+        catch (Exception ex) when (ex is InvalidDataException or StudioProjectInvalidException or StudioProjectFolderException
+            or ArgumentException)
+        {
+            throw new AutomationException(AutomationErrorCodes.InvalidParams, ex.Message);
+        }
+    }
+
     private static AutomationException TimelineConflict(string message) => new(AutomationErrorCodes.Conflict, message);
 
     private static AutomationException Invalid(string message) => new(AutomationErrorCodes.InvalidParams, message);
@@ -314,10 +388,15 @@ internal sealed class StudioTimelineAutomation(
         var events = project.SchemaVersion == 1 ? store.LoadEvents(project.Id)
             : StudioTimelineProjection.EventsForClip(project, store.GetPaths(recording), project.Timeline!.Clips[0].Id);
         var suggestions = StudioZoomSuggestions.Suggest(recording, events);
+        // Written as studio.project.get shows it: the version 1 view can't hold image or video overlays.
+        var shown = project.SchemaVersion == 1 ? project with { Zooms = suggestions } : project with
+        {
+            Timeline = project.Timeline! with { Clips = [project.Timeline.Clips[0] with { Zooms = suggestions }] },
+        };
         return new JsonObject
         {
             ["projectId"] = project.Id,
-            ["suggestions"] = ProjectNode(recording with { Zooms = suggestions })["zooms"]?.DeepClone(),
+            ["suggestions"] = ProjectNode(shown)["zooms"]?.DeepClone(),
             ["count"] = suggestions.Length,
         };
     }
@@ -339,8 +418,11 @@ internal sealed class StudioTimelineAutomation(
         else
         {
             // Merge against effective clip values, including inherited defaults. Only the
-            // requested properties become overrides; a canvas change stays project-wide.
-            var local = ProjectNode(RequireRecording(project));
+            // requested properties become overrides; a canvas change stays project-wide. The
+            // version 1 view can't hold an image or video overlay's registry, so a recording with
+            // one is merged and checked in the shape studio.project.get returns.
+            var recording = RequireRecording(project);
+            var local = ProjectNode(project.OverlaySources is { Length: > 0 } ? project : recording);
             MergeEditableFields(patch, local);
             AutomationStudioStyles.ClearEmptyMarkDefaults(patch, local);
             _ = StudioProjectJson.ReadProject(local.ToJsonString());

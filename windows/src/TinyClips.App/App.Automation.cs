@@ -1127,7 +1127,10 @@ public partial class App : IAutomationAppActions
             Services.GetRequiredService<IRecentCaptureService>().GetRecentCaptures().Select(item => item.Path)),
         request => request.RequireAccess(!_isExiting && AgentControl.IsEnabled, AgentControl.Clients),
         id => Services.GetRequiredService<StudioPlanTemplateStore>().Get(id).Template,
-        id => AutomationStudioStyles.Require(Services.GetRequiredService<StudioStyleCatalog>(), id).Style);
+        id => AutomationStudioStyles.Require(Services.GetRequiredService<StudioStyleCatalog>(), id).Style,
+        (path, kind) => AutomationStudioAnnotationMedia.ResolvePath(path, kind,
+            Services.GetRequiredService<IClipLibraryService>().GetLibraryDirectories(),
+            Services.GetRequiredService<IRecentCaptureService>().GetRecentCaptures().Select(item => item.Path)));
 
     private StudioStyleAutomation CreateStyleAutomation() => new(
         Services.GetRequiredService<IStudioProjectStore>(), Services.GetRequiredService<StudioStyleCatalog>(),

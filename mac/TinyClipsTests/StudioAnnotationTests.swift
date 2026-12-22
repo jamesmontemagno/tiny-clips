@@ -779,6 +779,15 @@ final class StudioAnnotationTests: XCTestCase {
         editor.redo()
         XCTAssertEqual(editor.manifest.schemaVersion, 4)
         XCTAssertEqual(editor.manifest.overlaySources, [source])
+
+        // A new width keeps the file's shape in the space the annotation is measured in.
+        XCTAssertTrue(editor.setAnnotationAttach(at: 0, to: .frame, time: 1, events: nil).changed)
+        XCTAssertTrue(editor.setAnnotationMediaWidth(at: 0, to: 0.5).changed)
+        let wide = editor.project.overlays.annotations[0]
+        XCTAssertEqual(wide.width, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(wide.height, 0.5 * 1920.0 / 1080.0 * 200.0 / 400.0, accuracy: 1e-9)
+        XCTAssertTrue(editor.setAnnotationMediaWidth(at: 0, to: 1).changed)
+        XCTAssertEqual(editor.project.overlays.annotations[0].width, 1, accuracy: 1e-9)
     }
 
     // MARK: - Video overlays
@@ -904,6 +913,11 @@ final class StudioAnnotationTests: XCTestCase {
 
         for _ in 0..<5 { editor.undo() }
         XCTAssertEqual(editor.editableState, StudioEditableState(project: original))
+
+        // Started 2.5 s in, it has 1.5 s to play: 1 to 2, then 2 to 3 at double speed.
+        XCTAssertTrue(editor.addAnnotation(kind: StudioAnnotationKind.video, at: 1, events: nil, mediaSource: video, mediaStart: 2.5).changed)
+        XCTAssertEqual(editor.project.overlays.annotations[0].mediaStart, 2.5)
+        XCTAssertEqual(editor.project.overlays.annotations[0].end, 3, accuracy: 1e-9)
     }
 
     func testVideoSourcesAndAnnotationsAreValidatedAndKeepTheirReservedSoundFields() throws {

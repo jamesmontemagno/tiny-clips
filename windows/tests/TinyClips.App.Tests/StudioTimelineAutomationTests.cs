@@ -100,6 +100,90 @@ public sealed class StudioTimelineAutomationTests : IDisposable
     }
 
     [Fact]
+    public void RecordingEditsKeepImageOverlaysAndTheirRegistry()
+    {
+        var draft = _store.Load(CreateTake(_store.Load(_id)));
+        var source = Assert.Single(draft.MediaSources!);
+        var sources = source.Sources with { Events = "clicks.json" };
+        File.WriteAllText(_store.GetPaths(draft with { Sources = sources }).EventsPath,
+            StudioProjectJson.WriteEvents(new() { Clicks = [new() { T = 0.5, X = 0.3, Y = 0.4 }] }));
+        var image = new StudioOverlaySource
+        {
+            Id = "logo", Kind = StudioOverlaySourceKind.Image, File = "annotation-logo.png", Width = 40, Height = 10,
+        };
+        var badge = new StudioAnnotation
+        {
+            Id = "badge", Kind = StudioAnnotationKinds.Image, MediaSourceId = image.Id, Attach = StudioAnnotationAttach.Frame,
+            Start = 0, End = 0.5, X = 0.5, Y = 0.5, Width = 0.25, Height = 0.1,
+        };
+        var clip = Assert.Single(draft.Timeline!.Clips);
+        var project = draft with
+        {
+            MediaSources = [source with { Sources = sources }],
+            OverlaySources = [image],
+            Timeline = draft.Timeline with
+            {
+                Clips = [clip with { Overlays = (clip.Overlays ?? draft.Overlays) with { Annotations = [badge] } }],
+            },
+        };
+        Assert.NotNull(StudioTimelineProjection.SingleRecording(project));
+
+        var patched = StudioTimelineAutomation.PatchProject(project, new()
+        {
+            ["zooms"] = new JsonArray(),
+            ["overlays"] = JsonNode.Parse("""{"cursor":{"clickBounce":true}}"""),
+        });
+        Assert.Equal(4, patched.SchemaVersion);
+        Assert.Equal("logo", Assert.Single(patched.OverlaySources!).Id);
+        var edited = Assert.Single(patched.Timeline!.Clips);
+        Assert.Empty(edited.Zooms!);
+        Assert.True(edited.Overlays!.Cursor.ClickBounce);
+        Assert.Equal("logo", Assert.Single(edited.Overlays.Annotations).MediaSourceId);
+        Assert.Equal("logo", StudioTimelineAutomation.ProjectNode(patched)["overlaySources"]![0]!["id"]!.GetValue<string>());
+        Assert.Equal(1, StudioTimelineAutomation.SuggestZooms(project, _store)["count"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task AnnotationMediaRequestsAreCheckedBeforeAnythingIsCopied()
+    {
+        var outside = Path.Combine(_root.FullName, "Logo.png");
+        File.WriteAllBytes(outside, [0]);
+        var timeline = new StudioTimelineAutomation(_store, _ => null,
+            path => AutomationStudioTimeline.ResolveImportPath(path, [_library], []),
+            request => request.RequireAccess(true, _clients),
+            resolveAnnotationMediaPath: (path, kind) => AutomationStudioAnnotationMedia.ResolvePath(path, kind, [_library], []));
+        var token = TestContext.Current.CancellationToken;
+        var lane = await timeline.ExecuteAsync(new("studio.timeline.get", _client.Id, _client.Name, new JsonObject { ["projectId"] = _id }), null, token);
+        var args = Tokens(lane);
+        args["clipId"] = lane["clips"]![0]!["clipId"]!.DeepClone();
+        args["kind"] = "image";
+        args["path"] = outside;
+        async Task<AutomationException> Refused(StudioTimelineAutomation service, Action<JsonObject> change)
+        {
+            var parameters = (JsonObject)args.DeepClone();
+            change(parameters);
+            return await Assert.ThrowsAsync<AutomationException>(() => service.ExecuteAsync(
+                new(AutomationStudioAnnotationMedia.Command, _client.Id, _client.Name, parameters), null, token));
+        }
+
+        var elsewhere = await Refused(timeline, _ => { });
+        Assert.Equal("not_found", elsewhere.Code);
+        Assert.DoesNotContain(_root.FullName, elsewhere.Message);
+        Assert.Equal("not_found", (await Refused(timeline, parameters => parameters["clipId"] = "missing")).Code);
+        Assert.Equal("invalid_params", (await Refused(timeline, parameters => parameters["mediaLoop"] = true)).Code);
+        Assert.Equal("invalid_params", (await Refused(timeline, parameters => parameters["path"] = Path.ChangeExtension(outside, ".mov"))).Code);
+        Assert.Equal("conflict", (await Refused(timeline, parameters => parameters["expectedRevision"] = "stale")).Code);
+        Assert.Equal("not_supported", (await Refused(Service(), _ => { })).Code);
+
+        var unchanged = _store.Load(_id);
+        Assert.Equal(1, unchanged.SchemaVersion);
+        Assert.Null(unchanged.OverlaySources);
+        Assert.DoesNotContain(Directory.EnumerateFileSystemEntries(_store.GetPaths(unchanged).ProjectDirectory),
+            entry => Path.GetFileName(entry).StartsWith("annotation-", StringComparison.Ordinal)
+                || Path.GetFileName(entry).StartsWith(".import-", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void RecordingCaptionsRespectTrimAndNeverTargetAnAssembly()
     {
         var project = _store.Load(CreateTake(_store.Load(_id)));
@@ -383,6 +467,49 @@ public sealed class StudioTimelineAutomationTests : IDisposable
                 Assert.Equal("Saved", Assert.Single(editor.Project!.Captions.Cues).Text);
             }
             finally { await CloseAsync(editor); }
+        }
+
+        [Fact]
+        public async Task AnnotationMediaAddedInAnOpenEditorIsOneUndoStep()
+        {
+            var id = CreateProject(camera: false);
+            var view = await OpenAsync(id);
+            try
+            {
+                var service = new StudioTimelineAutomation(Projects, _ => view, path => path, _ => { },
+                    resolveAnnotationMediaPath: (path, _) => path);
+                var token = TestContext.Current.CancellationToken;
+                var args = new JsonObject { ["projectId"] = id };
+                var lane = await service.ExecuteAsync(new("studio.timeline.get", "test", "test", args), null, token);
+                args["expectedModifiedAt"] = lane["modifiedAt"]!.DeepClone();
+                args["expectedRevision"] = lane["revision"]!.DeepClone();
+                args["clipId"] = lane["clips"]![0]!["clipId"]!.DeepClone();
+                args["kind"] = "video";
+                args["path"] = Path.Combine(AppContext.BaseDirectory, "Fixtures", "Timeline", "flat.mp4");
+                args["mediaLoop"] = true;
+                var result = await service.ExecuteAsync(new(AutomationStudioAnnotationMedia.Command, "test", "test", args), null, token);
+                Pump();
+
+                var saved = Projects.Load(id);
+                Assert.Equal(StudioOverlaySource.MinimumSchemaVersion, saved.SchemaVersion);
+                var source = Assert.Single(saved.OverlaySources!);
+                Assert.Equal((StudioOverlaySourceKind.Video, 32, 64), (source.Kind, source.Width, source.Height));
+                var added = Assert.Single(saved.Timeline!.Clips[0].Overlays!.Annotations);
+                Assert.Equal(added.Id, (string)result["annotationId"]!);
+                Assert.Equal(source.Id, (string)result["sourceId"]!);
+                Assert.True(added.MediaLoop);
+                Assert.Equal(AutomationStudioTimeline.Revision(saved), (string)result["revision"]!);
+                Assert.True(File.Exists(Path.Combine(Projects.GetPaths(saved).ProjectDirectory, source.File)));
+
+                view.Undo();
+                Pump();
+                Assert.False(view.CanUndo);
+                Assert.Null(view.Manifest!.OverlaySources);
+                view.Redo();
+                Pump();
+                Assert.Equal(source.Id, Assert.Single(view.Manifest!.OverlaySources!).Id);
+            }
+            finally { await CloseAsync(view); }
         }
 
         [Fact]

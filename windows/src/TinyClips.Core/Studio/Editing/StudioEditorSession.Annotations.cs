@@ -309,6 +309,10 @@ public sealed partial class StudioEditorSession
     public StudioAnnotationEditResult SetAnnotationSize(int index, double width, double height) =>
         EditAnnotationSlider(index, model => model.SetAnnotationSize(index, width, height));
 
+    /// <summary>Sizes an image or a video by its width, keeping its file's shape (<see cref="StudioEditorModel.SetAnnotationMediaWidth"/>).</summary>
+    public StudioAnnotationEditResult SetAnnotationMediaWidth(int index, double width) =>
+        EditAnnotationSlider(index, model => model.SetAnnotationMediaWidth(index, width));
+
     public StudioAnnotationEditResult SetAnnotationRedactStyle(int index, StudioRedactStyle style) =>
         EditAnnotation(index, model => model.SetAnnotationRedactStyle(index, style));
 

@@ -199,6 +199,20 @@ public sealed class StudioVideoOverlayTests
     }
 
     [Fact]
+    public void Adding_PartWayIntoTheVideo_LastsWhileTheRestOfItPlays()
+    {
+        var model = Timeline(new StudioEdits { Speed = [new StudioSpeedRange { Start = 2, End = 4, Rate = 2 }] });
+        var shorter = Intro with { Duration = 4 };
+
+        Assert.True(model.AddAnnotation(StudioAnnotationKinds.Video, 1, null, mediaSource: shorter, mediaStart: 2.5).Changed);
+
+        // 1.5 seconds are left: one at normal speed to 2, then half a second at double speed to 3.
+        Assert.Equal(2.5, List(model)[0].MediaStart!.Value, 9);
+        Assert.Equal(1, List(model)[0].Start, 9);
+        Assert.Equal(3, List(model)[0].End, 9);
+    }
+
+    [Fact]
     public void TheStartAndTheEnd_AreKeptInsideTheVideo_AndUndone()
     {
         var model = Timeline();

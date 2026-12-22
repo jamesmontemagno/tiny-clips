@@ -23,6 +23,7 @@ final class AutomationCommandRouter {
         "studio.project.edit", "studio.zoom.suggest", "studio.export.options", "studio.export",
         "studio.timeline.get", "studio.timeline.import", "studio.timeline.insert", "studio.timeline.move",
         "studio.timeline.split", "studio.timeline.trim", "studio.timeline.transition", "studio.timeline.remove", "studio.timeline.record", "studio.timeline.audio",
+        "studio.annotation.media.add",
         "studio.captions.check", "studio.captions.import", "studio.captions.fix", "studio.captions.export",
     ]).union(planCommands)
         .union(styleCommands)
@@ -143,6 +144,10 @@ final class AutomationCommandRouter {
             } catch StudioProjectFolderError.missingFile(let name) {
                 throw AutomationError(.notFound, "Studio source file \(name) is missing.")
             }
+        case "studio.annotation.media.add":
+            return try await addStudioAnnotationMedia(params, locations: { [unowned self] in
+                (self.libraryDirectories(), RecentCaptureStore.shared.items.map(\.path))
+            }, validateAccess: validateAccess)
         case _ where Self.planCommands.contains(command):
             do {
                 return try await studioPlan(command, params, clientName: clientName, validateAccess: validateAccess)
@@ -940,7 +945,19 @@ final class AutomationCommandRouter {
         try Self.validateMarkDefaults(in: patch)
         let updated: StudioProject
         do {
-            let edited = try applyingStudioPatch(patch, to: recording ?? current)
+            let edited: StudioProject
+            if let recording, current.schemaVersion >= StudioOverlaySource.minimumSchemaVersion, current.overlaySources != nil {
+                // A clip's view keeps the manifest's image and video overlays, which only v4 allows. It is
+                // read back in the shape studio.project.get returns, then made the clip's view again.
+                var local = try applyingStudioPatch(patch, to: current)
+                local.schemaVersion = recording.schemaVersion
+                local.mediaSources = nil
+                local.timeline = nil
+                local.plan = nil
+                edited = local
+            } else {
+                edited = try applyingStudioPatch(patch, to: recording ?? current)
+            }
             updated = Self.recordingEdit(edited, in: current)
             _ = try StudioTimelineMap(project: updated)
         } catch {
@@ -1799,6 +1816,24 @@ extension AutomationCommandRouter {
         guard (path as NSString).isAbsolutePath, StudioVideoFile.supports(url) else {
             throw AutomationError(.invalidParams, "path must be an absolute MP4 or MOV path in a capture folder or the Library.")
         }
+        return try eligibleCaptureFile(url, noun: "video", directories: directories, recentPaths: recentPaths)
+    }
+
+    /// A file an agent may name for studio.annotation.media.add: one studio.timeline.import could
+    /// read, with an image's or a video's file name.
+    static func studioOverlayMediaURL(path: String, kind: StudioOverlaySource.Kind, directories: [URL], recentPaths: [String]) throws -> URL {
+        let url = URL(fileURLWithPath: path).standardizedFileURL
+        let allowed = kind == .video ? StudioAnnotationVideoImporter.fileExtensions : StudioAnnotationImageImporter.fileExtensions
+        guard (path as NSString).isAbsolutePath, allowed.contains(url.pathExtension.lowercased()) else {
+            throw AutomationError(.invalidParams, kind == .video
+                ? "path must be an absolute MP4, M4V or MOV path in a capture folder or the Library."
+                : "path must be an absolute PNG, JPEG, HEIC or WebP path in a capture folder or the Library.")
+        }
+        return try eligibleCaptureFile(url, noun: kind.rawValue, directories: directories, recentPaths: recentPaths)
+    }
+
+    /// A regular file directly in a configured capture folder, or a Recent capture by its exact path.
+    private static func eligibleCaptureFile(_ url: URL, noun: String, directories: [URL], recentPaths: [String]) throws -> URL {
         let resolved = url.resolvingSymlinksInPath()
         let parent = resolved.deletingLastPathComponent().path
         let inFolder = directories.contains { $0.standardizedFileURL.resolvingSymlinksInPath().path == parent }
@@ -1806,7 +1841,7 @@ extension AutomationCommandRouter {
         guard inFolder || isRecent,
               let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
               values.isRegularFile == true, values.isSymbolicLink == false else {
-            throw AutomationError(.notFound, "Choose a regular video directly in a configured capture folder or from the Clips Library.")
+            throw AutomationError(.notFound, "Choose a regular \(noun) directly in a configured capture folder or from the Clips Library.")
         }
         return resolved
     }
@@ -1993,6 +2028,154 @@ extension AutomationCommandRouter {
 
     private func timelineEditResult(_ project: StudioProject) throws -> [String: Any] {
         ["project": try studioProjectObject(project), "revision": try studioProjectRevision(project)]
+    }
+}
+
+// MARK: - Studio media annotations
+
+/// What studio.annotation.media.add asks for, checked before any file is copied.
+struct StudioMediaAnnotationRequest: Equatable {
+    var clipID: String
+    var kind: StudioOverlaySource.Kind
+    var start: Double
+    var end: Double?
+    var attach: StudioAnnotationAttach
+    var x: Double
+    var y: Double
+    var width: Double
+    var opacity: Double?
+    var mediaStart: Double?
+    var mediaLoop: Bool?
+}
+
+extension AutomationCommandRouter {
+    /// Adds an image or a video annotation from an eligible file, as one edit. The file is copied
+    /// into the project and checked first; a stale project or a changed file adds nothing.
+    /// `locations` are the capture folders and Recent captures, read again at commit.
+    func addStudioAnnotationMedia(
+        _ params: [String: Any],
+        locations: @escaping @MainActor () -> (directories: [URL], recentPaths: [String]),
+        validateAccess: @escaping @MainActor () throws -> Void
+    ) async throws -> [String: Any] {
+        let command = "studio.annotation.media.add"
+        guard let spec = AutomationContract.bundled?.command(named: command) else { throw AutomationError(.notSupported) }
+        if let unknown = params.keys.first(where: { spec.params[$0] == nil }) {
+            throw AutomationError(.invalidParams, "Unknown parameter \(unknown).")
+        }
+        let id = try Self.requiredString(params, "projectId")
+        let current = try checkedStudioProject(params, id: id)
+        let clipID = try Self.requiredString(params, "clipId")
+        guard let clip = StudioTimelineEditing.timelineProject(from: current).timeline?.clips.first(where: { $0.id == clipID }) else {
+            throw AutomationError(.notFound, "No timeline clip with ID \(clipID).")
+        }
+        let request = try Self.mediaAnnotationRequest(params, clip: clip)
+        let path = try Self.requiredString(params, "path")
+        func mediaURL() throws -> URL {
+            let allowed = locations()
+            return try Self.studioOverlayMediaURL(path: path, kind: request.kind, directories: allowed.directories,
+                                                  recentPaths: allowed.recentPaths)
+        }
+        let url = try mediaURL()
+        let store = studioStore
+        let identity = try store.videoSourceIdentity(at: url)
+        do {
+            let prepared = try await store.prepareAnnotationMedia(destination: current, url: url, kind: request.kind, expected: identity)
+            if let mediaStart = request.mediaStart, let duration = prepared.source.playableDuration,
+               mediaStart > max(0, duration - StudioEditorModel.minimumAnnotationDuration) + 1e-9 {
+                throw AutomationError(.invalidParams, "mediaStart must be before the last 0.1 seconds of the video.")
+            }
+            let (updated, annotation) = try Self.addingMediaAnnotation(request, source: prepared.source, to: prepared.base)
+            try validateAccess()
+            _ = try checkedStudioProject(params, id: id)
+            guard try mediaURL() == url, try store.videoSourceIdentity(at: url) == identity else {
+                throw AutomationError(.conflict, "The file changed while it was being added. Try again.")
+            }
+            let saved = try saveStudioEdit(updated, replacing: current)
+            prepared.finalize()
+            return [
+                "projectId": saved.id, "clipId": clipID, "annotationId": annotation.id, "sourceId": prepared.source.id,
+                "kind": request.kind.rawValue, "start": annotation.start, "end": annotation.end,
+                "modifiedAt": StudioJSON.timestampString(from: saved.modifiedAt), "revision": try studioProjectRevision(saved),
+            ]
+        } catch StudioProjectError.invalidProject(let message) {
+            throw AutomationError(.invalidParams, message)
+        } catch StudioProjectFolderError.staleEdit {
+            throw AutomationError(.conflict, "The file changed while it was being added. Try again.")
+        } catch StudioProjectFolderError.missingFile {
+            throw AutomationError(.notFound, "The file is no longer available.")
+        } catch StudioProjectFolderError.notAProjectFile {
+            throw AutomationError(.notFound, "The Studio project folder is unavailable.")
+        }
+    }
+
+    static func mediaAnnotationRequest(_ params: [String: Any], clip: StudioTimelineClip) throws -> StudioMediaAnnotationRequest {
+        guard let kindName = params["kind"] as? String, let kind = StudioOverlaySource.Kind(rawValue: kindName) else {
+            throw AutomationError(.invalidParams, "kind must be image or video.")
+        }
+        /// A number of seconds when `range` is nil: finite and not negative.
+        func number(_ key: String, in range: ClosedRange<Double>? = nil) throws -> Double? {
+            guard let raw = params[key], !(raw is NSNull) else { return nil }
+            guard let value = AutomationValue.double(raw), value.isFinite, range?.contains(value) ?? (value >= 0) else {
+                throw AutomationError(.invalidParams, range.map { "\(key) must be a number from \($0.lowerBound) to \($0.upperBound)." }
+                                      ?? "\(key) must be a number of seconds, 0 or more.")
+            }
+            return value
+        }
+        if kind == .image, params["mediaStart"] != nil || params["mediaLoop"] != nil {
+            throw AutomationError(.invalidParams, "mediaStart and mediaLoop are only for a video.")
+        }
+        let attach: StudioAnnotationAttach
+        if let raw = params["attach"], !(raw is NSNull) {
+            guard let name = raw as? String, let value = StudioAnnotationAttach(rawValue: name) else {
+                throw AutomationError(.invalidParams, "attach must be frame or screen.")
+            }
+            attach = value
+        } else {
+            attach = .frame
+        }
+        let shortest = StudioEditorModel.minimumAnnotationDuration
+        let tolerance = 1e-9
+        let start = try number("start") ?? clip.sourceStart
+        guard start >= clip.sourceStart - tolerance, start <= clip.sourceEnd - shortest + tolerance else {
+            throw AutomationError(.invalidParams, "start must be from the clip's sourceStart to 0.1 seconds before its sourceEnd.")
+        }
+        let end = try number("end")
+        if let end, end < start + shortest - tolerance || end > clip.sourceEnd + tolerance {
+            throw AutomationError(.invalidParams, "end must be at least 0.1 seconds after start and no later than the clip's sourceEnd.")
+        }
+        return StudioMediaAnnotationRequest(
+            clipID: clip.id, kind: kind, start: start, end: end, attach: attach,
+            x: try number("x", in: 0...1) ?? 0.5, y: try number("y", in: 0...1) ?? 0.5,
+            width: try number("width", in: StudioEditorModel.minimumAreaSize...1) ?? 0.25,
+            opacity: try number("opacity", in: 0...1),
+            mediaStart: try number("mediaStart"),
+            mediaLoop: try Self.optionalPlanBool(params, "mediaLoop")
+        )
+    }
+
+    /// The project with the annotation added to its clip, placed as asked, through the editor's
+    /// own edits: the registry entry, the format version and the defaults are the Image and Video tools'.
+    static func addingMediaAnnotation(_ request: StudioMediaAnnotationRequest, source: StudioOverlaySource,
+                                      to base: StudioProject) throws -> (project: StudioProject, annotation: StudioAnnotation) {
+        var editor = StudioEditorModel(project: base)
+        editor.selectClip(id: request.clipID)
+        guard editor.selectedClip?.id == request.clipID else {
+            throw AutomationError(.notFound, "No timeline clip with ID \(request.clipID).")
+        }
+        guard source.kind == request.kind,
+              let index = editor.addAnnotation(kind: request.kind.rawValue, at: request.start, events: nil, mediaSource: source,
+                                               mediaStart: request.mediaStart ?? 0).index else {
+            throw AutomationError(.invalidParams, "Studio could not add the \(request.kind.rawValue) to this clip.")
+        }
+        if editor.project.overlays.annotations[index].attach != request.attach {
+            _ = editor.setAnnotationAttach(at: index, to: request.attach, time: request.start, events: nil)
+        }
+        _ = editor.setAnnotationPoint(at: index, x: request.x, y: request.y)
+        _ = editor.setAnnotationMediaWidth(at: index, to: request.width)
+        if let end = request.end { _ = editor.setAnnotationEnd(at: index, to: end) }
+        if let opacity = request.opacity { _ = editor.setAnnotationMediaOpacity(at: index, to: opacity) }
+        if let mediaLoop = request.mediaLoop { _ = editor.setAnnotationMediaLoop(at: index, to: mediaLoop) }
+        return (editor.manifest, editor.project.overlays.annotations[index])
     }
 }
 

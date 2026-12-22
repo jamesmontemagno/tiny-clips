@@ -87,6 +87,57 @@ public sealed class StudioEditorModelAnnotationTests
     }
 
     [Fact]
+    public void MediaKeepsItsPixelShapeInTheFrameItIsAttachedTo()
+    {
+        var recording = new StudioProject
+        {
+            Id = "p",
+            Sources = new StudioSources { Screen = new StudioScreenSource { Width = 64, Height = 48, Duration = 60 } },
+            Canvas = new StudioCanvas { Padding = 0, Aspect = StudioCanvasAspect.Landscape16X9 },
+            Scenes = [new StudioScene { Layout = StudioLayout.Screen }],
+        };
+        var model = new StudioEditorModel(StudioTimelineEditing.ToTimelineProject(recording) with { SchemaVersion = 3 });
+        var canvas = StudioCanvasMath.NaturalSize(model.Project);
+        var image = new StudioOverlaySource { Id = "wide", File = "annotation-wide.png", Width = 40, Height = 10 };
+
+        Assert.Equal(10.0 / 40 * canvas.Width / canvas.Height,
+            StudioEditorModel.MediaHeightPerWidth(image, StudioAnnotationAttach.Frame, model.Project)!.Value, 9);
+        Assert.Equal(10.0 / 40 * 64 / 48,
+            StudioEditorModel.MediaHeightPerWidth(image, StudioAnnotationAttach.Screen, model.Project)!.Value, 9);
+
+        // Added over the screen, it is measured against the screen, and stays that shape when moved to the frame.
+        Assert.True(model.AddAnnotation(StudioAnnotationKinds.Image, 1, null, mediaSource: image).Changed);
+        var added = List(model)[0];
+        Assert.Equal(StudioAnnotationAttach.Screen, added.Attach);
+        Assert.Equal(StudioEditorModel.NewMediaWidth, added.Width, 9);
+        Assert.Equal(0.25 * 10.0 / 40 * 64 / 48, added.Height, 9);
+        Assert.True(model.SetAnnotationAttach(0, StudioAnnotationAttach.Frame, 1, null).Changed);
+        Assert.Equal(model.MediaHeightPerWidth(0)!.Value, List(model)[0].Height / List(model)[0].Width, 9);
+        Assert.True(model.SetAnnotationMediaWidth(0, 0.5).Changed);
+        Assert.Equal(0.5, List(model)[0].Width, 9);
+        Assert.Equal(0.5 * 10.0 / 40 * canvas.Width / canvas.Height, List(model)[0].Height, 9);
+
+        // A tall video made as wide as it can be narrows so that its height fits.
+        var tall = new StudioOverlaySource
+        {
+            Id = "tall", Kind = StudioOverlaySourceKind.Video, File = "annotation-tall.mp4", Width = 32, Height = 64, Duration = 5,
+        };
+        Assert.True(model.AddAnnotation(StudioAnnotationKinds.Video, 1, null, mediaSource: tall).Changed);
+        var ratio = model.MediaHeightPerWidth(1)!.Value;
+        Assert.Equal(64.0 / 32 * 64 / 48, ratio, 9);
+        Assert.Equal(ratio, List(model)[1].Height / List(model)[1].Width, 9);
+        Assert.False(model.SetAnnotationMediaWidth(1, double.NaN).Changed);
+        Assert.True(model.SetAnnotationMediaWidth(1, 1).Changed);
+        Assert.Equal(1 / ratio, List(model)[1].Width, 9);
+        Assert.Equal(1, List(model)[1].Height, 9);
+
+        // Other kinds have no media shape.
+        Assert.True(model.AddAnnotation(StudioAnnotationKinds.Rectangle, 1, null).Changed);
+        Assert.Null(model.MediaHeightPerWidth(2));
+        Assert.False(model.SetAnnotationMediaWidth(2, 0.5).Changed);
+    }
+
+    [Fact]
     public void ImageAnnotationsAndTheirRegistryRequireVersion4()
     {
         var source = new StudioOverlaySource { Id = "image-source", File = "annotation-image.png", Width = 400, Height = 200 };

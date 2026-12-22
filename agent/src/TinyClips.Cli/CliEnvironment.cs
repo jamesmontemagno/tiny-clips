@@ -29,10 +29,12 @@ internal sealed class CliEnvironment
             return seconds == 0 ? Timeout.InfiniteTimeSpan : TimeSpan.FromSeconds(seconds);
         }
 
-        // A first clip edit can also copy the legacy project's external original.
+        // A first clip edit can also copy the legacy project's external original, and an overlay
+        // video can be up to 2 GB.
         return command is "studio.export" or "studio.project.saveCopy" or "editor.trim" or "studio.captions.generate"
             or "studio.timeline.import" or "studio.timeline.insert" or "studio.timeline.split" or "studio.timeline.trim"
             or "studio.timeline.audio" or "studio.plan.create" or "studio.plan.segment.import"
+            or "studio.annotation.media.add"
             ? MediaRequestTimeout : RequestTimeout;
     }
 

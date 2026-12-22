@@ -8,8 +8,11 @@ namespace TinyClips.Core.Studio;
 public static class StudioAnnotationImageImporter
 {
     private const int MaximumPixels = 32_000_000;
-    private const long MaximumFileBytes = 128 * 1024 * 1024;
+    internal const long MaximumFileBytes = 128 * 1024 * 1024;
     private const int DecodeMaxSide = 4096;
+
+    /// <summary>The file types an image annotation can be made from.</summary>
+    public static IReadOnlyList<string> Extensions { get; } = [".png", ".jpg", ".jpeg", ".webp"];
 
     public static StudioOverlaySource Import(string sourcePath, string projectDirectory)
     {
@@ -24,7 +27,7 @@ public static class StudioAnnotationImageImporter
         }
 
         var extension = Path.GetExtension(source).ToLowerInvariant();
-        if (extension is not (".png" or ".jpg" or ".jpeg" or ".webp"))
+        if (!Extensions.Contains(extension))
         {
             throw new InvalidDataException("Choose a PNG, JPEG, or WebP still image.");
         }

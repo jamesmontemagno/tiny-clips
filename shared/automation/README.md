@@ -54,6 +54,11 @@ narration are UI-only. Discovery returns narration IDs and timing without offeri
 Finished-video caption generation, import, review and output selection are also UI-only. Existing
 `studio.captions.*` operations remain source-scoped. `studio.export` respects the selected track
 and returns `conflict` if it would draw finished captions that need review after an audio change.
+`studio.annotation.media.add` needs `edit` and both tokens. It copies an image or video, under the
+same path rules as `studio.timeline.import`, into the project as a muted, timed annotation on one clip,
+and rechecks access, both tokens and the file before it commits. Wrong formats are refused, not converted.
+Audible overlays are not available to agents. See the
+[overlay command reference](../../docs/agent-integration.md#add-an-image-or-video-overlay).
 
 `studio.plan.*` plans a Studio video as an ordered list of segments, each recorded or imported as
 takes, on macOS and Windows. Reading a plan or its templates needs `read`; planning, choosing a

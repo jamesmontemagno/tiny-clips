@@ -12,7 +12,7 @@ namespace TinyClips.Core.Studio;
 /// </summary>
 public static class StudioAnnotationVideoImporter
 {
-    private const long MaximumFileBytes = 2L * 1024 * 1024 * 1024;
+    internal const long MaximumFileBytes = 2L * 1024 * 1024 * 1024;
     private const int MaximumSide = 4096;
     private const int CopyPieceBytes = 1024 * 1024;
 

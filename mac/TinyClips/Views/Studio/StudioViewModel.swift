@@ -3830,26 +3830,13 @@ final class StudioViewModel: ObservableObject {
     }
 
     var selectedImageNormalizedHeightPerWidth: Double? {
-        guard let annotation = selectedAnnotation,
-              StudioAnnotationKind.isMedia(annotation.kind),
-              let sourceID = annotation.mediaSourceId,
-              let project = editor?.project,
-              let source = project.overlaySources?.first(where: { $0.id == sourceID }),
-              source.width > 0, source.height > 0 else { return nil }
-        let canvas = StudioCanvasMath.naturalCanvas(project: project)
-        guard canvas.width > 0, canvas.height > 0 else { return nil }
-        return Double(source.height) / Double(source.width) * Double(canvas.height) / Double(canvas.width)
+        guard let index = selectedAnnotationIndex else { return nil }
+        return editor?.mediaHeightPerWidth(forAnnotationAt: index)
     }
 
     func setSelectedImageWidth(_ width: Double) {
-        guard selectedAnnotation.map({ StudioAnnotationKind.isMedia($0.kind) }) == true,
-              let index = selectedAnnotationIndex,
-              let aspectRatio = selectedImageNormalizedHeightPerWidth,
-              width.isFinite else { return }
-        let clampedWidth = StudioCanvasMath.clamped(width, StudioEditorModel.minimumAreaSize, min(1, 1 / aspectRatio))
-        editAnnotationGesture(at: index) {
-            $0.setAnnotationSize(at: index, width: clampedWidth, height: clampedWidth * aspectRatio)
-        }
+        guard let index = selectedAnnotationIndex, selectedImageNormalizedHeightPerWidth != nil, width.isFinite else { return }
+        editAnnotationGesture(at: index) { $0.setAnnotationMediaWidth(at: index, to: width) }
     }
 
     func setSelectedAnnotationCornerRadius(_ radius: Double) {

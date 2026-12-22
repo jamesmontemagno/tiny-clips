@@ -1560,11 +1560,13 @@ extension StudioEditorModel {
     /// Adds an annotation at `sourceTime`, on top of the others. Text is fixed to the frame, and an
     /// arrow, a line, a pointer and a callout to the screen, unless the frame has no screen then. It
     /// goes in the middle of what is in view. A pointer looks as `pointerStyle` says and has a shadow.
-    /// An image or a video names `mediaSource`, of its own kind. A video shows for as long as it
-    /// plays on the clip's edited clock, up to the clip's end.
+    /// An image or a video names `mediaSource`, of its own kind. A video starts `mediaStart` seconds
+    /// into its file and shows for as long as it plays from there on the clip's edited clock, up to
+    /// the clip's end.
     mutating func addAnnotation(kind: String, at sourceTime: Double, events: StudioEvents?,
                                 pointerStyle: PointerAnnotationStyle = .arrow,
-                                mediaSource: StudioOverlaySource? = nil) -> StudioAnnotationEditResult {
+                                mediaSource: StudioOverlaySource? = nil,
+                                mediaStart: Double = 0) -> StudioAnnotationEditResult {
         guard canAddAnnotation, sourceTime.isFinite else { return StudioAnnotationEditResult(changed: false, index: nil) }
         guard !StudioAnnotationKind.isMedia(kind)
                 || mediaSource.map({ $0.kind?.rawValue == kind && canRegisterMedia($0) }) == true else {
@@ -1605,22 +1607,20 @@ extension StudioEditorModel {
                 viewWidth = source.width
                 viewHeight = source.height
             }
-            if let mediaSource {
-                let canvasAspect = canvas.width / max(canvas.height, 1)
-                annotation.width = 0.25
-                annotation.height = StudioCanvasMath.clamped(
-                    annotation.width * canvasAspect * Double(mediaSource.height) / Double(mediaSource.width),
-                    Self.minimumAreaSize,
-                    1
-                )
+            if let mediaSource, let ratio = Self.mediaHeightPerWidth(source: mediaSource, attach: attach, project: project) {
+                annotation.width = StudioCanvasMath.clamped(0.25, Self.minimumAreaSize, Self.mediaWidthMaximum(ratio))
+                annotation.height = StudioCanvasMath.clamped(annotation.width * ratio, Self.minimumAreaSize, 1)
             } else {
                 annotation.width = StudioCanvasMath.clamped(StudioAnnotation.defaultWidth * viewWidth, Self.minimumAreaSize, 1)
                 annotation.height = StudioCanvasMath.clamped(StudioAnnotation.defaultHeight * viewHeight, Self.minimumAreaSize, 1)
             }
         }
         if let duration = mediaSource?.playableDuration {
+            annotation.mediaStart = mediaStart.isFinite
+                ? StudioCanvasMath.clamped(mediaStart, 0, max(0, duration - Self.minimumAnnotationDuration))
+                : 0
             let map = StudioTimeMap(sourceDuration: sourceDuration, edits: project.edits)
-            let played = map.outputToSource(map.sourceToOutput(start) + duration)
+            let played = map.outputToSource(map.sourceToOutput(start) + duration - annotation.mediaStart)
             annotation.end = min(sourceDuration, max(played, start + Self.minimumAnnotationDuration))
         }
         annotation.applyMarkDefaults(project.canvas.markDefaults)
@@ -1846,6 +1846,45 @@ extension StudioEditorModel {
         guard opacity.isFinite, project.overlays.annotations.indices.contains(index),
               StudioAnnotationKind.isMedia(project.overlays.annotations[index].kind) else { return annotationUnchanged(index) }
         return editAnnotation(at: index) { $0.mediaOpacity = StudioCanvasMath.clamped(opacity, 0, 1) }
+    }
+
+    /// An image's or a video's height for each unit of its width, in the normalized numbers it is
+    /// placed in, so that it keeps its file's pixel aspect ratio on the canvas.
+    func mediaHeightPerWidth(forAnnotationAt index: Int) -> Double? {
+        guard project.overlays.annotations.indices.contains(index) else { return nil }
+        let annotation = project.overlays.annotations[index]
+        guard StudioAnnotationKind.isMedia(annotation.kind),
+              let source = manifest.overlaySources?.first(where: { $0.id == annotation.mediaSourceId }) else { return nil }
+        return Self.mediaHeightPerWidth(source: source, attach: annotation.attach, project: project)
+    }
+
+    /// The widest an image or a video can be while its height still fits.
+    static func mediaWidthMaximum(_ heightPerWidth: Double) -> Double {
+        max(minimumAreaSize, min(1, 1 / heightPerWidth))
+    }
+
+    /// The normalized height that keeps a file's pixel aspect for each unit of normalized width.
+    /// A frame annotation is measured in the canvas, a screen one in the whole screen source.
+    static func mediaHeightPerWidth(source: StudioOverlaySource, attach: StudioAnnotationAttach, project: StudioProject) -> Double? {
+        guard source.width > 0, source.height > 0 else { return nil }
+        let reference: (width: Double, height: Double)
+        switch attach {
+        case .frame:
+            let canvas = StudioCanvasMath.naturalCanvas(project: project)
+            reference = (canvas.width, canvas.height)
+        case .screen:
+            reference = (Double(project.sources.screen.width), Double(project.sources.screen.height))
+        }
+        guard reference.width > 0, reference.height > 0 else { return nil }
+        return Double(source.height) / Double(source.width) * reference.width / reference.height
+    }
+
+    /// Sizes an image or a video by its width, with the height its file's aspect ratio gives. The
+    /// width shrinks when that height would not fit.
+    mutating func setAnnotationMediaWidth(at index: Int, to width: Double) -> StudioAnnotationEditResult {
+        guard width.isFinite, let aspectRatio = mediaHeightPerWidth(forAnnotationAt: index) else { return annotationUnchanged(index) }
+        let fitted = StudioCanvasMath.clamped(width, Self.minimumAreaSize, Self.mediaWidthMaximum(aspectRatio))
+        return setAnnotationSize(at: index, width: fitted, height: fitted * aspectRatio)
     }
 
     /// The registered video a video annotation plays, when it has one with a length.

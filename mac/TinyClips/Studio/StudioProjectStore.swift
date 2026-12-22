@@ -400,6 +400,16 @@ class StudioPreparedTimelineBase: @unchecked Sendable {
     deinit { rollback() }
 }
 
+/// An image or a video copied into a project for an annotation, with the project it is to be added to.
+final class StudioPreparedAnnotationMedia: StudioPreparedTimelineBase, @unchecked Sendable {
+    let source: StudioOverlaySource
+
+    fileprivate init(base: StudioProject, source: StudioOverlaySource, finish: @escaping (Bool) -> Void) {
+        self.source = source
+        super.init(base: base, finish: finish)
+    }
+}
+
 final class StudioPreparedTimelineImport: StudioPreparedTimelineBase, @unchecked Sendable {
     let source: StudioMediaSource
     let clip: StudioTimelineClip
@@ -1187,6 +1197,41 @@ final class StudioProjectStore {
             return try StudioTimelineSound.add(base, source: source, name: name, start: start)
         }
         return StudioPreparedTimelineBase(base: updated, finish: finish)
+    }
+
+    /// Copies an image or a video into `destination` for an annotation, as the editor's Image and Video
+    /// tools do, once `url` still is the file `expected` describes. A legacy project gets its timeline
+    /// first. An image the project already holds under the same content name is shared, not copied again.
+    func prepareAnnotationMedia(destination: StudioProject, url: URL, kind: StudioOverlaySource.Kind,
+                                expected: StudioVideoSourceIdentity) async throws -> StudioPreparedAnnotationMedia {
+        let directory = try paths(for: destination).projectDirectory
+        let ((base, source), finish) = try await stageTimelineEdit(destination) { base, staging in
+            func unchanged() throws {
+                guard try self.isPlainFile(url), try self.videoSourceIdentity(at: url) == expected else {
+                    throw StudioProjectFolderError.staleEdit
+                }
+            }
+            try unchanged()
+            let source: StudioOverlaySource
+            switch kind {
+            case .video:
+                source = try await StudioAnnotationVideoImporter.importVideo(from: url, into: staging)
+            case .image:
+                source = try StudioAnnotationImageImporter.importImage(from: url, into: staging)
+                let held = directory.appendingPathComponent(source.file)
+                if self.fileManager.fileExists(atPath: held.path) {
+                    let staged = staging.appendingPathComponent(source.file)
+                    guard try self.isPlainFile(held),
+                          try Data(contentsOf: held, options: .mappedIfSafe) == Data(contentsOf: staged, options: .mappedIfSafe) else {
+                        throw StudioProjectError.invalidProject("The image could not be safely copied into the Studio project.")
+                    }
+                    try self.fileManager.removeItem(at: staged)
+                }
+            }
+            try unchanged()
+            return (base, source)
+        }
+        return StudioPreparedAnnotationMedia(base: base, source: source, finish: finish)
     }
 
     /// `destination` and `recording` are editor snapshots, not necessarily what's on disk.
@@ -2581,6 +2626,8 @@ enum StudioBackgroundImageImporter {
 
 enum StudioAnnotationImageImporter {
     static let maximumPixels = 32_000_000
+    /// The names a still image the Image tool and agents can add may have.
+    static let fileExtensions = ["png", "jpg", "jpeg", "heic", "heif", "webp"]
 
     static func importImage(from url: URL, into projectDirectory: URL) throws -> StudioOverlaySource {
         let manager = FileManager.default

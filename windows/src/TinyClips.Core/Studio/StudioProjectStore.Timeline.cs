@@ -44,7 +44,8 @@ public sealed partial class StudioProjectStore
 
     private StudioPreparedTimelineEdit StageTimeline(
         StudioProject destination, StudioTimelineImport[] imports, CancellationToken token,
-        (string Path, string Name, double Start)? narration = null, StudioOverlaySource? overlay = null)
+        (string Path, string Name, double Start)? narration = null, StudioOverlaySource? overlay = null,
+        Func<string, string, StudioOverlaySource>? stageOverlay = null)
     {
         var leases = new List<IDisposable>();
         var directory = ProjectDirectory(destination.Id);
@@ -71,6 +72,8 @@ public sealed partial class StudioProjectStore
 
             var basis = UpgradeTimelineBase(destination, staging, token);
             _ = StudioProjectMedia.Files(basis, directory, staging);
+            // Copied into staging, outside the lock; it is installed with the manifest that names it.
+            if (stageOverlay is not null) overlay = stageOverlay(staging, directory);
             var existing = basis.MediaSources!.Length;
             var sources = basis.MediaSources.ToList();
             var clips = basis.Timeline!.Clips.ToList();
