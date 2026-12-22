@@ -23,7 +23,9 @@ public sealed record StudioStyleSampleGeometry(
     StudioStyleSampleMark? Callout,
     StudioStyleSampleMark? Text,
     StudioStyleSampleMark? Shape,
-    StudioClickRing? ClickRing,
+    StudioStyleSampleMark? Line,
+    StudioStyleSampleMark? Pointer,
+    IReadOnlyList<StudioClickPrimitive> ClickPrimitives,
     string ClickColor,
     double ClickOpacity,
     StudioStyleSampleCaption Caption);
@@ -43,7 +45,7 @@ public static class StudioStyleSampleLayout
 
     private const double Duration = 10;
     private const double Time = 5;
-    private const double RingProgress = 0.3;
+    private const double ClickTime = 5;
 
     /// <summary>The sample of <paramref name="style"/>. <paramref name="measureBox"/> places a callout or text box; null uses DirectWrite.</summary>
     public static StudioStyleSampleGeometry Compute(
@@ -72,6 +74,7 @@ public static class StudioStyleSampleLayout
                 Width = markWidth,
                 Height = markHeight,
                 Text = box ? (kind == StudioAnnotationKinds.Callout ? CalloutText : TextBoxText) : string.Empty,
+                Shadow = kind == StudioAnnotationKinds.Pointer,
                 Style = kind switch
                 {
                     StudioAnnotationKinds.Callout => StudioAnnotationStyle.Dark,
@@ -88,7 +91,7 @@ public static class StudioStyleSampleLayout
             return new StudioStyleSampleMark(resolved, box ? measureBox(resolved, width, height) : null);
         }
 
-        var ring = Ring(project, frame.Screen);
+        var clicks = ClickEffect(project, frame.Screen);
         var overlay = project.Overlays.Captions;
         return new StudioStyleSampleGeometry(
             width,
@@ -101,7 +104,9 @@ public static class StudioStyleSampleLayout
             Mark(StudioAnnotationKinds.Callout, 0.3, 0.72, box: true),
             Mark(StudioAnnotationKinds.Text, 0.5, 0.12, box: true, attach: StudioAnnotationAttach.Frame),
             Mark(StudioAnnotationKinds.Rectangle, 0.72, 0.62, 0.2, 0.18),
-            ring,
+            Mark(StudioAnnotationKinds.Line, 0.2, 0.3),
+            Mark(StudioAnnotationKinds.Pointer, 0.82, 0.24),
+            clicks,
             style.Clicks.Color,
             style.Clicks.Opacity,
             new StudioStyleSampleCaption(StudioCaptionStyle.For(overlay, width, height), CaptionText, overlay.Position));
@@ -116,23 +121,27 @@ public static class StudioStyleSampleLayout
         },
     };
 
-    // Section 6.7 of the project format, a third of the way through the ring, at the middle of the screen's picture.
-    private static StudioClickRing? Ring(StudioProject project, StudioResolvedScreen? screen)
+    // Section 6.7 of the project format: the click effect of the style, at the progress that shows it best, at the middle of the screen's picture.
+    private static IReadOnlyList<StudioClickPrimitive> ClickEffect(StudioProject project, StudioResolvedScreen? screen)
     {
         if (screen is not { } shown || shown.Source.Width <= 0)
         {
-            return null;
+            return [];
         }
 
         var overlay = project.Overlays.Clicks;
         var k = shown.Rect.Width / (shown.Source.Width * SampleScreenWidth);
-        var diameter = overlay.Size * k;
-        var radius = (diameter / 2) + (diameter * 0.58 * RingProgress);
-        return new StudioClickRing(
+        var primitives = new List<StudioClickPrimitive>();
+        StudioClickEffects.Append(
+            primitives,
+            overlay.Style,
             shown.Rect.X + (shown.Rect.Width * 0.46),
             shown.Rect.Y + (shown.Rect.Height * 0.52),
-            radius,
+            overlay.Size * k,
             overlay.StrokeWidth * k,
-            (1 - RingProgress) * Math.Clamp(overlay.Opacity, 0, 1));
+            overlay.Opacity,
+            StudioClickEffects.GetPreviewProgress(overlay.Style),
+            ClickTime);
+        return primitives;
     }
 }

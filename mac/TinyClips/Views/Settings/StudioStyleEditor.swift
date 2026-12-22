@@ -140,8 +140,16 @@ struct StudioStyleEditor: View {
         let fallback = Self.fallbackMarks
         let defaults = $draft.style.canvas.markDefaults
         return SettingsFormSection("New marks", icon: "pencil.tip.crop.circle",
-                                   footer: "Colors for marks you add from now on. Marks already in a project stay as they are.") {
+                                   footer: "Colors for marks you add from now on. A line with no color of its own takes the arrow's. Marks already in a project stay as they are.") {
             optionalColorRow("Arrow color", hex: defaults.arrow.fill, fallback: fallback.arrow?.resolved.fill)
+            optionalColorRow("Line color", hex: defaults.line.fill,
+                             fallback: draft.style.canvas.markDefaults.arrow.fill ?? fallback.line?.resolved.fill)
+            optionalColorRow("Pointer color", hex: defaults.pointer.fill, fallback: fallback.pointer?.resolved.fill)
+            SettingsSliderRow(title: "Pointer opacity",
+                              value: Binding(get: { draft.style.canvas.markDefaults.pointer.fillOpacity ?? 1 },
+                                             set: { draft.style.canvas.markDefaults.pointer.fillOpacity = $0 }),
+                              range: 0...1, step: 0.05,
+                              valueText: percent(draft.style.canvas.markDefaults.pointer.fillOpacity ?? 1))
             optionalColorRow("Shape outline", hex: defaults.shape.fill, fallback: fallback.shape?.resolved.fill)
             optionalColorRow("Shape fill", hex: defaults.shape.shapeFill, fallback: fallback.shape?.resolved.fill)
             SettingsSliderRow(title: "Shape fill opacity",
@@ -151,6 +159,12 @@ struct StudioStyleEditor: View {
                               valueText: percent(draft.style.canvas.markDefaults.shape.shapeFillOpacity ?? StudioAnnotation.defaultShapeFillOpacity))
             optionalColorRow("Callout box", hex: defaults.callout.fill, fallback: fallback.callout?.resolved.fill)
             optionalColorRow("Callout text", hex: defaults.callout.textColor, fallback: fallback.callout?.resolved.textColor)
+            Picker("Callout shape", selection: Binding(
+                get: { draft.style.canvas.markDefaults.callout.calloutShape ?? .rectangle },
+                set: { draft.style.canvas.markDefaults.callout.calloutShape = $0 == .rectangle ? nil : $0 }
+            )) {
+                ForEach(CalloutShape.allCases, id: \.self) { Text($0.label).tag($0) }
+            }
             optionalColorRow("Text box", hex: defaults.text.fill, fallback: fallback.text?.resolved.fill)
             optionalColorRow("Text color", hex: defaults.text.textColor, fallback: fallback.text?.resolved.textColor)
             SettingsSliderRow(title: "Text box opacity",
@@ -162,12 +176,17 @@ struct StudioStyleEditor: View {
     }
 
     private var clicksSection: some View {
-        SettingsFormSection("Click rings", icon: "cursorarrow.click") {
+        SettingsFormSection("Click highlights", icon: "cursorarrow.click") {
             colorRow("Color", hex: $draft.style.clicks.color)
+            Picker("Style", selection: $draft.style.clicks.style) {
+                ForEach(StudioClickStyle.allCases, id: \.self) { Text(StudioEditorModel.clickStyleName($0)).tag($0) }
+            }
             SettingsSliderRow(title: "Size", value: $draft.style.clicks.size, range: StudioStyle.clickSizeRange, step: 1,
                               valueText: "\(Int(draft.style.clicks.size)) px")
-            SettingsSliderRow(title: "Stroke", value: $draft.style.clicks.strokeWidth, range: StudioStyle.clickStrokeWidthRange, step: 0.5,
-                              valueText: String(format: "%.1f px", draft.style.clicks.strokeWidth))
+            if draft.style.clicks.style.usesStrokeWidth {
+                SettingsSliderRow(title: "Stroke", value: $draft.style.clicks.strokeWidth, range: StudioStyle.clickStrokeWidthRange, step: 0.5,
+                                  valueText: String(format: "%.1f px", draft.style.clicks.strokeWidth))
+            }
             SettingsSliderRow(title: "Opacity", value: $draft.style.clicks.opacity, range: StudioStyle.clickOpacityRange, step: 0.05,
                               valueText: percent(draft.style.clicks.opacity))
             SettingsSliderRow(title: "Duration", value: $draft.style.clicks.duration, range: StudioStyle.clickDurationRange, step: 0.05,

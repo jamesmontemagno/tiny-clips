@@ -285,6 +285,25 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         Assert.Equal(StudioAnnotationKinds.Text, LastProject().Overlays.Annotations[4].Kind);
         Assert.Equal(0, vm.AnnotationCalloutStyleIndex);
 
+        vm.AnnotationCalloutStyleIndex = 3;
+        Pump();
+        var thought = LastProject().Overlays.Annotations[4];
+        Assert.Equal((StudioAnnotationKinds.Callout, StudioCalloutShape.Thought, "Title", 3),
+            (thought.Kind, thought.CalloutShape, thought.Text, vm.AnnotationCalloutStyleIndex));
+        vm.AnnotationCalloutStyleIndex = 2;
+        Pump();
+        Assert.Equal((StudioCalloutShape.Oval, "Title", 2),
+            (LastProject().Overlays.Annotations[4].CalloutShape, LastProject().Overlays.Annotations[4].Text, vm.AnnotationCalloutStyleIndex));
+        vm.Undo();
+        Pump();
+        Assert.Equal((StudioCalloutShape.Thought, 3), (LastProject().Overlays.Annotations[4].CalloutShape, vm.AnnotationCalloutStyleIndex));
+        vm.AnnotationCalloutStyleIndex = 4;
+        Assert.Equal(3, vm.AnnotationCalloutStyleIndex);
+        vm.AnnotationCalloutStyleIndex = 0;
+        Pump();
+        Assert.Equal((StudioAnnotationKinds.Text, StudioCalloutShape.Rectangle),
+            (LastProject().Overlays.Annotations[4].Kind, LastProject().Overlays.Annotations[4].CalloutShape));
+
         vm.SelectAnnotation(5);
         Assert.Equal(-1, vm.AnnotationCalloutStyleIndex);
         vm.AnnotationCalloutStyleIndex = 1;
@@ -1361,8 +1380,8 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         var viewModel = await OpenAsync(CreateEditedProject(), _controls);
         var groups = _controls.Bindings.Where(binding => binding.Control == "StudioSegmented"
             || binding.Property is nameof(StudioViewModel.LayoutIndex) or nameof(StudioViewModel.CameraShapeIndex)
-                or nameof(StudioViewModel.BackgroundStyleIndex)).ToArray();
-        Assert.Equal(14, groups.Length);
+                or nameof(StudioViewModel.BackgroundStyleIndex) or nameof(StudioViewModel.ClickStyleIndex)).ToArray();
+        Assert.Equal(16, groups.Length);
 
         foreach (var group in groups)
         {

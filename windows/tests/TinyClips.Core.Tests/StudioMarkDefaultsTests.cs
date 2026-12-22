@@ -146,6 +146,70 @@ public sealed class StudioMarkDefaultsTests
     }
 
     [Fact]
+    public void ALineTakesItsOwnColorOrTheArrowsAndAPointerItsFillAndOpacity()
+    {
+        var onlyArrow = new StudioMarkDefaults { Arrow = new StudioArrowMarkDefaults { Fill = "#111111" } };
+        Assert.Equal("#111111", AddedWith(onlyArrow, StudioAnnotationKinds.Line).Fill);
+
+        var own = Marks with { Line = new StudioLineMarkDefaults { Fill = "#ABCDEF" }, Pointer = new StudioPointerMarkDefaults { Fill = "#FEDCBA", FillOpacity = 0.4 } };
+        Assert.Equal("#ABCDEF", AddedWith(own, StudioAnnotationKinds.Line).Fill);
+        Assert.Equal("#111111", AddedWith(own, StudioAnnotationKinds.Arrow).Fill);
+
+        var pointer = AddedWith(own, StudioAnnotationKinds.Pointer);
+        Assert.Equal(("#FEDCBA", 0.4), (pointer.Fill, pointer.FillOpacity));
+        Assert.Equal(string.Empty, pointer.TextColor);
+
+        var plain = AddedWith(null, StudioAnnotationKinds.Pointer);
+        var unrelated = AddedWith(onlyArrow, StudioAnnotationKinds.Pointer);
+        Assert.Equal((plain.Fill, plain.FillOpacity), (unrelated.Fill, unrelated.FillOpacity));
+    }
+
+    [Fact]
+    public void ANewCalloutStartsInTheShapeOfTheDefault_AndNothingElseDoes()
+    {
+        var thought = Marks with { Callout = Marks.Callout! with { CalloutShape = StudioCalloutShape.Thought } };
+
+        Assert.Equal(StudioCalloutShape.Thought, AddedWith(thought, StudioAnnotationKinds.Callout).CalloutShape);
+        Assert.Equal(StudioCalloutShape.Rectangle, AddedWith(Marks, StudioAnnotationKinds.Callout).CalloutShape);
+        Assert.Equal(StudioCalloutShape.Rectangle, AddedWith(thought, StudioAnnotationKinds.Text).CalloutShape);
+        Assert.Equal(StudioCalloutShape.Rectangle, AddedWith(thought, StudioAnnotationKinds.Arrow).CalloutShape);
+    }
+
+    [Fact]
+    public void LineAndPointerDefaultsAndACalloutShape_RoundTripThroughAProjectAndAStyleFile()
+    {
+        var project = StudioProjectJson.ReadProject(ProjectJson(
+            """{"line":{"fill":"#22c55e"},"pointer":{"fill":"#ffd500","fillOpacity":0.85},"callout":{"fill":"#0b1f3a","calloutShape":"oval"}}"""));
+
+        var marks = project.Canvas.MarkDefaults!;
+        Assert.Equal("#22C55E", marks.Line!.Fill);
+        Assert.Equal(("#FFD500", 0.85), (marks.Pointer!.Fill, marks.Pointer.FillOpacity));
+        Assert.Equal(StudioCalloutShape.Oval, marks.Callout!.CalloutShape);
+
+        var written = JsonNode.Parse(StudioProjectJson.WriteProject(project))!["canvas"]!["markDefaults"]!;
+        Assert.Equal("#22C55E", (string)written["line"]!["fill"]!);
+        Assert.Equal(0.85, (double)written["pointer"]!["fillOpacity"]!);
+        Assert.Equal("oval", (string)written["callout"]!["calloutShape"]!);
+
+        var file = StudioStyleFile.Write("Marks", null, StudioStyle.FromProject(project));
+        var back = StudioStyleFile.Read(file).Style.Canvas.MarkDefaults!;
+        Assert.Equal(("#22C55E", "#FFD500", 0.85, StudioCalloutShape.Oval), (back.Line!.Fill, back.Pointer!.Fill, back.Pointer.FillOpacity, back.Callout!.CalloutShape));
+    }
+
+    [Fact]
+    public void AnUnknownCalloutShapeAndAnInvalidLineOrPointerColor_ReadAsUnset()
+    {
+        var project = StudioProjectJson.ReadProject(ProjectJson(
+            """{"line":{"fill":"green"},"pointer":{"fill":"#12345678","fillOpacity":"half"},"callout":{"fill":"#101010","calloutShape":"hexagon"}}"""));
+
+        var marks = project.Canvas.MarkDefaults!;
+        Assert.Null(marks.Line);
+        Assert.Null(marks.Pointer);
+        Assert.Equal(("#101010", null), (marks.Callout!.Fill, marks.Callout.CalloutShape));
+        Assert.DoesNotContain("calloutShape", StudioProjectJson.WriteProject(project));
+    }
+
+    [Fact]
     public void DefaultsOnlyShapeNewAnnotations_NotOnesThatAreThereOrCopied()
     {
         var model = Model(null);

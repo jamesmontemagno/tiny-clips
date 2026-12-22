@@ -39,7 +39,7 @@ public sealed class ScreenshotOutputUiMarkupTests
     }
 
     [Fact]
-    public void EditorTopBarHasStylesAndDropDownSaveAndMoreButWhereTheCloseButtonWas()
+    public void EditorTopBarHasSizeThenStylesAndDropDownSaveAndIconOnlyMoreWhereTheCloseButtonWas()
     {
         var document = XDocument.Parse(Read("ScreenshotEditorWindow.xaml"));
         var elements = document.Descendants().ToList();
@@ -50,23 +50,44 @@ public sealed class ScreenshotOutputUiMarkupTests
         var content = Assert.Single(bar.Elements(), element => element.Name.LocalName == "CommandBar.Content");
         var topBar = content.Descendants().ToList();
         var styles = Assert.Single(topBar, element => element.Name.LocalName == "EditorLooksPicker");
-        Assert.True(styles.IsBefore(Assert.Single(topBar, element => Attribute(element, "Name") == "OutputScaleButton")));
+        Assert.True(Assert.Single(topBar, element => Attribute(element, "Name") == "OutputScaleButton").IsBefore(styles));
 
-        foreach (var (id, name) in new[] { ("EditorSaveButton", "Save"), ("EditorMoreButton", "More") })
-        {
-            var button = Assert.Single(elements, element => Attribute(element, "AutomationProperties.AutomationId") == id);
-            Assert.Equal("DropDownButton", button.Name.LocalName);
-            Assert.Equal(name, Attribute(button, "AutomationProperties.Name"));
-            Assert.Equal("{StaticResource EditorCommandDropDownButtonStyle}", Attribute(button, "Style"));
-            Assert.Equal("AppBarElementContainer", button.Parent!.Name.LocalName);
-            Assert.Contains(button.Descendants(), element => element.Name.LocalName == "MenuFlyout");
-        }
+        var save = Assert.Single(elements, element => Attribute(element, "AutomationProperties.AutomationId") == "EditorSaveButton");
+        Assert.Equal("DropDownButton", save.Name.LocalName);
+        Assert.Equal("Save", Attribute(save, "AutomationProperties.Name"));
+        Assert.Equal("{StaticResource EditorCommandDropDownButtonStyle}", Attribute(save, "Style"));
+        Assert.Equal("AppBarElementContainer", save.Parent!.Name.LocalName);
+        Assert.Contains(save.Descendants(), element => element.Name.LocalName == "MenuFlyout");
+
+        var more = Assert.Single(elements, element => Attribute(element, "AutomationProperties.AutomationId") == "EditorMoreButton");
+        Assert.Equal("AppBarButton", more.Name.LocalName);
+        Assert.Equal("More", Attribute(more, "AutomationProperties.Name"));
+        Assert.Equal("Collapsed", Attribute(more, "LabelPosition"));
+        Assert.Equal("More screenshot actions", Attribute(more, "ToolTipService.ToolTip"));
+        Assert.Equal("\uE712", Attribute(Assert.Single(more.Descendants(), element => element.Name.LocalName == "FontIcon"), "Glyph"));
+        Assert.Contains(more.Descendants(), element => element.Name.LocalName == "MenuFlyout");
+        Assert.DoesNotContain(more.Descendants(), element => element.Name.LocalName == "TextBlock");
+        var overflowOrders = elements.Where(element => Attribute(element, "DynamicOverflowOrder") is not null)
+            .ToDictionary(element => element.Name.LocalName == "AppBarElementContainer" ? "Save" : Attribute(element, "Name")!, element => int.Parse(Attribute(element, "DynamicOverflowOrder")!));
+        Assert.Equal(1, overflowOrders["MoreButton"]);
+        Assert.Equal(overflowOrders.Values.Max(), overflowOrders["Save"]);
+        Assert.Equal(overflowOrders.Count, overflowOrders.Values.Distinct().Count());
         Assert.Contains(elements, element => Attribute(element, "AutomationProperties.AutomationId") == "EditorSaveItem");
         Assert.Contains(elements, element => Attribute(element, "AutomationProperties.AutomationId") == "EditorSaveAsButton");
 
         var style = XDocument.Parse(Read("EditorCommandStyles.xaml", "ScreenshotEditorMarkup."));
         Assert.Contains(style.Descendants(), element => Attribute(element, "Name") == "ChevronIcon"
             && Attribute(element, "Glyph") == "\uE70D");
+
+        // The size button, the picker and Save share the AppBarButton insets so one centre line runs through the row.
+        string Setter(string property) => Attribute(Assert.Single(style.Descendants(), element => element.Name.LocalName == "Setter"
+            && Attribute(element, "Property") == property), "Value")!;
+        Assert.Equal("{StaticResource EditorCommandMargin}", Setter("Margin"));
+        Assert.Equal("{StaticResource EditorCommandHeight}", Setter("MinHeight"));
+        var size = Assert.Single(topBar, element => Attribute(element, "Name") == "OutputScaleButton");
+        Assert.Equal("{StaticResource EditorCommandMargin}", Attribute(size, "Margin"));
+        Assert.Equal("{StaticResource EditorCommandHeight}", Attribute(size, "MinHeight"));
+        Assert.Equal("{StaticResource EditorCommandRowHeight}", Attribute(Assert.Single(content.Elements()), "MinHeight"));
 
         var picker = XDocument.Parse(Read("EditorLooksPicker.xaml", "ScreenshotEditorMarkup."));
         Assert.Equal("{StaticResource EditorCommandDropDownButtonStyle}", Attribute(Assert.Single(picker.Descendants(),

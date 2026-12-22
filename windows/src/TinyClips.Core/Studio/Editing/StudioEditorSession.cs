@@ -996,7 +996,13 @@ public sealed partial class StudioEditorSession
     public void SetClickRingStroke(double value) => Edit(model => model.SetClickRingStroke(value));
     public void SetClickRingOpacity(double value) => Edit(model => model.SetClickRingOpacity(value));
     public void SetClickRingDuration(double value) => Edit(model => model.SetClickRingDuration(value));
+    public void SetClickStyle(StudioClickStyle style) => Edit(model => model.SetClickStyle(style));
     public void SetCursorClickBounce(bool enabled) => Edit(model => model.SetCursorClickBounce(enabled));
+    public void SetCursorClickBounceStyle(StudioClickBounceStyle style) => Edit(model => model.SetCursorClickBounceStyle(style));
+
+    /// <summary>The amount of the click bounce. Dragging its slider samples the preview and saves once on release.</summary>
+    public void SetCursorClickBounceAmount(double amount) =>
+        EditCanvasGesture(StudioEditorChanges.PointerBounceAmount, model => model.SetCursorClickBounceAmount(amount));
 
     public void SetBrandingEnabled(bool isEnabled) => Edit(model => model.SetBrandingEnabled(isEnabled));
 

@@ -44,8 +44,34 @@ final class StudioStyleUITests: XCTestCase {
         XCTAssertNotNil(layout.callout?.box)
         XCTAssertNotNil(layout.text?.box)
         XCTAssertNotNil(layout.shape)
-        XCTAssertNotNil(layout.clickRing)
+        XCTAssertNotNil(layout.clickEffect)
         XCTAssertNotNil(layout.camera)
+    }
+
+    func testSampleLineFollowsTheArrowUntilItHasAColorAndTheSampleShowsThePointerAndCalloutShape() {
+        let followed = StudioStyleSampleLayout(style: style { $0.canvas.markDefaults.arrow.fill = "#00FF00" })
+        XCTAssertEqual(followed.line?.resolved.fill, "#00FF00")
+        let own = StudioStyleSampleLayout(style: style {
+            $0.canvas.markDefaults.arrow.fill = "#00FF00"
+            $0.canvas.markDefaults.line.fill = "#0000FF"
+            $0.canvas.markDefaults.pointer.fill = "#FF0000"
+            $0.canvas.markDefaults.pointer.fillOpacity = 0.5
+            $0.canvas.markDefaults.callout.calloutShape = .thought
+        })
+        XCTAssertEqual(own.line?.resolved.fill, "#0000FF")
+        XCTAssertEqual(own.pointer?.resolved.fill, "#FF0000")
+        XCTAssertEqual(own.pointer?.resolved.fillOpacity ?? 0, 0.5, accuracy: 0.0001)
+        XCTAssertEqual(own.callout?.resolved.calloutShape, .thought)
+        XCTAssertNotNil(own.callout?.box)
+    }
+
+    func testSampleDrawsTheChosenClickStyle() {
+        let ring = StudioStyleSampleLayout(style: style { $0.clicks.style = .ring })
+        let confetti = StudioStyleSampleLayout(style: style { $0.clicks.style = .confetti })
+        XCTAssertEqual(ring.clickEffect?.style, .ring)
+        XCTAssertEqual(ring.clickEffect?.primitives.count, 1)
+        XCTAssertEqual(confetti.clickEffect?.style, .confetti)
+        XCTAssertEqual(confetti.clickEffect?.primitives.count, StudioRenderGeometry.confettiPieceCount)
     }
 
     func testCaptionPositionAndSizeMoveTheCaption() {

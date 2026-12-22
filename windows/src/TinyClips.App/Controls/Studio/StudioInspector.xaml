@@ -707,7 +707,52 @@
                                 Content="Bounce on click"
                                 IsChecked="{x:Bind ViewModel.IsPointerBounceEnabled, Mode=TwoWay}"
                                 IsEnabled="{x:Bind ViewModel.IsPointerEnabled, Mode=OneWay}"
-                                ToolTipService.ToolTip="Briefly enlarge the pointer with each recorded click" />
+                                ToolTipService.ToolTip="Briefly change the pointer's size with each recorded click" />
+                            <StackPanel Spacing="4">
+                                <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Bounce style" />
+                                <local:StudioSegmented
+                                    HorizontalAlignment="Stretch"
+                                    local:StudioSegmentedChoice.KeepsLatestChoice="True"
+                                    AutomationProperties.AutomationId="StudioPointerBounceStyleChoice"
+                                    AutomationProperties.Name="Pointer bounce style"
+                                    IsEnabled="{x:Bind ViewModel.IsPointerBounceSettingsEnabled, Mode=OneWay}"
+                                    SelectedIndex="{x:Bind ViewModel.ClickBounceStyleIndex, Mode=TwoWay}">
+                                    <controls:SegmentedItem
+                                        AutomationProperties.AutomationId="StudioPointerBounceStylePop"
+                                        Content="Pop"
+                                        ToolTipService.ToolTip="Grows on the click and eases back" />
+                                    <controls:SegmentedItem
+                                        AutomationProperties.AutomationId="StudioPointerBounceStylePress"
+                                        Content="Press"
+                                        ToolTipService.ToolTip="Shrinks on the click, as if pressed, and eases back" />
+                                    <controls:SegmentedItem
+                                        AutomationProperties.AutomationId="StudioPointerBounceStyleSpring"
+                                        Content="Spring"
+                                        ToolTipService.ToolTip="Grows past its size, dips under it and settles" />
+                                </local:StudioSegmented>
+                            </StackPanel>
+                            <StackPanel Spacing="4">
+                                <local:StudioSliderRow
+                                    Title="Bounce amount"
+                                    GestureCompleted="{x:Bind ViewModel.EndGesture}"
+                                    GestureStarted="{x:Bind ViewModel.BeginGesture}"
+                                    IsEnabled="{x:Bind ViewModel.IsPointerBounceSettingsEnabled, Mode=OneWay}"
+                                    Maximum="80"
+                                    Minimum="10"
+                                    SliderAutomationId="StudioPointerBounceAmountSlider"
+                                    Step="1"
+                                    ToolTipService.ToolTip="How far the pointer's size changes on a click: 10% to 80%"
+                                    ValueText="{x:Bind ViewModel.PointerBounceAmountText, Mode=OneWay}"
+                                    Value="{x:Bind ViewModel.PointerBounceAmountPosition, Mode=TwoWay}" />
+                                <Button
+                                    AutomationProperties.AutomationId="StudioPointerBounceAmountResetButton"
+                                    AutomationProperties.Name="Reset bounce amount to 35%"
+                                    Click="{x:Bind ViewModel.ResetPointerBounceAmount}"
+                                    IsEnabled="{x:Bind ViewModel.CanResetPointerBounceAmount, Mode=OneWay}"
+                                    ToolTipService.ToolTip="Change the pointer's size by 35% on a click">
+                                    <local:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.ResetCrop}" Text="Reset to 35%" />
+                                </Button>
+                            </StackPanel>
                             <CheckBox
                                 AutomationProperties.AutomationId="StudioPointerHideWhenIdleCheckBox"
                                 AutomationProperties.Name="Hide pointer when idle"
@@ -740,42 +785,54 @@
                                 AutomationProperties.AutomationId="StudioClickRingsCheckBox"
                                 Content="Click highlights"
                                 IsChecked="{x:Bind ViewModel.AreClickRingsEnabled, Mode=TwoWay}"
-                                ToolTipService.ToolTip="Draws a ring where each mouse click happened" />
+                                ToolTipService.ToolTip="Marks where each mouse click happened" />
                             <TextBlock Style="{StaticResource StudioNoteStyle}" Text="This clip has no recorded clicks."
                                 Visibility="{x:Bind ViewModel.IsClicksExplanationVisible, Mode=OneWay}" />
                             <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.AreClickRingsEnabled, Mode=OneWay}">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Style" />
+                                    <GridView
+                                        x:Name="ClickStyles"
+                                        AutomationProperties.AutomationId="StudioClickStyleChoice"
+                                        AutomationProperties.Name="Click highlight style"
+                                        SelectedIndex="{x:Bind ViewModel.ClickStyleIndex, Mode=TwoWay}"
+                                        Style="{StaticResource StudioSwatchGridStyle}" />
+                                </StackPanel>
                                 <Button HorizontalAlignment="Stretch" HorizontalContentAlignment="Left"
-                                    AutomationProperties.Name="Choose click ring color" AutomationProperties.AutomationId="StudioClickRingColor">
+                                    AutomationProperties.Name="Choose click highlight color" AutomationProperties.AutomationId="StudioClickRingColor">
                                     <StackPanel Orientation="Horizontal" Spacing="8">
                                         <Ellipse Height="16" Width="16" StrokeThickness="3">
                                             <Ellipse.Stroke>
                                                 <SolidColorBrush Color="{x:Bind ViewModel.ClickRingColor, Mode=OneWay}" />
                                             </Ellipse.Stroke>
                                         </Ellipse>
-                                        <TextBlock Text="Ring color" />
+                                        <TextBlock Text="Color" />
                                     </StackPanel>
                                     <Button.Flyout>
                                         <Flyout x:Name="RingColorFlyout" Opening="OnRingColorOpening">
                                             <StackPanel Spacing="8">
-                                                <ColorPicker x:Name="RingColorPicker" IsAlphaEnabled="False" AutomationProperties.Name="Click ring color" />
+                                                <ColorPicker x:Name="RingColorPicker" IsAlphaEnabled="False" AutomationProperties.Name="Click highlight color" />
                                                 <Button Content="Apply color" Click="OnApplyRingColor" Style="{StaticResource AccentButtonStyle}" />
                                             </StackPanel>
                                         </Flyout>
                                     </Button.Flyout>
                                 </Button>
+                                <!--  Stroke comes last, so the style that has none leaves only the last cell empty.  -->
                                 <Grid ColumnSpacing="8" RowSpacing="8" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto">
-                                    <NumberBox Header="Size (pt)" AutomationProperties.Name="Ring diameter in points"
+                                    <NumberBox Header="Size (pt)" AutomationProperties.Name="Click highlight diameter in points"
                                         Minimum="10" Maximum="200" SmallChange="5" SpinButtonPlacementMode="Compact"
                                         Value="{x:Bind ViewModel.ClickRingSize, Mode=TwoWay}" />
-                                    <NumberBox Grid.Column="1" Header="Stroke (pt)" AutomationProperties.Name="Ring stroke width in points"
-                                        Minimum="1" Maximum="12" SmallChange="0.5" SpinButtonPlacementMode="Compact"
-                                        Value="{x:Bind ViewModel.ClickRingStroke, Mode=TwoWay}" />
-                                    <NumberBox Grid.Row="1" Header="Opacity (%)" AutomationProperties.Name="Ring opacity in percent"
+                                    <NumberBox Grid.Column="1" Header="Opacity (%)" AutomationProperties.Name="Click highlight opacity in percent"
                                         Minimum="10" Maximum="100" SmallChange="5" SpinButtonPlacementMode="Compact"
                                         Value="{x:Bind ViewModel.ClickRingOpacityPercent, Mode=TwoWay}" />
-                                    <NumberBox Grid.Row="1" Grid.Column="1" Header="Duration (s)" AutomationProperties.Name="Ring duration in seconds"
+                                    <NumberBox Grid.Row="1" Header="Duration (s)" AutomationProperties.Name="Click highlight duration in seconds"
                                         Minimum="0.1" Maximum="2" SmallChange="0.05" SpinButtonPlacementMode="Compact"
                                         Value="{x:Bind ViewModel.ClickRingDuration, Mode=TwoWay}" />
+                                    <NumberBox Grid.Row="1" Grid.Column="1" Header="Stroke (pt)" AutomationProperties.AutomationId="StudioClickStrokeBox"
+                                        AutomationProperties.Name="Click highlight stroke width in points"
+                                        Minimum="1" Maximum="12" SmallChange="0.5" SpinButtonPlacementMode="Compact"
+                                        Visibility="{x:Bind ViewModel.IsClickStrokeVisible, Mode=OneWay}"
+                                        Value="{x:Bind ViewModel.ClickRingStroke, Mode=TwoWay}" />
                                 </Grid>
                             </StackPanel>
                         </StackPanel>
@@ -2098,10 +2155,20 @@
                                         Content="None"
                                         ToolTipService.ToolTip="None: the text on its own, with no tail" />
                                     <controls:SegmentedItem
-                                        AutomationProperties.AutomationId="StudioAnnotationCalloutStyleCallout"
-                                        AutomationProperties.Name="Callout"
-                                        Content="Callout"
-                                        ToolTipService.ToolTip="Callout: a speech bubble with a tail that points at something" />
+                                        AutomationProperties.AutomationId="StudioAnnotationCalloutStyleRectangle"
+                                        AutomationProperties.Name="Rectangle callout"
+                                        Content="Rectangle"
+                                        ToolTipService.ToolTip="Rectangle: a speech box with a tail that points at something" />
+                                    <controls:SegmentedItem
+                                        AutomationProperties.AutomationId="StudioAnnotationCalloutStyleOval"
+                                        AutomationProperties.Name="Oval callout"
+                                        Content="Oval"
+                                        ToolTipService.ToolTip="Oval: an oval speech bubble with a tail that points at something" />
+                                    <controls:SegmentedItem
+                                        AutomationProperties.AutomationId="StudioAnnotationCalloutStyleThought"
+                                        AutomationProperties.Name="Thought bubble callout"
+                                        Content="Thought"
+                                        ToolTipService.ToolTip="Thought bubble: a cloud with small circles trailing to what it is about" />
                                 </local:StudioSegmented>
                             </StackPanel>
 

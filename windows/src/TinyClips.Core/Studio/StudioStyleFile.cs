@@ -212,6 +212,11 @@ public static class StudioStyleFile
         writer.WriteNumber("strokeWidth", clicks.StrokeWidth);
         writer.WriteNumber("opacity", clicks.Opacity);
         writer.WriteNumber("duration", clicks.Duration);
+        if (clicks.Style != StudioClickStyle.Ring)
+        {
+            WriteEnum(writer, "style", StudioStyleEnums.ClickStyle, clicks.Style);
+        }
+
         writer.WriteEndObject();
 
         var captions = style.Captions;
@@ -365,6 +370,7 @@ public static class StudioStyleFile
                 StrokeWidth = ReadNumber(clicks, "strokeWidth", "clicks.strokeWidth", defaults.StrokeWidth),
                 Opacity = ReadNumber(clicks, "opacity", "clicks.opacity", defaults.Opacity),
                 Duration = ReadNumber(clicks, "duration", "clicks.duration", defaults.Duration),
+                Style = ReadEnum(clicks, "style", "clicks.style", StudioStyleEnums.ClickStyle, defaults.Style),
             };
     }
 
@@ -389,12 +395,15 @@ public static class StudioStyleFile
         }
 
         var arrow = Part(marks, "arrow", "canvas.markDefaults.arrow");
+        var line = Part(marks, "line", "canvas.markDefaults.line");
         var shape = Part(marks, "shape", "canvas.markDefaults.shape");
         var callout = Part(marks, "callout", "canvas.markDefaults.callout");
         var text = Part(marks, "text", "canvas.markDefaults.text");
+        var pointer = Part(marks, "pointer", "canvas.markDefaults.pointer");
         return StudioMarkDefaults.Normalize(new StudioMarkDefaults
         {
             Arrow = arrow is { } a ? new StudioArrowMarkDefaults { Fill = MarkColor(a, "fill") } : null,
+            Line = line is { } l ? new StudioLineMarkDefaults { Fill = MarkColor(l, "fill") } : null,
             Shape = shape is { } s
                 ? new StudioShapeMarkDefaults
                 {
@@ -404,7 +413,7 @@ public static class StudioStyleFile
                 }
                 : null,
             Callout = callout is { } c
-                ? new StudioCalloutMarkDefaults { Fill = MarkColor(c, "fill"), TextColor = MarkColor(c, "textColor") }
+                ? new StudioCalloutMarkDefaults { Fill = MarkColor(c, "fill"), TextColor = MarkColor(c, "textColor"), CalloutShape = MarkCalloutShape(c) }
                 : null,
             Text = text is { } t
                 ? new StudioTextMarkDefaults
@@ -413,6 +422,9 @@ public static class StudioStyleFile
                     TextColor = MarkColor(t, "textColor"),
                     FillOpacity = MarkOpacity(t, "fillOpacity"),
                 }
+                : null,
+            Pointer = pointer is { } p
+                ? new StudioPointerMarkDefaults { Fill = MarkColor(p, "fill"), FillOpacity = MarkOpacity(p, "fillOpacity") }
                 : null,
         });
     }
@@ -424,6 +436,13 @@ public static class StudioStyleFile
         {
             writer.WriteStartObject("arrow");
             WriteOptionalString(writer, "fill", arrow.Fill);
+            writer.WriteEndObject();
+        }
+
+        if (marks.Line is { } line)
+        {
+            writer.WriteStartObject("line");
+            WriteOptionalString(writer, "fill", line.Fill);
             writer.WriteEndObject();
         }
 
@@ -441,6 +460,13 @@ public static class StudioStyleFile
             writer.WriteStartObject("callout");
             WriteOptionalString(writer, "fill", callout.Fill);
             WriteOptionalString(writer, "textColor", callout.TextColor);
+            WriteOptionalString(writer, "calloutShape", callout.CalloutShape switch
+            {
+                StudioCalloutShape.Rectangle => "rectangle",
+                StudioCalloutShape.Oval => "oval",
+                StudioCalloutShape.Thought => "thought",
+                _ => null,
+            });
             writer.WriteEndObject();
         }
 
@@ -453,8 +479,27 @@ public static class StudioStyleFile
             writer.WriteEndObject();
         }
 
+        if (marks.Pointer is { } pointer)
+        {
+            writer.WriteStartObject("pointer");
+            WriteOptionalString(writer, "fill", pointer.Fill);
+            WriteOptionalNumber(writer, "fillOpacity", pointer.FillOpacity);
+            writer.WriteEndObject();
+        }
+
         writer.WriteEndObject();
     }
+
+    private static StudioCalloutShape? MarkCalloutShape(JsonElement element) =>
+        Present(element, "calloutShape", out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString() switch
+            {
+                "rectangle" => StudioCalloutShape.Rectangle,
+                "oval" => StudioCalloutShape.Oval,
+                "thought" => StudioCalloutShape.Thought,
+                _ => null,
+            }
+            : null;
 
     private static string? MarkColor(JsonElement element, string name) =>
         Present(element, name, out var value) && value.ValueKind == JsonValueKind.String

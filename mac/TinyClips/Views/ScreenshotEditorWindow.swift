@@ -1658,10 +1658,12 @@ extension ScreenshotEditorView {
                         .accessibilityHint("Permanently deletes the original screenshot after confirmation.")
                     }
                 } label: {
-                    Label("More", systemImage: "ellipsis.circle")
+                    Label("More", systemImage: "ellipsis")
+                        .labelStyle(.iconOnly)
                 }
                 .help("More screenshot actions")
-                .menuIndicator(.visible)
+                .accessibilityLabel("More")
+                .menuIndicator(.hidden)
             }
         }
     }

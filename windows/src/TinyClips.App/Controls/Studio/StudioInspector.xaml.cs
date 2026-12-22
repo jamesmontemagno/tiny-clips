@@ -100,6 +100,7 @@ public sealed partial class StudioInspector : UserControl
         AddSwatches(SolidSwatches, StudioSwatch.Solid);
         AddSwatches(GradientSwatches, StudioSwatch.Gradient);
         AddCaptionLooks();
+        AddClickStyles();
         AddShapeChoices();
         AddTextChoices();
         AddPointerChoices();
@@ -282,6 +283,11 @@ public sealed partial class StudioInspector : UserControl
             SyncAnnotationStyleChips();
         }
 
+        if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(StudioViewModel.ClickRingColor))
+        {
+            SyncClickStyleColors();
+        }
+
         if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName is nameof(StudioViewModel.SelectedCaptionRow) or nameof(StudioViewModel.CaptionRows))
         {
             SyncCaptionList();
@@ -421,6 +427,55 @@ public sealed partial class StudioInspector : UserControl
         foreach (var item in CaptionLooks.Items.OfType<GridViewItem>())
         {
             item.Width = itemWidth;
+        }
+    }
+
+    // Each style of click highlight is drawn as the video draws it, three to a row.
+    private void AddClickStyles()
+    {
+        var itemStyle = (Style)Resources["StudioCaptionLookItemStyle"];
+        foreach (var style in Enum.GetValues<StudioClickStyle>())
+        {
+            var name = StudioClickStyleTile.GetName(style);
+            var item = new GridViewItem
+            {
+                Style = itemStyle,
+                Content = new StudioClickStyleTile(style) { ClickColor = ViewModel.ClickRingColor },
+            };
+            AutomationProperties.SetName(item, name);
+            AutomationProperties.SetHelpText(item, StudioClickStyleTile.GetDescription(style));
+            AutomationProperties.SetAutomationId(item, $"StudioClickStyle_{style}");
+            ToolTipService.SetToolTip(item, StudioClickStyleTile.GetDescription(style));
+            ClickStyles.Items.Add(item);
+        }
+
+        ClickStyles.SizeChanged += (_, e) => FitClickStyles(e.NewSize.Width);
+    }
+
+    private void FitClickStyles(double width)
+    {
+        const double ItemMargin = 2;
+        var itemWidth = Math.Floor((width / 3) - (ItemMargin * 2));
+        if (itemWidth <= 0)
+        {
+            return;
+        }
+
+        foreach (var item in ClickStyles.Items.OfType<GridViewItem>())
+        {
+            item.Width = itemWidth;
+        }
+    }
+
+    private void SyncClickStyleColors()
+    {
+        var color = ViewModel.ClickRingColor;
+        foreach (var item in ClickStyles.Items.OfType<GridViewItem>())
+        {
+            if (item.Content is StudioClickStyleTile tile)
+            {
+                tile.ClickColor = color;
+            }
         }
     }
 

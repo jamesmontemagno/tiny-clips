@@ -12,6 +12,10 @@ public sealed record StudioMarkDefaults
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StudioArrowMarkDefaults? Arrow { get; init; }
 
+    /// <summary>A line's color. Without it a line takes <see cref="Arrow"/>'s, as it did before lines had their own.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioLineMarkDefaults? Line { get; init; }
+
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StudioShapeMarkDefaults? Shape { get; init; }
 
@@ -20,6 +24,9 @@ public sealed record StudioMarkDefaults
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StudioTextMarkDefaults? Text { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioPointerMarkDefaults? Pointer { get; init; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
@@ -35,11 +42,14 @@ public sealed record StudioMarkDefaults
         var normalized = value with
         {
             Arrow = Normalize(value.Arrow),
+            Line = Normalize(value.Line),
             Shape = Normalize(value.Shape),
             Callout = Normalize(value.Callout),
             Text = Normalize(value.Text),
+            Pointer = Normalize(value.Pointer),
         };
-        return normalized.Arrow is null && normalized.Shape is null && normalized.Callout is null && normalized.Text is null
+        return normalized.Arrow is null && normalized.Line is null && normalized.Shape is null && normalized.Callout is null
+            && normalized.Text is null && normalized.Pointer is null
             && normalized.ExtensionData.Count == 0
             ? null
             : normalized;
@@ -56,9 +66,11 @@ public sealed record StudioMarkDefaults
         return Normalize(new StudioMarkDefaults
         {
             Arrow = normalized.Arrow is null ? null : normalized.Arrow with { ExtensionData = [] },
+            Line = normalized.Line is null ? null : normalized.Line with { ExtensionData = [] },
             Shape = normalized.Shape is null ? null : normalized.Shape with { ExtensionData = [] },
             Callout = normalized.Callout is null ? null : normalized.Callout with { ExtensionData = [] },
             Text = normalized.Text is null ? null : normalized.Text with { ExtensionData = [] },
+            Pointer = normalized.Pointer is null ? null : normalized.Pointer with { ExtensionData = [] },
         });
     }
 
@@ -68,10 +80,19 @@ public sealed record StudioMarkDefaults
         ArgumentNullException.ThrowIfNull(annotation);
         switch (annotation.Kind)
         {
-            case StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Line when Arrow is { } arrow:
+            case StudioAnnotationKinds.Arrow when Arrow is { } arrow:
                 return annotation with { Fill = arrow.Fill ?? annotation.Fill };
+            case StudioAnnotationKinds.Line when (Line?.Fill ?? Arrow?.Fill) is { } lineFill:
+                return annotation with { Fill = lineFill };
+            case StudioAnnotationKinds.Pointer when Pointer is { } pointer:
+                return annotation with { Fill = pointer.Fill ?? annotation.Fill, FillOpacity = pointer.FillOpacity ?? annotation.FillOpacity };
             case StudioAnnotationKinds.Callout when Callout is { } callout:
-                return annotation with { Fill = callout.Fill ?? annotation.Fill, TextColor = callout.TextColor ?? annotation.TextColor };
+                return annotation with
+                {
+                    Fill = callout.Fill ?? annotation.Fill,
+                    TextColor = callout.TextColor ?? annotation.TextColor,
+                    CalloutShape = callout.CalloutShape ?? annotation.CalloutShape,
+                };
             case StudioAnnotationKinds.Text when Text is { } text:
                 return annotation with
                 {
@@ -126,6 +147,28 @@ public sealed record StudioMarkDefaults
         return normalized.Fill is null && normalized.ExtensionData.Count == 0 ? null : normalized;
     }
 
+    private static StudioLineMarkDefaults? Normalize(StudioLineMarkDefaults? value)
+    {
+        if (value is null)
+        {
+            return null;
+        }
+
+        var normalized = value with { Fill = NormalizeColor(value.Fill) };
+        return normalized.Fill is null && normalized.ExtensionData.Count == 0 ? null : normalized;
+    }
+
+    private static StudioPointerMarkDefaults? Normalize(StudioPointerMarkDefaults? value)
+    {
+        if (value is null)
+        {
+            return null;
+        }
+
+        var normalized = value with { Fill = NormalizeColor(value.Fill), FillOpacity = NormalizeOpacity(value.FillOpacity) };
+        return normalized.Fill is null && normalized.FillOpacity is null && normalized.ExtensionData.Count == 0 ? null : normalized;
+    }
+
     private static StudioShapeMarkDefaults? Normalize(StudioShapeMarkDefaults? value)
     {
         if (value is null)
@@ -152,8 +195,13 @@ public sealed record StudioMarkDefaults
             return null;
         }
 
-        var normalized = value with { Fill = NormalizeColor(value.Fill), TextColor = NormalizeColor(value.TextColor) };
-        return normalized.Fill is null && normalized.TextColor is null && normalized.ExtensionData.Count == 0 ? null : normalized;
+        var normalized = value with
+        {
+            Fill = NormalizeColor(value.Fill),
+            TextColor = NormalizeColor(value.TextColor),
+            CalloutShape = value.CalloutShape is { } shape && Enum.IsDefined(shape) ? shape : null,
+        };
+        return normalized.Fill is null && normalized.TextColor is null && normalized.CalloutShape is null && normalized.ExtensionData.Count == 0 ? null : normalized;
     }
 
     private static StudioTextMarkDefaults? Normalize(StudioTextMarkDefaults? value)
@@ -186,6 +234,30 @@ public sealed record StudioArrowMarkDefaults
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
 }
 
+public sealed record StudioLineMarkDefaults
+{
+    [JsonConverter(typeof(StudioMarkColorJsonConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Fill { get; init; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
+}
+
+public sealed record StudioPointerMarkDefaults
+{
+    [JsonConverter(typeof(StudioMarkColorJsonConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Fill { get; init; }
+
+    [JsonConverter(typeof(StudioMarkOpacityJsonConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? FillOpacity { get; init; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
+}
+
 public sealed record StudioShapeMarkDefaults
 {
     [JsonConverter(typeof(StudioMarkColorJsonConverter))]
@@ -213,6 +285,11 @@ public sealed record StudioCalloutMarkDefaults
     [JsonConverter(typeof(StudioMarkColorJsonConverter))]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? TextColor { get; init; }
+
+    /// <summary>The shape a new callout starts with. Unset keeps the rectangle.</summary>
+    [JsonConverter(typeof(StudioMarkCalloutShapeJsonConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioCalloutShape? CalloutShape { get; init; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
@@ -259,6 +336,46 @@ internal sealed class StudioMarkColorJsonConverter : JsonConverter<string?>
         else
         {
             writer.WriteNullValue();
+        }
+    }
+}
+
+/// <summary>A callout shape default is "rectangle", "oval" or "thought". Anything else, a non-string included, reads as unset.</summary>
+internal sealed class StudioMarkCalloutShapeJsonConverter : JsonConverter<StudioCalloutShape?>
+{
+    public override StudioCalloutShape? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.String)
+        {
+            reader.Skip();
+            return null;
+        }
+
+        return reader.GetString() switch
+        {
+            "rectangle" => StudioCalloutShape.Rectangle,
+            "oval" => StudioCalloutShape.Oval,
+            "thought" => StudioCalloutShape.Thought,
+            _ => null,
+        };
+    }
+
+    public override void Write(Utf8JsonWriter writer, StudioCalloutShape? value, JsonSerializerOptions options)
+    {
+        switch (value)
+        {
+            case StudioCalloutShape.Rectangle:
+                writer.WriteStringValue("rectangle");
+                break;
+            case StudioCalloutShape.Oval:
+                writer.WriteStringValue("oval");
+                break;
+            case StudioCalloutShape.Thought:
+                writer.WriteStringValue("thought");
+                break;
+            default:
+                writer.WriteNullValue();
+                break;
         }
     }
 }

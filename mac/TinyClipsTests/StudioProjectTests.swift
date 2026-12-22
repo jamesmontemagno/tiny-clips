@@ -2614,6 +2614,103 @@ final class StudioProjectTests: XCTestCase {
         XCTAssertEqual(try decoder.decode(StudioOverlays.self, from: StudioJSON.makeEncoder().encode(overlays)), overlays)
     }
 
+    func testClickStyleAndBounceSettingsAreWrittenOnlyWhenTheyAreNotTheDefault() throws {
+        let decoder = StudioJSON.makeDecoder()
+        let encoder = StudioJSON.makeEncoder()
+        func written(_ overlays: StudioOverlays) throws -> (clicks: [String: Any], cursor: [String: Any]) {
+            let object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(overlays)) as? [String: Any])
+            let clicks = try XCTUnwrap(object["clicks"] as? [String: Any])
+            let cursor = try XCTUnwrap(object["cursor"] as? [String: Any])
+            return (clicks, cursor)
+        }
+
+        // A file that says nothing about them stays as it was after a round trip.
+        let plain = try decoder.decode(StudioOverlays.self, from: Data("{}".utf8))
+        XCTAssertEqual(plain.clicks.style, .ring)
+        XCTAssertEqual(plain.cursor.clickBounceStyle, .pop)
+        XCTAssertEqual(plain.cursor.clickBounceAmount, 0.35)
+        let plainJSON = try written(plain)
+        XCTAssertNil(plainJSON.clicks["style"])
+        XCTAssertNil(plainJSON.cursor["clickBounceStyle"])
+        XCTAssertNil(plainJSON.cursor["clickBounceAmount"])
+
+        // The default written out by name or number reads the same and is left out again.
+        let named = #"{"clicks":{"style":"ring"},"cursor":{"clickBounceStyle":"pop","clickBounceAmount":0.35}}"#
+        let namedOverlays = try decoder.decode(StudioOverlays.self, from: Data(named.utf8))
+        XCTAssertEqual(namedOverlays, plain)
+        let namedJSON = try written(namedOverlays)
+        XCTAssertNil(namedJSON.clicks["style"])
+        XCTAssertNil(namedJSON.cursor["clickBounceStyle"])
+        XCTAssertNil(namedJSON.cursor["clickBounceAmount"])
+
+        for style in StudioClickStyle.allCases where style != .ring {
+            var overlays = plain
+            overlays.clicks.style = style
+            XCTAssertEqual(try written(overlays).clicks["style"] as? String, style.rawValue)
+            XCTAssertEqual(try decoder.decode(StudioOverlays.self, from: encoder.encode(overlays)), overlays)
+        }
+        for style in StudioClickBounceStyle.allCases where style != .pop {
+            var overlays = plain
+            overlays.cursor.clickBounceStyle = style
+            XCTAssertEqual(try written(overlays).cursor["clickBounceStyle"] as? String, style.rawValue)
+            XCTAssertEqual(try decoder.decode(StudioOverlays.self, from: encoder.encode(overlays)), overlays)
+        }
+        var custom = plain
+        custom.cursor.clickBounceAmount = 0.6
+        XCTAssertEqual(try written(custom).cursor["clickBounceAmount"] as? Double, 0.6)
+        XCTAssertEqual(try decoder.decode(StudioOverlays.self, from: encoder.encode(custom)).cursor.clickBounceAmount, 0.6)
+    }
+
+    func testAnUnknownClickStyleOrBounceStyleReadsAsTheDefaultAndOtherKeysStay() throws {
+        let decoder = StudioJSON.makeDecoder()
+        for value in [#""sparkle""#, "5", "true", "null", "[]", #""""#, #""Burst""#] {
+            let json = #"{"clicks":{"style":\#(value),"future":"kept"},"cursor":{"clickBounceStyle":\#(value)}}"#
+            let overlays = try decoder.decode(StudioOverlays.self, from: Data(json.utf8))
+            XCTAssertEqual(overlays.clicks.style, .ring, value)
+            XCTAssertEqual(overlays.cursor.clickBounceStyle, .pop, value)
+            XCTAssertEqual(overlays.clicks.extra["future"], .string("kept"), value)
+        }
+
+        let known = #"{"clicks":{"style":"confetti"},"cursor":{"clickBounceStyle":"spring","clickBounceAmount":0.6}}"#
+        let overlays = try decoder.decode(StudioOverlays.self, from: Data(known.utf8))
+        XCTAssertEqual(overlays.clicks.style, .confetti)
+        XCTAssertEqual(overlays.cursor.clickBounceStyle, .spring)
+        XCTAssertEqual(overlays.cursor.clickBounceAmount, 0.6)
+        // The amount is stored as written and held to 0.1 to 0.8 where it is used.
+        let wild = try decoder.decode(StudioOverlays.self, from: Data(#"{"cursor":{"clickBounceAmount":9}}"#.utf8))
+        XCTAssertEqual(wild.cursor.clickBounceAmount, 9)
+        XCTAssertEqual(StudioPointer.clampedBounceAmount(wild.cursor.clickBounceAmount), 0.8)
+        let text = try decoder.decode(StudioOverlays.self, from: Data(#"{"cursor":{"clickBounceAmount":"big"}}"#.utf8))
+        XCTAssertEqual(text.cursor.clickBounceAmount, 0.35)
+    }
+
+    func testClickStyleAndBounceSettingsAreSingleUndoableEdits() {
+        var model = StudioEditorModel(project: makeProject(id: validID))
+        model.setClickStyle(.confetti)
+        model.setCursorClickBounceStyle(.spring)
+        model.setCursorClickBounceAmount(0.6)
+        XCTAssertEqual(model.project.overlays.clicks.style, .confetti)
+        XCTAssertEqual(model.project.overlays.cursor.clickBounceStyle, .spring)
+        XCTAssertEqual(model.project.overlays.cursor.clickBounceAmount, 0.6)
+
+        model.undo()
+        XCTAssertEqual(model.project.overlays.cursor.clickBounceAmount, StudioCursorOverlay.defaultClickBounceAmount)
+        XCTAssertEqual(model.project.overlays.cursor.clickBounceStyle, .spring)
+        model.undo()
+        XCTAssertEqual(model.project.overlays.cursor.clickBounceStyle, .pop)
+        XCTAssertEqual(model.project.overlays.clicks.style, .confetti)
+        model.undo()
+        XCTAssertEqual(model.project.overlays.clicks.style, .ring)
+        XCTAssertFalse(model.canUndo)
+
+        model.setCursorClickBounceAmount(5)
+        XCTAssertEqual(model.project.overlays.cursor.clickBounceAmount, 0.8)
+        model.setCursorClickBounceAmount(0)
+        XCTAssertEqual(model.project.overlays.cursor.clickBounceAmount, 0.1)
+        model.setCursorClickBounceAmount(.nan)
+        XCTAssertEqual(model.project.overlays.cursor.clickBounceAmount, 0.1)
+    }
+
     func testPointerEventFieldsRoundTripAndOldFilesStayAsTheyWere() throws {
         let old = #"{"schemaVersion":1,"capture":{"width":100,"height":50,"scale":2,"kind":"display"},"cursor":[{"t":0,"x":0.1,"y":0.2}]}"#
         let oldEvents = try StudioJSON.makeDecoder().decode(StudioEvents.self, from: Data(old.utf8))

@@ -665,23 +665,25 @@ struct StudioAnnotationInspectorSection: View {
         }
     }
 
-    /// Whether a text box has a pointer to what it is about, or none.
+    /// Whether a text box has a pointer to what it is about, and the shape of its box if so: the
+    /// same four choices as the screenshot editor's "Callout style".
     private func calloutStyle(_ annotation: StudioAnnotation) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Callout style")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
             Picker("Callout style", selection: Binding(
-                get: { annotation.kind },
-                set: { viewModel.setSelectedAnnotationKind($0) }
+                get: { StudioCalloutStyle(kind: annotation.kind, shape: annotation.calloutShape) },
+                set: { viewModel.setSelectedAnnotationCalloutStyle($0) }
             )) {
-                Text("None").tag(StudioAnnotationKind.text)
-                Text("Callout").tag(StudioAnnotationKind.callout)
+                ForEach(StudioCalloutStyle.allCases) { style in
+                    Text(style.label).tag(style)
+                }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
             .accessibilityLabel("Callout style")
-            .help("A callout has a pointer from its box to what it is about")
+            .help("A callout has a pointer from its box to what it is about. Rectangle, oval and thought are the shapes of its box.")
         }
     }
 
@@ -1295,6 +1297,8 @@ struct StudioAnnotationHandle: Equatable, Identifiable {
     /// Where a rectangle, an ellipse, or a redaction is on the canvas.
     var area: StudioRect?
     var rotation: Double = 0
+    /// The shape of a callout's box, which is what can be taken hold of: an oval callout by its ellipse.
+    var calloutShape: CalloutShape = .rectangle
 
     var selectionBounds: StudioRect {
         if let area { return area }
@@ -1391,9 +1395,32 @@ struct StudioAnnotationPreviewLayer: View {
                 .gesture(dragGesture(handle, part: .body))
         } else {
             Color.clear
-                .contentShape(selectionPath(handle))
+                .contentShape(hitPath(handle))
                 .pointerStyle(.grabIdle)
                 .gesture(dragGesture(handle, part: handle.area == nil ? .box : .area))
+        }
+    }
+
+    /// What a press takes hold of: the selection, or for an oval callout its ellipse.
+    private func hitPath(_ handle: StudioAnnotationHandle) -> Path {
+        guard handle.kind == StudioAnnotationKind.callout, handle.calloutShape == .oval, let box = handle.box else {
+            return selectionPath(handle)
+        }
+        let steps = 72
+        return Path { path in
+            for step in 0..<steps {
+                let angle = 2 * Double.pi * Double(step) / Double(steps)
+                let point = view(handle.rotated(StudioAnnotationPoint(
+                    x: box.x + box.width / 2 + box.width / 2 * cos(angle),
+                    y: box.y + box.height / 2 + box.height / 2 * sin(angle)
+                )))
+                if step == 0 {
+                    path.move(to: point)
+                } else {
+                    path.addLine(to: point)
+                }
+            }
+            path.closeSubpath()
         }
     }
 

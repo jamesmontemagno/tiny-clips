@@ -27,7 +27,7 @@ public sealed partial class StudioStylesPanel : UserControl
         _view.Configure(
             "Studio",
             "Studio",
-            "A Studio style is the look of a project: background, frame, screen card, camera, new marks, click rings and captions.",
+            "A Studio style is the look of a project: background, frame, screen card, camera, new marks, click highlights and captions.",
             "Studio styles",
             "No saved Studio styles yet. Create one here, or save the look of a project from Studio.");
 

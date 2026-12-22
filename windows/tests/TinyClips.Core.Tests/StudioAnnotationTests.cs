@@ -245,6 +245,15 @@ public sealed class StudioAnnotationTests
             var placed = StudioAnnotationGeometry.LayoutBox(item, textWidth, textHeight, width, height);
             NearRect(label, "box", entry["box"], placed.Box);
             NearRect(label, "textRect", entry["textRect"], placed.TextRect);
+            var calloutShape = entry["calloutShape"]?.GetValue<string>() ?? "rectangle";
+            Assert.True(calloutShape == placed.Shape.ToString().ToLowerInvariant(), $"{label} calloutShape");
+            if (placed.Shape != StudioCalloutShape.Rectangle)
+            {
+                Assert.True(entry["pointer"] is null, $"{label} has no triangle pointer");
+                VerifyBubble(label, entry, item, placed);
+                continue;
+            }
+
             var pointer = entry["pointer"];
             Assert.True((pointer is not null) == placed.HasPointer, $"{label} pointer");
             if (pointer is not null)
@@ -253,6 +262,62 @@ public sealed class StudioAnnotationTests
                 NearPoint(label, "pointer b", pointer[1], placed.PointerB);
             }
         }
+    }
+
+    private static void VerifyBubble(string label, JsonObject entry, StudioResolvedAnnotation item, StudioAnnotationBox placed)
+    {
+        var contours = StudioAnnotationGeometry.GetCalloutContours(item, placed);
+        var tailBase = entry["tailBase"]?.AsArray();
+        var dots = entry["dots"]?.AsArray();
+        if (placed.Shape == StudioCalloutShape.Oval)
+        {
+            Assert.True(dots is null, $"{label} an oval has no dots");
+            Assert.True((tailBase is not null) == placed.HasPointer, $"{label} tailBase");
+            if (tailBase is not null)
+            {
+                var contour = Assert.Single(contours);
+                NearPoint(label, "tailBase a", tailBase[0], new StudioPoint(contour.Start.X, contour.Start.Y));
+                NearPoint(label, "tailBase b", tailBase[1], new StudioPoint(contour.Segments[1].End.X, contour.Segments[1].End.Y));
+            }
+
+            return;
+        }
+
+        Assert.True(tailBase is null, $"{label} a thought bubble has no tail");
+        Assert.True((dots is not null) == placed.HasPointer, $"{label} dots");
+        Assert.Equal(placed.HasPointer ? 4 : 1, contours.Count);
+        for (var i = 0; dots is not null && i < dots.Count; i++)
+        {
+            var arc = contours[i + 1].Segments[0].Arc!.Value;
+            NearPoint(label, $"dot {i}", dots[i], new StudioPoint(arc.Center.X, arc.Center.Y));
+            Near(label, $"dot {i} r", dots[i]!["r"], arc.RadiusX);
+        }
+    }
+
+    [Fact]
+    public void ACalloutShape_IsWrittenOnlyWhenItIsNotRectangleAndOnlyForACallout_AndAnUnknownOneReadsAsRectangle()
+    {
+        var project = StudioProjectJson.ReadProject(MinimalProject.Replace("OVERLAYS", """
+            { "annotations": [
+              { "id": "oval", "kind": "callout", "end": 2, "calloutShape": "oval" },
+              { "id": "thought", "kind": "callout", "end": 2, "calloutShape": "thought" },
+              { "id": "plain", "kind": "callout", "end": 2, "calloutShape": "rectangle" },
+              { "id": "none", "kind": "callout", "end": 2 },
+              { "id": "unknown", "kind": "callout", "end": 2, "calloutShape": "hexagon" },
+              { "id": "number", "kind": "callout", "end": 2, "calloutShape": 3 },
+              { "id": "text", "kind": "text", "end": 2, "calloutShape": "oval" }
+            ] }
+            """));
+
+        var annotations = project.Overlays.Annotations;
+        Assert.Equal(
+            new[] { StudioCalloutShape.Oval, StudioCalloutShape.Thought, StudioCalloutShape.Rectangle, StudioCalloutShape.Rectangle, StudioCalloutShape.Rectangle, StudioCalloutShape.Rectangle, StudioCalloutShape.Rectangle },
+            annotations.Select(a => a.CalloutShape).ToArray());
+
+        var written = JsonNode.Parse(StudioProjectJson.WriteProject(project))!["overlays"]!["annotations"]!.AsArray();
+        Assert.Equal(
+            new string?[] { "oval", "thought", null, null, null, null, null },
+            written.Select(n => (string?)n!["calloutShape"]).ToArray());
     }
 
     [Fact]
@@ -424,6 +489,8 @@ public sealed class StudioAnnotationTests
     [InlineData("""{"kind":"pointer","fillOpacity":"half"}""")]
     [InlineData("""{"kind":"line","zoom":2}""")]
     [InlineData("""{"kind":"pointer","starPoints":6}""")]
+    [InlineData("""{"kind":"callout","calloutShape":"hexagon"}""")]
+    [InlineData("""{"kind":"callout","calloutShape":2}""")]
     public void AgentRejectsInvalidLensValues(string json)
     {
         var patch = new JsonObject { ["overlays"] = new JsonObject { ["annotations"] = new JsonArray(JsonNode.Parse(json)) } };
@@ -441,6 +508,8 @@ public sealed class StudioAnnotationTests
     [InlineData("""{"kind":"pointer","pointerStyle":"text"}""")]
     [InlineData("""{"kind":"line","fillOpacity":-1,"offsetX":0.3}""")]
     [InlineData("""{"kind":"highlight","pointerStyle":"cross"}""")]
+    [InlineData("""{"kind":"callout","calloutShape":"thought"}""")]
+    [InlineData("""{"kind":"text","calloutShape":"oval"}""")]
     public void AgentShapeOptions_OutOfRangeAreKeptToBeClamped(string json)
     {
         var patch = new JsonObject { ["overlays"] = new JsonObject { ["annotations"] = new JsonArray(JsonNode.Parse(json)) } };

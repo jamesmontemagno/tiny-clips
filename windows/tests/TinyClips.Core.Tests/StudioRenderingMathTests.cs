@@ -393,6 +393,244 @@ public sealed class StudioRenderingMathTests
         AssertClose(1, ring.Alpha);
     }
 
+    // Click effects
+
+    private const double FixtureTolerance = 1e-9;
+
+    [Fact]
+    public void ClickEffects_MatchTheSharedFixtureOfEveryStyle()
+    {
+        using var document = ReadClickFixture("effects.json");
+        var cases = document.RootElement.GetProperty("cases").EnumerateArray().ToArray();
+        Assert.Equal(60, cases.Length);
+        foreach (var fixture in cases)
+        {
+            var center = fixture.GetProperty("center");
+            var style = ParseStyle(fixture.GetProperty("style").GetString()!);
+            var progress = fixture.GetProperty("progress").GetDouble();
+            var drawn = new List<StudioClickPrimitive>();
+            StudioClickEffects.Append(
+                drawn,
+                style,
+                center.GetProperty("x").GetDouble(),
+                center.GetProperty("y").GetDouble(),
+                fixture.GetProperty("diameter").GetDouble(),
+                fixture.GetProperty("strokeWidth").GetDouble(),
+                fixture.GetProperty("opacity").GetDouble(),
+                progress,
+                fixture.GetProperty("clickTime").GetDouble());
+
+            AssertPrimitives($"{style} at {progress}", fixture.GetProperty("primitives"), drawn);
+        }
+    }
+
+    [Theory]
+    [InlineData("ring")]
+    [InlineData("ripple")]
+    [InlineData("pulse")]
+    [InlineData("target")]
+    [InlineData("burst")]
+    [InlineData("confetti")]
+    public void ClickEffects_InAFrameMatchTheSharedFixtures(string style)
+    {
+        using var document = ReadClickFixture($"in-a-frame-{style}.json");
+        var root = document.RootElement;
+        var project = StudioProjectJson.ReadProject(root.GetProperty("project").GetRawText());
+        var events = StudioProjectJson.ReadEvents(root.GetProperty("events").GetRawText());
+        Assert.Equal(ParseStyle(style), project.Overlays.Clicks.Style);
+
+        var sawAnEffect = false;
+        foreach (var fixture in root.GetProperty("cases").EnumerateArray())
+        {
+            var time = fixture.GetProperty("time").GetDouble();
+            var canvas = fixture.GetProperty("canvas");
+            var frame = StudioLayoutResolver.Resolve(project, events, time, canvas.GetProperty("width").GetDouble(), canvas.GetProperty("height").GetDouble());
+            var drawn = new List<StudioClickPrimitive>();
+            foreach (var click in events.Clicks)
+            {
+                StudioRenderingMath.TryComputeClickEffect(click, time, events, project, frame.Screen!.Value, drawn);
+            }
+
+            var expected = fixture.GetProperty("primitives");
+            AssertPrimitives($"{style} at {time} on {canvas}", expected, drawn);
+            sawAnEffect |= expected.GetArrayLength() > 0;
+        }
+
+        Assert.True(sawAnEffect);
+    }
+
+    [Fact]
+    public void ConfettiRandomNumbers_MatchTheSharedFixture()
+    {
+        using var document = ReadClickFixture("confetti-random.json");
+        var root = document.RootElement;
+        foreach (var item in root.GetProperty("hashes").EnumerateArray())
+        {
+            Assert.Equal(item.GetProperty("hash").GetUInt32(), StudioClickEffects.Hash(item.GetProperty("input").GetUInt32()));
+        }
+
+        foreach (var item in root.GetProperty("random").EnumerateArray())
+        {
+            var seed = item.GetProperty("seed").GetUInt32();
+            var piece = item.GetProperty("piece").GetInt32();
+            var values = item.GetProperty("values").EnumerateArray().ToArray();
+            for (var slot = 0; slot < values.Length; slot++)
+            {
+                Assert.True(
+                    Math.Abs(values[slot].GetDouble() - StudioClickEffects.Random(seed, piece, slot)) <= 1e-12,
+                    $"Seed {seed} piece {piece} number {slot}.");
+            }
+        }
+
+        foreach (var item in root.GetProperty("seedOfTime").EnumerateArray())
+        {
+            Assert.Equal(item.GetProperty("seed").GetUInt32(), StudioClickEffects.ConfettiSeed(item.GetProperty("clickTime").GetDouble()));
+        }
+
+        foreach (var item in root.GetProperty("hues").EnumerateArray())
+        {
+            var color = item.GetProperty("color").EnumerateArray().Select(value => (byte)value.GetInt32()).ToArray();
+            var expected = item.GetProperty("rgb").EnumerateArray().Select(value => value.GetInt32()).ToArray();
+            var (red, green, blue) = StudioClickEffects.RotateHue(color[0], color[1], color[2], item.GetProperty("degrees").GetDouble());
+            Assert.True(
+                Math.Abs(expected[0] - red) <= 1 && Math.Abs(expected[1] - green) <= 1 && Math.Abs(expected[2] - blue) <= 1,
+                $"{string.Join(",", color)} turned by {item.GetProperty("degrees")}: expected {string.Join(",", expected)}, got {red},{green},{blue}.");
+        }
+    }
+
+    [Fact]
+    public void ClickEffect_OfTheRingStyleIsTheSameRingAsBefore()
+    {
+        var drawn = new List<StudioClickPrimitive>();
+
+        Assert.True(StudioRenderingMath.TryComputeClickEffect(Click(0.5, 0.5), 1.225, Events(), Project(), Screen(), drawn));
+        Assert.True(StudioRenderingMath.TryComputeClickRing(Click(0.5, 0.5), 1.225, Events(), Project(), Screen(), out var ring));
+
+        var primitive = Assert.Single(drawn);
+        Assert.Equal(StudioClickPrimitiveKind.Ring, primitive.Kind);
+        Assert.Equal((ring.CenterX, ring.CenterY, ring.Radius, ring.StrokeWidth, ring.Alpha), (primitive.X, primitive.Y, primitive.Radius, primitive.StrokeWidth, primitive.Alpha));
+    }
+
+    [Fact]
+    public void ClickEffect_WithoutAStrokeStillDrawsWhatDoesNotNeedOne()
+    {
+        StudioProject With(StudioClickStyle style) => Project() with
+        {
+            Overlays = new StudioOverlays { Clicks = new StudioClickOverlay { Style = style, StrokeWidth = 0 } },
+        };
+
+        foreach (var style in new[] { StudioClickStyle.Pulse, StudioClickStyle.Confetti })
+        {
+            var drawn = new List<StudioClickPrimitive>();
+            Assert.True(StudioRenderingMath.TryComputeClickEffect(Click(0.5, 0.5), 1.2, Events(), With(style), Screen(), drawn));
+            Assert.All(drawn, primitive => Assert.True(primitive.Kind is StudioClickPrimitiveKind.Disc or StudioClickPrimitiveKind.Chip));
+        }
+
+        foreach (var style in new[] { StudioClickStyle.Ring, StudioClickStyle.Ripple, StudioClickStyle.Burst })
+        {
+            Assert.False(StudioRenderingMath.TryComputeClickEffect(Click(0.5, 0.5), 1.2, Events(), With(style), Screen(), []));
+        }
+
+        var target = new List<StudioClickPrimitive>();
+        Assert.True(StudioRenderingMath.TryComputeClickEffect(Click(0.5, 0.5), 1.2, Events(), With(StudioClickStyle.Target), Screen(), target));
+        Assert.Equal(StudioClickPrimitiveKind.Disc, Assert.Single(target).Kind);
+    }
+
+    [Fact]
+    public void ClickEffect_OutsideItsDurationOrTheVisibleSourceDrawsNothingInAnyStyle()
+    {
+        foreach (var style in Enum.GetValues<StudioClickStyle>())
+        {
+            var project = Project() with { Overlays = new StudioOverlays { Clicks = new StudioClickOverlay { Style = style } } };
+            Assert.False(StudioRenderingMath.TryComputeClickEffect(Click(0.5, 0.5), 0.99, Events(), project, Screen(), []), $"{style} before the click");
+            Assert.False(StudioRenderingMath.TryComputeClickEffect(Click(0.5, 0.5), 1.51, Events(), project, Screen(), []), $"{style} after its duration");
+            Assert.False(StudioRenderingMath.TryComputeClickEffect(Click(1.01, 0.5), 1.1, Events(), project, Screen(), []), $"{style} off the screen");
+            Assert.True(StudioRenderingMath.TryComputeClickEffect(Click(0.5, 0.5), 1.1, Events(), project, Screen(), []), $"{style} while it plays");
+        }
+    }
+
+    [Fact]
+    public void ClickPrimitiveReach_CoversWhatEachKindDraws()
+    {
+        var chip = StudioClickPrimitive.CreateChip(100, 50, 30, 10, Math.PI / 4, 1, 0);
+        chip.GetReach(out var left, out var top, out var right, out var bottom);
+        // A chip reaches half its diagonal, whichever way it is turned, plus the pixel to spare.
+        var half = (Math.Sqrt((30 * 30) + (10 * 10)) / 2) + 1;
+        AssertClose(100 - half, left);
+        AssertClose(50 - half, top);
+        AssertClose(100 + half, right);
+        AssertClose(50 + half, bottom);
+
+        var line = StudioClickPrimitive.CreateLine(10, 20, 4, 30, 6, 1);
+        line.GetReach(out left, out top, out right, out bottom);
+        Assert.Equal((0.0, 16.0, 14.0, 34.0), (left, top, right, bottom));
+
+        var ring = StudioClickPrimitive.CreateRing(50, 50, 20, 4, 1);
+        ring.GetReach(out left, out top, out right, out bottom);
+        Assert.Equal((27.0, 27.0, 73.0, 73.0), (left, top, right, bottom));
+    }
+
+    private static StudioClickStyle ParseStyle(string name) => Enum.Parse<StudioClickStyle>(name, ignoreCase: true);
+
+    private static System.Text.Json.JsonDocument ReadClickFixture(string name)
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "StudioFixtures", "clicks", name);
+        Assert.True(File.Exists(path), $"The click fixture {name} was not copied to {path}.");
+        return System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+    }
+
+    private static void AssertPrimitives(string name, System.Text.Json.JsonElement expected, List<StudioClickPrimitive> actual)
+    {
+        var items = expected.EnumerateArray().ToArray();
+        Assert.True(items.Length == actual.Count, $"{name}: expected {items.Length} primitives, got {actual.Count}.");
+        for (var i = 0; i < items.Length; i++)
+        {
+            var item = items[i];
+            var got = actual[i];
+            var kind = item.GetProperty("kind").GetString();
+            void Number(string field, double value) =>
+                Assert.True(
+                    Math.Abs(item.GetProperty(field).GetDouble() - value) <= FixtureTolerance * Math.Max(1, Math.Abs(value)),
+                    $"{name}, primitive {i} ({kind}) {field}: expected {item.GetProperty(field).GetDouble()}, got {value}.");
+
+            switch (kind)
+            {
+                case "ring":
+                    Assert.Equal(StudioClickPrimitiveKind.Ring, got.Kind);
+                    Number("x", got.X);
+                    Number("y", got.Y);
+                    Number("radius", got.Radius);
+                    Number("stroke", got.StrokeWidth);
+                    break;
+                case "disc":
+                    Assert.Equal(StudioClickPrimitiveKind.Disc, got.Kind);
+                    Number("x", got.X);
+                    Number("y", got.Y);
+                    Number("radius", got.Radius);
+                    break;
+                case "line":
+                    Assert.Equal(StudioClickPrimitiveKind.Line, got.Kind);
+                    Number("x1", got.X);
+                    Number("y1", got.Y);
+                    Number("x2", got.X2);
+                    Number("y2", got.Y2);
+                    Number("stroke", got.StrokeWidth);
+                    break;
+                default:
+                    Assert.Equal(StudioClickPrimitiveKind.Chip, got.Kind);
+                    Number("x", got.X);
+                    Number("y", got.Y);
+                    Number("width", got.Width);
+                    Number("height", got.Height);
+                    Number("rotation", got.Rotation);
+                    Number("hue", got.HueDegrees);
+                    break;
+            }
+
+            Number("alpha", got.Alpha);
+        }
+    }
+
     // Small things
 
     [Fact]

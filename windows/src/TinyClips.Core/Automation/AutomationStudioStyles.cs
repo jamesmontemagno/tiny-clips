@@ -15,6 +15,8 @@ public static class AutomationStudioStyles
     private static readonly Dictionary<string, string[]> MarkDefaultColors = new(StringComparer.Ordinal)
     {
         ["arrow"] = ["fill"],
+        ["line"] = ["fill"],
+        ["pointer"] = ["fill"],
         ["shape"] = ["fill", "shapeFill"],
         ["callout"] = ["fill", "textColor"],
         ["text"] = ["fill", "textColor"],
@@ -22,6 +24,7 @@ public static class AutomationStudioStyles
 
     private static readonly Dictionary<string, string[]> MarkDefaultOpacities = new(StringComparer.Ordinal)
     {
+        ["pointer"] = ["fillOpacity"],
         ["shape"] = ["shapeFillOpacity"],
         ["text"] = ["fillOpacity"],
     };
@@ -341,6 +344,12 @@ public static class AutomationStudioStyles
                 {
                     throw Invalid($"canvas.markDefaults.{kind}.{key} must be a number from 0 to 1.");
                 }
+            }
+
+            if (kind == "callout" && values.ContainsKey("calloutShape") && values["calloutShape"] is { } shape
+                && !(shape is JsonValue shapeValue && shapeValue.TryGetValue(out string? shapeText) && shapeText is "rectangle" or "oval" or "thought"))
+            {
+                throw Invalid("canvas.markDefaults.callout.calloutShape must be rectangle, oval or thought.");
             }
         }
     }

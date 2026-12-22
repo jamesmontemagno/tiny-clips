@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using SharpGen.Runtime;
 using Vortice.Direct3D11;
@@ -31,6 +32,13 @@ internal sealed class StudioVideoSource : IDisposable
     private readonly string _description;
     private Held? _current;
     private Held? _next;
+    private StudioScrubCache? _scrub;
+    private StudioScrubCache? _before;
+    private long _beforeStop = long.MinValue;
+    private bool _beforeDone;
+    private bool _prefetching;
+    private bool _prefetchFailed;
+    private bool _scrubUnavailable;
     private bool _primed;
     private bool _ended;
     private ID3D11Texture2D? _ownTexture;
@@ -107,15 +115,161 @@ internal sealed class StudioVideoSource : IDisposable
     /// The frame showing at <paramref name="time"/> (100 ns units): the latest one that starts at
     /// or before it. Before the first frame that is the first frame, and after the last, the last.
     /// </summary>
-    public StudioGpuVideoFrame GetFrame(long time, CancellationToken cancellationToken)
+    public StudioGpuVideoFrame GetFrame(long time, CancellationToken cancellationToken) => Fetch(time, cancellationToken, keepBackSteps: false);
+
+    /// <summary>
+    /// The picture to show for <paramref name="time"/> while a drag asks for one after another:
+    /// fast rather than exact when the drag is moving backward. A decoder only runs forward, so
+    /// each step back costs a decode from the keyframe before it. The first such step is exact
+    /// and keeps a shrunken copy of the frames it decodes on the way, and the steps after it,
+    /// to any time those frames cover, are served from them: the picture of the latest kept frame
+    /// at or before the time, which is nearer than a few frames and smaller than the video.
+    /// </summary>
+    /// <param name="exact">False when the picture is such a stand-in, and <see cref="GetFrame"/> would give another.</param>
+    public StudioGpuVideoFrame GetScrubFrame(long time, CancellationToken cancellationToken, out bool exact)
     {
+        var stand = default(StudioGpuVideoFrame);
+        if (_scrub is { } kept && kept.TryGet(time, out stand, out _))
+        {
+            exact = false;
+            ScrubHits++;
+            return stand with { RotationDegrees = RotationDegrees };
+        }
+
+        if (_before is { FirstTime: { } beforeStart } && _prefetching && !_beforeDone && _scrub?.FirstTime == _beforeStop && time < _beforeStop && time >= beforeStart)
+        {
+            // The drag got here before the stretch was all decoded: finishing it costs what is left,
+            // not the whole stretch again.
+            PrefetchScrubFrames(int.MaxValue, cancellationToken);
+        }
+
+        if (_before is { } before && _beforeDone && _scrub?.FirstTime == _beforeStop && before.TryGet(time, out stand, out _))
+        {
+            // The drag has crossed into the stretch decoded ahead of it: that is the run now, and
+            // the one it replaces is emptied to take the stretch before the new one.
+            (_scrub, _before) = (before, _scrub);
+            _before!.Begin();
+            _beforeDone = false;
+            _beforeStop = long.MinValue;
+            exact = false;
+            ScrubHits++;
+            return stand with { RotationDegrees = RotationDegrees };
+        }
+
+        exact = true;
+        return Fetch(time, cancellationToken, keepBackSteps: true);
+    }
+
+    /// <summary>
+    /// Decodes the stretch before the frames <see cref="GetScrubFrame"/> keeps, for a little while,
+    /// so that a drag that arrives at the keyframe those frames start at finds the frames before
+    /// it kept as well, instead of waiting for a decode of the whole stretch. Call it between the
+    /// requests of a drag, with the device gate held; it stops at the time limit and picks up
+    /// where it stopped, unless a frame has been fetched since.
+    /// </summary>
+    /// <returns>True when more remains to be decoded; false when it is all kept, or there is nothing to decode.</returns>
+    public bool PrefetchScrubFrames(int milliseconds, CancellationToken cancellationToken)
+    {
+        if (_prefetchFailed || _scrub is not { FirstTime: { } stop } kept || stop <= 0 || (_beforeDone && _beforeStop == stop))
+        {
+            return false;
+        }
+
+        var started = Stopwatch.GetTimestamp();
         try
         {
-            if (_current is not null && time < _current.Time)
+            if (_before is null || _before.Width != Width || _before.Height != Height)
             {
-                Seek(time);
+                _before?.Dispose();
+                _before = StudioScrubCache.TryCreate(_graphics, Width, Height, kept.Format);
+                _prefetching = false;
+                if (_before is null)
+                {
+                    _prefetchFailed = true;
+                    return false;
+                }
             }
-            else if (!_ended && time - (_next?.Time ?? _current?.Time ?? 0) > SeekThresholdTicks)
+
+            if (!_prefetching || _beforeStop != stop)
+            {
+                Seek(stop - 1);
+                _before.Begin();
+                _beforeStop = stop;
+                _beforeDone = false;
+                _prefetching = true;
+                _next = Read();
+                _ended = _next is null;
+                _primed = true;
+            }
+
+            while (_next is not null && _next.Time < stop)
+            {
+                if (Stopwatch.GetElapsedTime(started).TotalMilliseconds >= milliseconds)
+                {
+                    return true;
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+                _current?.Dispose();
+                _current = _next;
+                _next = _ended ? null : Read();
+                _ended = _next is null;
+                if (_before.ShouldKeep())
+                {
+                    var picture = ToFrame(_current);
+                    if (_before.Fits(picture))
+                    {
+                        _before.Keep(picture, _current.Time);
+                    }
+                }
+            }
+
+            _before.Cover(stop - 1);
+            _beforeDone = true;
+            return false;
+        }
+        catch (Exception ex) when (ex is StudioExportException || (ex is SharpGenException sharp && !StudioMediaFoundation.IsDeviceLost(sharp)))
+        {
+            // A drag does without what is decoded ahead of it; the reader starts over at the next fetch.
+            _prefetchFailed = true;
+            _prefetching = false;
+            return false;
+        }
+    }
+
+    /// <summary>Forgets the frames <see cref="GetScrubFrame"/> kept and frees their textures. Call it when the drag is over.</summary>
+    public void ReleaseScrubFrames()
+    {
+        _scrub?.Dispose();
+        _scrub = null;
+        _before?.Dispose();
+        _before = null;
+        _beforeDone = false;
+        _beforeStop = long.MinValue;
+        _prefetching = false;
+        _prefetchFailed = false;
+    }
+
+    /// <summary>How many frames <see cref="GetScrubFrame"/> has kept, with those decoded ahead of the drag, for diagnostics.</summary>
+    public int ScrubFramesKept => (_scrub?.Count ?? 0) + (_before?.Count ?? 0);
+
+    /// <summary>How many pictures <see cref="GetScrubFrame"/> served from the frames it kept.</summary>
+    public long ScrubHits { get; private set; }
+
+    private bool NeedsSeek(long time) =>
+        (_current is not null && time < _current.Time)
+        || (!_ended && time - (_next?.Time ?? _current?.Time ?? 0) > SeekThresholdTicks);
+
+    private StudioGpuVideoFrame Fetch(long time, CancellationToken cancellationToken, bool keepBackSteps)
+    {
+        // The reader is about to move, so a decode ahead of the drag that was part-way has to start over.
+        _prefetching = false;
+        try
+        {
+            // Only a short step back is a drag worth keeping frames for: a jump of a second or
+            // more would decode frames that the next jump does not use.
+            var keeps = keepBackSteps && _current is not null && time < _current.Time && _current.Time - time < SeekThresholdTicks;
+            if (NeedsSeek(time))
             {
                 Seek(time);
             }
@@ -127,6 +281,7 @@ internal sealed class StudioVideoSource : IDisposable
                 _primed = true;
             }
 
+            var cache = keeps ? BeginScrubKeeping() : null;
             while (_next is not null && (_next.Time <= time || _current is null))
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -134,6 +289,14 @@ internal sealed class StudioVideoSource : IDisposable
                 _current = _next;
                 _next = _ended ? null : Read();
                 _ended = _next is null;
+                if (cache is not null && cache.ShouldKeep())
+                {
+                    var picture = ToFrame(_current);
+                    if (cache.Fits(picture))
+                    {
+                        cache.Keep(picture, _current.Time);
+                    }
+                }
             }
 
             if (_current is null)
@@ -141,6 +304,7 @@ internal sealed class StudioVideoSource : IDisposable
                 throw new StudioExportException($"The {_description} has no video frames.");
             }
 
+            cache?.Cover(time);
             return ToFrame(_current);
         }
         catch (SharpGenException ex) when (!StudioMediaFoundation.IsDeviceLost(ex))
@@ -149,8 +313,33 @@ internal sealed class StudioVideoSource : IDisposable
         }
     }
 
+    /// <summary>The cache, emptied for a new run of frames, or null when there is nothing to keep them in.</summary>
+    private StudioScrubCache? BeginScrubKeeping()
+    {
+        if (_scrubUnavailable || _next is null)
+        {
+            return null;
+        }
+
+        if (_scrub is null || _scrub.Width != Width || _scrub.Height != Height)
+        {
+            _scrub?.Dispose();
+            _scrub = null;
+            var sample = _next.Texture?.Description.Format ?? Format.B8G8R8X8_UNorm;
+            _scrub = StudioScrubCache.TryCreate(_graphics, Width, Height, sample);
+            _scrubUnavailable = _scrub is null;
+        }
+
+        _scrub?.Begin();
+        return _scrub;
+    }
+
     public void Dispose()
     {
+        _scrub?.Dispose();
+        _scrub = null;
+        _before?.Dispose();
+        _before = null;
         _current?.Dispose();
         _next?.Dispose();
         _current = null;

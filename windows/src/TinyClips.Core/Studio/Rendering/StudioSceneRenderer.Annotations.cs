@@ -355,6 +355,11 @@ public sealed partial class StudioSceneRenderer
         var metrics = layout.Metrics;
         var placed = StudioAnnotationGeometry.LayoutBox(annotation, metrics.Width, metrics.Height, width, height);
         var box = placed.Box;
+        if (placed.Shape != StudioCalloutShape.Rectangle)
+        {
+            DrawCalloutBubble(annotation, placed, layout, metrics);
+            return;
+        }
 
         var left = box.X;
         var top = box.Y;
@@ -406,6 +411,79 @@ public sealed partial class StudioSceneRenderer
         {
             EndFade(fades);
         }
+    }
+
+    /// <summary>
+    /// An oval or a thought bubble: its outline, with the tail of the oval or the dots of the thought,
+    /// filled as one shape, and the text centered in it.
+    /// </summary>
+    private void DrawCalloutBubble(in StudioResolvedAnnotation annotation, in StudioAnnotationBox placed, IDWriteTextLayout layout, TextMetrics metrics)
+    {
+        var box = placed.Box;
+        var left = box.X;
+        var top = box.Y;
+        var right = box.X + box.Width;
+        var bottom = box.Y + box.Height;
+        if (placed.HasPointer)
+        {
+            left = Math.Min(left, annotation.Anchor.X);
+            top = Math.Min(top, annotation.Anchor.Y);
+            right = Math.Max(right, annotation.Anchor.X);
+            bottom = Math.Max(bottom, annotation.Anchor.Y);
+        }
+
+        var fill = ParseColor(annotation.Fill, White);
+        var fades = BeginFade((float)annotation.Opacity, new StudioFrameRect(left - 1, top - 1, right - left + 2, bottom - top + 2), null);
+        try
+        {
+            if (annotation.FillOpacity > 0)
+            {
+                using var geometry = CreateCalloutGeometry(StudioAnnotationGeometry.GetCalloutContours(annotation, placed));
+                _brush.Color = annotation.FillOpacity < 1 ? new Color4(fill.R, fill.G, fill.B, fill.A * (float)annotation.FillOpacity) : fill;
+                _context.FillGeometry(geometry, _brush);
+            }
+
+            _brush.Color = ParseColor(annotation.TextColor, Black);
+            var origin = new Vector2(
+                (float)(box.X + (box.Width / 2) - (annotation.MaxTextWidth / 2)),
+                (float)placed.TextRect.Y - metrics.Top);
+            _context.DrawTextLayout(origin, layout, _brush, DrawTextOptions.EnableColorFont);
+        }
+        finally
+        {
+            EndFade(fades);
+        }
+    }
+
+    private ID2D1PathGeometry CreateCalloutGeometry(IReadOnlyList<TinyClips.Core.Editing.CalloutPath> contours)
+    {
+        var geometry = _factory.CreatePathGeometry();
+        using var sink = geometry.Open();
+        sink.SetFillMode(FillMode.Winding);
+        foreach (var contour in contours)
+        {
+            sink.BeginFigure(ToVector(contour.Start), FigureBegin.Filled);
+            foreach (var segment in contour.Segments)
+            {
+                if (segment.Arc is { } arc)
+                {
+                    sink.AddArc(new ArcSegment(ToVector(segment.End), new Size((float)arc.RadiusX, (float)arc.RadiusY), 0, SweepDirection.Clockwise, ArcSize.Small));
+                }
+                else if (segment.Control is { } control)
+                {
+                    sink.AddQuadraticBezier(new QuadraticBezierSegment { Point1 = ToVector(control), Point2 = ToVector(segment.End) });
+                }
+                else
+                {
+                    sink.AddLine(ToVector(segment.End));
+                }
+            }
+
+            sink.EndFigure(FigureEnd.Closed);
+        }
+
+        sink.Close();
+        return geometry;
     }
 
     /// <summary>

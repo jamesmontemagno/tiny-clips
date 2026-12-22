@@ -114,7 +114,7 @@ private struct StudioStylesPopover: View {
         var text = "Choose a style to apply it to this project. Undo brings back the old look."
         if viewModel.usesImageBackground { text += " Your background image stays in place." }
         if isMultiClip {
-            text += " The canvas applies to the whole project. Screen, camera, click rings, and captions apply to the selected clip."
+            text += " The canvas applies to the whole project. Screen, camera, click highlights, and captions apply to the selected clip."
         }
         return text
     }
@@ -246,7 +246,7 @@ private struct StudioStylesPopover: View {
     private var saveForm: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Save current look as style").font(.headline).accessibilityAddTraits(.isHeader)
-            Text("Saves this project's background, frame, screen card, camera, new marks, click rings and captions.")
+            Text("Saves this project's background, frame, screen card, camera, new marks, click highlights and captions.")
                 .settingsDescription()
             TextField("Style name", text: $newName)
                 .textFieldStyle(.roundedBorder)

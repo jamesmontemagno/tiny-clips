@@ -88,6 +88,20 @@ public static class StudioProjectJson
             project = project with { Canvas = canvas with { MarkDefaults = StudioMarkDefaults.Normalize(canvas.MarkDefaults) } };
         }
 
+        if (project.Overlays.Annotations is { } drawn && drawn.Any(annotation => annotation is { CalloutShape: not StudioCalloutShape.Rectangle } && annotation.Kind != StudioAnnotationKinds.Callout))
+        {
+            // Only a callout has a bubble shape.
+            project = project with
+            {
+                Overlays = project.Overlays with
+                {
+                    Annotations = [.. drawn.Select(annotation => annotation is { CalloutShape: not StudioCalloutShape.Rectangle } && annotation.Kind != StudioAnnotationKinds.Callout
+                        ? annotation with { CalloutShape = StudioCalloutShape.Rectangle }
+                        : annotation)],
+                },
+            };
+        }
+
         var json = JsonSerializer.Serialize(project, StudioJsonContext.Default.StudioProject);
         if (project.SchemaVersion >= 2 || project.Timeline?.FinishedCaptions is not null)
         {
@@ -614,12 +628,15 @@ public static class StudioProjectJson
                 StrokeWidth = HasNonNull(root, "overlays", "clicks", "strokeWidth") ? clicks.StrokeWidth : defaultProject.Overlays.Clicks.StrokeWidth,
                 Opacity = HasNonNull(root, "overlays", "clicks", "opacity") ? clicks.Opacity : defaultProject.Overlays.Clicks.Opacity,
                 Duration = HasNonNull(root, "overlays", "clicks", "duration") ? clicks.Duration : defaultProject.Overlays.Clicks.Duration,
+                Style = HasNonNull(root, "overlays", "clicks", "style") ? clicks.Style : defaultProject.Overlays.Clicks.Style,
             },
             Cursor = cursorOverlay with
             {
                 Enabled = HasNonNull(root, "overlays", "cursor", "enabled") ? cursorOverlay.Enabled : defaultProject.Overlays.Cursor.Enabled,
                 Size = HasNonNull(root, "overlays", "cursor", "size") ? cursorOverlay.Size : defaultProject.Overlays.Cursor.Size,
                 ClickBounce = HasNonNull(root, "overlays", "cursor", "clickBounce") && cursorOverlay.ClickBounce,
+                ClickBounceStyle = HasNonNull(root, "overlays", "cursor", "clickBounceStyle") ? cursorOverlay.ClickBounceStyle : defaultProject.Overlays.Cursor.ClickBounceStyle,
+                ClickBounceAmount = HasNonNull(root, "overlays", "cursor", "clickBounceAmount") ? cursorOverlay.ClickBounceAmount : defaultProject.Overlays.Cursor.ClickBounceAmount,
                 Smoothing = HasNonNull(root, "overlays", "cursor", "smoothing") ? cursorOverlay.Smoothing : defaultProject.Overlays.Cursor.Smoothing,
                 HideWhenIdle = HasNonNull(root, "overlays", "cursor", "hideWhenIdle") ? cursorOverlay.HideWhenIdle : defaultProject.Overlays.Cursor.HideWhenIdle,
                 IdleDelay = HasNonNull(root, "overlays", "cursor", "idleDelay") ? cursorOverlay.IdleDelay : defaultProject.Overlays.Cursor.IdleDelay,
@@ -951,6 +968,7 @@ public static class StudioProjectJson
                 RedactStyle = HasNonNull(element, "redactStyle") ? annotation.RedactStyle : defaults.RedactStyle,
                 RedactLevel = HasNonNull(element, "redactLevel") ? annotation.RedactLevel : defaults.RedactLevel,
                 PointerStyle = HasNonNull(element, "pointerStyle") ? annotation.PointerStyle : defaults.PointerStyle,
+                CalloutShape = annotation.Kind == StudioAnnotationKinds.Callout && HasNonNull(element, "calloutShape") ? annotation.CalloutShape : defaults.CalloutShape,
                 Shadow = HasNonNull(element, "shadow") && annotation.Shadow,
             };
         }
@@ -1713,6 +1731,89 @@ internal sealed class StudioPointerStyleJsonConverter : StudioEnumJsonConverter<
         StudioPointerStyle.Text => "text",
         _ => "arrow",
     };
+}
+
+internal sealed class StudioCalloutShapeJsonConverter : StudioEnumJsonConverter<StudioCalloutShape>
+{
+    protected override StudioCalloutShape DefaultValue => StudioCalloutShape.Rectangle;
+    protected override StudioCalloutShape? ReadValue(string value) => value switch
+    {
+        "rectangle" => StudioCalloutShape.Rectangle,
+        "oval" => StudioCalloutShape.Oval,
+        "thought" => StudioCalloutShape.Thought,
+        _ => null,
+    };
+    protected override string Write(StudioCalloutShape value) => value switch
+    {
+        StudioCalloutShape.Oval => "oval",
+        StudioCalloutShape.Thought => "thought",
+        _ => "rectangle",
+    };
+}
+
+internal sealed class StudioClickStyleJsonConverter : StudioEnumJsonConverter<StudioClickStyle>
+{
+    protected override StudioClickStyle DefaultValue => StudioClickStyle.Ring;
+    protected override StudioClickStyle? ReadValue(string value) => value switch
+    {
+        "ring" => StudioClickStyle.Ring,
+        "ripple" => StudioClickStyle.Ripple,
+        "pulse" => StudioClickStyle.Pulse,
+        "target" => StudioClickStyle.Target,
+        "burst" => StudioClickStyle.Burst,
+        "confetti" => StudioClickStyle.Confetti,
+        _ => null,
+    };
+    protected override string Write(StudioClickStyle value) => value switch
+    {
+        StudioClickStyle.Ripple => "ripple",
+        StudioClickStyle.Pulse => "pulse",
+        StudioClickStyle.Target => "target",
+        StudioClickStyle.Burst => "burst",
+        StudioClickStyle.Confetti => "confetti",
+        _ => "ring",
+    };
+}
+
+internal sealed class StudioClickBounceStyleJsonConverter : StudioEnumJsonConverter<StudioClickBounceStyle>
+{
+    protected override StudioClickBounceStyle DefaultValue => StudioClickBounceStyle.Pop;
+    protected override StudioClickBounceStyle? ReadValue(string value) => value switch
+    {
+        "pop" => StudioClickBounceStyle.Pop,
+        "press" => StudioClickBounceStyle.Press,
+        "spring" => StudioClickBounceStyle.Spring,
+        _ => null,
+    };
+    protected override string Write(StudioClickBounceStyle value) => value switch
+    {
+        StudioClickBounceStyle.Press => "press",
+        StudioClickBounceStyle.Spring => "spring",
+        _ => "pop",
+    };
+}
+
+/// <summary>A JSON number as it is; anything else, a string included, reads as null.</summary>
+internal sealed class StudioLenientNullableDoubleJsonConverter : JsonConverter<double?>
+{
+    public override double? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        double? value = reader.TokenType == JsonTokenType.Number ? reader.GetDouble() : null;
+        reader.Skip();
+        return value;
+    }
+
+    public override void Write(Utf8JsonWriter writer, double? value, JsonSerializerOptions options)
+    {
+        if (value is { } number)
+        {
+            writer.WriteNumberValue(number);
+        }
+        else
+        {
+            writer.WriteNullValue();
+        }
+    }
 }
 
 internal sealed class StudioRedactStyleJsonConverter : StudioEnumJsonConverter<StudioRedactStyle>

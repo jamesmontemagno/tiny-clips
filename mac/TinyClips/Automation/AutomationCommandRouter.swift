@@ -1389,11 +1389,20 @@ final class AutomationCommandRouter {
         try validate("cursor", switches: ["enabled", "clickBounce", "hideWhenIdle"], ranges: [
             "size": StudioPointer.smallestSize...StudioPointer.largestSize, "smoothing": 0...1,
             "idleDelay": StudioPointer.shortestIdleDelay...StudioPointer.longestIdleDelay,
+            "clickBounceAmount": StudioPointer.smallestBounceAmount...StudioPointer.largestBounceAmount,
         ])
         try validate("clicks", switches: ["enabled"], ranges: [
             "size": StudioStyle.clickSizeRange, "strokeWidth": StudioStyle.clickStrokeWidthRange,
             "opacity": StudioStyle.clickOpacityRange, "duration": StudioStyle.clickDurationRange,
         ])
+        func validateChoice(_ name: String, key: String, choices: [String]) throws {
+            guard let settings = overlays[name] as? [String: Any], let raw = settings[key] else { return }
+            guard let text = raw as? String, choices.contains(text) else {
+                throw AutomationError(.invalidParams, "overlays.\(name).\(key) must be one of \(choices.joined(separator: ", ")).")
+            }
+        }
+        try validateChoice("clicks", key: "style", choices: StudioClickStyle.allCases.map(\.rawValue))
+        try validateChoice("cursor", key: "clickBounceStyle", choices: StudioClickBounceStyle.allCases.map(\.rawValue))
         if let clicks = overlays["clicks"] as? [String: Any], let color = clicks["color"] {
             guard let hex = color as? String, hex.utf8.count == 7, StudioMarkDefaults.normalizedColor(hex) != nil else {
                 throw AutomationError(.invalidParams, "overlays.clicks.color must be a #RRGGBB color.")
@@ -1428,7 +1437,8 @@ final class AutomationCommandRouter {
     }
 
     /// A star's points and pointiness, a polygon's sides, and the fill opacity of text, a pointer and
-    /// a line: numbers, on the kinds that use them. A pointer's style is one of its three looks.
+    /// a line: numbers, on the kinds that use them. A pointer's style is one of its three looks, and a
+    /// callout's shape one of its three outlines.
     /// Values out of range are clamped when the annotation is drawn.
     private static func validateAnnotationShape(_ item: [String: Any]) throws {
         let fields: [(key: String, kinds: [String], message: String)] = [
@@ -1453,6 +1463,12 @@ final class AutomationCommandRouter {
             }
             guard let name = style as? String, PointerAnnotationStyle(rawValue: name) != nil else {
                 throw AutomationError(.invalidParams, "pointerStyle must be arrow, hand or text.")
+            }
+        }
+        // Only a callout has a shape: on any other kind it is left out of the project, not refused.
+        if let shape = item["calloutShape"], !(shape is NSNull) {
+            guard let name = shape as? String, CalloutShape(rawValue: name) != nil else {
+                throw AutomationError(.invalidParams, "calloutShape must be rectangle, oval or thought.")
             }
         }
     }

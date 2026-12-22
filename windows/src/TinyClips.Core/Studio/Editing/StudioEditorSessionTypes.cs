@@ -164,8 +164,11 @@ public enum StudioEditorChanges
     /// <summary>Only the pointer's size changed during a slider gesture.</summary>
     PointerSize = 262144,
 
+    /// <summary>Only the pointer's click bounce amount changed during a slider gesture.</summary>
+    PointerBounceAmount = 524288,
+
     All = State | Project | Playback | Export | Selection | Scene | ScreenRecording | Inspector | ProjectFolder | Captions
-        | Preview | AnnotationGeometry | ZoomFocus | AnnotationSlider | CanvasPadding | GradientDirection | CameraPlacement | TrimDraft | PointerSize,
+        | Preview | AnnotationGeometry | ZoomFocus | AnnotationSlider | CanvasPadding | GradientDirection | CameraPlacement | TrimDraft | PointerSize | PointerBounceAmount,
 }
 
 public sealed record StudioTrimDraft(string? ClipId, bool IsStart, double Start, double End, StudioTimeMap Map)

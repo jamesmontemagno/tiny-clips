@@ -38,6 +38,25 @@ public sealed class StudioAnnotationClipboardTests
         Assert.True(decoded.Annotation.ExtensionData["futureField"].GetProperty("keep").GetBoolean());
     }
 
+    [Theory]
+    [InlineData("oval")]
+    [InlineData("thought")]
+    public void ACalloutShape_SurvivesTheClipboard_AndAnOlderTransferHasNone(string shape)
+    {
+        var node = JsonNode.Parse(FixtureBytes())!;
+        node["annotation"]!["kind"] = "callout";
+        node["annotation"]!["calloutShape"] = shape;
+        var bytes = Encoding.UTF8.GetBytes(node.ToJsonString());
+
+        var decoded = StudioAnnotationClipboard.Decode(bytes);
+        Assert.Equal(shape, decoded.Annotation.CalloutShape.ToString().ToLowerInvariant());
+        using var expected = JsonDocument.Parse(bytes);
+        using var actual = JsonDocument.Parse(StudioAnnotationClipboard.Encode(decoded));
+        Assert.True(JsonElement.DeepEquals(expected.RootElement, actual.RootElement));
+
+        Assert.Equal(StudioCalloutShape.Rectangle, Fixture().Annotation.CalloutShape);
+    }
+
     [Fact]
     public void EveryExistingFieldIsRequired_NotADefaultAnnotation()
     {
@@ -70,6 +89,9 @@ public sealed class StudioAnnotationClipboardTests
     [InlineData("pointerStyle", "\"future\"")]
     [InlineData("pointerStyle", "1")]
     [InlineData("pointerStyle", "null")]
+    [InlineData("calloutShape", "\"hexagon\"")]
+    [InlineData("calloutShape", "1")]
+    [InlineData("calloutShape", "null")]
     [InlineData("x", "\"1.01\"")]
     [InlineData("y", "\"-0.01\"")]
     [InlineData("offsetX", "\"-1.01\"")]

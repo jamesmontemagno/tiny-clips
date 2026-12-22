@@ -17,7 +17,8 @@ public static class StudioAnnotationClipboard
         ArgumentNullException.ThrowIfNull(transfer);
         if (transfer.Annotation is not { } source || !Enum.IsDefined(source.Attach)
             || !Enum.IsDefined(source.Style) || !Enum.IsDefined(source.Size)
-            || !Enum.IsDefined(source.RedactStyle) || !Enum.IsDefined(source.RedactLevel) || !Enum.IsDefined(source.PointerStyle))
+            || !Enum.IsDefined(source.RedactStyle) || !Enum.IsDefined(source.RedactLevel) || !Enum.IsDefined(source.PointerStyle)
+            || !Enum.IsDefined(source.CalloutShape))
         {
             throw Invalid("Unsupported annotation enum value.");
         }
@@ -107,6 +108,11 @@ public static class StudioAnnotationClipboard
             && (pointerStyle.ValueKind != JsonValueKind.String || !(pointerStyle.GetString() is "arrow" or "hand" or "text")))
         {
             throw Invalid("Unsupported annotation pointerStyle.");
+        }
+        if (annotation.TryGetProperty("calloutShape", out var calloutShape)
+            && (calloutShape.ValueKind != JsonValueKind.String || !(calloutShape.GetString() is "rectangle" or "oval" or "thought")))
+        {
+            throw Invalid("Unsupported annotation calloutShape.");
         }
         if (Required(annotation, "shadow").ValueKind is not (JsonValueKind.True or JsonValueKind.False))
         {

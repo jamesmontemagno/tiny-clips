@@ -133,7 +133,16 @@ struct StudioPointerTrack: Equatable, Sendable {
     }
 
     /// Overlapping clicks use the strongest pulse, so a double click never compounds the scale.
-    func bounce(at time: Double) -> Double {
+    /// `amount` is how far the pointer scales, held to the range of the Amount slider.
+    func bounce(
+        at time: Double,
+        style: StudioClickBounceStyle = .pop,
+        amount: Double = StudioCursorOverlay.defaultClickBounceAmount
+    ) -> Double {
+        let strength = StudioPointer.clampedBounceAmount(amount)
+        if style == .spring {
+            return 1 + strength * springOffset(at: time)
+        }
         var index = firstIndex(in: clickTimes) { $0 > time - 0.3 }
         var pulse = 0.0
         while index < clickTimes.count, clickTimes[index] <= time {
@@ -141,7 +150,32 @@ struct StudioPointerTrack: Equatable, Sendable {
             pulse = max(pulse, elapsed < 0.1 ? elapsed / 0.1 : (0.3 - elapsed) / 0.2)
             index += 1
         }
-        return 1 + 0.35 * Self.ease(pulse)
+        let eased = Self.ease(pulse)
+        return style == .press ? 1 - strength * eased : 1 + strength * eased
+    }
+
+    /// The spring of the click that moves the pointer most, from the click on for 0.6 seconds: it
+    /// swells over 0.08 seconds, then swings about rest 2.5 times a second while it dies away. An
+    /// earlier click wins a tie.
+    private func springOffset(at time: Double) -> Double {
+        var index = firstIndex(in: clickTimes) { $0 > time - 0.6 }
+        var strongest = 0.0
+        while index < clickTimes.count, clickTimes[index] <= time {
+            let elapsed = time - clickTimes[index]
+            index += 1
+            guard elapsed < 0.6 else { continue }
+            let offset: Double
+            if elapsed < 0.08 {
+                offset = Self.ease(elapsed / 0.08)
+            } else {
+                let settled = elapsed - 0.08
+                offset = exp(-7 * settled) * cos(2 * Double.pi * 2.5 * settled)
+            }
+            if abs(offset) > abs(strongest) {
+                strongest = offset
+            }
+        }
+        return strongest
     }
 
     /// How visible a pointer that hides while idle is at `time`, from 0 to 1.
@@ -222,6 +256,14 @@ enum StudioPointer {
     static let largestSize = 10.0
     static let shortestIdleDelay = 0.5
     static let longestIdleDelay = 10.0
+    static let smallestBounceAmount = 0.1
+    static let largestBounceAmount = 0.8
+
+    /// How far a click bounce scales the pointer, held to the range of the Amount slider.
+    static func clampedBounceAmount(_ amount: Double) -> Double {
+        guard amount.isFinite else { return StudioCursorOverlay.defaultClickBounceAmount }
+        return StudioCanvasMath.clamped(amount, smallestBounceAmount, largestBounceAmount)
+    }
 
     /// The smoothing radius `h`, in seconds.
     static func smoothingRadius(_ overlay: StudioCursorOverlay) -> Double {
@@ -270,7 +312,9 @@ enum StudioPointer {
         // The shape is in points, as the real pointer was, so 100% is as large on the screen as
         // the pointer was while recording.
         let cursor = project.overlays.cursor
-        let bounce = cursor.clickBounce ? track.bounce(at: time) : 1
+        let bounce = cursor.clickBounce
+            ? track.bounce(at: time, style: cursor.clickBounceStyle, amount: cursor.clickBounceAmount)
+            : 1
         let s = k * StudioCanvasMath.clamped(cursor.size, smallestSize, largestSize) * bounce
         let r = screen.rect
         let source = screen.source

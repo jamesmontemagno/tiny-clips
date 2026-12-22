@@ -291,11 +291,14 @@ extension AutomationCommandRouter {
 extension AutomationCommandRouter {
     private static let markDefaultColorKeys: [String: [String]] = [
         "arrow": ["fill"],
+        "line": ["fill"],
+        "pointer": ["fill"],
         "shape": ["fill", "shapeFill"],
         "callout": ["fill", "textColor"],
         "text": ["fill", "textColor"],
     ]
     private static let markDefaultOpacityKeys: [String: [String]] = [
+        "pointer": ["fillOpacity"],
         "shape": ["shapeFillOpacity"],
         "text": ["fillOpacity"],
     ]
@@ -323,6 +326,11 @@ extension AutomationCommandRouter {
                 guard let opacity = object[key], !(opacity is NSNull) else { continue }
                 guard let number = AutomationValue.double(opacity), number.isFinite, (0...1).contains(number) else {
                     throw AutomationError(.invalidParams, "canvas.markDefaults.\(kind).\(key) must be a number from 0 to 1.")
+                }
+            }
+            if kind == "callout", let shape = object["calloutShape"], !(shape is NSNull) {
+                guard let name = shape as? String, CalloutShape(rawValue: name) != nil else {
+                    throw AutomationError(.invalidParams, "canvas.markDefaults.callout.calloutShape must be rectangle, oval or thought.")
                 }
             }
         }

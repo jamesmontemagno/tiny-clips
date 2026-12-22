@@ -113,15 +113,25 @@ public static class AutomationStudioTimeline
 
         Validate("cursor", ["enabled", "clickBounce", "hideWhenIdle"],
             ("size", StudioPointer.SmallestSize, StudioPointer.LargestSize), ("smoothing", 0, 1),
-            ("idleDelay", StudioPointer.LeastIdleDelay, StudioPointer.MostIdleDelay));
+            ("idleDelay", StudioPointer.LeastIdleDelay, StudioPointer.MostIdleDelay),
+            ("clickBounceAmount", StudioCursorOverlay.MinimumClickBounceAmount, StudioCursorOverlay.MaximumClickBounceAmount));
         Validate("clicks", ["enabled"], ("size", StudioStyleDraft.ClickSizeMinimum, StudioStyleDraft.ClickSizeMaximum),
             ("strokeWidth", StudioStyleDraft.ClickStrokeMinimum, StudioStyleDraft.ClickStrokeMaximum),
             ("opacity", StudioStyleDraft.ClickOpacityMinimum, 1),
             ("duration", StudioStyleDraft.ClickDurationMinimum, StudioStyleDraft.ClickDurationMaximum));
+        ValidateChoice(overlays, "cursor", "clickBounceStyle", ["pop", "press", "spring"]);
+        ValidateChoice(overlays, "clicks", "style", ["ring", "ripple", "pulse", "target", "burst", "confetti"]);
         if (overlays["clicks"] is JsonObject clicks && clicks.ContainsKey("color")
             && !(clicks["color"] is JsonValue color && color.TryGetValue(out string? text)
                 && text is { Length: 7 } && StudioMarkDefaults.NormalizeColor(text) is not null))
             throw Invalid("overlays.clicks.color must be a #RRGGBB color.");
+    }
+
+    private static void ValidateChoice(JsonObject overlays, string name, string key, string[] choices)
+    {
+        if (overlays[name] is not JsonObject settings || !settings.ContainsKey(key)) return;
+        if (settings[key] is not JsonValue value || !value.TryGetValue<string>(out var text) || Array.IndexOf(choices, text) < 0)
+            throw Invalid($"overlays.{name}.{key} must be {string.Join(", ", choices[..^1])} or {choices[^1]}.");
     }
 
     public static void ValidateAnnotationLenses(JsonObject patch)
@@ -156,6 +166,12 @@ public static class AutomationStudioTimeline
             if (kind != StudioAnnotationKinds.Pointer) throw Invalid("pointerStyle is only used by pointer.");
             if (item["pointerStyle"] is not JsonValue style || !style.TryGetValue<string>(out var styleName) || styleName is not ("arrow" or "hand" or "text"))
                 throw Invalid("pointerStyle must be arrow, hand or text.");
+        }
+        if (item.ContainsKey("calloutShape"))
+        {
+            // Ignored on other kinds, so that changing a callout's kind in a patch needs no cleanup.
+            if (item["calloutShape"] is not JsonValue shape || !shape.TryGetValue<string>(out var shapeName) || shapeName is not ("rectangle" or "oval" or "thought"))
+                throw Invalid("calloutShape must be rectangle, oval or thought.");
         }
         foreach (var field in new[] { "starPoints", "starInnerRatio", "polygonSides", "fillOpacity" })
             if (item.ContainsKey(field)) _ = Number(item, field);

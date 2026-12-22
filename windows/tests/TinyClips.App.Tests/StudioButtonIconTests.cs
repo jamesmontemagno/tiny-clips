@@ -50,6 +50,7 @@ public sealed class StudioButtonIconTests
         ("StudioInspector.xaml", "StudioShowSceneButton", nameof(StudioGlyphs.ShowScene), "Show scene", "Show scene"),
         ("StudioInspector.xaml", "StudioCameraCropResetButton", nameof(StudioGlyphs.ResetCrop), "Reset crop", "Reset crop"),
         ("StudioInspector.xaml", "StudioPointerSizeResetButton", nameof(StudioGlyphs.ResetCrop), "Reset to 100%", "Reset pointer size to 100%"),
+        ("StudioInspector.xaml", "StudioPointerBounceAmountResetButton", nameof(StudioGlyphs.ResetCrop), "Reset to 35%", "Reset bounce amount to 35%"),
         ("StudioInspector.xaml", "StudioZoomSectionAddButton", nameof(StudioGlyphs.AddZoom), "Add zoom", "Add zoom"),
         ("StudioInspector.xaml", "StudioSuggestZoomsButton", nameof(StudioGlyphs.SuggestZooms), "Suggest zooms", "Suggest zooms"),
         ("StudioInspector.xaml", "StudioRemoveSuggestionsButton", nameof(StudioGlyphs.RemoveSuggestions), "Remove suggestions", "Remove suggestions"),

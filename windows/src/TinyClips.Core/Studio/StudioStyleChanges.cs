@@ -30,7 +30,7 @@ public static class StudioStyleChanges
         StudioStyleSection.Screen => "Screen card",
         StudioStyleSection.Camera => "Camera",
         StudioStyleSection.Marks => "New marks",
-        StudioStyleSection.Clicks => "Click rings",
+        StudioStyleSection.Clicks => "Click highlights",
         StudioStyleSection.Captions => "Captions",
         _ => throw new ArgumentOutOfRangeException(nameof(section)),
     };
@@ -106,7 +106,7 @@ public static class StudioStyleChanges
 
     /// <summary>The note under the list for a project of several clips, or null for one clip.</summary>
     public static string? ClipNote(bool isMultiClip) => isMultiClip
-        ? "Screen card, Camera, Click rings and Captions apply to the selected clip. Background, Frame and New marks apply to the whole project."
+        ? "Screen card, Camera, Click highlights and Captions apply to the selected clip. Background, Frame and New marks apply to the whole project."
         : null;
 
     /// <summary>What applying did, in a sentence for the flyout's status line.</summary>

@@ -1,4 +1,5 @@
 using TinyClips.Core.Studio;
+using TinyClips.Core.Studio.Rendering;
 
 namespace TinyClips.Core.Tests;
 
@@ -71,6 +72,29 @@ public sealed class StudioStyleSampleLayoutTests
     }
 
     [Fact]
+    public void TheLineThePointerAndTheCalloutShapeFollowTheDraft_AndALineWithoutItsOwnColorTakesTheArrows()
+    {
+        StudioStyleSampleGeometry Sample(StudioMarkDefaults marks) =>
+            StudioStyleSampleLayout.Compute(new StudioStyle { Canvas = new StudioStyleCanvas { MarkDefaults = marks } }, Box);
+
+        var own = Sample(new StudioMarkDefaults
+        {
+            Arrow = new() { Fill = "#112233" },
+            Line = new() { Fill = "#445566" },
+            Pointer = new() { Fill = "#778899", FillOpacity = 0.4 },
+            Callout = new() { CalloutShape = StudioCalloutShape.Thought },
+        });
+        Assert.Equal("#445566", own.Line!.Resolved.Fill);
+        Assert.Equal(("#778899", 0.4), (own.Pointer!.Resolved.Fill, own.Pointer.Resolved.FillOpacity));
+        Assert.Equal(StudioCalloutShape.Thought, own.Callout!.Resolved.CalloutShape);
+        Assert.Equal(StudioCalloutShape.Thought, own.Callout.Box!.Value.Shape);
+
+        var fallback = Sample(new StudioMarkDefaults { Arrow = new() { Fill = "#112233" } });
+        Assert.Equal("#112233", fallback.Line!.Resolved.Fill);
+        Assert.Equal(StudioCalloutShape.Rectangle, fallback.Callout!.Box!.Value.Shape);
+    }
+
+    [Fact]
     public void TheClickRingAndCaptionFollowTheDraft()
     {
         var style = new StudioStyle
@@ -83,10 +107,28 @@ public sealed class StudioStyleSampleLayoutTests
         var sample = StudioStyleSampleLayout.Compute(style, Box);
 
         Assert.Equal("#FF0000", sample.ClickColor);
-        Assert.True(sample.ClickRing!.Value.Radius > small.ClickRing!.Value.Radius);
-        Assert.Equal(0.7 * 0.5, sample.ClickRing.Value.Alpha, 6);
+        var ring = Assert.Single(sample.ClickPrimitives);
+        Assert.Equal(StudioClickPrimitiveKind.Ring, ring.Kind);
+        Assert.True(ring.Radius > Assert.Single(small.ClickPrimitives).Radius);
+        Assert.Equal(0.7 * 0.5, ring.Alpha, 6);
         Assert.Equal(StudioCaptionPosition.Top, sample.Caption.Position);
         Assert.True(sample.Caption.Style.IsBold);
         Assert.True(sample.Caption.Style.TextHeight > StudioStyleSampleLayout.Compute(new StudioStyle(), Box).Caption.Style.TextHeight);
+    }
+
+    [Theory]
+    [InlineData(StudioClickStyle.Ripple, StudioClickPrimitiveKind.Ring)]
+    [InlineData(StudioClickStyle.Pulse, StudioClickPrimitiveKind.Disc)]
+    [InlineData(StudioClickStyle.Target, StudioClickPrimitiveKind.Line)]
+    [InlineData(StudioClickStyle.Burst, StudioClickPrimitiveKind.Line)]
+    [InlineData(StudioClickStyle.Confetti, StudioClickPrimitiveKind.Chip)]
+    public void TheClickSampleDrawsTheChosenStyleAtItsPreviewProgress(StudioClickStyle clickStyle, StudioClickPrimitiveKind expected)
+    {
+        var style = new StudioStyle { Clicks = new StudioStyleClicks { Style = clickStyle } };
+
+        var sample = StudioStyleSampleLayout.Compute(style, Box);
+
+        Assert.NotEmpty(sample.ClickPrimitives);
+        Assert.Contains(sample.ClickPrimitives, primitive => primitive.Kind == expected);
     }
 }

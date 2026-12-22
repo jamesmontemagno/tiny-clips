@@ -113,7 +113,7 @@ public sealed partial class StudioPreviewOverlay
         }
 
         var box = handle.Box.GetValueOrDefault();
-        Shape area = handle.Kind == StudioAnnotationKinds.Magnify
+        Shape area = handle.Kind == StudioAnnotationKinds.Magnify || handle is { Kind: StudioAnnotationKinds.Callout, CalloutShape: StudioCalloutShape.Oval }
             ? NextVisual(() => new Ellipse { Fill = _hitBrush, RenderTransform = new RotateTransform() }, isGrip: true)
             : NextVisual(() => new Rectangle { Fill = _hitBrush, RenderTransform = new RotateTransform() }, isGrip: true);
         area.Width = box.Width / pixelsPerDip;

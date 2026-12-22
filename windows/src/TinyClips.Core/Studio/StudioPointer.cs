@@ -81,7 +81,7 @@ public static class StudioPointer
 
         state = new StudioPointerState(x, y, shape, opacity)
         {
-            BounceScale = overlay.ClickBounce ? track.Bounce(time) : 1,
+            BounceScale = overlay.ClickBounce ? track.Bounce(time, overlay.ClickBounceStyle, overlay.ResolvedClickBounceAmount) : 1,
         };
         return true;
     }
@@ -224,8 +224,13 @@ public static class StudioPointer
         }
 
         // Take the strongest overlapping pulse. A double click must not compound the scale.
-        public double Bounce(double time)
+        public double Bounce(double time, StudioClickBounceStyle style, double amount)
         {
+            if (style == StudioClickBounceStyle.Spring)
+            {
+                return 1 + (amount * Spring(time));
+            }
+
             var pulse = 0.0;
             for (var i = FirstAfter(_clickTimes, time - 0.3); i < _clickTimes.Length && _clickTimes[i] <= time; i++)
             {
@@ -233,7 +238,27 @@ public static class StudioPointer
                 pulse = Math.Max(pulse, elapsed < 0.1 ? elapsed / 0.1 : (0.3 - elapsed) / 0.2);
             }
 
-            return 1 + (0.35 * Ease(pulse));
+            var eased = Ease(pulse);
+            return style == StudioClickBounceStyle.Press ? 1 - (amount * eased) : 1 + (amount * eased);
+        }
+
+        // A damped swing that overshoots, dips a little under rest, and settles. The click that moves the pointer most counts.
+        private double Spring(double time)
+        {
+            var strongest = 0.0;
+            for (var i = FirstAfter(_clickTimes, time - 0.6); i < _clickTimes.Length && _clickTimes[i] <= time; i++)
+            {
+                var elapsed = time - _clickTimes[i];
+                var swing = elapsed < 0.08
+                    ? Ease(elapsed / 0.08)
+                    : Math.Exp(-7 * (elapsed - 0.08)) * Math.Cos(2 * Math.PI * 2.5 * (elapsed - 0.08));
+                if (Math.Abs(swing) > Math.Abs(strongest))
+                {
+                    strongest = swing;
+                }
+            }
+
+            return strongest;
         }
 
         public double IdleOpacity(double time, double h, StudioCursorOverlay overlay)

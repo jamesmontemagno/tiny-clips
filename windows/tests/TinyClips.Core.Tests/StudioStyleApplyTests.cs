@@ -16,7 +16,7 @@ public sealed class StudioStyleApplyTests
         },
         Screen = new StudioStyleScreen { CornerRadius = 0.09, Shadow = 0.9 },
         Camera = new StudioStyleCamera { Shape = StudioCameraShape.Rectangle, BorderWidth = 0.015, BorderColor = "#00FF00" },
-        Clicks = new StudioStyleClicks { Color = "#FFFF00", Size = 60 },
+        Clicks = new StudioStyleClicks { Color = "#FFFF00", Size = 60, Style = StudioClickStyle.Burst },
         Captions = new StudioStyleCaptions { Size = StudioCaptionSize.Large, Position = StudioCaptionPosition.Top, Appearance = StudioCaptionAppearance.BoldImpact },
     };
 
@@ -232,7 +232,7 @@ public sealed class StudioStyleApplyTests
         Assert.Equal((0.09, 0.9), (project.Screen.CornerRadius, project.Screen.Shadow));
         Assert.Equal((StudioCameraShape.Rectangle, 0.015, "#00FF00"), (project.Camera.Shape, project.Camera.BorderWidth, project.Camera.BorderColor));
         Assert.Equal("#FF0000", project.Canvas.MarkDefaults!.Arrow!.Fill);
-        Assert.Equal(("#FFFF00", 60d), (project.Overlays.Clicks.Color, project.Overlays.Clicks.Size));
+        Assert.Equal(("#FFFF00", 60d, StudioClickStyle.Burst), (project.Overlays.Clicks.Color, project.Overlays.Clicks.Size, project.Overlays.Clicks.Style));
         Assert.Equal((StudioCaptionSize.Large, StudioCaptionPosition.Top, StudioCaptionAppearance.BoldImpact), (project.Overlays.Captions.Size, project.Overlays.Captions.Position, project.Overlays.Captions.Appearance));
     }
 

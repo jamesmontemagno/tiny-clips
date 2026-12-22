@@ -1,5 +1,6 @@
 using System.Globalization;
 using TinyClips.Core.Studio;
+using TinyClips.Core.Studio.Rendering;
 using Windows.UI;
 
 namespace TinyClips.App.ViewModels.Studio;
@@ -33,6 +34,24 @@ public sealed partial class StudioViewModel
     }
 
     public Color ClickRingColor => ParseBackgroundColor(Rings.Color);
+
+    /// <summary>How each click is marked: Ring, Ripple, Pulse, Target, Burst or Confetti, in the order of <see cref="StudioClickStyle"/>.</summary>
+    public int ClickStyleIndex
+    {
+        get => (int)Rings.Style;
+        set
+        {
+            if (Enum.IsDefined((StudioClickStyle)value) && value != ClickStyleIndex)
+            {
+                _session.SetClickStyle((StudioClickStyle)value);
+            }
+
+            ResyncIfDifferent(value, ClickStyleIndex);
+        }
+    }
+
+    /// <summary>The stroke width is offered for the styles that stroke lines or rings.</summary>
+    public bool IsClickStrokeVisible => StudioClickEffects.UsesStrokeWidth(Rings.Style);
 
     public void SetClickRingColor(Color color)
     {
@@ -115,6 +134,47 @@ public sealed partial class StudioViewModel
     public bool CanResetPointerSize => IsPointerEnabled && IsRequest(Pointer.Size, 1);
 
     public void ResetPointerSize() => _session.SetCursorSize(1);
+
+    /// <summary>How the pointer answers a click: Pop, Press or Spring, in the order of <see cref="StudioClickBounceStyle"/>.</summary>
+    public int ClickBounceStyleIndex
+    {
+        get => (int)Pointer.ClickBounceStyle;
+        set
+        {
+            if (Enum.IsDefined((StudioClickBounceStyle)value) && value != ClickBounceStyleIndex)
+            {
+                _session.SetCursorClickBounceStyle((StudioClickBounceStyle)value);
+            }
+
+            ResyncIfDifferent(value, ClickBounceStyleIndex);
+        }
+    }
+
+    /// <summary>The amount and the style can be chosen while the pointer is shown and bounces.</summary>
+    public bool IsPointerBounceSettingsEnabled => IsPointerEnabled && IsPointerBounceEnabled;
+
+    /// <summary>The amount slider's value in whole percent, 10 to 80. An amount between two percents, set by an agent or another app, shows at the nearest and is kept until the slider is moved.</summary>
+    public double PointerBounceAmountPosition
+    {
+        get => Math.Round(Pointer.ResolvedClickBounceAmount * 100);
+        set
+        {
+            if (double.IsFinite(value) && IsRequest(value, PointerBounceAmountPosition))
+            {
+                _session.SetCursorClickBounceAmount(Math.Round(value) / 100);
+            }
+        }
+    }
+
+    /// <summary>The stored amount, exactly: "35%", or "37.5%" for an amount the slider has no stop for.</summary>
+    public string PointerBounceAmountText =>
+        $"{Math.Round(Pointer.ResolvedClickBounceAmount * 100, 1).ToString("0.#", CultureInfo.CurrentCulture)}%";
+
+    public bool CanResetPointerBounceAmount =>
+        IsPointerBounceSettingsEnabled && Pointer.ClickBounceAmount is not null;
+
+    public void ResetPointerBounceAmount() =>
+        _session.SetCursorClickBounceAmount(StudioCursorOverlay.DefaultClickBounceAmount);
 
     public int PointerSmoothingIndex
     {

@@ -37,6 +37,9 @@ public sealed record StudioScreenshotShapeSwatch(StudioArgb Ink, StudioArgb Fill
 /// <summary>A label: the fill of its box, which has an alpha of 0 when there is none, and the color of its text.</summary>
 public sealed record StudioScreenshotLabelSwatch(StudioArgb BoxFill, StudioArgb Text);
 
+/// <summary>A pointer: the color it is filled with, and how opaque the whole cursor is, 0 through 1.</summary>
+public sealed record StudioScreenshotPointerSwatch(StudioArgb Fill, double Opacity);
+
 /// <summary>
 /// What Start from screenshot style reads from a screenshot style (docs/studio-style-format.md). Pixels
 /// are those of the screenshot style: padding up to 160, corners up to 60, shadow up to 40.
@@ -52,9 +55,11 @@ public sealed record StudioScreenshotSwatches
     public double Shadow { get; init; }
     public StudioScreenshotFrame Frame { get; init; }
     public StudioArgb ArrowInk { get; init; }
+    public StudioArgb LineInk { get; init; }
     public required StudioScreenshotShapeSwatch Shape { get; init; }
     public required StudioScreenshotLabelSwatch Callout { get; init; }
     public required StudioScreenshotLabelSwatch Text { get; init; }
+    public required StudioScreenshotPointerSwatch Pointer { get; init; }
 }
 
 /// <summary>
@@ -80,7 +85,7 @@ public static class StudioStyleFromScreenshot
     public const double ReferenceShadow = 40;
 
     private static readonly string[] NotBroughtOverKeys =
-        ["strokeWidths", "outlines", "fonts", "counters", "pointers", "lines", "pens", "lens", "emoji", "redaction"];
+        ["strokeWidths", "outlines", "fonts", "counters", "pointers", "pens", "lens", "emoji", "redaction"];
 
     public static StudioStyleFromScreenshotResult FromScreenshotLook(ScreenshotLookStyle look) => Map(ReadSwatches(look));
 
@@ -117,6 +122,8 @@ public static class StudioStyleFromScreenshot
                 _ => StudioScreenshotFrame.Original,
             },
             ArrowInk = StudioArgb.From(look.Tools.Strokes.Arrow.Ink),
+            LineInk = StudioArgb.From(look.Tools.Strokes.Line.Ink),
+            Pointer = new StudioScreenshotPointerSwatch(StudioArgb.From(look.Tools.Pointer.Fill), look.Tools.Pointer.Opacity),
             Shape = new StudioScreenshotShapeSwatch(StudioArgb.From(rectangle.Ink), StudioArgb.From(rectangle.VisibleFill)),
             Callout = new StudioScreenshotLabelSwatch(StudioArgb.From(callout.Box.BackgroundColor), StudioArgb.From(callout.Color)),
             Text = new StudioScreenshotLabelSwatch(StudioArgb.From(plain.Box.BackgroundColor), StudioArgb.From(plain.Color)),
@@ -160,8 +167,17 @@ public static class StudioStyleFromScreenshot
         }
 
         exact.Add("aspect");
-        var marks = new StudioMarkDefaults { Arrow = new StudioArrowMarkDefaults { Fill = swatches.ArrowInk.ToRgbHex() } };
-        exact.Add("arrow");
+        var marks = new StudioMarkDefaults
+        {
+            Arrow = new StudioArrowMarkDefaults { Fill = swatches.ArrowInk.ToRgbHex() },
+            Line = new StudioLineMarkDefaults { Fill = swatches.LineInk.ToRgbHex() },
+            Pointer = new StudioPointerMarkDefaults
+            {
+                Fill = swatches.Pointer.Fill.ToRgbHex(),
+                FillOpacity = Math.Round(Math.Clamp(swatches.Pointer.Opacity, 0, 1), 2, MidpointRounding.AwayFromZero),
+            },
+        };
+        exact.AddRange(["arrow", "line", "pointer"]);
 
         var shape = new StudioShapeMarkDefaults { Fill = swatches.Shape.Ink.ToRgbHex() };
         if (swatches.Shape.Fill.A > 0)

@@ -206,6 +206,7 @@ extension StudioStyle {
         style.clicks.strokeWidth = try clicks.number("strokeWidth") ?? defaults.clicks.strokeWidth
         style.clicks.opacity = try clicks.number("opacity") ?? defaults.clicks.opacity
         style.clicks.duration = try clicks.number("duration") ?? defaults.clicks.duration
+        style.clicks.style = try clicks.choice("style", defaults.clicks.style)
 
         let captions = try fields.part("captions")
         style.captions.size = try captions.choice("size", defaults.captions.size)
@@ -217,17 +218,25 @@ extension StudioStyle {
 
     private static func readMarkDefaults(_ fields: StudioStyleFields) throws -> StudioMarkDefaults {
         let arrow = try fields.part("arrow")
+        let line = try fields.part("line")
+        let pointer = try fields.part("pointer")
         let shape = try fields.part("shape")
         let callout = try fields.part("callout")
         let text = try fields.part("text")
         return StudioMarkDefaults(
             arrow: .init(fill: try arrow.markColor("fill")),
+            line: .init(fill: try line.markColor("fill")),
+            pointer: .init(fill: try pointer.markColor("fill"), fillOpacity: try pointer.number("fillOpacity")),
             shape: .init(
                 fill: try shape.markColor("fill"),
                 shapeFill: try shape.markColor("shapeFill"),
                 shapeFillOpacity: try shape.number("shapeFillOpacity")
             ),
-            callout: .init(fill: try callout.markColor("fill"), textColor: try callout.markColor("textColor")),
+            callout: .init(
+                fill: try callout.markColor("fill"),
+                textColor: try callout.markColor("textColor"),
+                calloutShape: callout.markCalloutShape("calloutShape")
+            ),
             text: .init(
                 fill: try text.markColor("fill"),
                 textColor: try text.markColor("textColor"),
@@ -276,6 +285,9 @@ extension StudioStyle {
         writer.raw("strokeWidth", TemplateWriter.number(style.clicks.strokeWidth))
         writer.raw("opacity", TemplateWriter.number(style.clicks.opacity))
         writer.raw("duration", TemplateWriter.number(style.clicks.duration))
+        if style.clicks.style != .ring {
+            writer.string("style", style.clicks.style.rawValue)
+        }
         writer.endObject()
 
         writer.beginObject("captions")
@@ -293,6 +305,11 @@ extension StudioStyle {
             writer.optional("fill", marks.arrow.fill)
             writer.endObject()
         }
+        if !marks.line.isEmpty {
+            writer.beginObject("line")
+            writer.optional("fill", marks.line.fill)
+            writer.endObject()
+        }
         if !marks.shape.isEmpty {
             writer.beginObject("shape")
             writer.optional("fill", marks.shape.fill)
@@ -306,6 +323,7 @@ extension StudioStyle {
             writer.beginObject("callout")
             writer.optional("fill", marks.callout.fill)
             writer.optional("textColor", marks.callout.textColor)
+            writer.optional("calloutShape", marks.callout.calloutShape?.rawValue)
             writer.endObject()
         }
         if !marks.text.isEmpty {
@@ -313,6 +331,14 @@ extension StudioStyle {
             writer.optional("fill", marks.text.fill)
             writer.optional("textColor", marks.text.textColor)
             if let opacity = marks.text.fillOpacity {
+                writer.raw("fillOpacity", TemplateWriter.number(opacity))
+            }
+            writer.endObject()
+        }
+        if !marks.pointer.isEmpty {
+            writer.beginObject("pointer")
+            writer.optional("fill", marks.pointer.fill)
+            if let opacity = marks.pointer.fillOpacity {
                 writer.raw("fillOpacity", TemplateWriter.number(opacity))
             }
             writer.endObject()
@@ -378,5 +404,11 @@ struct StudioStyleFields {
     func markColor(_ key: String) throws -> String? {
         guard let text = try text(key) else { return nil }
         return StudioMarkDefaults.normalizedColor(text)
+    }
+
+    /// The shape a new callout starts with. Anything but rectangle, oval or thought is not set.
+    func markCalloutShape(_ key: String) -> CalloutShape? {
+        guard case .string(let text)? = present(key) else { return nil }
+        return CalloutShape(rawValue: text)
     }
 }

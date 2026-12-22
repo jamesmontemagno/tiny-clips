@@ -6,7 +6,7 @@
       "input": {
         "backdrop": "gradient", "primary": "FF0B1F3A", "secondary": "FF1D4ED8", "direction": 45,
         "padding": 48, "corners": 12, "shadow": 16, "frame": "square",
-        "arrow": "FFF97316",
+        "arrow": "FFF97316", "line": "FF0EA5E9", "pointer": { "fill": "FFFFFFFF", "opacity": 1 },
         "shape": { "ink": "FFF97316", "fill": "60FFD500" },
         "callout": { "boxFill": "FF0B1F3A", "text": "FFFFFFFF" },
         "text": { "boxFill": "E60B1F3A", "text": "FFFFFFFF" }
@@ -19,6 +19,8 @@
             "background": { "style": "gradient", "primary": "#0B1F3A", "secondary": "#1D4ED8", "gradientDirectionDegrees": 45 },
             "markDefaults": {
               "arrow": { "fill": "#F97316" },
+              "line": { "fill": "#0EA5E9" },
+              "pointer": { "fill": "#FFFFFF", "fillOpacity": 1 },
               "shape": { "fill": "#F97316", "shapeFill": "#FFD500", "shapeFillOpacity": 0.38 },
               "callout": { "fill": "#0B1F3A", "textColor": "#FFFFFF" },
               "text": { "fill": "#0B1F3A", "textColor": "#FFFFFF", "fillOpacity": 0.9 }
@@ -26,7 +28,7 @@
           },
           "screen": { "cornerRadius": 0.0111, "shadow": 0.4 }
         },
-        "exact": ["background", "aspect", "arrow", "shape", "callout", "text"],
+        "exact": ["background", "aspect", "arrow", "line", "pointer", "shape", "callout", "text"],
         "approximate": ["padding", "corners", "shadow"],
         "skipped": []
       }
@@ -36,7 +38,7 @@
       "input": {
         "backdrop": "solid", "primary": "FF222222", "secondary": null, "direction": null,
         "padding": 0, "corners": 0, "shadow": 0, "frame": "original",
-        "arrow": "FFFF0000",
+        "arrow": "FFFF0000", "line": "FF00FF00", "pointer": { "fill": "FF111111", "opacity": 0.5 },
         "shape": { "ink": "FF0000FF", "fill": "00000000" },
         "callout": { "boxFill": "00000000", "text": "FF000000" },
         "text": { "boxFill": "00000000", "text": "FF000000" }
@@ -49,12 +51,14 @@
             "background": { "style": "solid", "primary": "#222222", "secondary": null },
             "markDefaults": {
               "arrow": { "fill": "#FF0000" },
+              "line": { "fill": "#00FF00" },
+              "pointer": { "fill": "#111111", "fillOpacity": 0.5 },
               "shape": { "fill": "#0000FF" }
             }
           },
           "screen": { "cornerRadius": 0, "shadow": 0 }
         },
-        "exact": ["background", "aspect", "arrow", "shape"],
+        "exact": ["background", "aspect", "arrow", "line", "pointer", "shape"],
         "approximate": ["padding", "corners", "shadow"],
         "skipped": ["calloutNoBox", "textNoBox"]
       }
@@ -64,7 +68,7 @@
       "input": {
         "backdrop": "none", "primary": null, "secondary": null, "direction": null,
         "padding": 20, "corners": 6, "shadow": 8, "frame": "landscape16x9",
-        "arrow": "FF2563EB",
+        "arrow": "FF2563EB", "line": "FF2563EB", "pointer": { "fill": "FFF8FAFC", "opacity": 0.85 },
         "shape": { "ink": "FF2563EB", "fill": "00000000" },
         "callout": { "boxFill": "FF111827", "text": "FFFFFFFF" },
         "text": { "boxFill": "00000000", "text": "FF111827" }
@@ -76,13 +80,15 @@
             "padding": 0.0185,
             "markDefaults": {
               "arrow": { "fill": "#2563EB" },
+              "line": { "fill": "#2563EB" },
+              "pointer": { "fill": "#F8FAFC", "fillOpacity": 0.85 },
               "shape": { "fill": "#2563EB" },
               "callout": { "fill": "#111827", "textColor": "#FFFFFF" }
             }
           },
           "screen": { "cornerRadius": 0.0056, "shadow": 0.2 }
         },
-        "exact": ["aspect", "arrow", "shape", "callout"],
+        "exact": ["aspect", "arrow", "line", "pointer", "shape", "callout"],
         "approximate": ["padding", "corners", "shadow"],
         "skipped": ["backgroundNone", "textNoBox"]
       }
@@ -92,7 +98,7 @@
       "input": {
         "backdrop": "keep", "primary": null, "secondary": null, "direction": null,
         "padding": 48, "corners": 12, "shadow": 20, "frame": "portrait9x16",
-        "arrow": "FF10B981",
+        "arrow": "FF10B981", "line": "FF10B981", "pointer": { "fill": "FF10B981", "opacity": 0.3333 },
         "shape": { "ink": "FF10B981", "fill": "8010B981" },
         "callout": { "boxFill": "FF065F46", "text": "FFFFFFFF" },
         "text": { "boxFill": "FF065F46", "text": "FFFFFFFF" }
@@ -104,6 +110,8 @@
             "padding": 0.0444,
             "markDefaults": {
               "arrow": { "fill": "#10B981" },
+              "line": { "fill": "#10B981" },
+              "pointer": { "fill": "#10B981", "fillOpacity": 0.33 },
               "shape": { "fill": "#10B981", "shapeFill": "#10B981", "shapeFillOpacity": 0.5 },
               "callout": { "fill": "#065F46", "textColor": "#FFFFFF" },
               "text": { "fill": "#065F46", "textColor": "#FFFFFF", "fillOpacity": 1 }
@@ -111,7 +119,7 @@
           },
           "screen": { "cornerRadius": 0.0111, "shadow": 0.5 }
         },
-        "exact": ["aspect", "arrow", "shape", "callout", "text"],
+        "exact": ["aspect", "arrow", "line", "pointer", "shape", "callout", "text"],
         "approximate": ["padding", "corners", "shadow"],
         "skipped": ["backgroundKeep"]
       }
@@ -121,7 +129,7 @@
       "input": {
         "backdrop": "gradient", "primary": "80112233", "secondary": "FF445566", "direction": 90,
         "padding": 160, "corners": 60, "shadow": 40, "frame": "landscape4x3",
-        "arrow": "FFFFFFFF",
+        "arrow": "FFFFFFFF", "line": "FFFFFFFF", "pointer": { "fill": "FF000000", "opacity": 0 },
         "shape": { "ink": "FFFFFFFF", "fill": "00000000" },
         "callout": { "boxFill": "FF000000", "text": "FFFFFFFF" },
         "text": { "boxFill": "FF000000", "text": "FFFFFFFF" }
@@ -133,6 +141,8 @@
             "padding": 0.1481,
             "markDefaults": {
               "arrow": { "fill": "#FFFFFF" },
+              "line": { "fill": "#FFFFFF" },
+              "pointer": { "fill": "#000000", "fillOpacity": 0 },
               "shape": { "fill": "#FFFFFF" },
               "callout": { "fill": "#000000", "textColor": "#FFFFFF" },
               "text": { "fill": "#000000", "textColor": "#FFFFFF", "fillOpacity": 1 }
@@ -140,7 +150,7 @@
           },
           "screen": { "cornerRadius": 0.0556, "shadow": 1 }
         },
-        "exact": ["aspect", "arrow", "shape", "callout", "text"],
+        "exact": ["aspect", "arrow", "line", "pointer", "shape", "callout", "text"],
         "approximate": ["padding", "corners", "shadow"],
         "skipped": ["backgroundTranslucent"]
       }
@@ -150,7 +160,7 @@
       "input": {
         "backdrop": "solid", "primary": "FFFFFFFF", "secondary": null, "direction": null,
         "padding": 540, "corners": 0, "shadow": 0, "frame": "portrait3x4",
-        "arrow": "FF000000",
+        "arrow": "FF000000", "line": "FF000000", "pointer": { "fill": "FFFFFFFF", "opacity": 1 },
         "shape": { "ink": "FF000000", "fill": "FF000000" },
         "callout": { "boxFill": "FF000000", "text": "FFFFFFFF" },
         "text": { "boxFill": "FFFFFFFF", "text": "FF000000" }
@@ -163,6 +173,8 @@
             "background": { "style": "solid", "primary": "#FFFFFF", "secondary": null },
             "markDefaults": {
               "arrow": { "fill": "#000000" },
+              "line": { "fill": "#000000" },
+              "pointer": { "fill": "#FFFFFF", "fillOpacity": 1 },
               "shape": { "fill": "#000000", "shapeFill": "#000000", "shapeFillOpacity": 1 },
               "callout": { "fill": "#000000", "textColor": "#FFFFFF" },
               "text": { "fill": "#FFFFFF", "textColor": "#000000", "fillOpacity": 1 }
@@ -170,7 +182,7 @@
           },
           "screen": { "cornerRadius": 0, "shadow": 0 }
         },
-        "exact": ["background", "aspect", "arrow", "shape", "callout", "text"],
+        "exact": ["background", "aspect", "arrow", "line", "pointer", "shape", "callout", "text"],
         "approximate": ["padding", "corners", "shadow"],
         "skipped": []
       }

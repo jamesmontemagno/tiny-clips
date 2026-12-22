@@ -1560,6 +1560,8 @@ public sealed partial class StudioEditorModel
         if (double.IsFinite(value)) MutateClicks(clicks => clicks with { Duration = Math.Clamp(value, StudioStyleDraft.ClickDurationMinimum, StudioStyleDraft.ClickDurationMaximum) });
     }
 
+    public void SetClickStyle(StudioClickStyle style) => MutateClicks(clicks => clicks with { Style = style });
+
     private void MutateClicks(Func<StudioClickOverlay, StudioClickOverlay> change) =>
         Mutate(project => project with
         {
@@ -1574,6 +1576,18 @@ public sealed partial class StudioEditorModel
     public void SetCursorEnabled(bool isEnabled) => MutateCursor(cursor => cursor with { Enabled = isEnabled });
 
     public void SetCursorClickBounce(bool enabled) => MutateCursor(cursor => cursor with { ClickBounce = enabled });
+
+    public void SetCursorClickBounceStyle(StudioClickBounceStyle style) => MutateCursor(cursor => cursor with { ClickBounceStyle = style });
+
+    /// <summary>How much the pointer grows or shrinks on a click, 0.1 to 0.8 of its size; other values are clamped. The default 0.35 is stored as none.</summary>
+    public void SetCursorClickBounceAmount(double amount)
+    {
+        if (double.IsFinite(amount))
+        {
+            var stored = Math.Round(Math.Clamp(amount, StudioCursorOverlay.MinimumClickBounceAmount, StudioCursorOverlay.MaximumClickBounceAmount), 6, MidpointRounding.AwayFromZero);
+            MutateCursor(cursor => cursor with { ClickBounceAmount = stored });
+        }
+    }
 
     /// <summary>How much larger than recorded the pointer is drawn. Kept as given; drawing clamps it to 0.25–10.</summary>
     public void SetCursorSize(double size)

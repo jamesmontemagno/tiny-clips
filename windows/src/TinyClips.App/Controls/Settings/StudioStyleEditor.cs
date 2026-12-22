@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using TinyClips.Core.Studio;
+using TinyClips.Core.Studio.Rendering;
 using Windows.System;
 using Windows.UI;
 
@@ -210,6 +211,8 @@ public sealed partial class StudioStyleEditor : UserControl
     {
         var shape = effective.Shape?.Resolved;
         var arrow = effective.Arrow?.Resolved;
+        var line = effective.Line?.Resolved;
+        var pointer = effective.Pointer?.Resolved;
         var callout = effective.Callout?.Resolved;
         var text = effective.Text?.Resolved;
 
@@ -276,15 +279,38 @@ public sealed partial class StudioStyleEditor : UserControl
             (s, v) => s with { Camera = s.Camera with { Cutout = v } });
 
         var marks = Group("New marks", false);
-        AddNote(marks, "The colors a new mark starts with when you add it in Studio.");
+        AddNote(marks, "What a new mark starts with when you add it in Studio. A line starts with the arrow color until you pick one.");
         AddColor(marks, "Arrow color", "Arrow color", arrow?.Fill ?? "#E6332E", false,
             hex => ChangeMarks(m => m with { Arrow = (m.Arrow ?? new StudioArrowMarkDefaults()) with { Fill = hex } }));
+        AddColor(marks, "Line color", "Line color", line?.Fill ?? arrow?.Fill ?? "#E6332E", false,
+            hex => ChangeMarks(m => m with { Line = (m.Line ?? new StudioLineMarkDefaults()) with { Fill = hex } }));
+        AddColor(marks, "Pointer color", "Pointer color", pointer?.Fill ?? StudioAnnotationGeometry.PointerFill, false,
+            hex => ChangeMarks(m => m with { Pointer = (m.Pointer ?? new StudioPointerMarkDefaults()) with { Fill = hex } }));
+        AddSlider(marks, "Pointer opacity", "Pointer opacity", 0, 1, 0.05, pointer?.FillOpacity ?? 1, Percent,
+            value => ChangeMarks(m => m with { Pointer = (m.Pointer ?? new StudioPointerMarkDefaults()) with { FillOpacity = value } }));
         AddColor(marks, "Shape outline", "Shape outline color", shape?.Fill ?? "#E6332E", false,
             hex => ChangeMarks(m => m with { Shape = (m.Shape ?? new StudioShapeMarkDefaults()) with { Fill = hex } }));
         AddColor(marks, "Shape fill", "Shape fill color", shape is { ShapeFill.Length: > 0 } ? shape.Value.ShapeFill : "#00000000", true,
             hex => ChangeMarks(m => m with { Shape = (m.Shape ?? new StudioShapeMarkDefaults()) with { ShapeFill = hex } }));
         AddSlider(marks, "Shape fill opacity", "Shape fill opacity", 0, 1, 0.05, shape?.ShapeFillOpacity ?? 0.25, Percent,
             value => ChangeMarks(m => m with { Shape = (m.Shape ?? new StudioShapeMarkDefaults()) with { ShapeFillOpacity = value } }));
+        AddChoice(marks, "Callout shape", "Callout shape",
+            [
+                (StudioCalloutShape.Rectangle, "Rectangle"),
+                (StudioCalloutShape.Oval, "Oval"),
+                (StudioCalloutShape.Thought, "Thought bubble"),
+            ],
+            s => s.Canvas.MarkDefaults?.Callout?.CalloutShape ?? StudioCalloutShape.Rectangle,
+            (s, v) => s with
+            {
+                Canvas = s.Canvas with
+                {
+                    MarkDefaults = (s.Canvas.MarkDefaults ?? new StudioMarkDefaults()) with
+                    {
+                        Callout = (s.Canvas.MarkDefaults?.Callout ?? new StudioCalloutMarkDefaults()) with { CalloutShape = v == StudioCalloutShape.Rectangle ? null : v },
+                    },
+                },
+            });
         AddColor(marks, "Callout box", "Callout box color", callout?.Fill ?? "#1C1C1E", false,
             hex => ChangeMarks(m => m with { Callout = (m.Callout ?? new StudioCalloutMarkDefaults()) with { Fill = hex } }));
         AddColor(marks, "Callout text", "Callout text color", callout?.TextColor ?? "#FFFFFF", false,
@@ -296,16 +322,28 @@ public sealed partial class StudioStyleEditor : UserControl
         AddSlider(marks, "Text box opacity", "Text box opacity", 0, 1, 0.05, text?.FillOpacity ?? 1, Percent,
             value => ChangeMarks(m => m with { Text = (m.Text ?? new StudioTextMarkDefaults()) with { FillOpacity = value } }));
 
-        var clicks = Group("Click rings", false);
-        AddColor(clicks, "Color", "Click ring color", _style.Clicks.Color, false,
+        var clicks = Group("Click highlights", false);
+        AddChoice(clicks, "Style", "Click highlight style",
+            [
+                (StudioClickStyle.Ring, "Ring"),
+                (StudioClickStyle.Ripple, "Ripple"),
+                (StudioClickStyle.Pulse, "Pulse"),
+                (StudioClickStyle.Target, "Target"),
+                (StudioClickStyle.Burst, "Burst"),
+                (StudioClickStyle.Confetti, "Confetti"),
+            ],
+            s => s.Clicks.Style,
+            (s, v) => s with { Clicks = s.Clicks with { Style = v } });
+        AddColor(clicks, "Color", "Click highlight color", _style.Clicks.Color, false,
             hex => Change(s => s with { Clicks = s.Clicks with { Color = hex ?? s.Clicks.Color } }));
-        AddSlider(clicks, "Size", "Click ring size", StudioStyleDraft.ClickSizeMinimum, StudioStyleDraft.ClickSizeMaximum, 1, _style.Clicks.Size, value => $"{value:0}",
+        AddSlider(clicks, "Size", "Click highlight size", StudioStyleDraft.ClickSizeMinimum, StudioStyleDraft.ClickSizeMaximum, 1, _style.Clicks.Size, value => $"{value:0}",
             value => Change(s => s with { Clicks = s.Clicks with { Size = value } }));
-        AddSlider(clicks, "Stroke", "Click ring stroke", StudioStyleDraft.ClickStrokeMinimum, StudioStyleDraft.ClickStrokeMaximum, 0.5, _style.Clicks.StrokeWidth, value => $"{value:0.#}",
+        var stroke = AddSlider(clicks, "Stroke", "Click highlight stroke", StudioStyleDraft.ClickStrokeMinimum, StudioStyleDraft.ClickStrokeMaximum, 0.5, _style.Clicks.StrokeWidth, value => $"{value:0.#}",
             value => Change(s => s with { Clicks = s.Clicks with { StrokeWidth = value } }));
-        AddSlider(clicks, "Opacity", "Click ring opacity", StudioStyleDraft.ClickOpacityMinimum, 1, 0.05, _style.Clicks.Opacity, Percent,
+        Conditional(stroke, s => StudioClickEffects.UsesStrokeWidth(s.Clicks.Style));
+        AddSlider(clicks, "Opacity", "Click highlight opacity", StudioStyleDraft.ClickOpacityMinimum, 1, 0.05, _style.Clicks.Opacity, Percent,
             value => Change(s => s with { Clicks = s.Clicks with { Opacity = value } }));
-        AddSlider(clicks, "Duration", "Click ring duration", StudioStyleDraft.ClickDurationMinimum, StudioStyleDraft.ClickDurationMaximum, 0.05, _style.Clicks.Duration, value => $"{value:0.00} s",
+        AddSlider(clicks, "Duration", "Click highlight duration", StudioStyleDraft.ClickDurationMinimum, StudioStyleDraft.ClickDurationMaximum, 0.05, _style.Clicks.Duration, value => $"{value:0.00} s",
             value => Change(s => s with { Clicks = s.Clicks with { Duration = value } }));
 
         var captions = Group("Captions", false);

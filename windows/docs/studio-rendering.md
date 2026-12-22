@@ -33,12 +33,12 @@ No additional Agent commands are required: callers of the existing exporter rece
 - `StudioGraphicsDevice`: one Direct3D 11 device (graphics hardware, or WARP where there is none),
   its immediate context, and `Gate`, the lock for both. `CreateRenderTexture`, `ReadTexture`.
 - `StudioSceneRenderer`: draws one frame with Direct2D into a `B8G8R8A8_UNorm` render target:
-  background, screen shadow, screen, click rings, camera shadow, camera, border, annotations, badge. Layer edges
+  background, screen shadow, screen, click highlights, camera shadow, camera, border, annotations, badge. Layer edges
   sit on whole pixels. `StudioRenderQuality.Preview` samples linearly; `Export` uses high-quality
   cubic sampling, which keeps a picture drawn at a quarter of its size from aliasing. It draws the
   layers the resolved frame has and does not ask the layout: while a scene is being entered a
   frame can have a layer its layout does not. A layer whose opacity is below 1 goes through a
-  Direct2D layer, so its shadow, picture, border and click rings fade as one. The background and
+  Direct2D layer, so its shadow, picture, border and click highlights fade as one. The background and
   the shadow of a screen that is whole are kept as one bitmap between frames; a screen that moves
   has it made again for every frame, and one that fades has its shadow drawn with it.
 - `StudioExporter`: `ExportAsync` writes an MP4 (H.264 or HEVC), `WritePosterAsync` a JPEG.

@@ -380,8 +380,8 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             )
 
             if snapshot.project.overlays.clicks.enabled {
-                layer = drawClickRings(
-                    StudioRenderGeometry.activeClickRings(
+                layer = drawClickEffects(
+                    StudioRenderGeometry.activeClickEffects(
                         at: sourceTime,
                         events: snapshot.events,
                         frame: frame,
@@ -680,15 +680,15 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
         return shadowImage.composited(over: image)
     }
 
-    private func drawClickRings(
-        _ rings: [StudioRenderClickRing],
+    private func drawClickEffects(
+        _ effects: [StudioRenderClickEffect],
         color: String,
         clippedTo screen: StudioResolvedScreen,
         shape: StudioCameraShape,
         over image: CIImage,
         renderSize: CGSize
     ) -> CIImage {
-        guard !rings.isEmpty else { return image }
+        guard !effects.isEmpty else { return image }
         var output = image
         let clipRect = StudioRenderGeometry.ciRect(forTopLeftRect: screen.rect, renderSize: renderSize)
         let clipMask = translatedMask(
@@ -697,14 +697,13 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             shape: shape,
             renderSize: renderSize
         )
-        let ringColor = cgColor(color, alpha: 1)
         let clear = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0))
             .cropped(to: CGRect(origin: .zero, size: renderSize))
-        for ring in rings {
-            guard let ringImage = clickRingImage(ring, color: ringColor, renderSize: renderSize) else { continue }
-            let clippedRing: CIImage
+        for effect in effects {
+            guard let effectImage = clickEffectImage(effect, color: color, renderSize: renderSize) else { continue }
+            let clippedEffect: CIImage
             if let clipMask {
-                clippedRing = ringImage.applyingFilter(
+                clippedEffect = effectImage.applyingFilter(
                     "CIBlendWithAlphaMask",
                     parameters: [
                         kCIInputBackgroundImageKey: clear,
@@ -712,9 +711,9 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
                     ]
                 )
             } else {
-                clippedRing = ringImage.cropped(to: clipRect)
+                clippedEffect = effectImage.cropped(to: clipRect)
             }
-            output = clippedRing.composited(over: output)
+            output = clippedEffect.composited(over: output)
         }
         return output
     }
@@ -1271,7 +1270,8 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
     private func annotationBoxImage(_ annotation: StudioResolvedAnnotation, renderSize: CGSize) -> CIImage? {
         let placed = Self.annotationBoxLayout(annotation, canvasWidth: Double(renderSize.width), canvasHeight: Double(renderSize.height))
         let box = placed.box
-        let hasPointer = placed.pointer != nil
+        let outline = StudioAnnotationGeometry.calloutOutline(annotation, box: box)
+        let hasPointer = placed.pointer != nil || outline != nil
         guard let bitmap = AnnotationBitmap(
             minX: hasPointer ? min(box.x, annotation.anchor.x) : box.x,
             minY: hasPointer ? min(box.y, annotation.anchor.y) : box.y,
@@ -1308,6 +1308,16 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             key += [tip, a, b].flatMap { [bitmap.key(Double($0.x)), bitmap.key(Double($0.y))] }
         }
 
+        // The outline of an oval or a thought callout is made on the canvas, y down, as the screenshot
+        // editor makes it, and turned over to the bitmap's y up.
+        var turnedOutline: CGPath?
+        if let outline {
+            var turnOver = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: CGFloat(-bitmap.originX), ty: CGFloat(bitmap.height + bitmap.originY))
+            turnedOutline = outline.copy(using: &turnOver)
+            let tip = bitmap.point(annotation.anchor)
+            key += [annotation.calloutShape.rawValue, bitmap.key(Double(tip.x)), bitmap.key(Double(tip.y))]
+        }
+
         let image = StudioCompositorImageCache.shared.image(for: key.joined(separator: "|"), in: .annotation) {
             guard let context = bitmap.makeContext() else { return nil }
             context.setFillColor(Self.annotationColor(annotation.fill))
@@ -1323,7 +1333,7 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
                 context.setFillColor(annotation.fillOpacity < 1
                     ? fill.copy(alpha: fill.alpha * CGFloat(annotation.fillOpacity)) ?? fill
                     : fill)
-                context.addPath(cgPath(for: boxRect, radius: annotation.radius, shape: .roundedRectangle))
+                context.addPath(turnedOutline ?? cgPath(for: boxRect, radius: annotation.radius, shape: .roundedRectangle))
                 context.fillPath()
             }
 
@@ -1564,18 +1574,24 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
 
     // MARK: - Image Drawing Helpers
 
-    private func clickRingImage(_ ring: StudioRenderClickRing, color: CGColor, renderSize: CGSize) -> CIImage? {
-        let lineWidth = max(0, ring.strokeWidth)
-        let radius = max(0, ring.radius)
-        guard lineWidth > 0, ring.opacity > 0 else { return nil }
-        // One spare pixel on every side keeps the antialiased edge inside the bitmap.
-        let extent = ((radius + lineWidth / 2 + 1) * 2).rounded(.up)
-        guard extent.isFinite, extent >= 1, extent <= 8192 else { return nil }
-        let side = Int(extent)
+    /// The shapes of one click highlight drawn in `color`, in canvas pixels with y down, as an image
+    /// in place on the canvas. Each shape has its own opacity; the color's own alpha is not used.
+    private func clickEffectImage(_ effect: StudioRenderClickEffect, color: String, renderSize: CGSize) -> CIImage? {
+        guard let reach = effect.reach else { return nil }
+        let visible = reach.intersection(CGRect(origin: .zero, size: renderSize))
+        guard !visible.isNull, visible.width > 0, visible.height > 0 else { return nil }
+        let minX = visible.minX.rounded(.down)
+        let minY = visible.minY.rounded(.down)
+        let maxX = visible.maxX.rounded(.up)
+        let maxY = visible.maxY.rounded(.up)
+        let pixelWidth = maxX - minX
+        let pixelHeight = maxY - minY
+        guard pixelWidth.isFinite, pixelHeight.isFinite, pixelWidth >= 1, pixelHeight >= 1,
+              pixelWidth <= 8192, pixelHeight <= 8192 else { return nil }
         guard let context = CGContext(
             data: nil,
-            width: side,
-            height: side,
+            width: Int(pixelWidth),
+            height: Int(pixelHeight),
             bitsPerComponent: 8,
             bytesPerRow: 0,
             space: CGColorSpaceCreateDeviceRGB(),
@@ -1583,15 +1599,59 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
         ) else {
             return nil
         }
-        let center = extent / 2
-        context.setStrokeColor(color.copy(alpha: CGFloat(ring.opacity)) ?? color)
-        context.setLineWidth(CGFloat(lineWidth))
-        context.strokeEllipse(in: CGRect(x: center - radius, y: center - radius, width: radius * 2, height: radius * 2))
+        // Turn the context so shapes are placed in canvas pixels with y down. A positive rotation
+        // then turns clockwise on screen.
+        context.translateBy(x: 0, y: pixelHeight)
+        context.scaleBy(x: 1, y: -1)
+        context.translateBy(x: -minX, y: -minY)
+
+        let base = Self.colorComponents(color)
+        let red = Double(base?.r ?? 1)
+        let green = Double(base?.g ?? 1)
+        let blue = Double(base?.b ?? 1)
+        func tint(opacity: Double, hue: Double = 0) -> CGColor {
+            let shade = StudioRenderGeometry.hueRotated(red: red, green: green, blue: blue, byDegrees: hue)
+            return CGColor(red: CGFloat(shade.red), green: CGFloat(shade.green), blue: CGFloat(shade.blue), alpha: CGFloat(opacity))
+        }
+        func circle(_ center: CGPoint, _ radius: Double) -> CGRect {
+            let extent = CGFloat(radius)
+            return CGRect(x: center.x - extent, y: center.y - extent, width: extent * 2, height: extent * 2)
+        }
+        for primitive in effect.primitives {
+            switch primitive {
+            case .ring(let center, let radius, let strokeWidth, let opacity):
+                guard strokeWidth > 0, radius >= 0 else { continue }
+                context.setStrokeColor(tint(opacity: opacity))
+                context.setLineWidth(CGFloat(strokeWidth))
+                context.strokeEllipse(in: circle(center, radius))
+            case .disc(let center, let radius, let opacity):
+                guard radius > 0 else { continue }
+                context.setFillColor(tint(opacity: opacity))
+                context.fillEllipse(in: circle(center, radius))
+            case .line(let from, let to, let strokeWidth, let opacity):
+                guard strokeWidth > 0 else { continue }
+                context.setStrokeColor(tint(opacity: opacity))
+                context.setLineWidth(CGFloat(strokeWidth))
+                context.setLineCap(.round)
+                context.move(to: from)
+                context.addLine(to: to)
+                context.strokePath()
+            case .chip(let center, let width, let height, let rotation, let opacity, let hue):
+                guard width > 0, height > 0 else { continue }
+                let halfWidth = CGFloat(width) / 2
+                let halfHeight = CGFloat(height) / 2
+                context.saveGState()
+                context.translateBy(x: center.x, y: center.y)
+                context.rotate(by: CGFloat(rotation))
+                context.setFillColor(tint(opacity: opacity, hue: hue))
+                context.fill(CGRect(x: -halfWidth, y: -halfHeight, width: halfWidth * 2, height: halfHeight * 2))
+                context.restoreGState()
+            }
+        }
         guard let cgImage = context.makeImage() else { return nil }
-        let ciCenter = StudioRenderGeometry.ciPoint(forTopLeftPoint: ring.center, renderSize: renderSize)
         return CIImage(cgImage: cgImage).transformed(by: CGAffineTransform(
-            translationX: ciCenter.x - CGFloat(center),
-            y: ciCenter.y - CGFloat(center)
+            translationX: CGFloat(minX),
+            y: renderSize.height - CGFloat(maxY)
         ))
     }
 

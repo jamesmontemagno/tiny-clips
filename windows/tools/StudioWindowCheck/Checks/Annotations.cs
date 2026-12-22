@@ -15,7 +15,8 @@ namespace TinyClips.Tools.StudioWindowCheck.Checks;
 
 // The annotations: the tools that add them, the lane that comes with the first and goes with the
 // last, and the Annotate panel. Everything is read through UI Automation and from the project, so
-// this group takes no pictures. What an annotation looks like is checked by StudioRenderCheck.
+// this group takes no pictures, apart from the callout shapes in both themes. What an annotation
+// looks like is checked by StudioRenderCheck.
 internal sealed partial class WindowChecks
 {
     private const string AnnotationLane = "StudioAnnotationLane";
@@ -47,6 +48,7 @@ internal sealed partial class WindowChecks
         AddingAnnotations();
         AnnotationTransformControls();
         AnnotationsAProjectAlreadyHolds();
+        NewMarksTakeTheMarkDefaults();
         AnnotationClipboardActions();
         LettingGoOfTheSelectedAnnotation();
     }
@@ -586,6 +588,75 @@ internal sealed partial class WindowChecks
 
         var lanes = Invoke(editor, "StudioUndoButton") && Until(() => LaneText(editor, AnnotationLane), text => text != "empty", 2) != "empty";
         _report.Check("Undo after the last one is deleted brings the lane back", lanes, $"the lane: {LaneText(editor, AnnotationLane)}");
+    }
+
+    /// <summary>
+    /// A line, a mouse pointer and a callout added from the tools take the colors and the callout shape the project's
+    /// mark defaults hold, and the callout's style choice shows that shape and switches it.
+    /// </summary>
+    private void NewMarksTakeTheMarkDefaults()
+    {
+        const string label = "New marks take the defaults";
+        Timeline.Mark("16: new marks take the mark defaults");
+        var folder = NewScreenProject(label, project => project with
+        {
+            Canvas = project.Canvas with
+            {
+                MarkDefaults = new StudioMarkDefaults
+                {
+                    Arrow = new StudioArrowMarkDefaults { Fill = "#FF0000" },
+                    Line = new StudioLineMarkDefaults { Fill = "#22C55E" },
+                    Pointer = new StudioPointerMarkDefaults { Fill = "#FFD500", FillOpacity = 0.85 },
+                    Callout = new StudioCalloutMarkDefaults { Fill = "#0B1F3A", TextColor = "#FFFFFF", CalloutShape = StudioCalloutShape.Thought },
+                },
+            },
+        });
+        if (OpenReady(folder, label) is not { } editor) return;
+        try
+        {
+            var added = Invoke(editor, "StudioAddLineButton")
+                & ChooseFromTool(editor, "StudioAddPointerButton", "StudioAddPointerArrowButton")
+                & ChooseFromTool(editor, "StudioAddTextButton", "StudioAddCalloutButton");
+            var marks = Until(() => AnnotationsOf(editor), items => items.Length == 3, 2);
+            var ok = added && marks.Length == 3
+                && marks[0] is { Kind: StudioAnnotationKinds.Line, Fill: "#22C55E" }
+                && marks[1] is { Kind: StudioAnnotationKinds.Pointer, Fill: "#FFD500", FillOpacity: { } opacity } && Same(opacity, 0.85, 1e-3)
+                && marks[2] is { Kind: StudioAnnotationKinds.Callout, Fill: "#0B1F3A", TextColor: "#FFFFFF", CalloutShape: StudioCalloutShape.Thought };
+            _report.Check(
+                "a line, a mouse pointer and a callout added from the tools take the project's line color, pointer color and opacity, and callout colors and shape",
+                ok,
+                string.Join("; ", marks.Select(mark => $"{mark.Kind} fill {mark.Fill} opacity {mark.FillOpacity} text {mark.TextColor} shape {mark.CalloutShape}")));
+
+            var shown = Find(editor, "StudioAnnotationCalloutStyleThought", 1)?.IsSelected == true;
+            var switched = true;
+            foreach (var (id, shape) in new[]
+            {
+                ("StudioAnnotationCalloutStyleThought", StudioCalloutShape.Thought),
+                ("StudioAnnotationCalloutStyleOval", StudioCalloutShape.Oval),
+                ("StudioAnnotationCalloutStyleRectangle", StudioCalloutShape.Rectangle),
+            })
+            {
+                switched &= (shape == StudioCalloutShape.Thought || Find(editor, id, 1)?.Select() == true)
+                    && Until(() => AnnotationsOf(editor)[2].CalloutShape, now => now == shape, 2) == shape;
+                foreach (var theme in new[] { ElementTheme.Light, ElementTheme.Dark })
+                {
+                    OnUi(() => ((FrameworkElement)editor.Window.Content).RequestedTheme = theme);
+                    Thread.Sleep(600);
+                    editor.Camera.Take()?.Save(Path.Combine(_output, $"annotation-callout-{shape.ToString().ToLowerInvariant()}-{theme}.png"));
+                }
+            }
+
+            OnUi(() => ((FrameworkElement)editor.Window.Content).RequestedTheme = ElementTheme.Default);
+            var kept = AnnotationsOf(editor)[2] is { Kind: StudioAnnotationKinds.Callout, Text: "Your text", Fill: "#0B1F3A" };
+            _report.Check(
+                "the callout's style choice shows the thought bubble and switches it to an oval and a rectangle without changing its text or colors",
+                shown && switched && kept && Find(editor, "StudioAnnotationCalloutStyleOval", 1)?.Name == "Oval callout",
+                $"thought shown: {shown}; switched: {switched}; kept: {kept}");
+        }
+        finally
+        {
+            CloseQuietly(editor);
+        }
     }
 
     /// <summary>

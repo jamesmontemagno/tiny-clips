@@ -377,22 +377,25 @@ public sealed partial class StudioViewModel
     }
 
     /// <summary>
-    /// What a text box has: 0 no callout, only its text, and 1 a callout, with a tail to what it is about.
-    /// Either is a box of text, and the other one is a choice of how it is drawn. -1 for another kind.
+    /// What a text box has: 0 no callout, only its text, and 1 to 3 a callout, with a tail to what it is about,
+    /// in the shape of a rectangle, an oval or a thought bubble. Either is a box of text, and the other one
+    /// is a choice of how it is drawn. -1 for another kind.
     /// </summary>
     public int AnnotationCalloutStyleIndex
     {
-        get => SelectedAnnotation?.Kind switch
+        get => SelectedAnnotation switch
         {
-            StudioAnnotationKinds.Text => 0,
-            StudioAnnotationKinds.Callout => 1,
+            { Kind: StudioAnnotationKinds.Text } => 0,
+            { Kind: StudioAnnotationKinds.Callout } annotation => 1 + (Enum.IsDefined(annotation.CalloutShape) ? (int)annotation.CalloutShape : 0),
             _ => -1,
         };
         set
         {
-            if (value is 0 or 1 && HasAnnotationText && value != AnnotationCalloutStyleIndex && SelectedAnnotationIndex is { } index)
+            if (value is >= 0 and <= 3 && HasAnnotationText && value != AnnotationCalloutStyleIndex && SelectedAnnotationIndex is { } index)
             {
-                _session.SetAnnotationKind(index, value == 0 ? StudioAnnotationKinds.Text : StudioAnnotationKinds.Callout);
+                _session.SetAnnotationKind(index,
+                    value == 0 ? StudioAnnotationKinds.Text : StudioAnnotationKinds.Callout,
+                    value == 0 ? null : (StudioCalloutShape)(value - 1));
             }
 
             ResyncIfDifferent(value, AnnotationCalloutStyleIndex);

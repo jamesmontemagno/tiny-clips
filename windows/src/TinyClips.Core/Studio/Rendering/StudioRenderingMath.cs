@@ -364,7 +364,10 @@ public static class StudioRenderingMath
         return true;
     }
 
-    /// <summary>The ring a click draws at <paramref name="sourceTimeSeconds"/>, following section 6.7 of the format.</summary>
+    /// <summary>
+    /// The ring of the ring style that a click draws at <paramref name="sourceTimeSeconds"/>,
+    /// following section 6.7 of the format, whatever style the clicks have.
+    /// </summary>
     public static bool TryComputeClickRing(
         StudioClickEvent click,
         double sourceTimeSeconds,
@@ -373,10 +376,71 @@ public static class StudioRenderingMath
         StudioResolvedScreen screen,
         out StudioClickRing ring)
     {
+        ring = default;
+        if (!TryResolveClick(click, sourceTimeSeconds, events, project, screen, out var resolved))
+        {
+            return false;
+        }
+
+        var overlay = project.Overlays.Clicks;
+        var diameter = Math.Max(0, overlay.Size) * resolved.Scale;
+        var radius = (diameter / 2) + (diameter * 0.58 * resolved.Progress);
+        var stroke = Math.Max(0, overlay.StrokeWidth) * resolved.Scale;
+        var alpha = (1 - resolved.Progress) * Math.Clamp(overlay.Opacity, 0, 1);
+
+        ring = new StudioClickRing(resolved.CenterX, resolved.CenterY, radius, stroke, alpha);
+        return alpha > 1e-12 && stroke > 0 && double.IsFinite(radius) && double.IsFinite(resolved.CenterX) && double.IsFinite(resolved.CenterY);
+    }
+
+    /// <summary>
+    /// Adds what a click draws at <paramref name="sourceTimeSeconds"/>, in the style of the
+    /// project's clicks, to <paramref name="primitives"/>, following section 6.7 of the format.
+    /// Returns whether the click drew anything.
+    /// </summary>
+    public static bool TryComputeClickEffect(
+        StudioClickEvent click,
+        double sourceTimeSeconds,
+        StudioEvents events,
+        StudioProject project,
+        StudioResolvedScreen screen,
+        List<StudioClickPrimitive> primitives)
+    {
+        ArgumentNullException.ThrowIfNull(primitives);
+        if (!TryResolveClick(click, sourceTimeSeconds, events, project, screen, out var resolved))
+        {
+            return false;
+        }
+
+        var overlay = project.Overlays.Clicks;
+        var before = primitives.Count;
+        StudioClickEffects.Append(
+            primitives,
+            overlay.Style,
+            resolved.CenterX,
+            resolved.CenterY,
+            Math.Max(0, overlay.Size) * resolved.Scale,
+            Math.Max(0, overlay.StrokeWidth) * resolved.Scale,
+            overlay.Opacity,
+            resolved.Progress,
+            click.T);
+        return primitives.Count > before;
+    }
+
+    /// <summary>Where a click draws, how large a point of its size is, and how far through its duration it is, as every style needs them.</summary>
+    private readonly record struct ResolvedClick(double CenterX, double CenterY, double Scale, double Progress);
+
+    private static bool TryResolveClick(
+        StudioClickEvent click,
+        double sourceTimeSeconds,
+        StudioEvents events,
+        StudioProject project,
+        StudioResolvedScreen screen,
+        out ResolvedClick resolved)
+    {
         ArgumentNullException.ThrowIfNull(click);
         ArgumentNullException.ThrowIfNull(events);
         ArgumentNullException.ThrowIfNull(project);
-        ring = default;
+        resolved = default;
         var overlay = project.Overlays.Clicks;
         if (!overlay.Enabled || !(overlay.Duration > 0) || !(overlay.Opacity > 0))
         {
@@ -403,16 +467,10 @@ public static class StudioRenderingMath
         var captureScale = events.Capture.Scale > 0 ? events.Capture.Scale : 1;
         var captureRatio = events.Capture.Width > 0 ? project.Sources.Screen.Width / (double)events.Capture.Width : 1;
         var k = captureScale * captureRatio * (screen.Rect.Width / (source.Width * project.Sources.Screen.Width));
-        var diameter = Math.Max(0, overlay.Size) * k;
-        var progress = elapsed / overlay.Duration;
-        var radius = (diameter / 2) + (diameter * 0.58 * progress);
-        var stroke = Math.Max(0, overlay.StrokeWidth) * k;
-        var alpha = (1 - progress) * Math.Clamp(overlay.Opacity, 0, 1);
         var centerX = screen.Rect.X + (((click.X - source.X) / source.Width) * screen.Rect.Width);
         var centerY = screen.Rect.Y + (((click.Y - source.Y) / source.Height) * screen.Rect.Height);
-
-        ring = new StudioClickRing(centerX, centerY, radius, stroke, alpha);
-        return alpha > 1e-12 && stroke > 0 && double.IsFinite(radius) && double.IsFinite(centerX) && double.IsFinite(centerY);
+        resolved = new ResolvedClick(centerX, centerY, k, elapsed / overlay.Duration);
+        return true;
     }
 
     /// <summary>

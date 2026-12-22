@@ -11,6 +11,23 @@ extension Color {
         self.init(.sRGB, red: Double((rgb >> 16) & 0xFF) / 255, green: Double((rgb >> 8) & 0xFF) / 255,
                   blue: Double(rgb & 0xFF) / 255, opacity: 1)
     }
+
+    /// `#RRGGBB` with its hue turned by `degrees`, as a click highlight's confetti is. Black for
+    /// anything else.
+    init(studioHex hex: String, hueRotatedBy degrees: Double) {
+        let digits = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
+        guard digits.count == 6, let rgb = UInt32(digits, radix: 16) else {
+            self = .black
+            return
+        }
+        let turned = StudioRenderGeometry.hueRotated(
+            red: Double((rgb >> 16) & 0xFF) / 255,
+            green: Double((rgb >> 8) & 0xFF) / 255,
+            blue: Double(rgb & 0xFF) / 255,
+            byDegrees: degrees
+        )
+        self.init(.sRGB, red: turned.red, green: turned.green, blue: turned.blue, opacity: 1)
+    }
 }
 
 /// A picture of a Studio style on sample content. It is an illustration drawn with SwiftUI, not the
@@ -66,8 +83,14 @@ struct StudioStyleSample: View {
         drawBackdrop(layout, canvas: canvas, in: &context)
         if let screen = layout.screen { drawScreen(screen, in: &context) }
         if let camera = layout.camera, camera.visible { drawCamera(camera, layout: layout, in: &context) }
-        if let ring = layout.clickRing { drawRing(ring, color: layout.style.clicks.color, in: &context) }
-        for mark in [layout.shape, layout.arrow, layout.callout, layout.text].compactMap({ $0 }) {
+        if let effect = layout.clickEffect, let screen = layout.screen {
+            let card = Path(roundedRect: rect(screen.rect), cornerRadius: screen.cornerRadius, style: .continuous)
+            context.drawLayer { layer in
+                layer.clip(to: card)
+                Self.drawClickEffect(effect, color: layout.style.clicks.color, in: &layer)
+            }
+        }
+        for mark in [layout.shape, layout.line, layout.arrow, layout.callout, layout.text, layout.pointer].compactMap({ $0 }) {
             drawMark(mark, in: &context)
         }
         drawCaption(layout.caption, canvas: canvas, in: &context)
@@ -155,10 +178,39 @@ struct StudioStyleSample: View {
         }
     }
 
-    private static func drawRing(_ ring: StudioRenderClickRing, color: String, in context: inout GraphicsContext) {
-        let r = ring.radius
-        context.stroke(Path(ellipseIn: CGRect(x: ring.center.x - r, y: ring.center.y - r, width: r * 2, height: r * 2)),
-                       with: .color(Color(studioHex: color).opacity(ring.opacity)), lineWidth: ring.strokeWidth)
+    /// Draws a click highlight from the shapes the video draws, in the click color. The style
+    /// picker's thumbnails use it too.
+    static func drawClickEffect(_ effect: StudioRenderClickEffect, color: String, in context: inout GraphicsContext) {
+        let base = Color(studioHex: color)
+        for primitive in effect.primitives {
+            switch primitive {
+            case .ring(let center, let radius, let strokeWidth, let opacity):
+                guard strokeWidth > 0 else { continue }
+                context.stroke(
+                    Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)),
+                    with: .color(base.opacity(opacity)),
+                    lineWidth: strokeWidth
+                )
+            case .disc(let center, let radius, let opacity):
+                context.fill(
+                    Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)),
+                    with: .color(base.opacity(opacity))
+                )
+            case .line(let from, let to, let strokeWidth, let opacity):
+                guard strokeWidth > 0 else { continue }
+                var line = Path()
+                line.move(to: from)
+                line.addLine(to: to)
+                context.stroke(line, with: .color(base.opacity(opacity)), style: StrokeStyle(lineWidth: strokeWidth, lineCap: .round))
+            case .chip(let center, let width, let height, let rotation, let opacity, let hue):
+                let tint = Color(studioHex: color, hueRotatedBy: hue).opacity(opacity)
+                context.drawLayer { layer in
+                    layer.translateBy(x: center.x, y: center.y)
+                    layer.rotate(by: .radians(rotation))
+                    layer.fill(Path(CGRect(x: -width / 2, y: -height / 2, width: width, height: height)), with: .color(tint))
+                }
+            }
+        }
     }
 
     private static func drawMark(_ mark: StudioStyleSampleLayout.Mark, in context: inout GraphicsContext) {
@@ -182,18 +234,39 @@ struct StudioStyleSample: View {
             head.addLine(to: CGPoint(x: base.x - nx, y: base.y - ny))
             head.closeSubpath()
             context.fill(head, with: .color(fill))
+        case StudioAnnotationKind.line:
+            var stroke = Path()
+            stroke.move(to: point(resolved.headBase))
+            stroke.addLine(to: point(resolved.tail))
+            context.stroke(stroke, with: .color(fill.opacity(resolved.fillOpacity)),
+                           style: StrokeStyle(lineWidth: resolved.stroke, lineCap: .round))
+        case StudioAnnotationKind.pointer:
+            let corners = StudioAnnotationGeometry.pointerOutline(anchor: resolved.anchor, style: resolved.pointerStyle, side: resolved.pointerSide)
+                .map { point($0) }
+            guard let first = corners.first else { return }
+            var outline = Path()
+            outline.move(to: first)
+            for corner in corners.dropFirst() { outline.addLine(to: corner) }
+            outline.closeSubpath()
+            context.fill(outline, with: .color(fill.opacity(resolved.fillOpacity)))
+            context.stroke(outline, with: .color(Color(studioHex: resolved.textColor).opacity(resolved.opacity * resolved.fillOpacity)),
+                           style: StrokeStyle(lineWidth: resolved.stroke, lineJoin: .round))
         case StudioAnnotationKind.callout, StudioAnnotationKind.text:
             guard let layout = mark.box else { return }
             let box = rect(layout.box)
             let boxFill = fill.opacity(resolved.fillOpacity)
-            context.fill(Path(roundedRect: box, cornerRadius: resolved.radius), with: .color(boxFill))
-            if let pointer = layout.pointer {
-                var tail = Path()
-                tail.move(to: point(pointer.a))
-                tail.addLine(to: point(resolved.anchor))
-                tail.addLine(to: point(pointer.b))
-                tail.closeSubpath()
-                context.fill(tail, with: .color(boxFill))
+            if let outline = StudioAnnotationGeometry.calloutOutline(resolved, box: layout.box) {
+                context.fill(Path(outline), with: .color(boxFill))
+            } else {
+                context.fill(Path(roundedRect: box, cornerRadius: resolved.radius), with: .color(boxFill))
+                if let pointer = layout.pointer {
+                    var tail = Path()
+                    tail.move(to: point(pointer.a))
+                    tail.addLine(to: point(resolved.anchor))
+                    tail.addLine(to: point(pointer.b))
+                    tail.closeSubpath()
+                    context.fill(tail, with: .color(boxFill))
+                }
             }
             context.draw(Text(resolved.text).font(.system(size: resolved.font, weight: .semibold))
                 .foregroundColor(Color(studioHex: resolved.textColor)),
