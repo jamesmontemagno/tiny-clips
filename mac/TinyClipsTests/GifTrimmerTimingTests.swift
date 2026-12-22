@@ -596,8 +596,9 @@ final class GifTrimmerTimingTests: XCTestCase {
         for pass in sharp + smooth {
             XCTAssertEqual(pass.samples.first?.sourceIndex, 0)
             XCTAssertEqual(pass.samples.last?.sourceIndex, 5)
-            XCTAssertEqual(pass.samples.last?.duration, 1)
-            XCTAssertEqual(pass.samples.map(\.duration).reduce(0, +), 63)
+            // The 0.5 cs tail is held for the 2 cs minimum, so 3+3+3+50+3+2.
+            XCTAssertEqual(pass.samples.last?.duration, 2)
+            XCTAssertEqual(pass.samples.map(\.duration).reduce(0, +), 64)
             XCTAssertTrue(pass.samples.contains { $0.sourceIndex == 3 && $0.duration >= 50 })
         }
     }
