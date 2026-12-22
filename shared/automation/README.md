@@ -59,6 +59,9 @@ same path rules as `studio.timeline.import`, into the project as a muted, timed 
 and rechecks access, both tokens and the file before it commits. Wrong formats are refused, not converted.
 Audible overlays are not available to agents. See the
 [overlay command reference](../../docs/agent-integration.md#add-an-image-or-video-overlay).
+On a single-source project, `studio.project.edit` can later change or remove the annotation while
+preserving the whole `overlays.annotations` array and its `mediaSourceId`; multi-clip media
+annotations are edited in Studio.
 
 `studio.plan.*` plans a Studio video as an ordered list of segments, each recorded or imported as
 takes, on macOS and Windows. Reading a plan or its templates needs `read`; planning, choosing a

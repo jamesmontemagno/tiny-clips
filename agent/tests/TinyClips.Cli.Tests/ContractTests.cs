@@ -350,6 +350,36 @@ public class ContractTests
     }
 
     [Fact]
+    public void StudioProjectEditExposesImageAndVideoAnnotationFieldsInBothMcpSchemas()
+    {
+        var command = Contract.Current.Find("studio.project.edit")!;
+        var patch = JsonNode.Parse("""
+            {"projectId":"p","expectedModifiedAt":"now","expectedRevision":"rev","patch":{"overlays":{"annotations":[
+              {"id":"logo","kind":"image","attach":"frame","start":1,"end":4,"x":0.5,"y":0.5,"width":0.25,"height":0.1,
+               "mediaSourceId":"source","mediaOpacity":0.8,"cornerRadius":0.02,"shadow":true,"rotation":15},
+              {"id":"clip","kind":"video","attach":"screen","start":1,"end":4,"x":0.5,"y":0.5,"width":0.25,"height":0.1,
+               "mediaSourceId":"video-source","mediaOpacity":1,"mediaStart":0.5,"mediaLoop":true}
+            ]}}}
+            """)!.AsObject();
+        Assert.Null(Contract.Validate(command, patch));
+
+        var item = Contract.InputSchema(command)["properties"]!["patch"]!["properties"]!["overlays"]!
+            ["properties"]!["annotations"]!["items"]!["properties"]!;
+        foreach (var name in new[] { "mediaSourceId", "mediaOpacity", "mediaStart", "mediaLoop", "width", "height", "cornerRadius" })
+        {
+            Assert.NotNull(item[name]);
+        }
+        Assert.Contains("image", item["kind"]!["description"]!.GetValue<string>());
+        Assert.Contains("video", item["kind"]!["description"]!.GetValue<string>());
+
+        foreach (var platform in new[] { "macos", "windows" })
+        {
+            var tool = McpServer.ListTools(platform).Single(item => item.Name == "tinyclips_studio_project_edit");
+            Assert.True(JsonNode.DeepEquals(Contract.InputSchema(command), JsonNode.Parse(tool.InputSchema.GetRawText())));
+        }
+    }
+
+    [Fact]
     public void StudioLineAndPointerAnnotationsValidateAndReachBothMcpSchemas()
     {
         var command = Contract.Current.Find("studio.project.edit")!;
