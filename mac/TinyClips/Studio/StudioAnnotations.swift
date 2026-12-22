@@ -55,6 +55,8 @@ enum StudioAnnotationKind {
     static let redact = "redact"
     static let emoji = "emoji"
     static let image = "image"
+    /// A muted video file, played on the edited clock of its clip (section 6.10).
+    static let video = "video"
     /// An arrow without a head.
     static let line = "line"
     /// A mouse cursor, held by its hotspot.
@@ -71,7 +73,7 @@ enum StudioAnnotationKind {
     /// Every outline kind, in the order the add menu lists them.
     static let shapes: [String] = [rectangle, ellipse, star, triangle, diamond, polygon, heart, checkmark, xmark]
     static let known: [String] = [arrow, callout, text, rectangle, ellipse, redact, emoji, magnify, image,
-                                  star, triangle, diamond, polygon, heart, checkmark, xmark, line, pointer]
+                                  star, triangle, diamond, polygon, heart, checkmark, xmark, line, pointer, video]
 
     static func isKnown(_ kind: String) -> Bool { known.contains(kind) }
 
@@ -82,7 +84,10 @@ enum StudioAnnotationKind {
     static func isStroke(_ kind: String) -> Bool { kind == arrow || kind == line }
 
     /// A shape or a redaction: a kind that covers an area instead of pointing at a place.
-    static func isArea(_ kind: String) -> Bool { isShape(kind) || kind == redact || kind == image }
+    static func isArea(_ kind: String) -> Bool { isShape(kind) || kind == redact || isMedia(kind) }
+
+    /// An image or a video: a project-owned file drawn in its area (section 6.10).
+    static func isMedia(_ kind: String) -> Bool { kind == image || kind == video }
 
     /// A rectangle, an ellipse, or another outline such as a star: an area drawn as an outline.
     static func isShape(_ kind: String) -> Bool { shapes.contains(kind) }
@@ -135,6 +140,10 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
     var glassOptics: Bool?
     var mediaSourceId: String?
     var mediaOpacity: Double
+    /// A video's first second to play. Zero is not written.
+    var mediaStart: Double
+    /// Whether a video plays again from `mediaStart` when it ends, rather than holding its last frame.
+    var mediaLoop: Bool
     /// A star's points and the depth of its notches, and a polygon's sides. Nil uses the defaults.
     var starPoints: Double?
     var starInnerRatio: Double?
@@ -221,6 +230,8 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         glassOptics: Bool? = nil,
         mediaSourceId: String? = nil,
         mediaOpacity: Double = 1,
+        mediaStart: Double = 0,
+        mediaLoop: Bool = false,
         starPoints: Double? = nil,
         starInnerRatio: Double? = nil,
         polygonSides: Double? = nil,
@@ -257,6 +268,8 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         self.glassOptics = glassOptics
         self.mediaSourceId = mediaSourceId
         self.mediaOpacity = mediaOpacity
+        self.mediaStart = mediaStart
+        self.mediaLoop = mediaLoop
         self.starPoints = starPoints
         self.starInnerRatio = starInnerRatio
         self.polygonSides = polygonSides
@@ -298,13 +311,15 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         glassOptics = try container.decodeIfPresent(Bool.self, forKey: StudioJSONKey("glassOptics"))
         mediaSourceId = try container.decodeIfPresent(String.self, forKey: StudioJSONKey("mediaSourceId"))
         mediaOpacity = try container.decodeDouble("mediaOpacity", default: 1)
+        mediaStart = try container.decodeDouble("mediaStart", default: 0)
+        mediaLoop = (try? container.decodeIfPresent(Bool.self, forKey: StudioJSONKey("mediaLoop"))) == true
         starPoints = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("starPoints"))
         starInnerRatio = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("starInnerRatio"))
         polygonSides = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("polygonSides"))
         let styleName = try? container.decodeIfPresent(String.self, forKey: StudioJSONKey("pointerStyle"))
         pointerStyle = kind == StudioAnnotationKind.pointer ? (styleName.flatMap { PointerAnnotationStyle(rawValue: $0) } ?? .arrow) : .arrow
         extra = try StudioJSON.decodeExtra(from: container, excluding: [
-            "zoom", "diameter", "glassOptics", "mediaSourceId", "mediaOpacity", "starPoints", "starInnerRatio", "polygonSides", "fillOpacity",
+            "zoom", "diameter", "glassOptics", "mediaSourceId", "mediaOpacity", "mediaStart", "mediaLoop", "starPoints", "starInnerRatio", "polygonSides", "fillOpacity",
             "pointerStyle",
             "id", "kind", "attach", "start", "end", "x", "y", "offsetX", "offsetY", "text", "style", "size", "fill", "textColor", "scale",
             "width", "height", "cornerRadius", "shapeFill", "shapeFillOpacity", "redactStyle", "redactLevel", "shadow", "rotation",
@@ -344,6 +359,8 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         try container.encodeIfPresent(mediaSourceId, forKey: StudioJSONKey("mediaSourceId"))
         // Fully opaque is the default and is not written, as Windows does not, so other kinds and older readers are unchanged.
         if mediaOpacity != 1 { try container.encode(mediaOpacity, forKey: StudioJSONKey("mediaOpacity")) }
+        if mediaStart != 0 { try container.encode(mediaStart, forKey: StudioJSONKey("mediaStart")) }
+        if mediaLoop { try container.encode(true, forKey: StudioJSONKey("mediaLoop")) }
         try container.encodeIfPresent(starPoints, forKey: StudioJSONKey("starPoints"))
         try container.encodeIfPresent(starInnerRatio, forKey: StudioJSONKey("starInnerRatio"))
         try container.encodeIfPresent(polygonSides, forKey: StudioJSONKey("polygonSides"))
@@ -836,7 +853,7 @@ enum StudioAnnotationGeometry {
         var x = (movesRight ? rect.x + rect.width : rect.x) + delta.x
         var y = (movesDown ? rect.y + rect.height : rect.y) + delta.y
         let least = shortSide * smallestAreaInShortSides
-        if annotation.kind == StudioAnnotationKind.image,
+        if StudioAnnotationKind.isMedia(annotation.kind),
            let aspect = imagePixelAspectRatio, aspect.isFinite, aspect > 0 {
             let signX: Double = movesRight ? 1 : -1
             let signY: Double = movesDown ? 1 : -1
@@ -1064,7 +1081,7 @@ enum StudioAnnotationGeometry {
             anchor: StudioAnnotationPoint(x: rect.x + rect.width / 2, y: rect.y + rect.height / 2)
         )
         resolved.rect = rect
-        if annotation.kind == StudioAnnotationKind.image {
+        if StudioAnnotationKind.isMedia(annotation.kind) {
             resolved.mediaSourceId = annotation.mediaSourceId
             resolved.opacity *= StudioCanvasMath.clamped(annotation.mediaOpacity, 0, 1)
             resolved.radius = min(StudioCanvasMath.clamped(annotation.cornerRadius, 0, 0.5) * shortSide, rect.width / 2, rect.height / 2)
@@ -1434,7 +1451,7 @@ struct StudioAnnotationTransfer: Codable, Equatable, Sendable {
             guard case .string = annotation[key] else { throw StudioAnnotationTransferError.invalid }
         }
         guard case .string(let kind) = annotation["kind"], StudioAnnotationKind.isKnown(kind),
-              kind != StudioAnnotationKind.image,
+              !StudioAnnotationKind.isMedia(kind),
               case .string(let attach) = annotation["attach"], StudioAnnotationAttach(rawValue: attach) != nil,
               case .string(let style) = annotation["style"], StudioAnnotationStyle(rawValue: style) != nil,
               case .string(let size) = annotation["size"], StudioAnnotationSize(rawValue: size) != nil,
@@ -1543,11 +1560,14 @@ extension StudioEditorModel {
     /// Adds an annotation at `sourceTime`, on top of the others. Text is fixed to the frame, and an
     /// arrow, a line, a pointer and a callout to the screen, unless the frame has no screen then. It
     /// goes in the middle of what is in view. A pointer looks as `pointerStyle` says and has a shadow.
+    /// An image or a video names `mediaSource`, of its own kind. A video shows for as long as it
+    /// plays on the clip's edited clock, up to the clip's end.
     mutating func addAnnotation(kind: String, at sourceTime: Double, events: StudioEvents?,
                                 pointerStyle: PointerAnnotationStyle = .arrow,
-                                imageSource: StudioOverlaySource? = nil) -> StudioAnnotationEditResult {
+                                mediaSource: StudioOverlaySource? = nil) -> StudioAnnotationEditResult {
         guard canAddAnnotation, sourceTime.isFinite else { return StudioAnnotationEditResult(changed: false, index: nil) }
-        guard kind != StudioAnnotationKind.image || imageSource.map({ canRegisterImage($0) }) == true else {
+        guard !StudioAnnotationKind.isMedia(kind)
+                || mediaSource.map({ $0.kind?.rawValue == kind && canRegisterMedia($0) }) == true else {
             return StudioAnnotationEditResult(changed: false, index: nil)
         }
         let start = min(max(0, sourceTime), sourceDuration - Self.minimumAnnotationDuration)
@@ -1575,7 +1595,7 @@ extension StudioEditorModel {
             text: StudioAnnotationKind.isStroke(kind) || kind == StudioAnnotationKind.pointer || isArea || isLens ? "" : kind == StudioAnnotationKind.emoji ? Self.newEmoji : Self.newAnnotationText,
             style: style,
             shadow: kind == StudioAnnotationKind.pointer,
-            mediaSourceId: imageSource?.id,
+            mediaSourceId: mediaSource?.id,
             pointerStyle: kind == StudioAnnotationKind.pointer ? pointerStyle : .arrow
         )
         if isArea {
@@ -1585,11 +1605,11 @@ extension StudioEditorModel {
                 viewWidth = source.width
                 viewHeight = source.height
             }
-            if let imageSource {
+            if let mediaSource {
                 let canvasAspect = canvas.width / max(canvas.height, 1)
                 annotation.width = 0.25
                 annotation.height = StudioCanvasMath.clamped(
-                    annotation.width * canvasAspect * Double(imageSource.height) / Double(imageSource.width),
+                    annotation.width * canvasAspect * Double(mediaSource.height) / Double(mediaSource.width),
                     Self.minimumAreaSize,
                     1
                 )
@@ -1598,12 +1618,17 @@ extension StudioEditorModel {
                 annotation.height = StudioCanvasMath.clamped(StudioAnnotation.defaultHeight * viewHeight, Self.minimumAreaSize, 1)
             }
         }
+        if let duration = mediaSource?.playableDuration {
+            let map = StudioTimeMap(sourceDuration: sourceDuration, edits: project.edits)
+            let played = map.outputToSource(map.sourceToOutput(start) + duration)
+            annotation.end = min(sourceDuration, max(played, start + Self.minimumAnnotationDuration))
+        }
         annotation.applyMarkDefaults(project.canvas.markDefaults)
-        if let imageSource {
+        if let mediaSource {
             mutate({ $0.overlays.annotations.append(annotation) }, manifest: { manifest in
-                // The registry is the project's, and an image makes the project version 4.
-                if manifest.overlaySources?.contains(where: { $0.id == imageSource.id }) != true {
-                    manifest.overlaySources = (manifest.overlaySources ?? []) + [imageSource]
+                // The registry is the project's, and an image or a video makes the project version 4.
+                if manifest.overlaySources?.contains(where: { $0.id == mediaSource.id }) != true {
+                    manifest.overlaySources = (manifest.overlaySources ?? []) + [mediaSource]
                 }
                 manifest.schemaVersion = max(StudioOverlaySource.minimumSchemaVersion, manifest.schemaVersion)
             })
@@ -1613,13 +1638,13 @@ extension StudioEditorModel {
         return StudioAnnotationEditResult(changed: true, index: project.overlays.annotations.count - 1)
     }
 
-    /// Whether an image can be added that names `source`: only to a timeline project, which
-    /// becomes version 4 (section 6.10). A single recording is converted by the view model first.
-    /// A source that is already registered must be the same image.
-    private func canRegisterImage(_ source: StudioOverlaySource) -> Bool {
-        guard manifest.schemaVersion >= 2 else { return false }
+    /// Whether an image or a video can be added that names `source`: only to a timeline project,
+    /// which becomes version 4 (section 6.10). A single recording is converted by the view model
+    /// first. A video must have a length, and a source that is already registered must be the same file.
+    private func canRegisterMedia(_ source: StudioOverlaySource) -> Bool {
+        guard manifest.schemaVersion >= 2, source.kind == .image || source.playableDuration != nil else { return false }
         guard let registered = manifest.overlaySources?.first(where: { $0.id == source.id }) else { return true }
-        return registered.file == source.file && registered.width == source.width && registered.height == source.height
+        return registered == source
     }
 
     mutating func removeAnnotation(at index: Int) -> StudioAnnotationEditResult {
@@ -1819,8 +1844,31 @@ extension StudioEditorModel {
 
     mutating func setAnnotationMediaOpacity(at index: Int, to opacity: Double) -> StudioAnnotationEditResult {
         guard opacity.isFinite, project.overlays.annotations.indices.contains(index),
-              project.overlays.annotations[index].kind == StudioAnnotationKind.image else { return annotationUnchanged(index) }
+              StudioAnnotationKind.isMedia(project.overlays.annotations[index].kind) else { return annotationUnchanged(index) }
         return editAnnotation(at: index) { $0.mediaOpacity = StudioCanvasMath.clamped(opacity, 0, 1) }
+    }
+
+    /// The registered video a video annotation plays, when it has one with a length.
+    func videoSource(forAnnotationAt index: Int) -> StudioOverlaySource? {
+        guard project.overlays.annotations.indices.contains(index) else { return nil }
+        let annotation = project.overlays.annotations[index]
+        guard annotation.kind == StudioAnnotationKind.video,
+              let source = manifest.overlaySources?.first(where: { $0.id == annotation.mediaSourceId }),
+              source.playableDuration != nil else { return nil }
+        return source
+    }
+
+    /// The second of its file a video starts on, kept inside the video (section 6.10).
+    mutating func setAnnotationMediaStart(at index: Int, to seconds: Double) -> StudioAnnotationEditResult {
+        guard seconds.isFinite, let duration = videoSource(forAnnotationAt: index)?.playableDuration else { return annotationUnchanged(index) }
+        let latest = max(0, duration - Self.minimumAnnotationDuration)
+        return editAnnotation(at: index) { $0.mediaStart = StudioCanvasMath.clamped(seconds, 0, latest) }
+    }
+
+    /// Whether a video plays again from its start second when it ends, or holds its last frame.
+    mutating func setAnnotationMediaLoop(at index: Int, to loops: Bool) -> StudioAnnotationEditResult {
+        guard videoSource(forAnnotationAt: index) != nil else { return annotationUnchanged(index) }
+        return editAnnotation(at: index) { $0.mediaLoop = loops }
     }
 
     /// The look of a pointer: an arrow, a hand or a text cursor. Other kinds are left as they are.
@@ -2026,6 +2074,8 @@ extension StudioEditorModel {
         case StudioAnnotationKind.redact: return "Redaction"
         case StudioAnnotationKind.emoji: return "Emoji"
         case StudioAnnotationKind.magnify: return "Magnify"
+        case StudioAnnotationKind.image: return "Image"
+        case StudioAnnotationKind.video: return "Video"
         default: return "Annotation"
         }
     }
@@ -2094,5 +2144,45 @@ extension StudioEditorModel {
     /// What is read out when an annotation is stepped to with Previous or Next.
     static func annotationStepText(index: Int, count: Int, annotation: StudioAnnotation) -> String {
         "\(annotationPositionText(index: index, count: count)), \(annotationDescription(annotation))"
+    }
+}
+
+// MARK: - Video clock
+
+/// Section 6.10 of the project format: which second of a video annotation's file shows at a
+/// source time of the clip that shows it. The video plays on the clip's edited clock, so a cut
+/// skips screen time but not video and a speed change does not change how fast it plays. Time
+/// before the clip's trimmed start counts as played, so a split or a step continues it.
+enum StudioVideoOverlayClock {
+    /// A loop shorter than this holds its last frame instead.
+    static let shortestLoop = 0.1
+
+    /// Edited seconds the video has played at `time`, or nil while it does not show.
+    /// `map` is the clip's own map, built from its edits trimmed to the clip.
+    static func elapsed(at time: Double, start: Double, end: Double, map: StudioTimeMap) -> Double? {
+        guard time.isFinite, start.isFinite, end.isFinite, time >= start, time < end else { return nil }
+        let first = map.trimStart
+        return max(0, first - start) + max(0, map.sourceToOutput(time) - map.sourceToOutput(max(start, first)))
+    }
+
+    /// The second of the file to show after `elapsed` edited seconds: held at the end, or looped.
+    static func mediaTime(elapsed: Double, mediaStart: Double, loops: Bool, duration: Double) -> Double {
+        let begin = StudioCanvasMath.clamped(mediaStart, 0, duration)
+        let loop = duration - begin
+        if loops, loop >= shortestLoop {
+            return begin + max(0, elapsed.truncatingRemainder(dividingBy: loop))
+        }
+        return min(begin + max(0, elapsed), duration)
+    }
+
+    static func mediaTime(at time: Double, of annotation: StudioAnnotation, duration: Double, map: StudioTimeMap) -> Double? {
+        elapsed(at: time, start: annotation.start, end: annotation.end, map: map).map {
+            mediaTime(elapsed: $0, mediaStart: annotation.mediaStart, loops: annotation.mediaLoop, duration: duration)
+        }
+    }
+
+    /// Whether a video plays again from its start second: it asks to and its loop is long enough.
+    static func loops(_ annotation: StudioAnnotation, duration: Double) -> Bool {
+        annotation.mediaLoop && duration - StudioCanvasMath.clamped(annotation.mediaStart, 0, duration) >= shortestLoop
     }
 }

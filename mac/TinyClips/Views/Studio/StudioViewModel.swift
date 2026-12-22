@@ -1605,6 +1605,8 @@ final class StudioViewModel: ObservableObject {
                 gesturePreviewTask?.cancel()
                 gesturePreviewTask = nil
                 if !isTornDown { refreshPreview() }
+            } else if playback?.needsRebuild == true, !isTornDown {
+                refreshPreview()
             }
             if hasUnsavedEdits, !isTornDown { scheduleSave() }
         }
@@ -3609,57 +3611,89 @@ final class StudioViewModel: ObservableObject {
                 defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
                 return Result { try StudioAnnotationImageImporter.importImage(from: url, into: directory) }
             }.value
-            guard let self else { return }
-            self.busyMessage = nil
-            do {
-                let source = try result.get()
-                guard self.isEditable, let frameDuration = self.player?.currentItem?.videoComposition?.frameDuration else { return }
-                let time = self.annotationStartAtPlayhead(frameDuration: frameDuration)
-                let recordedEvents = self.events
-                guard (self.manifest?.schemaVersion ?? 1) >= 2 else {
-                    self.addImageOverlayToSingleRecording(source, at: time, events: recordedEvents)
-                    return
-                }
-                var added = StudioAnnotationEditResult(changed: false, index: nil)
-                self.editAndSelect { model in
-                    added = model.addAnnotation(
-                        kind: StudioAnnotationKind.image,
-                        at: time,
-                        events: recordedEvents,
-                        imageSource: source
-                    )
-                    return .annotation(added.index)
-                }
-                guard added.changed else {
-                    SaveService.shared.showError("Couldn't add the image overlay because there is no room at the playhead.")
-                    return
-                }
-                self.announce(StudioEditorModel.annotationAddedMessage(StudioAnnotationKind.image))
-            } catch {
-                SaveService.shared.showError("Couldn't add that image overlay. \(error.localizedDescription)")
-            }
+            self?.addMediaOverlay(result, kind: StudioAnnotationKind.image)
         }
     }
 
-    /// An image needs a timeline project of version 4 (section 6.10 of the format), so a single
-    /// recording becomes a one-clip timeline first, as adding a clip would make it, in the same
-    /// undo step and without asking. The clip plays its recording from the start, so `time`, in
-    /// the recording's time, stays where it is.
-    private func addImageOverlayToSingleRecording(_ source: StudioOverlaySource, at time: Double, events: StudioEvents?) {
+    /// Adds a muted video overlay (section 6.10 of the format), copied into the project first.
+    func chooseAnnotationVideo() {
+        guard isEditable, let directory = paths?.projectDirectory else { return }
+        pause()
+        let panel = NSOpenPanel()
+        panel.title = "Choose Video Overlay"
+        panel.prompt = "Add Video"
+        panel.allowedContentTypes = [.mpeg4Movie, .quickTimeMovie, UTType("com.apple.m4v-video")].compactMap { $0 }
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        busyMessage = "Adding video overlay…"
+        Task { [weak self] in
+            let result: Result<StudioOverlaySource, Error> = await Task.detached(priority: .userInitiated) {
+                let hasAccess = url.startAccessingSecurityScopedResource()
+                defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    return .success(try await StudioAnnotationVideoImporter.importVideo(from: url, into: directory))
+                } catch {
+                    return .failure(error)
+                }
+            }.value
+            self?.addMediaOverlay(result, kind: StudioAnnotationKind.video)
+        }
+    }
+
+    private static func mediaOverlayName(_ kind: String) -> String {
+        kind == StudioAnnotationKind.video ? "video overlay" : "image overlay"
+    }
+
+    private func addMediaOverlay(_ result: Result<StudioOverlaySource, Error>, kind: String) {
+        busyMessage = nil
+        let name = Self.mediaOverlayName(kind)
+        do {
+            let source = try result.get()
+            guard isEditable, let frameDuration = player?.currentItem?.videoComposition?.frameDuration else { return }
+            let time = annotationStartAtPlayhead(frameDuration: frameDuration)
+            let recordedEvents = events
+            guard (manifest?.schemaVersion ?? 1) >= 2 else {
+                addMediaOverlayToSingleRecording(source, kind: kind, at: time, events: recordedEvents)
+                return
+            }
+            var added = StudioAnnotationEditResult(changed: false, index: nil)
+            editAndSelect { model in
+                added = model.addAnnotation(kind: kind, at: time, events: recordedEvents, mediaSource: source)
+                return .annotation(added.index)
+            }
+            guard added.changed else {
+                SaveService.shared.showError("Couldn't add the \(name) because there is no room at the playhead.")
+                return
+            }
+            announce(StudioEditorModel.annotationAddedMessage(kind))
+        } catch {
+            SaveService.shared.showError("Couldn't add that \(name). \(error.localizedDescription)")
+        }
+    }
+
+    /// An image or a video needs a timeline project of version 4 (section 6.10 of the format), so
+    /// a single recording becomes a one-clip timeline first, as adding a clip would make it, in the
+    /// same undo step and without asking. The clip plays its recording from the start, so `time`,
+    /// in the recording's time, stays where it is.
+    private func addMediaOverlayToSingleRecording(_ source: StudioOverlaySource, kind: String, at time: Double, events: StudioEvents?) {
         let shown = playhead
-        runAssembly(message: "Adding image overlay…", didCommit: { [self] in
+        let name = Self.mediaOverlayName(kind)
+        runAssembly(message: "Adding \(name)…", didCommit: { [self] in
             seek(to: shown)
             selectAnnotation(annotations.lastIndex { $0.mediaSourceId == source.id })
-            announce(StudioEditorModel.annotationAddedMessage(StudioAnnotationKind.image))
+            announce(StudioEditorModel.annotationAddedMessage(kind))
         }) { [self] destination in
             let prepared = try await store.prepareTimelineBase(destination: destination)
             guard let clipID = prepared.base.timeline?.clips.first?.id else {
-                throw StudioEditorInputError("There is no video to add the image to.")
+                throw StudioEditorInputError("There is no video to add the \(name) to.")
             }
             var converted = StudioEditorModel(project: prepared.base)
             converted.selectClip(id: clipID)
-            guard converted.addAnnotation(kind: StudioAnnotationKind.image, at: time, events: events, imageSource: source).changed else {
-                throw StudioEditorInputError("Couldn't add the image overlay because there is no room at the playhead.")
+            guard converted.addAnnotation(kind: kind, at: time, events: events, mediaSource: source).changed else {
+                throw StudioEditorInputError("Couldn't add the \(name) because there is no room at the playhead.")
             }
             return (converted.manifest, clipID, [prepared])
         }
@@ -3797,7 +3831,7 @@ final class StudioViewModel: ObservableObject {
 
     var selectedImageNormalizedHeightPerWidth: Double? {
         guard let annotation = selectedAnnotation,
-              annotation.kind == StudioAnnotationKind.image,
+              StudioAnnotationKind.isMedia(annotation.kind),
               let sourceID = annotation.mediaSourceId,
               let project = editor?.project,
               let source = project.overlaySources?.first(where: { $0.id == sourceID }),
@@ -3808,7 +3842,7 @@ final class StudioViewModel: ObservableObject {
     }
 
     func setSelectedImageWidth(_ width: Double) {
-        guard selectedAnnotation?.kind == StudioAnnotationKind.image,
+        guard selectedAnnotation.map({ StudioAnnotationKind.isMedia($0.kind) }) == true,
               let index = selectedAnnotationIndex,
               let aspectRatio = selectedImageNormalizedHeightPerWidth,
               width.isFinite else { return }
@@ -3844,6 +3878,23 @@ final class StudioViewModel: ObservableObject {
     func setSelectedAnnotationMediaOpacity(_ opacity: Double) {
         guard let index = selectedAnnotationIndex else { return }
         editAnnotationGesture(at: index) { $0.setAnnotationMediaOpacity(at: index, to: opacity) }
+    }
+
+    /// The length of the selected video annotation's file, when one is selected.
+    var selectedVideoDuration: Double? {
+        guard let index = selectedAnnotationIndex else { return nil }
+        return editor?.videoSource(forAnnotationAt: index)?.playableDuration
+    }
+
+    /// Where the selected video starts playing in its file. A slider drags it on the gesture path.
+    func setSelectedAnnotationMediaStart(_ seconds: Double) {
+        guard let index = selectedAnnotationIndex else { return }
+        editAnnotationGesture(at: index) { $0.setAnnotationMediaStart(at: index, to: seconds) }
+    }
+
+    func setSelectedAnnotationMediaLoop(_ loops: Bool) {
+        guard let index = selectedAnnotationIndex else { return }
+        editAnnotation(at: index) { $0.setAnnotationMediaLoop(at: index, to: loops) }
     }
 
     func setSelectedAnnotationPointerStyle(_ style: PointerAnnotationStyle) {
@@ -3909,7 +3960,7 @@ final class StudioViewModel: ObservableObject {
 
     var canCopySelectedAnnotation: Bool {
         guard canUseAnnotationClipboard, let annotation = selectedAnnotation else { return false }
-        return StudioAnnotationKind.isKnown(annotation.kind) && annotation.kind != StudioAnnotationKind.image
+        return StudioAnnotationKind.isKnown(annotation.kind) && !StudioAnnotationKind.isMedia(annotation.kind)
     }
 
     var canPasteAnnotation: Bool {
@@ -4059,7 +4110,7 @@ final class StudioViewModel: ObservableObject {
         let width = Double(canvasSize.width)
         let height = Double(canvasSize.height)
         let frame = StudioLayoutResolver.resolve(project: project, time: playhead, canvasWidth: width, canvasHeight: height, events: events)
-        let imagePixelAspectRatio = start.kind == StudioAnnotationKind.image
+        let imagePixelAspectRatio = StudioAnnotationKind.isMedia(start.kind)
             ? project.overlaySources?.first(where: { $0.id == start.mediaSourceId }).flatMap {
                 $0.width > 0 && $0.height > 0 ? Double($0.width) / Double($0.height) : nil
             }
@@ -5548,7 +5599,9 @@ final class StudioViewModel: ObservableObject {
             let previousItem = playback.player.currentItem
             let newPaths = pendingPlaybackPaths
             pendingPlaybackPaths = nil
-            let item = try await playback.apply(project: model.previewProject, paths: newPaths, renderSize: newSize)
+            // A slider drag does not rebuild the composition for each new video annotation timing.
+            let item = try await playback.apply(project: model.previewProject, paths: newPaths, renderSize: newSize,
+                                                holdingVideoOverlayTiming: isInGesture)
             guard !isTornDown else { return }
             if item !== previousItem {
                 // A new player item starts at zero, so put the playhead back. Whether to go on

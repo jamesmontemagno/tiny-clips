@@ -48,9 +48,9 @@ public sealed partial class StudioSceneRenderer
 
     private readonly List<StudioResolvedAnnotation> _annotations = [];
 
-    // An image's shadow is drawn into its own bitmap before the frame, as the screen's and the
-    // camera's are: drawing it during the frame would begin a second draw on the same context.
-    // One slot per image with a shadow, in the order they are drawn, so a still frame reuses them.
+    // An image's or a video's shadow is drawn into its own bitmap before the frame, as the screen's
+    // and the camera's are: drawing it during the frame would begin a second draw on the same
+    // context. One slot per overlay with a shadow, in the order they are drawn, so a still frame reuses them.
     private readonly List<CachedShadow> _imageShadows = [];
     private readonly Dictionary<int, CachedShadow> _preparedImageShadows = [];
 
@@ -79,7 +79,7 @@ public sealed partial class StudioSceneRenderer
         var slot = 0;
         foreach (var resolved in _annotations)
         {
-            if (resolved.Kind != StudioAnnotationKinds.Image || !resolved.HasShadow)
+            if (!StudioAnnotationKinds.IsMedia(resolved.Kind) || !resolved.HasShadow)
             {
                 continue;
             }
@@ -122,9 +122,23 @@ public sealed partial class StudioSceneRenderer
                 continue;
             }
 
-            if (resolved.Kind == StudioAnnotationKinds.Image)
+            if (StudioAnnotationKinds.IsMedia(resolved.Kind))
             {
-                if (GetOverlayPicture(project, projectDirectory, resolved.MediaSourceId) is not { Brush: { } brush } picture)
+                ID2D1BitmapBrush1 brush;
+                int pictureWidth, pictureHeight;
+                var pictureRotation = 0;
+                if (resolved.Kind == StudioAnnotationKinds.Video)
+                {
+                    // A video whose frame is not here (a missing or undecodable file) is left out, as a missing image is.
+                    if (!_overlayVideos.TryGetValue(resolved.Index, out var video)) continue;
+                    (brush, pictureWidth, pictureHeight, pictureRotation) =
+                        (video.Brush, video.Frame.Width, video.Frame.Height, video.Frame.RotationDegrees);
+                }
+                else if (GetOverlayPicture(project, projectDirectory, resolved.MediaSourceId) is { Brush: { } imageBrush } picture)
+                {
+                    (brush, pictureWidth, pictureHeight) = (imageBrush, picture.Width, picture.Height);
+                }
+                else
                 {
                     continue;
                 }
@@ -141,14 +155,15 @@ public sealed partial class StudioSceneRenderer
                     if (shadow is not null) DrawShadow(shadow, rect);
                     DrawLayer(
                         brush,
-                        picture.Width,
-                        picture.Height,
+                        pictureWidth,
+                        pictureHeight,
                         rect,
                         new StudioFrameRect(0, 0, 1, 1),
                         resolved.Radius,
                         ImageShape(resolved),
                         mirror: false,
                         quality: quality,
+                        rotationDegrees: pictureRotation,
                         preserveTransform: true);
                 }
                 finally

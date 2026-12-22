@@ -38,11 +38,13 @@ public sealed class StudioAnnotationClipboardTests
         Assert.True(decoded.Annotation.ExtensionData["futureField"].GetProperty("keep").GetBoolean());
     }
 
-    [Fact]
-    public void ImageAnnotationsCannotBeTransferredWithoutTheirProjectMedia()
+    [Theory]
+    [InlineData("image")]
+    [InlineData("video")]
+    public void ImageAndVideoAnnotationsCannotBeTransferredWithoutTheirProjectMedia(string kind)
     {
         var node = JsonNode.Parse(FixtureBytes())!;
-        node["annotation"]!["kind"] = "image";
+        node["annotation"]!["kind"] = kind;
         node["annotation"]!["mediaSourceId"] = "source";
         Assert.Throws<InvalidDataException>(() =>
             StudioAnnotationClipboard.Decode(Encoding.UTF8.GetBytes(node.ToJsonString())));

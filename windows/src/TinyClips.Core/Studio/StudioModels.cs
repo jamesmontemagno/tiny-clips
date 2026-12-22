@@ -240,15 +240,46 @@ public sealed record StudioMediaSource
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
 }
 
+/// <summary>What an overlay source file holds. A reader refuses a project that names any other kind.</summary>
+[JsonConverter(typeof(StudioOverlaySourceKindJsonConverter))]
+public enum StudioOverlaySourceKind
+{
+    Image,
+    Video,
+}
+
 public sealed record StudioOverlaySource
 {
-    /// <summary>The first project version that may hold image overlays (section 6.10 of the project format).</summary>
+    /// <summary>The first project version that may hold image or video overlays (section 6.10 of the project format).</summary>
     public const int MinimumSchemaVersion = 4;
 
     public string Id { get; init; } = string.Empty;
+
+    /// <summary>An image is the default and is not written.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public StudioOverlaySourceKind Kind { get; init; }
+
     public string File { get; init; } = string.Empty;
     public int Width { get; init; }
     public int Height { get; init; }
+
+    /// <summary>For a video: its length in seconds, finite and positive.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double Duration { get; init; }
+
+    /// <summary>For a video: whether the file has a sound track. Overlays are muted; it is written only when true.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    [JsonConverter(typeof(StudioTrueOnlyBoolJsonConverter))]
+    public bool HasAudio { get; init; }
+
+    /// <summary>The <see cref="Duration"/> of a video that can be played, or null.</summary>
+    [JsonIgnore]
+    public double? PlayableDuration => Kind == StudioOverlaySourceKind.Video && double.IsFinite(Duration) && Duration > 0 ? Duration : null;
+
+    /// <summary>Whether two entries name the same media: the same kind, file, size, length and sound.</summary>
+    public bool IsSameMedia(StudioOverlaySource other) =>
+        other is not null && Kind == other.Kind && File == other.File && Width == other.Width && Height == other.Height
+        && Duration.Equals(other.Duration) && HasAudio == other.HasAudio;
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
@@ -664,16 +695,35 @@ public sealed record StudioAnnotation
     public string? MediaSourceId { get; init; }
 
     /// <summary>
-    /// For an image: how opaque it is, 0 to 1. Null is fully opaque and is not written, so other
+    /// For an image or a video: how opaque it is, 0 to 1. Null is fully opaque and is not written, so other
     /// annotations and older readers are unchanged.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? MediaOpacity { get; init; }
 
-    /// <summary><see cref="MediaOpacity"/> as it is drawn: clamped, and 1 for every kind but image.</summary>
+    /// <summary><see cref="MediaOpacity"/> as it is drawn: clamped, and 1 for every kind but image and video.</summary>
     [JsonIgnore]
     public double ResolvedMediaOpacity =>
-        Kind == StudioAnnotationKinds.Image && MediaOpacity is { } opacity && double.IsFinite(opacity) ? Math.Clamp(opacity, 0, 1) : 1;
+        StudioAnnotationKinds.IsMedia(Kind) && MediaOpacity is { } opacity && double.IsFinite(opacity) ? Math.Clamp(opacity, 0, 1) : 1;
+
+    /// <summary>
+    /// For a video: the second of the file it starts playing at. Null is 0 and is not written.
+    /// A project with one that is negative, or not before the end of its file, is refused.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? MediaStart { get; init; }
+
+    /// <summary>
+    /// For a video: whether it plays again from <see cref="MediaStart"/> when it ends, instead of
+    /// holding its last frame. Anything but JSON <c>true</c> reads as false, which is not written.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    [JsonConverter(typeof(StudioTrueOnlyBoolJsonConverter))]
+    public bool MediaLoop { get; init; }
+
+    /// <summary><see cref="MediaStart"/> as it is played: 0 when there is none.</summary>
+    [JsonIgnore]
+    public double ResolvedMediaStart => MediaStart is { } seconds && double.IsFinite(seconds) ? Math.Max(0, seconds) : 0;
 
     public StudioAnnotationAttach Attach { get; init; } = StudioAnnotationAttach.Screen;
     public double Start { get; init; }

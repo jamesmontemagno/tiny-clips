@@ -55,6 +55,20 @@ struct StudioTimelineSignature: Equatable, Sendable {
         let silences: [StudioTimeRange]
     }
 
+    /// What places a video annotation on its composition track (section 6.10). Where it is drawn
+    /// and how it looks only redraw.
+    struct VideoOverlay: Equatable, Sendable {
+        let clipID: String
+        let index: Int
+        let id: String
+        let file: String?
+        let start: Double
+        let end: Double
+        let mediaStart: Double
+        let mediaLoop: Bool
+    }
+
+    var videoOverlays: [VideoOverlay] = []
     var narration: [StudioAudioClip] = []
     var audioSources: [StudioAudioSource] = []
     var clips: [Clip]?
@@ -77,6 +91,16 @@ struct StudioTimelineSignature: Equatable, Sendable {
                 placement.volume = 1 // Gain alone remixes the current item.
                 return placement
             }
+            let files = Dictionary((project.overlaySources ?? []).map { ($0.id, $0.file) }, uniquingKeysWith: { first, _ in first })
+            videoOverlays = (project.timeline?.clips ?? []).flatMap { clip in
+                (clip.overlays ?? project.overlays).annotations.enumerated().compactMap { index, annotation in
+                    annotation.kind == StudioAnnotationKind.video
+                        ? VideoOverlay(clipID: clip.id, index: index, id: annotation.id, file: annotation.mediaSourceId.flatMap { files[$0] },
+                                       start: annotation.start, end: annotation.end,
+                                       mediaStart: annotation.mediaStart, mediaLoop: annotation.mediaLoop)
+                        : nil
+                }
+            }
             clips = project.timeline?.clips.map {
                 Clip(id: $0.id, sourceID: $0.sourceId, start: $0.sourceStart, end: $0.sourceEnd,
                      transitionIn: $0.transitionIn, edits: $0.edits, muted: ($0.audio ?? project.audio).muted,
@@ -91,6 +115,14 @@ struct StudioTimelineSignature: Equatable, Sendable {
         edits = project.edits
         audioMuted = project.audio.muted
         frameRate = project.sources.screen.frameRate
+    }
+
+    /// Whether only when video annotations play has changed, with every clip, sound and file placed
+    /// as before.
+    func differsOnlyInVideoOverlays(from other: Self) -> Bool {
+        var placed = other
+        placed.videoOverlays = videoOverlays
+        return placed == self && other.videoOverlays != videoOverlays
     }
 }
 

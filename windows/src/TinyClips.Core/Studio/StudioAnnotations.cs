@@ -15,6 +15,7 @@ public static class StudioAnnotationKinds
     public const string Emoji = "emoji";
     public const string Magnify = "magnify";
     public const string Image = "image";
+    public const string Video = "video";
     public const string Star = "star";
     public const string Triangle = "triangle";
     public const string Diamond = "diamond";
@@ -28,7 +29,7 @@ public static class StudioAnnotationKinds
     /// <summary>Every outlined shape, in the order the add menu lists them.</summary>
     public static readonly IReadOnlyList<string> Shapes = [Rectangle, Ellipse, Star, Triangle, Diamond, Polygon, Heart, Checkmark, XMark];
 
-    public static bool IsKnown(string? kind) => kind is Arrow or Line or Callout or Text or Pointer or Redact or Emoji or Magnify or Image || IsShape(kind);
+    public static bool IsKnown(string? kind) => kind is Arrow or Line or Callout or Text or Pointer or Redact or Emoji or Magnify or Image or Video || IsShape(kind);
 
     /// <summary>Whether a kind runs from a point to a second point set by an offset: an arrow, a line, and a callout's box.</summary>
     public static bool HasOffset(string? kind) => kind is Arrow or Line or Callout;
@@ -43,7 +44,10 @@ public static class StudioAnnotationKinds
     public static bool IsFillable(string? kind) => IsShape(kind) && kind is not (Checkmark or XMark);
 
     /// <summary>Whether a kind covers an area (a shape or a redaction) instead of pointing at a place.</summary>
-    public static bool IsArea(string? kind) => IsShape(kind) || kind is Redact or Image;
+    public static bool IsArea(string? kind) => IsShape(kind) || kind is Redact || IsMedia(kind);
+
+    /// <summary>Whether a kind draws a file the project registers: an image or a video, aspect-locked and placed like one another.</summary>
+    public static bool IsMedia(string? kind) => kind is Image or Video;
 
     public static TinyClips.Core.Editing.ShapeKind? ToShapeKind(string? kind) =>
         IsShape(kind) && TinyClips.Core.Editing.ShapeGeometry.TryParseSettingId(kind, out var shape) ? shape : null;
@@ -488,12 +492,12 @@ public static class StudioAnnotationGeometry
             index, annotation.Kind, opacity, fill, textColor, center, stroke, default, default, 0, false, default, 0, 0, radius, string.Empty)
         {
             Rect = rect,
-            MediaSourceId = annotation.Kind == StudioAnnotationKinds.Image ? annotation.MediaSourceId : null,
+            MediaSourceId = StudioAnnotationKinds.IsMedia(annotation.Kind) ? annotation.MediaSourceId : null,
             Opacity = opacity * annotation.ResolvedMediaOpacity,
-            Radius = annotation.Kind == StudioAnnotationKinds.Image
+            Radius = StudioAnnotationKinds.IsMedia(annotation.Kind)
                 ? Math.Min(Math.Min(Math.Clamp(annotation.CornerRadius, 0, 0.5) * shortSide, rect.Width / 2), rect.Height / 2)
                 : radius,
-            HasShadow = annotation.Kind == StudioAnnotationKinds.Image && annotation.Shadow,
+            HasShadow = StudioAnnotationKinds.IsMedia(annotation.Kind) && annotation.Shadow,
             ShapeFill = StudioAnnotationKinds.IsFillable(annotation.Kind) ? GetCustomColor(annotation.ShapeFill) ?? string.Empty : string.Empty,
             ShapeFillOpacity = Math.Clamp(annotation.ShapeFillOpacity, 0, 1),
             ShapeOptions = annotation.ShapeOptions,
@@ -667,7 +671,7 @@ public static class StudioAnnotationGeometry
             bottom = centerY + (rect.Height / 2);
         }
 
-        if (annotation.Kind == StudioAnnotationKinds.Image && isCorner
+        if (StudioAnnotationKinds.IsMedia(annotation.Kind) && isCorner
             && imagePixelAspectRatio is { } aspect && double.IsFinite(aspect) && aspect > 0)
         {
             var isLeft = part is StudioAnnotationPart.TopLeft or StudioAnnotationPart.BottomLeft;

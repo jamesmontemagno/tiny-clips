@@ -39,7 +39,7 @@ public sealed class StudioEditableState
 
     public StudioMediaSource[]? MediaSources { get; }
 
-    /// <summary>The still images image annotations name. Saved and undone with them.</summary>
+    /// <summary>The images and videos image and video annotations name. Saved and undone with them.</summary>
     public StudioOverlaySource[]? OverlaySources { get; }
 
     public StudioTimeline? Timeline { get; }

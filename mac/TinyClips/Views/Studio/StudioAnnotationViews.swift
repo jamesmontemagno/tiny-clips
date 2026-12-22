@@ -272,6 +272,7 @@ struct StudioAnnotationLane: View {
         case StudioAnnotationKind.emoji: return StudioSymbol.addEmoji
         case StudioAnnotationKind.magnify: return StudioSymbol.addMagnify
         case StudioAnnotationKind.image: return "photo"
+        case StudioAnnotationKind.video: return "film"
         default: return StudioAnnotationKind.shapeKind(kind)?.symbolName ?? StudioInspectorPanel.annotate.symbolName
         }
     }
@@ -453,6 +454,9 @@ struct StudioAnnotationInspectorSection: View {
             StudioAnnotationToolTile(title: "Image", name: "Add image overlay", help: "Add an image overlay at the playhead", symbol: "photo") {
                 viewModel.chooseAnnotationImage()
             }
+            StudioAnnotationToolTile(title: "Video", name: "Add video overlay", help: "Add a muted video overlay at the playhead", symbol: "film") {
+                viewModel.chooseAnnotationVideo()
+            }
         }
         .disabled(!viewModel.canAddAnnotation)
     }
@@ -583,9 +587,12 @@ struct StudioAnnotationInspectorSection: View {
             } else if StudioAnnotationKind.isShape(annotation.kind) {
                 shapeAppearance(annotation)
                 areaSize(annotation)
-            } else if annotation.kind == StudioAnnotationKind.image {
+            } else if StudioAnnotationKind.isMedia(annotation.kind) {
                 imageAppearance(annotation)
                 areaSize(annotation)
+                if annotation.kind == StudioAnnotationKind.video {
+                    videoPlayback(annotation)
+                }
             } else if annotation.kind == StudioAnnotationKind.emoji {
                 emojiAppearance(annotation)
             } else if annotation.kind == StudioAnnotationKind.magnify {
@@ -939,12 +946,13 @@ struct StudioAnnotationInspectorSection: View {
     /// The width and height of an area, for changing it without dragging.
     private func areaSize(_ annotation: StudioAnnotation) -> some View {
         StudioInspectorSection(title: "Size") {
-            if annotation.kind == StudioAnnotationKind.image, let aspectRatio = viewModel.selectedImageNormalizedHeightPerWidth {
+            if StudioAnnotationKind.isMedia(annotation.kind), let aspectRatio = viewModel.selectedImageNormalizedHeightPerWidth {
+                let noun = annotation.kind == StudioAnnotationKind.video ? "video" : "image"
                 let maximumWidth = max(StudioEditorModel.minimumAreaSize, min(1, 1 / aspectRatio))
-                slider("Width", annotation.width, StudioEditorModel.minimumAreaSize...maximumWidth, accessibilityTitle: "Image overlay width") {
+                slider("Width", annotation.width, StudioEditorModel.minimumAreaSize...maximumWidth, accessibilityTitle: "\(noun.capitalized) overlay width") {
                     viewModel.setSelectedImageWidth($0)
                 }
-                Text("Height stays proportional to the image.")
+                Text("Height stays proportional to the \(noun).")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
@@ -959,11 +967,12 @@ struct StudioAnnotationInspectorSection: View {
     }
 
     private func imageAppearance(_ annotation: StudioAnnotation) -> some View {
-        StudioInspectorSection(title: "Image") {
-            slider("Opacity", annotation.mediaOpacity, 0...1, accessibilityTitle: "Image overlay opacity") {
+        let noun = annotation.kind == StudioAnnotationKind.video ? "Video" : "Image"
+        return StudioInspectorSection(title: noun) {
+            slider("Opacity", annotation.mediaOpacity, 0...1, accessibilityTitle: "\(noun) overlay opacity") {
                 viewModel.setSelectedAnnotationMediaOpacity($0)
             }
-            slider("Corner radius", annotation.cornerRadius, 0...StudioAnnotationGeometry.maximumCornerRadius, accessibilityTitle: "Image overlay corner radius") {
+            slider("Corner radius", annotation.cornerRadius, 0...StudioAnnotationGeometry.maximumCornerRadius, accessibilityTitle: "\(noun) overlay corner radius") {
                 viewModel.setSelectedAnnotationCornerRadius($0)
             }
             Toggle("Drop shadow", isOn: Binding(
@@ -971,6 +980,39 @@ struct StudioAnnotationInspectorSection: View {
                 set: { viewModel.setSelectedAnnotationShadow($0) }
             ))
             .toggleStyle(.switch)
+        }
+    }
+
+    /// Where a muted video starts in its file, and what it does when it ends (section 6.10).
+    private func videoPlayback(_ annotation: StudioAnnotation) -> some View {
+        StudioInspectorSection(title: "Playback") {
+            if let duration = viewModel.selectedVideoDuration {
+                let latest = max(0, duration - StudioEditorModel.minimumAnnotationDuration)
+                slider("Start in video", min(annotation.mediaStart, latest), 0...max(latest, 0.01), step: 0.1,
+                       accessibilityTitle: "Video start in file", valueText: StudioEditorModel.formattedTime(annotation.mediaStart)) {
+                    viewModel.setSelectedAnnotationMediaStart($0)
+                }
+                .disabled(latest <= 0)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("When the video ends")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Picker("When the video ends", selection: Binding(
+                    get: { annotation.mediaLoop },
+                    set: { viewModel.setSelectedAnnotationMediaLoop($0) }
+                )) {
+                    Text("Hold last frame").tag(false)
+                    Text("Loop").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .accessibilityLabel("When the video ends")
+                .help("Hold the last frame, or play again from the start point, until the overlay ends")
+            }
+            Text("Video overlays play without sound.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 

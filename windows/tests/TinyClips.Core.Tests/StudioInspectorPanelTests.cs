@@ -166,6 +166,7 @@ public sealed class StudioInspectorPanelTests
     [InlineData(nameof(StudioGlyphs.AddShape), '\uE734')]
     [InlineData(nameof(StudioGlyphs.AddRedaction), '\uED1A')]
     [InlineData(nameof(StudioGlyphs.AddEmoji), '\uE76E')]
+    [InlineData(nameof(StudioGlyphs.AddVideo), '\uE714')]
     [InlineData(nameof(StudioGlyphs.BringForward), '\uE74A')]
     [InlineData(nameof(StudioGlyphs.SendBack), '\uE74B')]
     [InlineData(nameof(StudioGlyphs.ShowScene), '\uE8B2')]
@@ -192,7 +193,7 @@ public sealed class StudioInspectorPanelTests
             .ToDictionary(property => property.Name, property => (string)property.GetValue(null)!);
 
         // Named button glyphs follow the rail's glyphs.
-        Assert.Equal(33, named.Count);
+        Assert.Equal(34, named.Count);
         Assert.Equal(EveryPanel.Select(StudioInspectorPanels.GetGlyph), StudioGlyphs.All.Take(EveryPanel.Length));
         Assert.Equal(named.Values.Order(StringComparer.Ordinal), StudioGlyphs.All.Skip(EveryPanel.Length).Order(StringComparer.Ordinal));
 

@@ -47,6 +47,10 @@ public readonly record struct StudioGpuVideoFrame(ID3D11Texture2D Texture, uint 
 /// <paramref name="CanvasHeight"/> pixels. Every pixel of the canvas is written, opaque.
 /// </param>
 /// <param name="ResolvedFrame">The layout for this frame when the caller already has it; otherwise it is resolved here.</param>
+/// <param name="OverlayFrames">
+/// The picture of each video annotation showing at this time, by the annotation's index in the
+/// project's annotations. A video annotation with no picture here is left out.
+/// </param>
 public readonly record struct StudioRenderRequest(
     StudioProject Project,
     StudioEvents Events,
@@ -58,7 +62,8 @@ public readonly record struct StudioRenderRequest(
     StudioGpuVideoFrame? Camera,
     ID3D11Texture2D Target,
     StudioResolvedFrame? ResolvedFrame = null,
-    StudioRenderQuality Quality = StudioRenderQuality.Preview);
+    StudioRenderQuality Quality = StudioRenderQuality.Preview,
+    IReadOnlyDictionary<int, StudioGpuVideoFrame>? OverlayFrames = null);
 
 /// <summary>How the screen and camera pictures are scaled.</summary>
 public enum StudioRenderQuality
@@ -95,6 +100,9 @@ public sealed partial class StudioSceneRenderer : IDisposable
     private const int ScreenSlot = 0;
     private const int CameraSlot = 1;
 
+    /// <summary>The first picture-copy slot of a video annotation's frame; each one showing gets its own.</summary>
+    private const int FirstOverlaySlot = 2;
+
     /// <summary>A background image is decoded no larger than this on its long side, as on the Mac.</summary>
     private const int BackgroundImageMaxSide = 3840;
 
@@ -116,7 +124,10 @@ public sealed partial class StudioSceneRenderer : IDisposable
     private readonly ID2D1SolidColorBrush _brush;
     private readonly Dictionary<nint, ID2D1Bitmap1> _targets = new();
     private readonly Dictionary<(nint Texture, uint Subresource), Source> _sources = new();
-    private readonly Source?[] _pictureCopies = new Source?[2];
+    private Source?[] _pictureCopies = new Source?[FirstOverlaySlot];
+
+    // The brush and picture of each video annotation drawn in the current frame, by annotation index.
+    private readonly Dictionary<int, (ID2D1BitmapBrush1 Brush, StudioGpuVideoFrame Frame)> _overlayVideos = [];
     private readonly Dictionary<(float Width, float Height), ID2D1PathGeometry> _squircles = new();
     private readonly List<StudioClickRing> _rings = new();
     private readonly CachedShadow _screenShadow = new();
@@ -208,6 +219,14 @@ public sealed partial class StudioSceneRenderer : IDisposable
             var target = GetTarget(request.Target);
             var frame = request.ResolvedFrame ?? StudioLayoutResolver.Resolve(project, request.Events, request.SourceTimeSeconds, width, height);
 
+            // Every picture this frame draws gets a cached source. Letting the cache go part way
+            // through would release a brush that was already prepared for this frame.
+            var overlayCount = request.OverlayFrames?.Count ?? 0;
+            if (_sources.Count + FirstOverlaySlot + overlayCount > MaxCachedSources)
+            {
+                ForgetSources();
+            }
+
             // A layer is drawn when the frame has it, it is not wholly see-through, and its
             // picture is here: the layout is not asked, because while a scene is being entered
             // the frame can have a layer its layout does not (section 6.9). Whole-pixel edges
@@ -264,6 +283,7 @@ public sealed partial class StudioSceneRenderer : IDisposable
                 PrepareCaption(caption, project.Overlays.Captions, project.Captions.Language, width, height);
             }
 
+            PrepareOverlayVideos(request.OverlayFrames);
             var hasLenses = PrepareAnnotations(project, frame, request.SourceTimeSeconds, width, height);
 
             _context.Target = target;
@@ -360,6 +380,31 @@ public sealed partial class StudioSceneRenderer : IDisposable
         catch (Exception ex) when (ex is not StudioDeviceLostException && StudioMediaFoundation.IsDeviceLost(ex))
         {
             throw Lost(ex);
+        }
+        finally
+        {
+            _overlayVideos.Clear();
+        }
+    }
+
+    private void PrepareOverlayVideos(IReadOnlyDictionary<int, StudioGpuVideoFrame>? frames)
+    {
+        _overlayVideos.Clear();
+        if (frames is null || frames.Count == 0)
+        {
+            return;
+        }
+
+        if (_pictureCopies.Length < FirstOverlaySlot + frames.Count)
+        {
+            Array.Resize(ref _pictureCopies, FirstOverlaySlot + frames.Count);
+        }
+
+        var slot = FirstOverlaySlot;
+        foreach (var (index, picture) in frames.OrderBy(pair => pair.Key))
+        {
+            var source = PrepareSource(picture, slot++);
+            _overlayVideos[index] = (source.Brush!, picture);
         }
     }
 

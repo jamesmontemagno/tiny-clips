@@ -84,10 +84,15 @@ public sealed partial class StudioViewModel
         nameof(AnnotationPolygonSidesText),
         nameof(HasAnnotationArea),
         nameof(HasAnnotationImage),
-        nameof(HasNonImageAnnotationArea),
+        nameof(HasAnnotationVideo),
+        nameof(HasAnnotationMedia),
+        nameof(HasNonMediaAnnotationArea),
         nameof(AnnotationWidthMaximum),
         nameof(AnnotationMediaOpacity),
         nameof(AnnotationMediaOpacityText),
+        nameof(AnnotationMediaStartPosition),
+        nameof(AnnotationMediaStartText),
+        nameof(AnnotationMediaLoopIndex),
         nameof(HasAnnotationCornerRadius),
         nameof(HasAnnotationRedaction),
         nameof(HasAnnotationRedactLevel),
@@ -122,6 +127,8 @@ public sealed partial class StudioViewModel
 
     public event EventHandler? AddImageOverlayRequested;
 
+    public event EventHandler? AddVideoOverlayRequested;
+
     public void RequestAddImageOverlay()
     {
         if (IsEditable && CanAddAnnotation)
@@ -130,19 +137,39 @@ public sealed partial class StudioViewModel
         }
     }
 
-    public async Task AddImageOverlayAsync(string sourcePath, CancellationToken cancellationToken = default)
+    public void RequestAddVideoOverlay()
+    {
+        if (IsEditable && CanAddAnnotation)
+        {
+            AddVideoOverlayRequested?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    public Task AddImageOverlayAsync(string sourcePath, CancellationToken cancellationToken = default) =>
+        AddMediaOverlayAsync(
+            StudioAnnotationKinds.Image,
+            directory => StudioAnnotationImageImporter.Import(sourcePath, directory),
+            cancellationToken);
+
+    /// <summary>Copies a video into the project and shows it, muted, from the playhead (section 6.10).</summary>
+    public Task AddVideoOverlayAsync(string sourcePath, CancellationToken cancellationToken = default) =>
+        AddMediaOverlayAsync(
+            StudioAnnotationKinds.Video,
+            directory => StudioAnnotationVideoImporter.Import(sourcePath, directory, cancellationToken),
+            cancellationToken);
+
+    private async Task AddMediaOverlayAsync(string kind, Func<string, StudioOverlaySource> import, CancellationToken cancellationToken)
     {
         if (!IsEditable || !CanAddAnnotation) return;
+        var what = kind == StudioAnnotationKinds.Video ? "video" : "image";
         try
         {
             var directory = _store.GetPaths(ProjectId).ProjectDirectory;
-            var source = await Task.Run(
-                () => StudioAnnotationImageImporter.Import(sourcePath, directory),
-                cancellationToken);
+            var source = await Task.Run(() => import(directory), cancellationToken);
             if (!IsEditable) return;
-            var result = await _session.AddImageAnnotationAtPlayheadAsync(source, cancellationToken);
+            var result = await _session.AddMediaAnnotationAtPlayheadAsync(source, cancellationToken);
             Announce(
-                result.Changed ? StudioEditorText.GetAnnotationAddedMessage(StudioAnnotationKinds.Image) : StudioEditorText.NoRoomForAnnotationMessage,
+                result.Changed ? StudioEditorText.GetAnnotationAddedMessage(kind) : StudioEditorText.NoRoomForAnnotationMessage,
                 AnnotationActivityId,
                 StudioAnnouncementKind.Completed);
         }
@@ -154,7 +181,7 @@ public sealed partial class StudioViewModel
             or ArgumentException or System.Security.SecurityException or StudioProjectInvalidException
             or InvalidOperationException)
         {
-            ShowError($"Couldn't add the image overlay: {ex.Message}");
+            ShowError($"Couldn't add the {what} overlay: {ex.Message}");
         }
     }
 
@@ -249,11 +276,17 @@ public sealed partial class StudioViewModel
 
     public bool HasAnnotationImage => SelectedAnnotation?.Kind == StudioAnnotationKinds.Image;
 
-    public bool HasNonImageAnnotationArea => HasAnnotationArea && !HasAnnotationImage;
+    /// <summary>A muted video overlay: an image's controls, and where its video starts and what it does at its end.</summary>
+    public bool HasAnnotationVideo => SelectedAnnotation?.Kind == StudioAnnotationKinds.Video;
 
-    public bool HasAnnotationCornerRadius => SelectedAnnotation?.Kind is StudioAnnotationKinds.Rectangle or StudioAnnotationKinds.Image;
+    /// <summary>An image or a video: a picture that keeps its shape, with an opacity, corners and a shadow.</summary>
+    public bool HasAnnotationMedia => StudioAnnotationKinds.IsMedia(SelectedAnnotation?.Kind);
 
-    public double AnnotationWidthMaximum => ImageNormalizedHeightPerWidth is { } ratio
+    public bool HasNonMediaAnnotationArea => HasAnnotationArea && !HasAnnotationMedia;
+
+    public bool HasAnnotationCornerRadius => SelectedAnnotation?.Kind is StudioAnnotationKinds.Rectangle || HasAnnotationMedia;
+
+    public double AnnotationWidthMaximum => MediaNormalizedHeightPerWidth is { } ratio
         ? Math.Max(StudioEditorModel.MinimumAreaSize, Math.Min(1, 1 / ratio))
         : 1;
 
@@ -262,7 +295,7 @@ public sealed partial class StudioViewModel
         get => SelectedAnnotation?.ResolvedMediaOpacity ?? 1;
         set
         {
-            if (HasAnnotationImage && SelectedAnnotationIndex is { } index && IsRequest(value, AnnotationMediaOpacity))
+            if (HasAnnotationMedia && SelectedAnnotationIndex is { } index && IsRequest(value, AnnotationMediaOpacity))
             {
                 _session.SetAnnotationMediaOpacity(index, value);
             }
@@ -270,6 +303,50 @@ public sealed partial class StudioViewModel
     }
 
     public string AnnotationMediaOpacityText => PercentText(AnnotationMediaOpacity);
+
+    /// <summary>
+    /// Where in its file the selected video starts playing, from 0 at its first frame to 1 at the
+    /// latest start that still leaves some of it to play. A slider's range is fixed in the markup,
+    /// and every video is long in its own way; the slider says it in seconds.
+    /// </summary>
+    public double AnnotationMediaStartPosition
+    {
+        get => AnnotationMediaStartMaximum is var maximum and > 0 ? Math.Clamp(AnnotationMediaStartSeconds / maximum, 0, 1) : 0;
+        set
+        {
+            if (HasAnnotationVideo && SelectedAnnotationIndex is { } index && double.IsFinite(value)
+                && IsRequest(value, AnnotationMediaStartPosition) && AnnotationMediaStartMaximum is var maximum and > 0)
+            {
+                _session.SetAnnotationMediaStart(index, Math.Clamp(value, 0, 1) * maximum);
+            }
+        }
+    }
+
+    public string AnnotationMediaStartText => StudioEditorModel.GetSecondsText(AnnotationMediaStartSeconds);
+
+    private double AnnotationMediaStartSeconds =>
+        HasAnnotationVideo ? Math.Clamp(SelectedAnnotation!.ResolvedMediaStart, 0, AnnotationMediaStartMaximum) : 0;
+
+    // The latest start that still leaves some of the video to play, as the editor clamps it.
+    private double AnnotationMediaStartMaximum =>
+        HasAnnotationVideo && SelectedAnnotationIndex is { } index && _session.Model?.GetVideoSource(index)?.PlayableDuration is { } duration
+            ? Math.Max(0, duration - StudioEditorModel.MinimumAnnotationDuration)
+            : 0;
+
+    /// <summary>What the selected video does at the end of its file: 0 holds its last frame, 1 loops. -1 without a video.</summary>
+    public int AnnotationMediaLoopIndex
+    {
+        get => HasAnnotationVideo ? (SelectedAnnotation!.MediaLoop ? 1 : 0) : -1;
+        set
+        {
+            if (value is 0 or 1 && value != AnnotationMediaLoopIndex && SelectedAnnotationIndex is { } index)
+            {
+                _session.SetAnnotationMediaLoop(index, value == 1);
+            }
+
+            ResyncIfDifferent(value, AnnotationMediaLoopIndex);
+        }
+    }
 
     public bool HasAnnotationRedaction => SelectedAnnotation?.Kind == StudioAnnotationKinds.Redact;
 
@@ -497,6 +574,8 @@ public sealed partial class StudioViewModel
         Notify(before.StarPoints != after.StarPoints, nameof(AnnotationStarPoints), nameof(AnnotationStarPointsText), false);
         Notify(before.StarInnerRatio != after.StarInnerRatio, nameof(AnnotationStarInnerRatio), nameof(AnnotationStarInnerRatioText), false);
         Notify(before.PolygonSides != after.PolygonSides, nameof(AnnotationPolygonSides), nameof(AnnotationPolygonSidesText), false);
+        Notify(before.MediaOpacity != after.MediaOpacity, nameof(AnnotationMediaOpacity), nameof(AnnotationMediaOpacityText), false);
+        Notify(before.MediaStart != after.MediaStart, nameof(AnnotationMediaStartPosition), nameof(AnnotationMediaStartText), false);
         if (handlesChanged) OnPropertyChanged(nameof(AnnotationHandles));
     }
 
@@ -699,7 +778,7 @@ public sealed partial class StudioViewModel
             if (SelectedAnnotationIndex is { } index && IsRequest(value, AnnotationWidth))
             {
                 var width = Math.Clamp(value, StudioEditorModel.MinimumAreaSize, AnnotationWidthMaximum);
-                var height = ImageNormalizedHeightPerWidth is { } ratio
+                var height = MediaNormalizedHeightPerWidth is { } ratio
                     ? Math.Clamp(width * ratio, StudioEditorModel.MinimumAreaSize, 1)
                     : AnnotationHeight;
                 _session.SetAnnotationSize(index, width, height);
@@ -716,7 +795,7 @@ public sealed partial class StudioViewModel
         {
             if (SelectedAnnotationIndex is { } index && IsRequest(value, AnnotationHeight))
             {
-                if (ImageNormalizedHeightPerWidth is { } ratio)
+                if (MediaNormalizedHeightPerWidth is { } ratio)
                 {
                     var height = Math.Clamp(value, StudioEditorModel.MinimumAreaSize, 1);
                     var width = Math.Clamp(height / ratio, StudioEditorModel.MinimumAreaSize, AnnotationWidthMaximum);
@@ -732,11 +811,11 @@ public sealed partial class StudioViewModel
 
     public string AnnotationHeightText => PercentText(AnnotationHeight);
 
-    private double? ImageNormalizedHeightPerWidth
+    private double? MediaNormalizedHeightPerWidth
     {
         get
         {
-            if (!HasAnnotationImage || SelectedAnnotation?.MediaSourceId is not { } sourceId || Project is not { } project)
+            if (!HasAnnotationMedia || SelectedAnnotation?.MediaSourceId is not { } sourceId || Project is not { } project)
                 return null;
             var source = project.OverlaySources?.FirstOrDefault(candidate => candidate.Id == sourceId);
             if (source is not { Width: > 0, Height: > 0 }) return null;

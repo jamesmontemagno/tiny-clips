@@ -94,7 +94,10 @@ public sealed class StudioEditorModelAnnotationTests
         model.AddAnnotation(StudioAnnotationKinds.Image, 1, null, mediaSource: source);
         var v4 = model.Manifest;
 
-        Assert.Equal([source], StudioProjectJson.ReadProject(StudioProjectJson.WriteProject(v4)).OverlaySources ?? []);
+        // A project read back has extension data of its own, which a record compares by reference.
+        var read = Assert.Single(StudioProjectJson.ReadProject(StudioProjectJson.WriteProject(v4)).OverlaySources ?? []);
+        Assert.Empty(read.ExtensionData);
+        Assert.Equal(source, read with { ExtensionData = source.ExtensionData });
         foreach (var older in new[] { v4 with { SchemaVersion = 3 }, v4 with { SchemaVersion = 3, Timeline = v4.Timeline! with
             {
                 Clips = [.. v4.Timeline.Clips.Select(clip => clip with { Overlays = clip.Overlays! with { Annotations = [] } })],

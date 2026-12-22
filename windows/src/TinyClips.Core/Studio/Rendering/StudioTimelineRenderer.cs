@@ -66,10 +66,33 @@ internal sealed class StudioTimelineRenderer : IDisposable
             if (_clips.TryGetValue(item.Id, out var clip))
             {
                 _clips[item.Id] = WithOverlays(clip, item.Overlays ?? project.Overlays);
+                CloseRemovedOverlayVideos(_clips[item.Id]);
             }
         }
         _project = project;
         return true;
+    }
+
+    // A video annotation that was deleted, or now plays another file, lets go of its decoder.
+    // One that was only moved, resized or retimed keeps it.
+    private void CloseRemovedOverlayVideos(Clip clip)
+    {
+        if (clip.OverlayVideos.Count == 0) return;
+        var annotations = clip.Project.Overlays.Annotations;
+        var wanted = new HashSet<(string, string)>();
+        for (var index = 0; index < annotations.Length; index++)
+        {
+            if (annotations[index] is { Kind: StudioAnnotationKinds.Video, MediaSourceId: { } sourceId } annotation)
+                wanted.Add(OverlayVideoKey(annotation, index, sourceId));
+        }
+        var removed = clip.OverlayVideos.Keys.Where(key => !wanted.Contains(key)).ToArray();
+        if (removed.Length == 0) return;
+        _renderer.ForgetSources();
+        foreach (var key in removed)
+        {
+            clip.OverlayVideos.Remove(key, out var video);
+            video?.Dispose();
+        }
     }
 
     internal static bool OnlyClipAnnotationsChanged(StudioProject previous, StudioProject next)
@@ -256,10 +279,77 @@ internal sealed class StudioTimelineRenderer : IDisposable
         var clip = GetClip(layer.Clip.ClipId);
         var resolved = clip.Layout.Resolve(layer.SourceTime, width, height);
         var (screenFrame, cameraFrame) = Decode(clip, layer.SourceTime, resolved, cancellationToken);
+        var overlayFrames = DecodeOverlayVideos(clip, layer, cancellationToken);
         _renderer.Render(new StudioRenderRequest(clip.Project, clip.Events, _paths.ProjectDirectory,
-            layer.SourceTime, width, height, screenFrame, cameraFrame, target, resolved, quality),
+            layer.SourceTime, width, height, screenFrame, cameraFrame, target, resolved, quality, overlayFrames),
             suppressSourceCaptions: _finished is not null);
     }
+
+    // The picture of each video annotation showing at this time of the clip, on the clip's
+    // edited clock (section 6.10). Each annotation has a decoder of its own, opened the first
+    // time it shows, so two annotations of one file play at their own places. A file that is
+    // missing or cannot be decoded is left out of the frame, as a missing image is.
+    private Dictionary<int, StudioGpuVideoFrame>? DecodeOverlayVideos(Clip clip, StudioTimelineLayer layer, CancellationToken cancellationToken)
+    {
+        Dictionary<int, StudioGpuVideoFrame>? frames = null;
+        var project = clip.Project;
+        var annotations = project.Overlays.Annotations;
+        for (var index = 0; index < annotations.Length; index++)
+        {
+            if (annotations[index] is not { Kind: StudioAnnotationKinds.Video, MediaSourceId: { } sourceId } annotation
+                || project.OverlaySources?.FirstOrDefault(candidate => candidate.Id == sourceId) is not
+                    { Kind: StudioOverlaySourceKind.Video, PlayableDuration: { } duration } registered
+                || StudioVideoOverlayClock.MediaTime(layer.SourceTime, annotation, duration, layer.Clip.TimeMap) is not { } media)
+            {
+                continue;
+            }
+
+            var key = OverlayVideoKey(annotation, index, sourceId);
+            if (!clip.OverlayVideos.TryGetValue(key, out var video))
+            {
+                video = OpenOverlayVideo(registered);
+                clip.OverlayVideos[key] = video;
+            }
+            if (video is null) continue;
+
+            try
+            {
+                (frames ??= [])[index] = video.GetFrame(StudioRenderingMath.SecondsToMfTicks(media), cancellationToken);
+            }
+            catch (StudioExportException error)
+            {
+                Capture.CaptureFlowTrace.Mark($"Studio video overlay {registered.File} stopped decoding: {error.Message}");
+                _renderer.ForgetSources();
+                video.Dispose();
+                clip.OverlayVideos[key] = null;
+            }
+        }
+        return frames;
+    }
+
+    private StudioVideoSource? OpenOverlayVideo(StudioOverlaySource registered)
+    {
+        var directory = _paths.ProjectDirectory;
+        if (!StudioProjectJson.IsPlainFileName(registered.File) || StudioProjectFolder.IsLink(directory))
+        {
+            return null;
+        }
+
+        var path = Path.Combine(directory, registered.File);
+        if (StudioProjectFolder.IsLink(path) || !File.Exists(path)) return null;
+        try
+        {
+            return StudioVideoSource.Open(path, "video overlay", _graphics, _manager);
+        }
+        catch (Exception error) when (error is StudioExportException or IOException or UnauthorizedAccessException)
+        {
+            Capture.CaptureFlowTrace.Mark($"Studio video overlay {registered.File} could not be opened: {error.Message}");
+            return null;
+        }
+    }
+
+    private static (string AnnotationId, string SourceId) OverlayVideoKey(StudioAnnotation annotation, int index, string sourceId) =>
+        (string.IsNullOrEmpty(annotation.Id) ? $"#{index}" : annotation.Id, sourceId);
 
     private Clip GetClip(string id)
     {
@@ -364,8 +454,16 @@ internal sealed class StudioTimelineRenderer : IDisposable
     private sealed record Clip(StudioProject Project, StudioEvents Events, StudioLayoutPlan Layout,
         StudioVideoSource Screen, StudioVideoSource? Camera) : IDisposable
     {
+        /// <summary>
+        /// A decoder per video annotation, opened the first time it shows; null for a file that
+        /// could not be opened. Every copy <see cref="WithOverlays"/> makes shares it.
+        /// </summary>
+        public Dictionary<(string AnnotationId, string SourceId), StudioVideoSource?> OverlayVideos { get; init; } = [];
+
         public void Dispose()
         {
+            foreach (var video in OverlayVideos.Values) video?.Dispose();
+            OverlayVideos.Clear();
             Camera?.Dispose();
             Screen.Dispose();
         }

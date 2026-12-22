@@ -15,7 +15,7 @@ final class StudioAnnotationTests: XCTestCase {
         XCTAssertEqual(transfer.outputDurationSeconds, 3)
         XCTAssertEqual(transfer.annotation.extra["futureField"], .object(["keep": .bool(true)]))
         for kind in StudioAnnotationKind.known {
-            guard kind != StudioAnnotationKind.image else { continue }
+            guard !StudioAnnotationKind.isMedia(kind) else { continue }
             var annotation = transfer.annotation
             annotation.kind = kind
             let input = StudioAnnotationTransfer(annotation: annotation, outputDurationSeconds: 3)
@@ -737,14 +737,14 @@ final class StudioAnnotationTests: XCTestCase {
 
         // A single recording is converted to a timeline by the view model first.
         var single = model()
-        XCTAssertFalse(single.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil, imageSource: source).changed)
+        XCTAssertFalse(single.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil, mediaSource: source).changed)
         XCTAssertNil(single.manifest.overlaySources)
 
         var original = StudioTimelineEditing.timelineProject(from: model().project)
         original.schemaVersion = 3
         var editor = StudioEditorModel(project: original)
         XCTAssertFalse(editor.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil).changed)
-        let result = editor.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil, imageSource: source)
+        let result = editor.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil, mediaSource: source)
 
         XCTAssertEqual(result, StudioAnnotationEditResult(changed: true, index: 0))
         XCTAssertEqual(editor.manifest.overlaySources, [source])
@@ -757,7 +757,7 @@ final class StudioAnnotationTests: XCTestCase {
         // The same ID naming another file is not the same image.
         var other = source
         other.file = "other.png"
-        XCTAssertFalse(editor.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil, imageSource: other).changed)
+        XCTAssertFalse(editor.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil, mediaSource: other).changed)
 
         // The registry is saved with the annotation, and opacity 1 is the default left unwritten.
         let saved = editor.editableState.applied(to: original)
@@ -781,12 +781,174 @@ final class StudioAnnotationTests: XCTestCase {
         XCTAssertEqual(editor.manifest.overlaySources, [source])
     }
 
+    // MARK: - Video overlays
+
+    private struct VideoClockFixture: Decodable {
+        struct Case: Decodable {
+            struct Annotation: Decodable {
+                let start: Double
+                let end: Double
+                let mediaStart: Double
+                let mediaLoop: Bool
+            }
+            struct Sample: Decodable {
+                let time: Double
+                let media: Double?
+            }
+            let name: String
+            let sourceDuration: Double
+            let edits: StudioEdits
+            let annotation: Annotation
+            let duration: Double
+            let samples: [Sample]
+        }
+        let cases: [Case]
+    }
+
+    func testVideoClockMatchesTheSharedFixture() throws {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("shared/studio/fixtures/overlays/video-clock.json")
+        let fixture = try StudioJSON.makeDecoder().decode(VideoClockFixture.self, from: Data(contentsOf: url))
+        XCTAssertFalse(fixture.cases.isEmpty)
+        for testCase in fixture.cases {
+            let map = StudioTimeMap(sourceDuration: testCase.sourceDuration, edits: testCase.edits)
+            var annotation = StudioAnnotation()
+            annotation.kind = StudioAnnotationKind.video
+            annotation.start = testCase.annotation.start
+            annotation.end = testCase.annotation.end
+            annotation.mediaStart = testCase.annotation.mediaStart
+            annotation.mediaLoop = testCase.annotation.mediaLoop
+            for sample in testCase.samples {
+                let label = "\(testCase.name) at \(sample.time)"
+                let media = StudioVideoOverlayClock.mediaTime(at: sample.time, of: annotation, duration: testCase.duration, map: map)
+                if let expected = sample.media {
+                    XCTAssertEqual(try XCTUnwrap(media, label), expected, accuracy: 1e-9, label)
+                } else {
+                    XCTAssertNil(media, label)
+                }
+            }
+        }
+    }
+
+    func testAVideoTrackPlaysUntilItsEndThenHoldsOrLoopsFromItsStartSecond() {
+        func check(_ parts: [StudioVideoOverlayPart], _ expected: [StudioVideoOverlayPart], _ label: String) {
+            XCTAssertEqual(parts.count, expected.count, label)
+            for (part, wanted) in zip(parts, expected) {
+                XCTAssertEqual(part.media, wanted.media, accuracy: 1e-9, label)
+                XCTAssertEqual(part.from, wanted.from, accuracy: 1e-9, label)
+                XCTAssertEqual(part.to, wanted.to, accuracy: 1e-9, label)
+                XCTAssertEqual(part.holds, wanted.holds, label)
+            }
+        }
+        check(StudioCompositionBuilder.videoOverlayParts(elapsed: 0.5, from: 10, to: 14, mediaStart: 1, loops: false, duration: 3),
+              [.init(media: 1.5, from: 10, to: 11.5, holds: false), .init(media: 3, from: 11.5, to: 14, holds: true)], "holds")
+        check(StudioCompositionBuilder.videoOverlayParts(elapsed: 0.5, from: 10, to: 14, mediaStart: 1, loops: true, duration: 3),
+              [.init(media: 1.5, from: 10, to: 11.5, holds: false), .init(media: 1, from: 11.5, to: 13.5, holds: false),
+               .init(media: 1, from: 13.5, to: 14, holds: false)], "loops")
+        check(StudioCompositionBuilder.videoOverlayParts(elapsed: 5, from: 0, to: 2, mediaStart: 0, loops: false, duration: 3),
+              [.init(media: 3, from: 0, to: 2, holds: true)], "already ended")
+        check(StudioCompositionBuilder.videoOverlayParts(elapsed: 0, from: 0, to: 1, mediaStart: 2.95, loops: true, duration: 3),
+              [.init(media: 2.95, from: 0, to: 0.05, holds: false), .init(media: 3, from: 0.05, to: 1, holds: true)], "short loop")
+    }
+
+    func testAddingAVideoPlaysItThroughOnTheClipsEditedClockAndUpgradesToV4() throws {
+        let video = StudioOverlaySource(id: "video-source", kind: .video, file: "annotation-video-a.mp4",
+                                        width: 640, height: 360, duration: 4, hasAudio: true)
+        var original = StudioTimelineEditing.timelineProject(from: model().project)
+        original.schemaVersion = 3
+        original.timeline?.clips[0].edits.speed = [StudioSpeedRange(start: 2, end: 4, rate: 2)]
+        var editor = StudioEditorModel(project: original)
+        var still = video
+        still.kindName = StudioOverlaySource.Kind.image.rawValue
+        still.duration = nil
+        XCTAssertFalse(editor.addAnnotation(kind: StudioAnnotationKind.video, at: 1, events: nil).changed)
+        XCTAssertFalse(editor.addAnnotation(kind: StudioAnnotationKind.video, at: 1, events: nil, mediaSource: still).changed)
+        XCTAssertFalse(editor.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil, mediaSource: video).changed)
+        var endless = video
+        endless.duration = 0
+        XCTAssertFalse(editor.addAnnotation(kind: StudioAnnotationKind.video, at: 1, events: nil, mediaSource: endless).changed)
+
+        XCTAssertTrue(editor.addAnnotation(kind: StudioAnnotationKind.video, at: 1, events: nil, mediaSource: video).changed)
+        XCTAssertEqual(editor.manifest.schemaVersion, 4)
+        XCTAssertEqual(editor.manifest.overlaySources, [video])
+        let added = editor.project.overlays.annotations[0]
+        XCTAssertEqual(added.kind, StudioAnnotationKind.video)
+        XCTAssertEqual(added.start, 1)
+        // 1 s plays 1 to 2, the double-speed 2 to 4 plays 1 s, and the last 2 s of video play 4 to 6.
+        XCTAssertEqual(added.end, 6, accuracy: 1e-9)
+        XCTAssertEqual(added.height / added.width, 1920.0 / 1080.0 * 360.0 / 640.0, accuracy: 1e-9)
+        XCTAssertEqual(added.mediaStart, 0)
+        XCTAssertFalse(added.mediaLoop)
+        XCTAssertEqual(StudioEditorModel.annotationAddedMessage(StudioAnnotationKind.video), "Video added.")
+
+        XCTAssertTrue(editor.setAnnotationMediaStart(at: 0, to: 9).changed)
+        XCTAssertEqual(editor.project.overlays.annotations[0].mediaStart, 4 - StudioEditorModel.minimumAnnotationDuration, accuracy: 1e-9)
+        XCTAssertFalse(editor.setAnnotationMediaStart(at: 0, to: .nan).changed)
+        XCTAssertTrue(editor.setAnnotationMediaStart(at: 0, to: 1.5).changed)
+        XCTAssertTrue(editor.setAnnotationMediaLoop(at: 0, to: true).changed)
+        XCTAssertTrue(editor.setAnnotationMediaOpacity(at: 0, to: 0.5).changed)
+
+        let saved = editor.editableState.applied(to: original)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: StudioJSON.makeEncoder().encode(saved)) as? [String: Any])
+        let source = try XCTUnwrap((json["overlaySources"] as? [[String: Any]])?.first)
+        XCTAssertEqual(source["kind"] as? String, "video")
+        XCTAssertEqual(source["duration"] as? Double, 4)
+        XCTAssertEqual(source["hasAudio"] as? Bool, true)
+        let clip = try XCTUnwrap((json["timeline"] as? [String: Any]).flatMap { $0["clips"] as? [[String: Any]] }?.first)
+        let annotation = try XCTUnwrap(((clip["overlays"] as? [String: Any])?["annotations"] as? [[String: Any]])?.first)
+        XCTAssertEqual(annotation["mediaStart"] as? Double, 1.5)
+        XCTAssertEqual(annotation["mediaLoop"] as? Bool, true)
+        XCTAssertNil(annotation["mediaMuted"], "Sound is reserved and not written")
+        XCTAssertThrowsError(try editor.annotationTransfer(at: 0).encoded(), "A video needs its project media")
+
+        for _ in 0..<5 { editor.undo() }
+        XCTAssertEqual(editor.editableState, StudioEditableState(project: original))
+    }
+
+    func testVideoSourcesAndAnnotationsAreValidatedAndKeepTheirReservedSoundFields() throws {
+        let video = StudioOverlaySource(id: "video-source", kind: .video, file: "annotation-video-a.mp4", width: 640, height: 360, duration: 4)
+        var editor = StudioEditorModel(project: StudioTimelineEditing.timelineProject(from: model().project))
+        XCTAssertTrue(editor.addAnnotation(kind: StudioAnnotationKind.video, at: 1, events: nil, mediaSource: video).changed)
+        var project = editor.manifest
+        project.timeline?.clips[0].overlays?.annotations[0].extra["mediaMuted"] = .bool(false)
+        project.timeline?.clips[0].overlays?.annotations[0].extra["mediaVolume"] = .number(0.5)
+        let decoded = try StudioJSON.makeDecoder().decode(StudioProject.self, from: StudioJSON.makeEncoder().encode(project))
+        XCTAssertEqual(decoded, project)
+        XCTAssertEqual(decoded.timeline?.clips[0].overlays?.annotations[0].extra["mediaVolume"], .number(0.5))
+
+        func refuses(_ change: (inout StudioProject) -> Void, _ label: String) {
+            var broken = project
+            change(&broken)
+            XCTAssertThrowsError(try StudioJSON.makeEncoder().encode(broken), label)
+        }
+        refuses({ $0.overlaySources?[0].kindName = StudioOverlaySource.Kind.image.rawValue }, "a video naming an image")
+        refuses({ $0.overlaySources?[0].kindName = "gif" }, "an unknown source kind")
+        refuses({ $0.overlaySources?[0].duration = nil }, "a video without a length")
+        refuses({ $0.timeline?.clips[0].overlays?.annotations[0].mediaStart = 4 }, "a start at the end of the video")
+        refuses({ $0.schemaVersion = 3 }, "a video before version 4")
+    }
+
+    func testOnlyAVideosTimingRebuildsThePlayer() {
+        let video = StudioOverlaySource(id: "video-source", kind: .video, file: "annotation-video-a.mp4", width: 640, height: 360, duration: 4)
+        var editor = StudioEditorModel(project: StudioTimelineEditing.timelineProject(from: model().project))
+        let empty = StudioTimelineSignature(project: editor.manifest)
+        XCTAssertTrue(editor.addAnnotation(kind: StudioAnnotationKind.video, at: 1, events: nil, mediaSource: video).changed)
+        let placed = StudioTimelineSignature(project: editor.manifest)
+        XCTAssertNotEqual(placed, empty)
+        XCTAssertTrue(editor.setAnnotationCornerRadius(at: 0, to: 0.1).changed)
+        XCTAssertTrue(editor.setAnnotationMediaOpacity(at: 0, to: 0.5).changed)
+        XCTAssertEqual(StudioTimelineSignature(project: editor.manifest), placed)
+        XCTAssertTrue(editor.setAnnotationMediaLoop(at: 0, to: true).changed)
+        XCTAssertNotEqual(StudioTimelineSignature(project: editor.manifest), placed)
+    }
+
     func testImageAnnotationsAndTheirRegistryRequireVersion4EvenInAStashedTake() throws {
         let source = StudioOverlaySource(id: "image-source", file: "annotation-image.png", width: 400, height: 200)
         var original = StudioTimelineEditing.timelineProject(from: model().project)
         original.schemaVersion = 3
         var editor = StudioEditorModel(project: original)
-        _ = editor.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil, imageSource: source)
+        _ = editor.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil, mediaSource: source)
         let v4 = editor.manifest
         let encoded = try StudioJSON.makeEncoder().encode(v4)
         XCTAssertEqual(try StudioJSON.makeDecoder().decode(StudioProject.self, from: encoded).overlaySources, [source])

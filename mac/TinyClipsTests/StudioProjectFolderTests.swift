@@ -171,7 +171,7 @@ final class StudioProjectFolderTests: XCTestCase {
         try pngData(width: 8, height: 4).write(to: picture)
         let source = try StudioAnnotationImageImporter.importImage(from: picture, into: directory)
         var editor = StudioEditorModel(project: loaded)
-        XCTAssertTrue(editor.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil, imageSource: source).changed)
+        XCTAssertTrue(editor.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil, mediaSource: source).changed)
 
         let saved = try store.saveEdits(editor.editableState, id: id, expected: StudioEditableState(project: loaded))
         XCTAssertEqual(saved.schemaVersion, 4)
@@ -208,7 +208,7 @@ final class StudioProjectFolderTests: XCTestCase {
         try pngData(width: 6, height: 6).write(to: picture)
         let image = try StudioAnnotationImageImporter.importImage(from: picture, into: takePaths.projectDirectory)
         var editor = StudioEditorModel(project: take)
-        XCTAssertTrue(editor.addAnnotation(kind: StudioAnnotationKind.image, at: 0.1, events: nil, imageSource: image).changed)
+        XCTAssertTrue(editor.addAnnotation(kind: StudioAnnotationKind.image, at: 0.1, events: nil, mediaSource: image).changed)
         take = editor.editableState.applied(to: take)
 
         let first = try await store.prepareTimelineImport(destination: destination, videoURL: takePaths.screenURL, recording: take)
@@ -245,6 +245,77 @@ final class StudioProjectFolderTests: XCTestCase {
 
         XCTAssertThrowsError(try StudioAnnotationImageImporter.importImage(from: damaged, into: directory))
         XCTAssertFalse(try names(in: directory).contains { $0.hasPrefix("annotation-") })
+    }
+
+    func testAnnotationVideoImportProbesItsCopyAndRefusesWhatCannotPlay() async throws {
+        let id = try makeProject(camera: false)
+        let directory = try store.paths(forID: id).projectDirectory
+        let card = outsideURL.appendingPathComponent("Card.MP4")
+        try copyMovieFixture("native.mp4", to: card)
+        let video = try await StudioAnnotationVideoImporter.importVideo(from: card, into: directory)
+        XCTAssertEqual(video.kind, .video)
+        XCTAssertEqual([video.width, video.height], [64, 48])
+        XCTAssertEqual(try XCTUnwrap(video.duration), 1, accuracy: 0.05)
+        XCTAssertTrue(video.hasAudio, "Recorded for later; the overlay plays without sound")
+        XCTAssertTrue(video.file.hasPrefix("annotation-video-") && video.file.hasSuffix(".mp4"))
+        XCTAssertEqual(try Data(contentsOf: directory.appendingPathComponent(video.file)), try Data(contentsOf: card))
+
+        let turned = outsideURL.appendingPathComponent("Turned.mov")
+        try copyMovieFixture("flat.mp4", to: turned)
+        let upright = try await StudioAnnotationVideoImporter.importVideo(from: turned, into: directory)
+        XCTAssertEqual([upright.width, upright.height], [32, 64], "Its size is as it is shown, turned upright")
+        XCTAssertTrue(upright.file.hasSuffix(".mov"))
+
+        let before = try names(in: directory)
+        let damaged = outsideURL.appendingPathComponent("damaged.mp4")
+        try Data(repeating: 7, count: 512).write(to: damaged)
+        let renamed = outsideURL.appendingPathComponent("card.avi")
+        try copyMovieFixture("native.mp4", to: renamed)
+        let picture = outsideURL.appendingPathComponent("still.mov")
+        try pngData(width: 4, height: 4).write(to: picture)
+        for refused in [damaged, renamed, picture] {
+            do {
+                _ = try await StudioAnnotationVideoImporter.importVideo(from: refused, into: directory)
+                XCTFail("\(refused.lastPathComponent) is not a video Studio can play")
+            } catch {}
+        }
+        XCTAssertEqual(try names(in: directory), before, "Nothing is left behind, not even a staged copy")
+    }
+
+    func testImportingARecordingCopiesItsVideoAnnotationWithItsLength() async throws {
+        let destination = try store.load(id: makeProject(camera: false))
+        let takePaths = try store.beginRecording()
+        try copyMovieFixture("native.mp4", to: takePaths.screenURL)
+        var take = try store.completeRecording(id: takePaths.id, request: StudioProjectCreationRequest(
+            name: "Take", screenWidth: 64, screenHeight: 48, screenDuration: 1, screenFrameRate: 24,
+            camera: nil, appVersion: "test"
+        ))
+        let card = outsideURL.appendingPathComponent("Card.mp4")
+        try copyMovieFixture("flat.mp4", to: card)
+        let video = try await StudioAnnotationVideoImporter.importVideo(from: card, into: takePaths.projectDirectory)
+        var editor = StudioEditorModel(project: take)
+        XCTAssertTrue(editor.addAnnotation(kind: StudioAnnotationKind.video, at: 0.1, events: nil, mediaSource: video).changed)
+        XCTAssertTrue(editor.setAnnotationMediaLoop(at: 0, to: true).changed)
+        take = editor.editableState.applied(to: take)
+
+        let prepared = try await store.prepareTimelineImport(destination: destination, videoURL: takePaths.screenURL, recording: take)
+        let project = assembled(prepared)
+        let entry = try XCTUnwrap(project.overlaySources?.first)
+        XCTAssertEqual(project.overlaySources?.count, 1)
+        XCTAssertNotEqual(entry.id, video.id)
+        XCTAssertNotEqual(entry.file, video.file)
+        XCTAssertTrue(entry.file.hasSuffix(".mp4"))
+        XCTAssertEqual(entry.kind, .video)
+        XCTAssertEqual(entry.duration, video.duration)
+        XCTAssertEqual(entry.hasAudio, video.hasAudio)
+        let annotation = try XCTUnwrap(prepared.clip.overlays?.annotations.first)
+        XCTAssertEqual(annotation.mediaSourceId, entry.id)
+        XCTAssertTrue(annotation.mediaLoop)
+        let directory = try store.paths(for: destination).projectDirectory
+        XCTAssertEqual(try Data(contentsOf: directory.appendingPathComponent(entry.file)), try Data(contentsOf: card))
+        let saved = try store.save(project)
+        prepared.finalize()
+        XCTAssertEqual(try store.load(id: saved.id).overlaySources, [entry])
     }
 
     func testABackgroundImageStudioCannotDrawIsRefusedAndNothingIsCopied() throws {

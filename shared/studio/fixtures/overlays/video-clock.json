@@ -1,0 +1,339 @@
+{
+  "description": "Section 6.10: the second of a video annotation's file drawn at a source time of its clip. 'edits' are the clip's own edits, trimmed to the clip as a timeline clip's are; 'duration' is the video source's; a null media time means the video is not shown.",
+  "cases": [
+    {
+      "name": "plays from mediaStart at its own speed, then holds its last frame",
+      "sourceDuration": 30,
+      "edits": {
+        "trimStart": 0,
+        "trimEnd": 30,
+        "cuts": [],
+        "speed": []
+      },
+      "annotation": {
+        "start": 2,
+        "end": 12,
+        "mediaStart": 1,
+        "mediaLoop": false
+      },
+      "duration": 5,
+      "samples": [
+        {
+          "time": 1,
+          "media": null
+        },
+        {
+          "time": 2,
+          "media": 1
+        },
+        {
+          "time": 4.5,
+          "media": 3.5
+        },
+        {
+          "time": 6,
+          "media": 5
+        },
+        {
+          "time": 11,
+          "media": 5
+        },
+        {
+          "time": 12,
+          "media": null
+        }
+      ]
+    },
+    {
+      "name": "loops back to mediaStart, not to the start of the file",
+      "sourceDuration": 30,
+      "edits": {
+        "trimStart": 0,
+        "trimEnd": 30,
+        "cuts": [],
+        "speed": []
+      },
+      "annotation": {
+        "start": 0,
+        "end": 20,
+        "mediaStart": 1,
+        "mediaLoop": true
+      },
+      "duration": 4,
+      "samples": [
+        {
+          "time": 0,
+          "media": 1
+        },
+        {
+          "time": 2.5,
+          "media": 3.5
+        },
+        {
+          "time": 3,
+          "media": 1
+        },
+        {
+          "time": 7.5,
+          "media": 2.5
+        },
+        {
+          "time": 19,
+          "media": 2
+        }
+      ]
+    },
+    {
+      "name": "a cut skips screen time but not video",
+      "sourceDuration": 30,
+      "edits": {
+        "trimStart": 0,
+        "trimEnd": 30,
+        "cuts": [
+          {
+            "start": 4,
+            "end": 6
+          }
+        ],
+        "speed": []
+      },
+      "annotation": {
+        "start": 2,
+        "end": 12,
+        "mediaStart": 0,
+        "mediaLoop": false
+      },
+      "duration": 30,
+      "samples": [
+        {
+          "time": 3,
+          "media": 1
+        },
+        {
+          "time": 6,
+          "media": 2
+        },
+        {
+          "time": 10,
+          "media": 6
+        }
+      ]
+    },
+    {
+      "name": "a speed change does not change how fast the video plays",
+      "sourceDuration": 30,
+      "edits": {
+        "trimStart": 0,
+        "trimEnd": 30,
+        "cuts": [],
+        "speed": [
+          {
+            "start": 4,
+            "end": 8,
+            "rate": 2
+          }
+        ]
+      },
+      "annotation": {
+        "start": 2,
+        "end": 12,
+        "mediaStart": 0,
+        "mediaLoop": false
+      },
+      "duration": 30,
+      "samples": [
+        {
+          "time": 4,
+          "media": 2
+        },
+        {
+          "time": 6,
+          "media": 3
+        },
+        {
+          "time": 8,
+          "media": 4
+        },
+        {
+          "time": 10,
+          "media": 6
+        }
+      ]
+    },
+    {
+      "name": "a cut over the start: the video starts at the first kept frame",
+      "sourceDuration": 30,
+      "edits": {
+        "trimStart": 0,
+        "trimEnd": 30,
+        "cuts": [
+          {
+            "start": 1,
+            "end": 3
+          }
+        ],
+        "speed": []
+      },
+      "annotation": {
+        "start": 2,
+        "end": 10,
+        "mediaStart": 0,
+        "mediaLoop": false
+      },
+      "duration": 30,
+      "samples": [
+        {
+          "time": 3,
+          "media": 0
+        },
+        {
+          "time": 5,
+          "media": 2
+        }
+      ]
+    },
+    {
+      "name": "time before a trimmed start counts as played",
+      "sourceDuration": 30,
+      "edits": {
+        "trimStart": 5,
+        "trimEnd": 30,
+        "cuts": [],
+        "speed": []
+      },
+      "annotation": {
+        "start": 2,
+        "end": 12,
+        "mediaStart": 0.5,
+        "mediaLoop": false
+      },
+      "duration": 30,
+      "samples": [
+        {
+          "time": 5,
+          "media": 3.5
+        },
+        {
+          "time": 8,
+          "media": 6.5
+        }
+      ]
+    },
+    {
+      "name": "a start after the trimmed start plays from mediaStart",
+      "sourceDuration": 30,
+      "edits": {
+        "trimStart": 5,
+        "trimEnd": 30,
+        "cuts": [],
+        "speed": []
+      },
+      "annotation": {
+        "start": 7,
+        "end": 12,
+        "mediaStart": 0,
+        "mediaLoop": false
+      },
+      "duration": 30,
+      "samples": [
+        {
+          "time": 6,
+          "media": null
+        },
+        {
+          "time": 7,
+          "media": 0
+        },
+        {
+          "time": 9,
+          "media": 2
+        }
+      ]
+    },
+    {
+      "name": "split at 10: the left clip",
+      "sourceDuration": 30,
+      "edits": {
+        "trimStart": 0,
+        "trimEnd": 10,
+        "cuts": [],
+        "speed": []
+      },
+      "annotation": {
+        "start": 6,
+        "end": 16,
+        "mediaStart": 0,
+        "mediaLoop": false
+      },
+      "duration": 30,
+      "samples": [
+        {
+          "time": 6,
+          "media": 0
+        },
+        {
+          "time": 9,
+          "media": 3
+        }
+      ]
+    },
+    {
+      "name": "split at 10: the right clip continues where the left one was",
+      "sourceDuration": 30,
+      "edits": {
+        "trimStart": 10,
+        "trimEnd": 30,
+        "cuts": [],
+        "speed": []
+      },
+      "annotation": {
+        "start": 6,
+        "end": 16,
+        "mediaStart": 0,
+        "mediaLoop": false
+      },
+      "duration": 30,
+      "samples": [
+        {
+          "time": 10,
+          "media": 4
+        },
+        {
+          "time": 12,
+          "media": 6
+        },
+        {
+          "time": 16,
+          "media": null
+        }
+      ]
+    },
+    {
+      "name": "a loop shorter than 0.1 seconds holds",
+      "sourceDuration": 30,
+      "edits": {
+        "trimStart": 0,
+        "trimEnd": 30,
+        "cuts": [],
+        "speed": []
+      },
+      "annotation": {
+        "start": 0,
+        "end": 10,
+        "mediaStart": 4.95,
+        "mediaLoop": true
+      },
+      "duration": 5,
+      "samples": [
+        {
+          "time": 0,
+          "media": 4.95
+        },
+        {
+          "time": 1,
+          "media": 5
+        }
+      ]
+    }
+  ]
+}

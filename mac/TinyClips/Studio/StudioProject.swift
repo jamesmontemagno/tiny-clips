@@ -302,18 +302,28 @@ struct StudioProject: Codable, Equatable, Sendable {
                       && StudioJSON.isPlainFileName($0.file)
                       && $0.width > 0 && $0.height > 0
               }) else {
-            throw StudioProjectError.invalidProject("Image overlay sources require unique IDs, plain file names, and positive dimensions.")
+            throw StudioProjectError.invalidProject("Overlay sources require unique IDs, plain file names, and positive dimensions.")
         }
-        let sourceIDs = Set(ids)
+        guard sources.allSatisfy({ $0.kind == .image || $0.playableDuration != nil }) else {
+            throw StudioProjectError.invalidProject("An overlay source must be an image, or a video with a positive duration.")
+        }
+        let sourcesByID = Dictionary(uniqueKeysWithValues: sources.map { ($0.id, $0) })
         // A stashed take keeps its clips' annotations while it is off the timeline (section 17).
         let clips = (timeline?.clips ?? []) + (plan?.segments ?? []).flatMap(\.takes).flatMap { $0.clips ?? [] }
-        let images = (overlays.annotations + clips.flatMap { $0.overlays?.annotations ?? [] })
-            .filter { $0.kind == StudioAnnotationKind.image }
-        guard sources.isEmpty && images.isEmpty || schemaVersion >= StudioOverlaySource.minimumSchemaVersion else {
-            throw StudioProjectError.invalidProject("Image overlays require Studio project version 4.")
+        let media = (overlays.annotations + clips.flatMap { $0.overlays?.annotations ?? [] })
+            .filter { StudioAnnotationKind.isMedia($0.kind) }
+        guard sources.isEmpty && media.isEmpty || schemaVersion >= StudioOverlaySource.minimumSchemaVersion else {
+            throw StudioProjectError.invalidProject("Image and video overlays require Studio project version 4.")
         }
-        guard images.allSatisfy({ $0.mediaSourceId.map(sourceIDs.contains) == true }) else {
-            throw StudioProjectError.invalidProject("Image annotations must reference a registered overlay source.")
+        for annotation in media {
+            guard let source = annotation.mediaSourceId.flatMap({ sourcesByID[$0] }),
+                  source.kind?.rawValue == annotation.kind else {
+                throw StudioProjectError.invalidProject("Image and video annotations must reference a registered overlay source of their kind.")
+            }
+            if annotation.kind == StudioAnnotationKind.video, let duration = source.playableDuration,
+               !(annotation.mediaStart.isFinite && annotation.mediaStart >= 0 && annotation.mediaStart < duration) {
+                throw StudioProjectError.invalidProject("A video annotation must start inside its video.")
+            }
         }
     }
 
@@ -440,39 +450,73 @@ struct StudioMediaSource: Codable, Equatable, Sendable {
 }
 
 struct StudioOverlaySource: Codable, Equatable, Sendable {
-    /// The first project version that may hold image overlays (section 6.10 of the project format).
+    /// The first project version that may hold image and video overlays (section 6.10 of the project format).
     static let minimumSchemaVersion = 4
 
+    /// What the file is. `image` is the default and is not written.
+    enum Kind: String, Codable, Sendable {
+        case image
+        case video
+    }
+
     var id: String
+    /// The written kind, kept as found so that a reader can refuse one it does not know.
+    var kindName: String
     var file: String
     var width: Int
     var height: Int
+    /// A video's playable seconds. Nil for an image.
+    var duration: Double?
+    /// Whether a video has a sound track. Reserved for overlay sound: nothing plays it yet.
+    var hasAudio: Bool
     var extra: [String: StudioJSONValue]
 
-    init(id: String, file: String, width: Int, height: Int, extra: [String: StudioJSONValue] = [:]) {
+    var kind: Kind? { Kind(rawValue: kindName) }
+
+    init(id: String, kind: Kind = .image, file: String, width: Int, height: Int,
+         duration: Double? = nil, hasAudio: Bool = false, extra: [String: StudioJSONValue] = [:]) {
         self.id = id
+        kindName = kind.rawValue
         self.file = file
         self.width = width
         self.height = height
+        self.duration = duration
+        self.hasAudio = hasAudio
         self.extra = extra
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: StudioJSONKey.self)
         id = try container.decodeString("id", default: "")
+        kindName = try container.decodeString("kind", default: Kind.image.rawValue)
         file = try container.decodeString("file", default: "")
         width = try container.decodeInt("width", default: 0)
         height = try container.decodeInt("height", default: 0)
-        extra = try StudioJSON.decodeExtra(from: container, excluding: ["id", "file", "width", "height"])
+        duration = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("duration"))
+        hasAudio = (try? container.decodeIfPresent(Bool.self, forKey: StudioJSONKey("hasAudio"))) == true
+        extra = try StudioJSON.decodeExtra(from: container, excluding: ["id", "kind", "file", "width", "height", "duration", "hasAudio"])
     }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: StudioJSONKey.self)
         try StudioJSON.encodeExtra(extra, to: &container)
         try container.encode(id, forKey: StudioJSONKey("id"))
+        if kindName != Kind.image.rawValue {
+            try container.encode(kindName, forKey: StudioJSONKey("kind"))
+        }
         try container.encode(file, forKey: StudioJSONKey("file"))
         try container.encode(width, forKey: StudioJSONKey("width"))
         try container.encode(height, forKey: StudioJSONKey("height"))
+        try container.encodeIfPresent(duration, forKey: StudioJSONKey("duration"))
+        if hasAudio {
+            try container.encode(true, forKey: StudioJSONKey("hasAudio"))
+        }
+    }
+
+    /// A video's length when it can be played: finite and above zero.
+    var playableDuration: Double? {
+        guard kind == .video, let duration, duration.isFinite, duration > 0 else { return nil }
+        return duration
     }
 }
 

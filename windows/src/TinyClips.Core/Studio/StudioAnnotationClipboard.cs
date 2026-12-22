@@ -11,7 +11,7 @@ public static class StudioAnnotationClipboard
     public const int MaximumPayloadBytes = 1024 * 1024;
 
     public static bool IsSupportedKind(string? kind) =>
-        StudioAnnotationKinds.IsKnown(kind) && kind != StudioAnnotationKinds.Image;
+        StudioAnnotationKinds.IsKnown(kind) && !StudioAnnotationKinds.IsMedia(kind);
 
     public static byte[] Encode(StudioAnnotationTransfer transfer)
     {
