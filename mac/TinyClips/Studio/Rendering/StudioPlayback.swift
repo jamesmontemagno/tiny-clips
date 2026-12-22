@@ -104,12 +104,19 @@ final class StudioPlayback {
         }
     }
 
+    /// Whether the player item was kept for an edit that changes when a video annotation plays.
+    var needsRebuild: Bool { renderState.read().timelineSignature != timelineSignature }
+
+    /// `holdingVideoOverlayTiming` keeps the current player item when only the timing of video
+    /// annotations has changed, as it does with every sample of a slider drag. They redraw with
+    /// their earlier timing until an apply without it rebuilds the item.
     @discardableResult
     func apply(
         project: StudioProject,
         events: StudioEvents? = nil,
         paths: StudioProjectPaths? = nil,
-        renderSize: CGSize? = nil
+        renderSize: CGSize? = nil,
+        holdingVideoOverlayTiming: Bool = false
     ) async throws -> AVPlayerItem {
         let oldSignature = timelineSignature
         self.project = project
@@ -125,7 +132,8 @@ final class StudioPlayback {
         let newSignature = renderState.update(project: project, events: self.events)
         let sizeChanged = renderSize != nil && self.renderSize != currentBuild?.videoComposition.renderSize
 
-        guard oldSignature != newSignature || paths != nil || sizeChanged || player.currentItem == nil else {
+        let held = holdingVideoOverlayTiming && newSignature.differsOnlyInVideoOverlays(from: oldSignature)
+        guard (oldSignature != newSignature && !held) || paths != nil || sizeChanged || player.currentItem == nil else {
             if let contexts = currentBuild?.clips, let clips = project.timeline?.clips {
                 for (context, clip) in zip(contexts, clips) { context.update(project: project, clip: clip) }
             }

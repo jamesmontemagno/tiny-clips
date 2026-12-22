@@ -8,6 +8,15 @@ import Vision
 
 // MARK: - Video Composition Instruction
 
+/// Where a video annotation's picture plays in the composition, in project time (section 6.10).
+struct StudioOverlayVideoTrack: Sendable {
+    /// Drawn only for the annotation it was placed for, so a stale build never shows it in another.
+    let annotationID: String
+    let trackID: CMPersistentTrackID
+    let transform: CGAffineTransform
+    let range: CMTimeRange
+}
+
 /// One independently styled source piece. Its clock does not restart when a join
 /// or a piece boundary in the other clip divides the AVFoundation instruction.
 struct StudioVideoLayer: Sendable {
@@ -19,8 +28,12 @@ struct StudioVideoLayer: Sendable {
     var piece: StudioTimePiece?
     var clipOutputStart: Double = 0
     var clipIndex: Int = 0
+    /// The video annotations playing in this piece, by their index in the clip's annotations.
+    var overlayTracks: [Int: StudioOverlayVideoTrack] = [:]
 
-    var trackIDs: [CMPersistentTrackID] { [screenTrackID, cameraTrackID].compactMap { $0 } }
+    var trackIDs: [CMPersistentTrackID] {
+        [screenTrackID, cameraTrackID].compactMap { $0 } + Set(overlayTracks.values.map(\.trackID)).sorted()
+    }
 
     func position(at time: CMTime, map: StudioTimeMap) -> (source: Double, clipOutput: Double) {
         let elapsed = (time - timeRange.start).seconds
@@ -95,6 +108,7 @@ private final class StudioCompositorImageCache: @unchecked Sendable {
         case background
         case branding
         case annotation
+        case overlay
         case caption
         case pointer
     }
@@ -118,6 +132,7 @@ private final class StudioCompositorImageCache: @unchecked Sendable {
         .background: Bucket(capacity: 2),
         .branding: Bucket(capacity: 2),
         .annotation: Bucket(capacity: 16),
+        .overlay: Bucket(capacity: 6),
         .caption: Bucket(capacity: 3),
         .pointer: Bucket(capacity: 16),
     ]
@@ -490,7 +505,31 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             usesLens = true
             output = try drawLenses(annotations, over: output, renderSize: renderSize)
         }
-        output = drawAnnotations(annotations, over: output, renderSize: renderSize)
+        var videoFrames: [Int: CIImage] = [:]
+        for annotation in annotations where annotation.kind == StudioAnnotationKind.video {
+            guard let overlay = video.overlayTracks[annotation.index],
+                  snapshot.project.overlays.annotations.indices.contains(annotation.index),
+                  snapshot.project.overlays.annotations[annotation.index].id == overlay.annotationID,
+                  let buffer = request.sourceFrame(byTrackID: overlay.trackID) else { continue }
+            let raw = CIImage(cvPixelBuffer: buffer)
+            let preferred = overlay.transform
+            let orientation = StudioRenderGeometry.sourceOrientationTransform(
+                preferred: StudioRenderAffineTransform(
+                    a: preferred.a, b: preferred.b, c: preferred.c,
+                    d: preferred.d, tx: preferred.tx, ty: preferred.ty
+                ),
+                sourceSize: raw.extent.size
+            )
+            videoFrames[annotation.index] = raw.transformed(by: orientation.cgAffineTransform)
+        }
+        output = drawAnnotations(
+            annotations,
+            project: snapshot.project,
+            projectDirectory: instruction.projectDirectory,
+            videoFrames: videoFrames,
+            over: output,
+            renderSize: renderSize
+        )
 
         if snapshot.project.overlays.branding {
             output = brandingLayer(renderSize: renderSize)
@@ -851,6 +890,9 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
     /// Section 6.10 of the project format: above the lenses and under the badge, last on top.
     func drawAnnotations(
         _ annotations: [StudioResolvedAnnotation],
+        project: StudioProject? = nil,
+        projectDirectory: URL? = nil,
+        videoFrames: [Int: CIImage] = [:],
         over image: CIImage,
         renderSize: CGSize
     ) -> CIImage {
@@ -865,7 +907,15 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             // A pointer or a line fades as a whole by its own opacity, on top of how opaque the screen is.
             let fade = annotation.isPointer || annotation.isLine ? annotation.fillOpacity : 1
             if fade <= 0 { continue }
-            if annotation.isArea {
+            if annotation.kind == StudioAnnotationKind.image {
+                drawn = project.flatMap { project in
+                    projectDirectory.flatMap { directory in
+                        imageOverlayImage(annotation, project: project, projectDirectory: directory, renderSize: renderSize)
+                    }
+                }
+            } else if annotation.kind == StudioAnnotationKind.video {
+                drawn = videoFrames[annotation.index].flatMap { videoOverlayImage(annotation, frame: $0, renderSize: renderSize) }
+            } else if annotation.isArea {
                 drawn = areaImage(annotation, renderSize: renderSize)
             } else if annotation.isArrow {
                 drawn = arrowImage(annotation, renderSize: renderSize)
@@ -886,6 +936,100 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             output = (opacity < 1 ? faded(rotated, opacity: opacity) : rotated).composited(over: output)
         }
         return output
+    }
+
+    private func imageOverlayImage(
+        _ annotation: StudioResolvedAnnotation,
+        project: StudioProject,
+        projectDirectory: URL,
+        renderSize: CGSize
+    ) -> CIImage? {
+        guard let sourceID = annotation.mediaSourceId,
+              let source = project.overlaySources?.first(where: { $0.id == sourceID }),
+              StudioJSON.isPlainFileName(source.file) else { return nil }
+        let url = projectDirectory.appendingPathComponent(source.file)
+        guard let directoryValues = try? projectDirectory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+              directoryValues.isDirectory == true, directoryValues.isSymbolicLink != true,
+              let fileValues = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+              fileValues.isRegularFile == true, fileValues.isSymbolicLink != true else { return nil }
+        let sourceImage = StudioCompositorImageCache.shared.image(for: url.path, in: .overlay) {
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 4096,
+            ]
+            guard let imageSource = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  CGImageSourceGetCount(imageSource) == 1,
+                  let cgImage = CGImageSourceCreateThumbnailAtIndex(imageSource, 0, options as CFDictionary) else { return nil }
+            return CIImage(cgImage: cgImage)
+        }
+        guard let sourceImage, annotation.rect.width > 0, annotation.rect.height > 0 else { return nil }
+        let shadowExtent = annotation.shadow ? max(4, min(annotation.rect.width, annotation.rect.height) * 0.035) : 0
+        guard let bitmap = AnnotationBitmap(
+            minX: annotation.rect.x - shadowExtent,
+            minY: annotation.rect.y - shadowExtent,
+            maxX: annotation.rect.maxX + shadowExtent,
+            maxY: annotation.rect.maxY + shadowExtent,
+            renderSize: renderSize,
+            annotation: annotation
+        ) else { return nil }
+        let rect = bitmap.rect(annotation.rect)
+        let radius = min(CGFloat(annotation.radius), min(rect.width, rect.height) / 2)
+        let key = [
+            "image-overlay", url.path, "\(Int(bitmap.width))x\(Int(bitmap.height))",
+            bitmap.key(bitmap.originX), bitmap.key(bitmap.originY),
+            bitmap.key(Double(rect.minX)), bitmap.key(Double(rect.minY)),
+            bitmap.key(Double(rect.width)), bitmap.key(Double(rect.height)),
+            bitmap.key(Double(radius)), "\(annotation.shadow)",
+        ].joined(separator: "|")
+        guard let image = StudioCompositorImageCache.shared.image(for: key, in: .annotation, make: {
+            guard let context = bitmap.makeContext(),
+                  let cgImage = Self.sharedContext.createCGImage(sourceImage, from: sourceImage.extent) else { return nil }
+            let path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+            if annotation.shadow {
+                // Only the shadow is wanted, not a card under a transparent image: the shape is
+                // filled one bitmap width off to the left and its shadow is cast back under the image.
+                let away = CGFloat(bitmap.width)
+                context.saveGState()
+                context.setShadow(
+                    offset: CGSize(width: away, height: -max(2, shadowExtent * 0.35)),
+                    blur: shadowExtent * 0.65,
+                    color: CGColor(gray: 0, alpha: 0.48)
+                )
+                context.translateBy(x: -away, y: 0)
+                context.addPath(path)
+                context.setFillColor(CGColor(gray: 0, alpha: 1))
+                context.fillPath()
+                context.restoreGState()
+            }
+            context.saveGState()
+            context.addPath(path)
+            context.clip()
+            context.draw(cgImage, in: rect)
+            context.restoreGState()
+            return context.makeImage().map(CIImage.init(cgImage:))
+        }) else { return nil }
+        return bitmap.placed(image, renderSize: renderSize)
+    }
+
+    /// A video annotation's current frame, drawn like an image (section 6.10): filling its area, with
+    /// its corners rounded and an optional soft shadow. Core Image only, as it changes every frame.
+    private func videoOverlayImage(_ annotation: StudioResolvedAnnotation, frame: CIImage, renderSize: CGSize) -> CIImage? {
+        guard annotation.rect.width > 0, annotation.rect.height > 0,
+              frame.extent.width > 0, frame.extent.height > 0 else { return nil }
+        let rect = pixelAligned(annotation.rect)
+        let radius = min(annotation.radius, min(rect.width, rect.height) / 2)
+        let shape: StudioCameraShape = radius > 0 ? .roundedRectangle : .rectangle
+        var layer = clearImage(extent: CGRect(origin: .zero, size: renderSize))
+        if annotation.shadow {
+            let side = min(rect.width, rect.height)
+            layer = drawShadow(for: rect, radius: radius,
+                               shadow: StudioResolvedShadow(blur: side * 0.04, offsetY: side * 0.012, opacity: 0.5),
+                               over: layer, renderSize: renderSize, shape: shape)
+        }
+        let picture = layerImage(sourceImage: frame, source: StudioRect(x: 0, y: 0, width: 1, height: 1),
+                                 destination: rect, renderSize: renderSize, mirrored: false)
+        return composite(picture, over: layer, in: rect, radius: radius, shape: shape, renderSize: renderSize)
     }
 
     private static func annotationRotation(_ annotation: StudioResolvedAnnotation, renderSize: CGSize) -> CGAffineTransform {

@@ -267,6 +267,53 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
     }
 
     [Fact]
+    public async Task AVideo_ShowsItsPlaybackControls_TheStartSliderTakesTheGestureFastPath_AndEachChoiceIsOneUndo()
+    {
+        var vm = await OpenAsync(CreateProject(project =>
+        {
+            var editor = new StudioEditorModel(StudioTimelineEditing.ToTimelineProject(project));
+            editor.AddAnnotation(StudioAnnotationKinds.Video, 1, null, mediaSource: new StudioOverlaySource
+            {
+                Id = "intro", Kind = StudioOverlaySourceKind.Video, File = "intro.mp4", Width = 640, Height = 360, Duration = 5,
+            });
+            return editor.Manifest;
+        }), _controls);
+        vm.SelectAnnotation(0);
+        Pump();
+        Assert.Equal((true, true, false, true, 0d, 0, "0.0 seconds"),
+            (vm.HasAnnotationVideo, vm.HasAnnotationMedia, vm.HasNonMediaAnnotationArea, vm.HasAnnotationCornerRadius,
+                vm.AnnotationMediaStartPosition, vm.AnnotationMediaLoopIndex, vm.AnnotationMediaStartText));
+        var changes = new List<string?>();
+        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        vm.BeginGesture();
+        vm.AnnotationMediaStartPosition = 0.25;
+        vm.AnnotationMediaStartPosition = 0.5;
+        Pump();
+        Assert.Contains(nameof(vm.AnnotationMediaStartText), changes);
+        Assert.DoesNotContain(string.Empty, changes);
+        Assert.Empty(_controls.OutOfStep());
+        vm.EndGesture();
+        Assert.Single(changes, name => name == string.Empty);
+        Assert.Equal(0.5 * (5 - StudioEditorModel.MinimumAnnotationDuration), vm.Project!.Overlays.Annotations[0].MediaStart!.Value, Precision);
+        Assert.Equal(0.5, vm.AnnotationMediaStartPosition, Precision);
+
+        vm.AnnotationMediaLoopIndex = 1;
+        Pump();
+        Assert.True(vm.Project!.Overlays.Annotations[0].MediaLoop);
+        vm.AnnotationMediaLoopIndex = 7;
+        Assert.Equal(1, vm.AnnotationMediaLoopIndex);
+
+        vm.Undo();
+        Pump();
+        Assert.Equal(0, vm.AnnotationMediaLoopIndex);
+        vm.Undo();
+        Pump();
+        Assert.Null(vm.Project!.Overlays.Annotations[0].MediaStart);
+        Assert.Empty(_controls.OutOfStep());
+        await CloseAsync(vm);
+    }
+
+    [Fact]
     public async Task TheCalloutStyleChoice_TurnsATextIntoACalloutAndBack_AsOneUndoStepEach()
     {
         var vm = await OpenAsync(CreateEditedProject(), _controls);
@@ -1312,7 +1359,8 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         foreach (var binding in _controls.Bindings)
         {
             if (binding.Property is nameof(StudioViewModel.HasError) or nameof(StudioViewModel.NarrationMuted) or nameof(StudioViewModel.NarrationVolume)
-                or nameof(StudioViewModel.IsPlanExpanded) or nameof(StudioViewModel.ShowBothPanes))
+                or nameof(StudioViewModel.IsPlanExpanded) or nameof(StudioViewModel.ShowBothPanes)
+                || IsMediaOverlayControl(binding.Property))
             {
                 // The message bar and controls that require a plan or selected narration have separate tests.
                 continue;
@@ -1462,7 +1510,7 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         var lists = _controls.Bindings.Where(binding => _controls.Shown(binding) is int).ToArray();
         Assert.NotEmpty(lists);
 
-        foreach (var list in lists)
+        foreach (var list in lists.Where(binding => !IsMediaOverlayControl(binding.Property)))
         {
             // What is selected decides what a list has to show, and one thing is selected at a time.
             if (list.Property.StartsWith("Annotation", StringComparison.Ordinal))
@@ -1502,6 +1550,14 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
     /// <summary>Whether two projects hold the same of everything that an edit can change.</summary>
     private static bool SameContent(StudioProject one, StudioProject other) =>
         StudioEditableState.From(one).ContentEquals(StudioEditableState.From(other));
+
+    /// <summary>
+    /// A control of an image or a video overlay only. Those are in timeline projects, and this
+    /// recording is a legacy one: the editor's own tests hold what these controls ask of it.
+    /// </summary>
+    private static bool IsMediaOverlayControl(string property) =>
+        property is nameof(StudioViewModel.AnnotationMediaOpacity) or nameof(StudioViewModel.AnnotationMediaStartPosition)
+            or nameof(StudioViewModel.AnnotationMediaLoopIndex);
 
     /// <summary>Selects what a control edits: the first zoom or the speed change, and for a scene's controls the second scene.</summary>
     private static void Select(StudioViewModel viewModel, string property)

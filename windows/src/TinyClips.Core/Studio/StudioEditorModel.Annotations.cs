@@ -27,6 +27,9 @@ public sealed partial class StudioEditorModel
     /// <summary>The smallest width or height the editor gives an area, as a share of the picture.</summary>
     public const double MinimumAreaSize = 0.01;
 
+    /// <summary>How wide an image or a video is when it is added, as a share of what it is fixed to, where its height fits.</summary>
+    public const double NewMediaWidth = 0.25;
+
     /// <summary>What a callout or a text box says when it is added.</summary>
     public const string NewAnnotationText = "Your text";
 
@@ -106,18 +109,38 @@ public sealed partial class StudioEditorModel
     /// <see cref="NewAnnotationDuration"/> or up to the end of the recording. Text is fixed to the
     /// frame, and an arrow, a line, a pointer and a callout to the screen, unless the frame has no
     /// screen then. It goes in the middle of what is in view. A pointer has <paramref name="pointerStyle"/>,
-    /// a shadow, and the colors of the screenshot editor's.
+    /// a shadow, and the colors of the screenshot editor's. A video starts <paramref name="mediaStart"/>
+    /// seconds into its file and lasts while the rest of it plays.
     /// </summary>
-    public StudioAnnotationEditResult AddAnnotation(string kind, double sourceTime, StudioEvents? events, double? layoutSampleTime = null, StudioPointerStyle pointerStyle = StudioPointerStyle.Arrow)
+    public StudioAnnotationEditResult AddAnnotation(
+        string kind,
+        double sourceTime,
+        StudioEvents? events,
+        double? layoutSampleTime = null,
+        StudioPointerStyle pointerStyle = StudioPointerStyle.Arrow,
+        StudioOverlaySource? mediaSource = null,
+        double mediaStart = 0)
     {
         ArgumentNullException.ThrowIfNull(kind);
-        if (!CanAddAnnotation || !double.IsFinite(sourceTime))
+        if (!CanAddAnnotation || !double.IsFinite(sourceTime)
+            || StudioAnnotationKinds.IsMedia(kind) != (mediaSource is not null)
+            || (mediaSource is not null && !CanRegisterMedia(kind, mediaSource)))
         {
             return new StudioAnnotationEditResult(false, null);
         }
 
         var start = Math.Min(Math.Max(0, sourceTime), SourceDuration - MinimumAnnotationDuration);
         var end = Math.Min(start + NewAnnotationDuration, SourceDuration);
+        double? videoStart = null;
+        if (mediaSource?.PlayableDuration is { } videoDuration)
+        {
+            // A video lasts until the clip's edited clock has played the rest of it, cuts and speed included.
+            var from = double.IsFinite(mediaStart) ? Math.Clamp(mediaStart, 0, Math.Max(0, videoDuration - MinimumAnnotationDuration)) : 0;
+            videoStart = from > 0 ? from : null;
+            var map = TimeMap;
+            var played = map.OutputToSource(map.SourceToOutput(start) + videoDuration - from);
+            end = Math.Min(SourceDuration, Math.Max(played, start + MinimumAnnotationDuration));
+        }
         var canvas = StudioCanvasMath.NaturalSize(Project);
         var sampleTime = layoutSampleTime is { } time && double.IsFinite(time)
             ? Math.Clamp(time, 0, SourceDuration)
@@ -135,6 +158,11 @@ public sealed partial class StudioEditorModel
             ? (screen.Source.Width, screen.Source.Height)
             : (1.0, 1.0);
         var width = NewAreaWidth * viewWidth;
+        var height = NewAreaHeight * viewHeight;
+        if (mediaSource is not null && MediaHeightPerWidth(mediaSource, attach, Project) is { } ratio)
+        {
+            (width, height) = FitMediaWidth(NewMediaWidth, ratio);
+        }
         if (kind is not (StudioAnnotationKinds.Rectangle or StudioAnnotationKinds.Ellipse) && StudioAnnotationKinds.IsShape(kind))
         {
             // A star, a heart and the rest are added square on the picture, so they are not stretched.
@@ -152,6 +180,8 @@ public sealed partial class StudioEditorModel
         {
             Id = Guid.NewGuid().ToString("D"),
             Kind = kind,
+            MediaSourceId = mediaSource?.Id,
+            MediaStart = videoStart,
             Attach = attach,
             Start = start,
             End = end,
@@ -160,7 +190,7 @@ public sealed partial class StudioEditorModel
             Text = kind == StudioAnnotationKinds.Emoji ? NewAnnotationEmoji
                 : kind is StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Line or StudioAnnotationKinds.Pointer or StudioAnnotationKinds.Magnify || isArea ? string.Empty : NewAnnotationText,
             Width = width,
-            Height = NewAreaHeight * viewHeight,
+            Height = height,
             Style = kind switch
             {
                 StudioAnnotationKinds.Callout or StudioAnnotationKinds.Redact => StudioAnnotationStyle.Dark,
@@ -170,8 +200,115 @@ public sealed partial class StudioEditorModel
             PointerStyle = kind == StudioAnnotationKinds.Pointer && Enum.IsDefined(pointerStyle) ? pointerStyle : StudioPointerStyle.Arrow,
             Shadow = kind == StudioAnnotationKinds.Pointer,
         };
-        Mutate(project => WithAnnotations(project, [.. project.Overlays.Annotations, project.Canvas.MarkDefaults?.ApplyTo(annotation) ?? annotation]));
+        Mutate(
+            project => WithAnnotations(project, [.. project.Overlays.Annotations, project.Canvas.MarkDefaults?.ApplyTo(annotation) ?? annotation]),
+            manifest => mediaSource is null ? manifest : WithOverlaySource(manifest, mediaSource));
         return new StudioAnnotationEditResult(true, Project.Overlays.Annotations.Length - 1);
+    }
+
+    // The registry is the project's, and an image or a video makes the project version 4.
+    private static StudioProject WithOverlaySource(StudioProject manifest, StudioOverlaySource source) => manifest with
+    {
+        SchemaVersion = Math.Max(StudioOverlaySource.MinimumSchemaVersion, manifest.SchemaVersion),
+        OverlaySources = manifest.OverlaySources?.Any(registered => registered.Id == source.Id) == true
+            ? manifest.OverlaySources
+            : [.. (manifest.OverlaySources ?? []), source],
+    };
+
+    /// <summary>
+    /// Whether an image or a video of <paramref name="kind"/> can be added that names
+    /// <paramref name="source"/>: only to a timeline project, which becomes version 4 (section
+    /// 6.10), and only a source of its own kind, a video with a length. A single recording is
+    /// converted by the session first. A source that is already registered must be the same media.
+    /// </summary>
+    private bool CanRegisterMedia(string kind, StudioOverlaySource source)
+    {
+        var expected = kind == StudioAnnotationKinds.Video ? StudioOverlaySourceKind.Video : StudioOverlaySourceKind.Image;
+        if (Manifest.SchemaVersion < 2 || source.Kind != expected
+            || (expected == StudioOverlaySourceKind.Video && source.PlayableDuration is null))
+        {
+            return false;
+        }
+
+        var registered = Manifest.OverlaySources?.FirstOrDefault(item => item.Id == source.Id);
+        return registered is null || registered.IsSameMedia(source);
+    }
+
+    /// <summary>
+    /// An image's or a video's height for each unit of its width, in the normalized numbers it is
+    /// placed in, so that it keeps its file's pixel shape. Fixed to the frame, those numbers are
+    /// shares of the natural canvas; fixed to the screen, of the whole recorded screen. Null
+    /// when the file or what it is fixed to has no size.
+    /// </summary>
+    public static double? MediaHeightPerWidth(StudioOverlaySource source, StudioAnnotationAttach attach, StudioProject project)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(project);
+        var canvas = StudioCanvasMath.NaturalSize(project);
+        var (width, height) = attach == StudioAnnotationAttach.Screen
+            ? (project.Sources.Screen.Width, project.Sources.Screen.Height)
+            : (canvas.Width, canvas.Height);
+        if (source.Width <= 0 || source.Height <= 0 || !(width > 0) || !(height > 0))
+        {
+            return null;
+        }
+
+        var ratio = source.Height / (double)source.Width * width / height;
+        return double.IsFinite(ratio) && ratio > 0 ? ratio : null;
+    }
+
+    /// <summary>
+    /// <see cref="MediaHeightPerWidth(StudioOverlaySource, StudioAnnotationAttach, StudioProject)"/>
+    /// for the image or video annotation at <paramref name="index"/>, as it is attached now. Null
+    /// for other kinds and for media that is not registered.
+    /// </summary>
+    public double? MediaHeightPerWidth(int index)
+    {
+        if (!HasAnnotation(index) || Project.Overlays.Annotations[index] is not { MediaSourceId: { } id } annotation
+            || !StudioAnnotationKinds.IsMedia(annotation.Kind)
+            || Manifest.OverlaySources?.FirstOrDefault(item => item.Id == id) is not { } source)
+        {
+            return null;
+        }
+
+        return MediaHeightPerWidth(source, annotation.Attach, Project);
+    }
+
+    /// <summary>
+    /// Sizes an image or a video by its width, with the height its file's shape gives. The width
+    /// shrinks where that height would not fit. Other kinds are left as they are.
+    /// </summary>
+    public StudioAnnotationEditResult SetAnnotationMediaWidth(int index, double width)
+    {
+        if (!double.IsFinite(width) || MediaHeightPerWidth(index) is not { } ratio)
+        {
+            return AnnotationUnchanged(index);
+        }
+
+        var (fitted, height) = FitMediaWidth(width, ratio);
+        return SetAnnotationSize(index, fitted, height);
+    }
+
+    /// <summary>The widest an image or a video can be, given its height per unit of width, so that its height still fits.</summary>
+    public static double MediaWidthMaximum(double heightPerWidth) =>
+        Math.Max(MinimumAreaSize, Math.Min(1, 1 / heightPerWidth));
+
+    private static (double Width, double Height) FitMediaWidth(double width, double ratio)
+    {
+        var fitted = Math.Clamp(width, MinimumAreaSize, MediaWidthMaximum(ratio));
+        return (fitted, Math.Clamp(fitted * ratio, MinimumAreaSize, 1));
+    }
+
+    /// <summary>The registered video an annotation plays, or null when it is not a video with one.</summary>
+    public StudioOverlaySource? GetVideoSource(int index)
+    {
+        if (!HasAnnotation(index) || Project.Overlays.Annotations[index] is not { Kind: StudioAnnotationKinds.Video, MediaSourceId: { } id })
+        {
+            return null;
+        }
+
+        var source = Manifest.OverlaySources?.FirstOrDefault(item => item.Id == id);
+        return source?.PlayableDuration is not null ? source : null;
     }
 
     /// <summary>
@@ -320,6 +457,35 @@ public sealed partial class StudioEditorModel
     public StudioAnnotationEditResult SetAnnotationFillOpacity(int index, double opacity) =>
         !double.IsFinite(opacity) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => annotation.Kind is StudioAnnotationKinds.Text or StudioAnnotationKinds.Pointer or StudioAnnotationKinds.Line
             ? annotation with { FillOpacity = Math.Clamp(opacity, 0, 1) }
+            : annotation);
+
+    /// <summary>How opaque an image or a video is, 0 to 1. Fully opaque is stored as no value. Other kinds are left as they are.</summary>
+    public StudioAnnotationEditResult SetAnnotationMediaOpacity(int index, double opacity) =>
+        !double.IsFinite(opacity) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => StudioAnnotationKinds.IsMedia(annotation.Kind)
+            ? annotation with { MediaOpacity = Math.Clamp(opacity, 0, 1) is var clamped && clamped < 1 ? clamped : null }
+            : annotation);
+
+    /// <summary>
+    /// The second of its file a video starts playing at, kept at least <see cref="MinimumAnnotationDuration"/>
+    /// before the file ends. The start of the file is stored as no value. Other kinds, and a video
+    /// whose file is not registered, are left as they are.
+    /// </summary>
+    public StudioAnnotationEditResult SetAnnotationMediaStart(int index, double seconds)
+    {
+        if (!double.IsFinite(seconds) || GetVideoSource(index)?.PlayableDuration is not { } duration)
+        {
+            return AnnotationUnchanged(index);
+        }
+
+        var latest = Math.Max(0, duration - MinimumAnnotationDuration);
+        var start = Math.Clamp(seconds, 0, latest);
+        return EditAnnotation(index, annotation => annotation with { MediaStart = start > 0 ? start : null });
+    }
+
+    /// <summary>Whether a video plays again from its start when it ends (true) or holds its last frame (false). Other kinds are left as they are.</summary>
+    public StudioAnnotationEditResult SetAnnotationMediaLoop(int index, bool loops) =>
+        EditAnnotation(index, annotation => annotation.Kind == StudioAnnotationKinds.Video
+            ? annotation with { MediaLoop = loops }
             : annotation);
 
     /// <summary>The look of a pointer: an arrow, a hand or a text cursor. Other kinds are left as they are.</summary>

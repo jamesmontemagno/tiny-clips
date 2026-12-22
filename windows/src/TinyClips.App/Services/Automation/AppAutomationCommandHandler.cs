@@ -58,6 +58,7 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
         "studio.timeline.audio",
         "studio.timeline.remove",
         "studio.timeline.record",
+        "studio.annotation.media.add",
         "studio.plan.get",
         "studio.plan.next",
         "studio.plan.create",
@@ -147,6 +148,7 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
             "editor.open" => await OpenEditorAsync(context, cancellationToken),
             "studio.timeline.get" or "studio.timeline.import" or "studio.timeline.insert" or "studio.timeline.move"
                 or "studio.timeline.split" or "studio.timeline.trim" or "studio.timeline.transition" or "studio.timeline.remove" or "studio.timeline.audio"
+                or "studio.annotation.media.add"
                 or "studio.plan.get" or "studio.plan.next" or "studio.plan.create" or "studio.plan.edit"
                 or "studio.plan.take.select" or "studio.plan.take.delete" or "studio.plan.segment.import"
                 or "studio.plan.template.list" or "studio.plan.template.get" or "studio.plan.template.save"

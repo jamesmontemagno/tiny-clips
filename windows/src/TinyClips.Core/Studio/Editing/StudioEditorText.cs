@@ -546,6 +546,8 @@ public static class StudioEditorText
         StudioAnnotationKinds.Redact => "Redaction",
         StudioAnnotationKinds.Emoji => "Emoji",
         StudioAnnotationKinds.Magnify => "Magnify",
+        StudioAnnotationKinds.Image => "Image",
+        StudioAnnotationKinds.Video => "Video",
         _ => "Annotation",
     };
 

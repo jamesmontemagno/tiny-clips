@@ -561,6 +561,88 @@ extension StudioCompositionBuilder {
         }
     }
 
+    /// The first video track of a video annotation's file, kept with its asset's transform.
+    private struct OverlayMedia {
+        let track: MediaTrack
+        let transform: CGAffineTransform
+
+        init(file: String, directory: URL) async throws {
+            let url = directory.appendingPathComponent(try StudioJSON.requirePlainFileName(file, "overlaySources file"))
+            let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            guard values.isRegularFile == true, values.isSymbolicLink != true else { throw Error.timelineTrackCreationFailed }
+            let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
+            guard let video = try await asset.loadTracks(withMediaType: .video).first else { throw Error.timelineTrackCreationFailed }
+            track = try await MediaTrack(video, url: url)
+            guard track.range.isValid, track.range.duration > .zero else { throw Error.timelineTrackCreationFailed }
+            transform = try await video.load(.preferredTransform)
+        }
+    }
+
+    /// Places the clip's video annotations on composition tracks in project time, each playing at
+    /// its own speed on the clip's edited clock (section 6.10). Videos that never overlap share a
+    /// track, so AVFoundation decodes no more of them at once than are showing. A file that is
+    /// missing or cannot be read is left out, as a missing image is.
+    private static func placeVideoOverlays(
+        _ annotations: [StudioAnnotation], span: StudioTimelineMap.Clip, sources: [String: StudioOverlaySource],
+        directory: URL, composition: AVMutableComposition, lanes: inout [LaneTrack], media: inout [String: OverlayMedia?]
+    ) async throws -> [Int: StudioOverlayVideoTrack] {
+        func time(_ seconds: Double) -> CMTime { CMTime(seconds: seconds, preferredTimescale: speedTimescale) }
+        let map = span.timeMap
+        var placed: [Int: StudioOverlayVideoTrack] = [:]
+        let wanted = annotations.indices.compactMap { index -> (index: Int, source: StudioOverlaySource, duration: Double, from: Double, to: Double)? in
+            let annotation = annotations[index]
+            guard annotation.kind == StudioAnnotationKind.video,
+                  let source = annotation.mediaSourceId.flatMap({ sources[$0] }), let duration = source.playableDuration else { return nil }
+            let first = max(annotation.start, map.trimStart)
+            let last = min(annotation.end, map.trimEnd)
+            guard first < last else { return nil }
+            let from = span.projectStart + map.sourceToOutput(first)
+            let to = span.projectStart + map.sourceToOutput(last)
+            return to > from ? (index, source, duration, from, to) : nil
+        }.sorted { $0.from < $1.from }
+
+        for entry in wanted {
+            try Task.checkCancellation()
+            if media[entry.source.file] == nil {
+                media[entry.source.file] = .some(try? await OverlayMedia(file: entry.source.file, directory: directory))
+            }
+            guard let video = media[entry.source.file] ?? nil else { continue }
+            let annotation = annotations[entry.index]
+            let range = CMTimeRange(start: time(entry.from), end: time(entry.to))
+            guard range.duration > .zero else { continue }
+            let lane: Int
+            if let free = lanes.firstIndex(where: { ($0.segments.last?.timeMapping.target.end ?? .zero) <= range.start }) {
+                lane = free
+            } else {
+                lanes.append(try LaneTrack(in: composition, type: .video))
+                lane = lanes.count - 1
+            }
+            let instant = min(CMTime(value: 1, timescale: 600), video.track.range.duration)
+            let parts = videoOverlayParts(elapsed: max(0, map.trimStart - annotation.start), from: entry.from, to: entry.to,
+                                          mediaStart: annotation.mediaStart, loops: annotation.mediaLoop, duration: entry.duration)
+            var appended = false
+            for part in parts {
+                let target = CMTimeRange(start: time(part.from), end: time(part.to))
+                guard target.duration > .zero else { continue }
+                let source: CMTimeRange
+                if part.holds {
+                    source = CMTimeRange(start: video.track.range.end - instant, duration: instant)
+                } else {
+                    source = CMTimeRange(start: video.track.range.start + CMTime(seconds: part.media, preferredTimescale: 600_000),
+                                         duration: target.duration).intersection(video.track.range)
+                }
+                guard source.duration > .zero else { continue }
+                lanes[lane].append(video.track, source: source, target: target)
+                appended = true
+            }
+            if appended {
+                placed[entry.index] = StudioOverlayVideoTrack(annotationID: annotation.id, trackID: lanes[lane].track.trackID,
+                                                              transform: video.transform, range: range)
+            }
+        }
+        return placed
+    }
+
     private static func buildTimeline(_ project: StudioProject, paths: StudioProjectPaths,
                                       renderSize: CGSize, state: StudioRenderState) async throws -> StudioCompositionBuildResult {
         guard let sources = project.mediaSources, let timeline = project.timeline, !timeline.clips.isEmpty else {
@@ -574,6 +656,9 @@ extension StudioCompositionBuilder {
         var soundBank = 0
         var mediaByID: [String: TimelineMedia] = [:]
         var contexts: [StudioClipRenderContext] = []
+        var overlayLanes: [LaneTrack] = []
+        var overlayMedia: [String: OverlayMedia?] = [:]
+        let overlaySources = Dictionary((project.overlaySources ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         func time(_ seconds: Double) -> CMTime { CMTime(seconds: seconds, preferredTimescale: speedTimescale) }
         let joins = map.clips.map { clip in
             clip.entry.flatMap { join -> (kind: StudioClipTransition, range: CMTimeRange)? in
@@ -596,6 +681,9 @@ extension StudioCompositionBuilder {
             let context = StudioClipRenderContext(project: project, clip: clip, source: source,
                                                  displaySize: media.displaySize, events: media.events)
             contexts.append(context)
+            let overlays = try await placeVideoOverlays(context.state.read().project.overlays.annotations, span: span,
+                                                        sources: overlaySources, directory: paths.projectDirectory,
+                                                        composition: composition, lanes: &overlayLanes, media: &overlayMedia)
             let start = time(span.projectStart)
             let range = CMTimeRange(start: start, end: time(span.projectEnd))
             guard range.duration > .zero else { continue }
@@ -673,7 +761,8 @@ extension StudioCompositionBuilder {
                 }
                 let layer = StudioVideoLayer(timeRange: pieceRange, screenTrackID: banks[pictureBank].screen.track.trackID,
                                              cameraTrackID: cameraID, renderState: context.state, screenTransform: media.transform,
-                                             piece: piece, clipOutputStart: elapsed, clipIndex: index)
+                                             piece: piece, clipOutputStart: elapsed, clipIndex: index,
+                                             overlayTracks: overlays.filter { $0.value.range.intersection(pieceRange).duration > .zero })
                 banks[pictureBank].layers.append(layer)
                 elapsed += piece.outputDuration
             }
@@ -681,6 +770,10 @@ extension StudioCompositionBuilder {
         let instructions = try timelineInstructions(banks: banks, joins: joins.compactMap { $0 },
                                                     renderSize: renderSize, directory: paths.projectDirectory, state: state)
         guard !instructions.isEmpty else { throw Error.emptyTimeline }
+        // An export of a composition with an empty track can fail.
+        for lane in overlayLanes {
+            if lane.segments.isEmpty { composition.removeTrack(lane.track) } else { try lane.commit() }
+        }
         var soundTracks = try banks.flatMap { bank in
             try bank.screen.commit()
             try bank.camera?.commit()
@@ -775,5 +868,41 @@ extension StudioCompositionBuilder {
                                       effect: effect, renderSize: renderSize, projectDirectory: directory, timelineState: state))
         }
         return instructions
+    }
+}
+
+/// One stretch of a video annotation's composition track: the video playing at its own speed from
+/// `media` seconds into the file, or its last frame held (section 6.10).
+struct StudioVideoOverlayPart: Equatable, Sendable {
+    var media: Double
+    var from: Double
+    var to: Double
+    var holds: Bool
+}
+
+extension StudioCompositionBuilder {
+    /// Divides the project time a video annotation shows, `from` to `to`, at the ends of its file:
+    /// where it loops back to `mediaStart`, or where its last frame starts to hold. `elapsed` is
+    /// what it has already played at `from` (section 6.10).
+    static func videoOverlayParts(elapsed: Double, from: Double, to: Double, mediaStart: Double,
+                                  loops: Bool, duration: Double) -> [StudioVideoOverlayPart] {
+        guard from.isFinite, to.isFinite, to > from, duration.isFinite, duration > 0 else { return [] }
+        var parts: [StudioVideoOverlayPart] = []
+        var time = from
+        var media = StudioVideoOverlayClock.mediaTime(elapsed: elapsed, mediaStart: mediaStart, loops: loops, duration: duration)
+        let begin = StudioCanvasMath.clamped(mediaStart, 0, duration)
+        let looping = loops && duration - begin >= StudioVideoOverlayClock.shortestLoop
+        while time < to {
+            let length = min(duration - media, to - time)
+            guard length > 1e-9 else { break }
+            parts.append(StudioVideoOverlayPart(media: media, from: time, to: time + length, holds: false))
+            time += length
+            guard looping else { break }
+            media = begin
+        }
+        if time < to {
+            parts.append(StudioVideoOverlayPart(media: duration, from: time, to: to, holds: true))
+        }
+        return parts
     }
 }

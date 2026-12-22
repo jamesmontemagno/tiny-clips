@@ -18,6 +18,7 @@ public sealed class StudioEditableState
         SchemaVersion = project.SchemaVersion;
         Sources = project.SchemaVersion >= 2 ? project.Sources : null;
         MediaSources = project.MediaSources;
+        OverlaySources = project.OverlaySources;
         Timeline = project.Timeline;
         Plan = project.Plan;
         Canvas = project.Canvas;
@@ -37,6 +38,9 @@ public sealed class StudioEditableState
     public StudioSources? Sources { get; }
 
     public StudioMediaSource[]? MediaSources { get; }
+
+    /// <summary>The images and videos image and video annotations name. Saved and undone with them.</summary>
+    public StudioOverlaySource[]? OverlaySources { get; }
 
     public StudioTimeline? Timeline { get; }
 
@@ -76,6 +80,7 @@ public sealed class StudioEditableState
             SchemaVersion = SchemaVersion,
             Sources = Sources ?? project.Sources,
             MediaSources = MediaSources,
+            OverlaySources = OverlaySources,
             Timeline = Timeline,
             Plan = Plan,
             Canvas = Canvas,
@@ -114,6 +119,7 @@ public sealed class StudioEditableState
         // Cheap and sufficient when nothing was replaced. It is never true for different content.
         if (Sources == other.Sources
             && ReferenceEquals(MediaSources, other.MediaSources)
+            && ReferenceEquals(OverlaySources, other.OverlaySources)
             && Timeline == other.Timeline
             && ReferenceEquals(Plan, other.Plan)
             && Canvas == other.Canvas
@@ -537,6 +543,7 @@ public sealed partial class StudioEditorModel
         return Manifest with
         {
             Canvas = local.Canvas,
+            OverlaySources = local.OverlaySources != current.OverlaySources ? local.OverlaySources : Manifest.OverlaySources,
             Timeline = updated == clip
                 ? timeline
                 : timeline with { Clips = timeline.Clips.Select(item => item.Id == clip.Id ? updated : item).ToArray() },
@@ -1983,6 +1990,18 @@ public sealed partial class StudioEditorModel
         _typingInAnnotation = null;
         _choosingColorInAnnotation = null;
         _ = Commit(ComposeManifest(change(Project)));
+    }
+
+    /// <summary>
+    /// As <see cref="Mutate(Func{StudioProject, StudioProject})"/>, then changes the manifest itself
+    /// in the same undo step, for what the selected clip's view does not carry, such as the
+    /// project's version.
+    /// </summary>
+    private void Mutate(Func<StudioProject, StudioProject> change, Func<StudioProject, StudioProject> changeManifest)
+    {
+        _typingInAnnotation = null;
+        _choosingColorInAnnotation = null;
+        _ = Commit(changeManifest(ComposeManifest(change(Project))));
     }
 
     private bool Commit(StudioProject candidate)

@@ -48,13 +48,14 @@ Defaults apply when a property is missing. Clamps are applied when the value is 
 
 | Property | Type | Default | Notes |
 |---|---|---|---|
-| `schemaVersion` | int | 1 | Version 1 is the single-source format. Version 2 adds `mediaSources` and `timeline`; version 3 adds narration and original-audio silences (§18); version 4 adds optional finished captions (§19) and marked moments (§9) and is the starting format for new native Studio recordings. Readers refuse versions above the highest one they support. |
+| `schemaVersion` | int | 1 | Version 1 is the single-source format. Version 2 adds `mediaSources` and `timeline`; version 3 adds narration and original-audio silences (§18); version 4 adds optional finished captions (§19), marked moments (§9) and image and video annotations with `overlaySources` (§6.10), and is the starting format for new native Studio recordings. Readers refuse versions above the highest one they support. |
 | `id` | string | | Lowercase UUID |
 | `name` | string | `""` | Display name |
 | `createdAt`, `modifiedAt`, `lastOpenedAt` | timestamp | | |
 | `app` | object | | `{ "platform": "windows" or "macos", "version": "1.9.0" }`, the app that created the project |
 | `keepSources` | bool | false | Pins the project against automatic cleanup. Set by "Keep this project" in the editor, written at once, and not one of the editor's undoable edits |
 | `sources` | Sources | | |
+| `overlaySources` | `OverlaySource[]` | `[]` | Owned image and video files used by image and video annotations. Entries are `{ "id", "kind", "file", "width", "height", "duration", "hasAudio" }`. `kind` is `image` (the default, omitted by writers) or `video`; a reader refuses any other value. IDs are unique in the project, dimensions are the upright decoded pixel dimensions, and `file` is a plain project-relative name. A `video` entry also has `duration`, the playable seconds of its first video track (finite and above 0), and `hasAudio`, whether the file has a sound track (default `false`, omitted when false). Several entries may name the same file. A non-empty registry, like any `image` or `video` annotation, requires `schemaVersion` 4 (§6.10). |
 | `canvas` | Canvas | | |
 | `screen` | ScreenStyle | | |
 | `camera` | CameraStyle | | |
@@ -205,13 +206,13 @@ The recorder saves only display labels and their playable ranges as existing `ti
 | Property | Type | Default | Clamp | Notes |
 |---|---|---|---|---|
 | `id` | string | `""` | | Names the annotation for an editor between edits. It has no effect on the picture |
-| `kind` | string | `arrow` | | `arrow`, `line`, `pointer`, `callout`, `text`, `rectangle`, `ellipse`, `star`, `triangle`, `diamond`, `polygon`, `heart`, `checkmark`, `xmark`, `redact`, `emoji`, or `magnify`. **A kind the reader does not know is kept as it is and not drawn.** This is the one enumeration that does not read as its default: a later kind drawn and saved as an arrow would be lost. A reader from before `line` and `pointer` keeps them and does not draw them |
+| `kind` | string | `arrow` | | `arrow`, `line`, `pointer`, `callout`, `text`, `rectangle`, `ellipse`, `star`, `triangle`, `diamond`, `polygon`, `heart`, `checkmark`, `xmark`, `redact`, `emoji`, `magnify`, `image`, or `video`. **A kind the reader does not know is kept as it is and not drawn.** This is the one enumeration that does not read as its default: a later kind drawn and saved as an arrow would be lost. A reader from before `line` and `pointer` keeps them and does not draw them |
 | `attach` | enum | `screen` | | `screen`: `x` and `y` are normalized in the screen frame, like a click. `frame`: they are normalized in the canvas |
 | `start`, `end` | number | 0 | | Source time. Shown while `start <= t < end`, so without an `end` it is never shown |
-| `x`, `y` | number | 0.5 | 0 to 1 | What an arrow or a callout points at, where a line starts, the hotspot of a pointer, the center of a text box or an emoji, or the center of a shape, redaction, or lens |
+| `x`, `y` | number | 0.5 | 0 to 1 | What an arrow or a callout points at, where a line starts, the hotspot of a pointer, the center of a text box or an emoji, or the center of a shape, redaction, lens, image, or video |
 | `offsetX`, `offsetY` | number | -0.12, 0.12 | -1 to 1 | In canvas short sides, from `x`, `y`. Where an arrow's or a line's other end is, or the center of a callout's box. Text, pointer, emoji, and the area kinds do not use them |
-| `width`, `height` | number | 0.2, 0.15 | 0 to 1 | The size of a shape or a redaction, normalized like `x` and `y`: in the screen frame for `screen`, in the canvas for `frame`. Other kinds do not use them |
-| `cornerRadius` | number | 0 | 0 to 0.5 | A rectangle's corner radius, in canvas short sides. Other kinds do not use it |
+| `width`, `height` | number | 0.2, 0.15 | 0 to 1 | The size of a shape, redaction, image, or video, normalized like `x` and `y`: in the screen frame for `screen`, in the canvas for `frame`. Other kinds do not use them. Image and video resize gestures preserve the source pixel aspect ratio |
+| `cornerRadius` | number | 0 | 0 to 0.5 | A rectangle's, image's, or video's corner radius, in canvas short sides. Other kinds do not use it |
 | `starPoints` | integer | 5 | 4 to 12, rounded | A star's number of points. Other kinds do not use it; it is omitted when not set |
 | `starInnerRatio` | number | 0.45 | 0.2 to 0.9 | A star's inner radius as a fraction of its outer radius; lower is pointier. Other kinds do not use it |
 | `polygonSides` | integer | 6 | 5 to 12, rounded | A polygon's number of sides. Other kinds do not use it |
@@ -220,9 +221,14 @@ The recorder saves only display labels and their playable ranges as existing `ti
 | `redactStyle` | enum | `blur` | | `blur`, `pixelate`, or `solid`. Only a redaction uses it |
 | `redactLevel` | enum | `medium` | | `light`, `medium`, or `heavy`: how strongly `blur` and `pixelate` hide. Only a redaction uses it |
 | `text` | string | `""` | | What a callout or a text box says, with `\n` for a new line, or an emoji's emoji. With nothing but white space it is not drawn. An arrow, a line, and a pointer do not use it |
-| `shadow` | boolean | false | | A soft drop shadow under an emoji or a pointer. Anything but `true` reads as false. Other kinds do not use it. A pointer made in the editor starts with it `true` |
+| `shadow` | boolean | false | | A soft drop shadow under an emoji, a pointer, an image, or a video. Anything but `true` reads as false. Other kinds do not use it. A pointer made in the editor starts with it `true` |
 | `pointerStyle` | enum | `arrow` | | `pointer` only: `arrow`, `hand`, or `text`, the three cursors of the screenshot editor's Pointer tool (section 6.10). Anything else, a non-string included, reads as `arrow`. Omitted when `arrow`. Other kinds do not use it |
 | `calloutShape` | enum | `rectangle` | | `callout` only: `rectangle`, `oval`, or `thought`, the screenshot editor's **Callout style** shapes (section 6.10). Anything else, a non-string included, reads as `rectangle`. Omitted when `rectangle`, and dropped from every other kind when a project is saved. In the editor, **Callout style** None is a `text` box and the others are a `callout` of that shape; changing it keeps the text and the colors |
+| `mediaSourceId` | string or null | null | | `image` and `video` only: ID in the root `overlaySources` registry, of an entry of the same `kind` |
+| `mediaOpacity` | number | 1 | 0 to 1 | `image` and `video` only: opacity multiplied by attachment visibility. Writers omit the default 1 |
+| `mediaStart` | number | 0 | 0 to below the source's `duration` | `video` only: the second of the video that plays first (section 6.10). Writers omit 0 |
+| `mediaLoop` | boolean | false | | `video` only: `true` plays the video again from `mediaStart` when it ends; anything else holds its last frame. Writers omit false |
+| `mediaMuted`, `mediaVolume` | boolean, number | true, 1 | volume 0 to 1 | `video` only, reserved for overlay sound (section 6.10). This version plays every video silently, does not write them, and keeps them as they are |
 | `rotation` | number | 0 | normalized to (-180, 180] when drawn | Clockwise degrees about the resolved `x`, `y` anchor, after layout. Ignored for `magnify` |
 | `zoom` | number | 2 | 1 to 5 | `magnify` only: factor relative to the composed picture |
 | `diameter` | number | 0.3 | 0.05 to 1 | `magnify` only: fraction of the shorter **canvas** side for either attachment |
@@ -236,9 +242,9 @@ The recorder saves only display labels and their playable ranges as existing `ti
 
 ### Studio annotation clipboard interchange
 
-Studio's **Copy Annotation** / **Paste Annotation** controls (Command-C/V on macOS, Ctrl-C/V on Windows outside text fields) transfer one selected annotation between clips, projects, and open windows. This does not change the project schema or convert v1 projects to v2. The custom clipboard type on both platforms is `com.tinyclips.studio.annotation.v1`; plain text is not treated as annotation JSON.
+Studio's **Copy Annotation** / **Paste Annotation** controls (Command-C/V on macOS, Ctrl-C/V on Windows outside text fields) transfer one selected annotation between clips, projects, and open windows. Image and video annotations are not clipboard-transferable because their project-owned media is not embedded; Duplicate remains available within the project. This does not change the project schema or convert v1 projects to v2. The custom clipboard type on both platforms is `com.tinyclips.studio.annotation.v1`; plain text is not treated as annotation JSON.
 
-The UTF-8 JSON envelope is `{ "version": 1, "annotation": <Annotation>, "outputDurationSeconds": <number> }`, bounded to 1 MiB. It contains the complete Annotation fields above, preserving extension properties but no source paths/media. Version 1 accepts known annotation kinds and enum values, finite numeric values, `end > start`, and positive finite `outputDurationSeconds`. It preserves values outside the renderer's documented clamps, including a negative start, just as project files do. The three lens fields are optional so earlier clipboard payloads remain valid, and so are `pointerStyle` (a string `arrow`, `hand` or `text` when present) and `calloutShape` (a string `rectangle`, `oval` or `thought` when present). Missing required fields, unsupported types, and malformed custom data fail explicitly without editing a project.
+The UTF-8 JSON envelope is `{ "version": 1, "annotation": <Annotation>, "outputDurationSeconds": <number> }`, bounded to 1 MiB. It contains the complete transferable Annotation fields above, preserving extension properties but no source paths/media. Version 1 accepts supported annotation kinds and enum values, finite numeric values, `end > start`, and positive finite `outputDurationSeconds`. It preserves values outside the renderer's documented clamps, including a negative start, just as project files do. The three lens fields are optional so earlier clipboard payloads remain valid, and so are `pointerStyle` (a string `arrow`, `hand` or `text` when present) and `calloutShape` (a string `rectangle`, `oval` or `thought` when present). Missing required fields, unsupported types, and malformed custom data fail explicitly without editing a project.
 
 Copy computes the remaining playback duration through the selected clip's section 7 time map: `sourceToOutput(end) - sourceToOutput(start)`. Paste starts on the destination playhead's displayed kept frame and preserves that duration in destination output time, clamping to the clip's edited end before converting back to source seconds. A range ending exactly at a cut keeps the preceding kept edge. If the minimum editable annotation duration cannot fit, Paste reports no room instead of moving earlier. Joins retain their normal clip-local blending behavior.
 
@@ -875,6 +881,24 @@ textRect.y = max(0, min(anchor.y - th / 2, H - th))
 
 With `shadow` true it has a drop shadow: black at 45 percent, moved down by `font * 0.04`, blurred with a standard deviation of `font * 0.06`. The fixtures give `font`, `textRect`, and `shadow` for each emoji.
 
+**Image.** An `image` names one still image with `mediaSourceId`, which must match exactly one root `overlaySources[].id`. The registry's `file` is a project-owned plain filename; `width` and `height` record its upright pixel dimensions. Both apps copy chosen files into the working project before adding the annotation, and portable project saves include each registered image. macOS accepts PNG, JPEG, HEIC/HEIF, and WebP; Windows accepts PNG, JPEG, and WebP. Imports are limited to 32 megapixels and 128 MiB and reject animated or damaged images. The image is drawn inside its resolved area with its original alpha, `mediaOpacity`, `cornerRadius`, `rotation`, and optional soft shadow. The shadow is the area's rounded shape, also under transparent pixels, never a filled card. It is a still image, not an animated or timed media source.
+
+**Video.** A `video` names one video file with `mediaSourceId`, which must match an `overlaySources` entry whose `kind` is `video`. Its first video track is drawn upright, as the track's transform says, exactly where and how an image is: scaled to fill the resolved area, with `mediaOpacity`, `cornerRadius`, `rotation`, and the same optional shadow. Both apps copy the chosen file into the working project before adding the annotation, and portable saves include it. Both accept MP4 (`.mp4`, `.m4v`) and QuickTime (`.mov`) files whose first video track the platform can decode; H.264 plays on both. Imports are limited to 2 GiB and 4096 pixels on the longer side and reject files without a decodable video track.
+
+A video plays at its own speed on the edited clock of the clip that shows it. At a source time `t` in `[start, end)`, the frame drawn is the one at `mediaStart + e` seconds into the video, where
+
+```
+e = max(0, s0 - start) + (out(t) - out(max(start, s0)))
+```
+
+`s0` is the clip's first kept source second, its trimmed start, and `out` is the clip's own source-to-output map (section 7). A cut inside the video's span therefore skips screen time but not video, a speed change does not change how fast the video plays, and the source time before `s0` counts as played, so a video split between two clips, trimmed, or exported as a step (section 17.7) continues where it would have been. When `mediaStart + e` reaches the source's `duration`, a video with `mediaLoop` plays again from `mediaStart`: it shows `mediaStart + (e mod (duration - mediaStart))`. Otherwise its last frame holds until `end`. A loop shorter than 0.1 seconds holds instead. The frame shown is the latest one that starts at or before that time. A frame whose clip is not playing, such as one outside the visible part of a dissolve, does not move the clock. The shared fixture `shared/studio/fixtures/overlays/video-clock.json` holds worked cases.
+
+**Sound.** This version draws only a video's picture. A video adds nothing to the edited mix, the Sound lane, caption review or the `mix1` fingerprint (section 19.1), whatever its source's `hasAudio` says. `mediaMuted` (default `true`) and `mediaVolume` (default 1, 0 to 1) are reserved in version 4 for overlay sound; writers in this version omit them and readers keep them as they are. A project that turns overlay sound on must also define how it enters `mix1`.
+
+Image and video annotations and a non-empty `overlaySources` registry require **v4**, wherever the annotation is: on the root, a timeline clip or a stashed take's clip. Readers through v3 would preserve the annotation as an unknown kind without drawing it, and their portable copies would leave its file behind, so those readers must refuse the project instead. An `image` must name an `image` source and a `video` a `video` source, and a video's `mediaStart` must be finite and below its source's `duration`. Adding an image or a video upgrades a v2 or v3 project to v4 in the same undoable edit, without asking. A v1 project first becomes a one-clip timeline, staged and copied as in section 16, and the conversion, the registry entry and the annotation are one undo step. Undo restores the previous version and registry. Importing a recording whose clip has image or video annotations copies their files into the destination under new registry IDs, points the annotations at the copies, and upgrades the destination to v4. The annotation clipboard carries neither kind, because it carries no media.
+
+`width` and `height` use the same normalized frame/screen coordinates as other areas. On insertion and corner drags, the apps preserve the source's pixel aspect ratio; programmatic project edits may set either dimension independently. Missing or unreadable media is not drawn. A reader that does not know `image` preserves the annotation and registry as data and does not draw the annotation.
+
 Fixtures cover everything here but the measuring of text, which each case gives as `textSize`, and the pixels of a redaction or an emoji.
 
 ### 6.11 The pointer
@@ -1070,7 +1094,7 @@ A recording without clicks gets no suggestions.
 
 Both recorders finish a native Studio capture as a **v4 timeline without finished captions**. Register the owned screen, optional camera and successfully saved events once as `nativeRecording` (`source-{projectId}`). The sole clip (`clip-{projectId}`) spans `[0, screen.duration)` with the recording's initial trim, scenes and other editable layers. The root keeps the same source metadata and initial defaults. This is the single-source mapping in section 16, not a second copy of the media. Events still use their own v1 format.
 
-Opening or saving an older project does not change its version. New plans start in v2; opening a flat video or continuing from the trimmer still creates a v1 draft. Recording another take creates a separate v4 draft, but importing its layers follows the destination's normal timeline rules, not the draft's version.
+Opening or saving an older project does not change its version. Edits that need a newer version upgrade it as part of that undoable edit: narration and silences (§18), finished captions (§19) and image annotations (§6.10). New plans start in v2; opening a flat video or continuing from the trimmer still creates a v1 draft. Recording another take creates a separate v4 draft, but importing its layers follows the destination's normal timeline rules, not the draft's version, except that image annotations it brings upgrade the destination to v4.
 
 **Marked moments.** During interactive Studio recording, **Mark moment** (M in the recording controls) notes the screen clock after the first written frame, excluding pauses. Ignore attempts before that frame or while paused. Store the marks in `sources.screen.moments` with the source, including the registry copy in `mediaSources[].sources.screen.moments`. Omit the key for an unmarked recording. Sort nonnegative times, clamp late marks to `max(0, duration - 1/frameRate)` and coalesce marks within 0.01 s of the last retained mark. Marks are not `events.markers`, annotations or chapters and never appear in exported media. Marking is interactive only: neither app offers **Mark moment** for a recording an agent started. Agents can read the marks from the manifest that `studio.project.get` returns, but `studio.project.edit` cannot add, move or clear them because it never changes `sources`.
 
@@ -1290,6 +1314,7 @@ A project lives in the projects root (section 1), which no one is meant to look 
   events.json         when the project has one
   poster.jpg          when the project has one
   <background.image>  when the project has one
+  <overlaySources[].file>  each image or video annotation file in the registry
 ```
 
 - **The `.tinyclips` file is `project.json` under another name**: the same JSON, every rule of sections 2 and 3, unknown properties included. It is named after its folder. It is the one file of the folder that says what the others are, and it is what the system opens the app with.
@@ -1309,7 +1334,7 @@ The association is stored locally as `saved-project.json` inside the internal pr
 
 - The folder is a saved project, and its `.tinyclips` file reads as a project (section 2).
 - Every other entry in it is a file, not a folder and not a link, and is either something a save writes or something a system leaves in a folder by itself:
-  - what a save writes: the names that `.tinyclips` file gives (`sources.screen.file`, `sources.camera.file`, `sources.events` or `events.json` when it names none, `background.image`) and `poster.jpg`;
+  - what a save writes: the names that `.tinyclips` file gives (`sources.screen.file`, `sources.camera.file`, `sources.events` or `events.json` when it names none, `background.image`, every `overlaySources[].file`) and `poster.jpg`;
   - what a system leaves: `.DS_Store`, `Thumbs.db`, `desktop.ini`, and any name that starts with `._`.
 - Names are compared without regard to case.
 
@@ -1765,7 +1790,7 @@ The editor snaps new silence timings to tenths of a second. It can still reach t
 
 ## 19. Finished captions (v4)
 
-V4 requires a `timeline` and **allows one optional** `timeline.finishedCaptions` object, forbidden in v1–v3. The active video lane, media registry, plan and narration follow sections 16–18, including the empty-lane exception for plans. An absent or null track means the project uses source captions; writers omit the key. Do not invent a reviewed track, empty cues or a mix fingerprint for a new recording. A present track belongs to the entire edit, not a clip, chapter or take. An empty object is invalid: even after deleting its last cue, a reviewed track must retain `active` and `reviewedMix`.
+V4 requires a `timeline` and **allows one optional** `timeline.finishedCaptions` object, forbidden in v1–v3. V4 is also the version that may hold image annotations (§6.10). The active video lane, media registry, plan and narration follow sections 16–18, including the empty-lane exception for plans. An absent or null track means the project uses source captions; writers omit the key. Do not invent a reviewed track, empty cues or a mix fingerprint for a new recording. A present track belongs to the entire edit, not a clip, chapter or take. An empty object is invalid: even after deleting its last cue, a reviewed track must retain `active` and `reviewedMix`.
 
 | Property | Type | Meaning |
 |---|---|---|
@@ -1791,4 +1816,4 @@ Hash the following byte stream with SHA-256, then prepend `mix1:` to the lowerca
 2. Within that clip, for each kept piece: source start, source end, rate, then the count and source start/end pairs of its original-sound intervals. Use no intervals for muted or non-1x pieces. Otherwise subtract the union of the precise, unrounded silences from the piece and list the remaining intervals in time order.
 3. Count the narration clips starting before video end. For each in stored order: `sourceId`, project start, source start, `min(sourceEnd, sourceStart + (videoDuration - projectStart))`, mute flag and volume (zero if muted).
 
-The registry IDs identify media independently of where a project was saved. An equal-length retake changes the hash. Unused takes, chapter text, selection, styling, color fades and narration beyond the picture do not. Shared vectors: [finished-captions.json](../shared/studio/fixtures/timeline/finished-captions.json) contains its expected `reviewedMix`; [narration.json](../shared/studio/fixtures/timeline/narration.json) gives `mix1:45c64658fff3417e9997152f42efa59ea923e52aa3fbec9e8fa8cc259d659dfd`.
+The registry IDs identify media independently of where a project was saved. An equal-length retake changes the hash. Unused takes, chapter text, selection, styling, color fades, narration beyond the picture, and image and video annotations, which are silent (section 6.10), do not. Shared vectors: [finished-captions.json](../shared/studio/fixtures/timeline/finished-captions.json) contains its expected `reviewedMix`; [narration.json](../shared/studio/fixtures/timeline/narration.json) gives `mix1:45c64658fff3417e9997152f42efa59ea923e52aa3fbec9e8fa8cc259d659dfd`.

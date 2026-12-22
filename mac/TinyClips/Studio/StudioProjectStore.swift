@@ -400,6 +400,16 @@ class StudioPreparedTimelineBase: @unchecked Sendable {
     deinit { rollback() }
 }
 
+/// An image or a video copied into a project for an annotation, with the project it is to be added to.
+final class StudioPreparedAnnotationMedia: StudioPreparedTimelineBase, @unchecked Sendable {
+    let source: StudioOverlaySource
+
+    fileprivate init(base: StudioProject, source: StudioOverlaySource, finish: @escaping (Bool) -> Void) {
+        self.source = source
+        super.init(base: base, finish: finish)
+    }
+}
+
 final class StudioPreparedTimelineImport: StudioPreparedTimelineBase, @unchecked Sendable {
     let source: StudioMediaSource
     let clip: StudioTimelineClip
@@ -1189,17 +1199,58 @@ final class StudioProjectStore {
         return StudioPreparedTimelineBase(base: updated, finish: finish)
     }
 
+    /// Copies an image or a video into `destination` for an annotation, as the editor's Image and Video
+    /// tools do, once `url` still is the file `expected` describes. A legacy project gets its timeline
+    /// first. An image the project already holds under the same content name is shared, not copied again.
+    func prepareAnnotationMedia(destination: StudioProject, url: URL, kind: StudioOverlaySource.Kind,
+                                expected: StudioVideoSourceIdentity) async throws -> StudioPreparedAnnotationMedia {
+        let directory = try paths(for: destination).projectDirectory
+        let ((base, source), finish) = try await stageTimelineEdit(destination) { base, staging in
+            func unchanged() throws {
+                guard try self.isPlainFile(url), try self.videoSourceIdentity(at: url) == expected else {
+                    throw StudioProjectFolderError.staleEdit
+                }
+            }
+            try unchanged()
+            let source: StudioOverlaySource
+            switch kind {
+            case .video:
+                source = try await StudioAnnotationVideoImporter.importVideo(from: url, into: staging)
+            case .image:
+                source = try StudioAnnotationImageImporter.importImage(from: url, into: staging)
+                let held = directory.appendingPathComponent(source.file)
+                if self.fileManager.fileExists(atPath: held.path) {
+                    let staged = staging.appendingPathComponent(source.file)
+                    guard try self.isPlainFile(held),
+                          try Data(contentsOf: held, options: .mappedIfSafe) == Data(contentsOf: staged, options: .mappedIfSafe) else {
+                        throw StudioProjectError.invalidProject("The image could not be safely copied into the Studio project.")
+                    }
+                    try self.fileManager.removeItem(at: staged)
+                }
+            }
+            try unchanged()
+            return (base, source)
+        }
+        return StudioPreparedAnnotationMedia(base: base, source: source, finish: finish)
+    }
+
     /// `destination` and `recording` are editor snapshots, not necessarily what's on disk.
     /// Passing a linked single-recording project imports its layers, never its rendered export.
     func prepareTimelineImport(destination: StudioProject, videoURL: URL, recording: StudioProject? = nil,
                                expectedVideo: StudioVideoSourceIdentity? = nil, isRecordedTake: Bool = false)
         async throws -> StudioPreparedTimelineImport {
         let ((base, source, clip), finish) = try await stageTimelineEdit(destination, recordingID: recording?.id) { base, staging in
-            var (source, clip) = try await self.stageTimelineSource(videoURL: videoURL, recording: recording,
-                                                                    destination: base, staging: staging, expected: expectedVideo)
+            var (source, clip, images) = try await self.stageTimelineSource(videoURL: videoURL, recording: recording,
+                                                                            destination: base, staging: staging, expected: expectedVideo)
             // Only a take recorded for this project is linked back to its draft, never a Library or file import.
             if isRecordedTake, let recording { source.takeProjectID = recording.id }
             _ = try StudioTimelineMap(timeline: StudioTimeline(clips: [clip]), sources: [source])
+            var base = base
+            if !images.isEmpty {
+                // The registry is the project's, and an image or a video makes the project version 4.
+                base.overlaySources = (base.overlaySources ?? []) + images
+                base.schemaVersion = max(StudioOverlaySource.minimumSchemaVersion, base.schemaVersion)
+            }
             return (base, source, clip)
         }
         return StudioPreparedTimelineImport(base: base, source: source, clip: clip, finish: finish)
@@ -1298,11 +1349,12 @@ final class StudioProjectStore {
 
     private func stageTimelineSource(videoURL: URL, recording: StudioProject?, destination: StudioProject, staging: URL,
                                      expected: StudioVideoSourceIdentity?)
-        async throws -> (StudioMediaSource, StudioTimelineClip) {
+        async throws -> (StudioMediaSource, StudioTimelineClip, [StudioOverlaySource]) {
         let sourceID = UUID().uuidString.lowercased()
         let clipID = UUID().uuidString.lowercased()
         var source: StudioMediaSource
         var clip: StudioTimelineClip
+        var images: [StudioOverlaySource] = []
         if let manifest = recording {
             guard let recording = StudioTimelineEditing.singleRecording(from: manifest) else {
                 throw StudioProjectError.invalidProject("Choose a single recording or import its exported video instead.")
@@ -1353,6 +1405,11 @@ final class StudioProjectStore {
             }
             converted.id = clipID
             converted.sourceId = sourceID
+            if let overlays = converted.overlays {
+                let staged = try stageOverlayMedia(overlays, of: recording, from: paths.projectDirectory, in: staging)
+                converted.overlays = staged.overlays
+                images = staged.images
+            }
             clip = converted
         } else {
             let screen = try await stageScreen(videoURL, in: staging, metadata: nil, flat: true, expected: expected)
@@ -1365,7 +1422,32 @@ final class StudioProjectStore {
                                       overlays: StudioOverlays(branding: destination.overlays.branding), captions: StudioCaptions())
         }
 
-        return (source, clip)
+        return (source, clip, images)
+    }
+
+    /// Copies the images and videos a recording's annotations name, under new IDs so the same
+    /// recording can be added twice, and points the annotations at the copies.
+    private func stageOverlayMedia(_ overlays: StudioOverlays, of recording: StudioProject, from directory: URL,
+                                   in staging: URL) throws -> (overlays: StudioOverlays, images: [StudioOverlaySource]) {
+        var copies: [String: StudioOverlaySource] = [:]
+        var images: [StudioOverlaySource] = []
+        var updated = overlays
+        for index in updated.annotations.indices where StudioAnnotationKind.isMedia(updated.annotations[index].kind) {
+            let id = updated.annotations[index].mediaSourceId ?? ""
+            if copies[id] == nil {
+                guard let registered = recording.overlaySources?.first(where: { $0.id == id }) else {
+                    throw StudioProjectError.invalidProject("Image and video annotations must reference a registered overlay source.")
+                }
+                let file = try stageFile(directory.appendingPathComponent(registered.file), in: staging)
+                var copy = registered
+                copy.id = UUID().uuidString.lowercased()
+                copy.file = file.lastPathComponent
+                copies[id] = copy
+                images.append(copy)
+            }
+            updated.annotations[index].mediaSourceId = copies[id]?.id
+        }
+        return (updated, images)
     }
 
     private static let recordingBackgroundImage = "recordingBackgroundImage"
@@ -1619,6 +1701,7 @@ final class StudioProjectStore {
             if case .string(let image) = media.extra[Self.recordingBackgroundImage] { required.insert(image) }
         }
         for source in project.timeline?.audioSources ?? [] { required.insert(source.file) }
+        for source in project.overlaySources ?? [] { required.insert(source.file) }
         return (required, optional.subtracting(required))
     }
 
@@ -2538,5 +2621,142 @@ enum StudioBackgroundImageImporter {
         guard bytes.count >= 12 else { return false }
         let size = bytes[4..<8].reversed().reduce(0) { $0 << 8 | Int($1) }
         return size + 8 <= bytes.count
+    }
+}
+
+enum StudioAnnotationImageImporter {
+    static let maximumPixels = 32_000_000
+    /// The names a still image the Image tool and agents can add may have.
+    static let fileExtensions = ["png", "jpg", "jpeg", "heic", "heif", "webp"]
+
+    static func importImage(from url: URL, into projectDirectory: URL) throws -> StudioOverlaySource {
+        let manager = FileManager.default
+        let directoryValues = try projectDirectory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard directoryValues.isDirectory == true, directoryValues.isSymbolicLink != true else {
+            throw StudioProjectFolderError.notAProjectFile
+        }
+        let inputValues = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard inputValues.isRegularFile == true, inputValues.isSymbolicLink != true,
+              let fileSize = inputValues.fileSize, fileSize > 0 else {
+            throw StudioProjectFolderError.missingFile(url.lastPathComponent)
+        }
+        guard fileSize <= 128 * 1024 * 1024 else {
+            throw StudioProjectError.invalidProject("The image must be smaller than 128 MB.")
+        }
+        let data = try Data(contentsOf: url, options: .mappedIfSafe)
+        guard let imageSource = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+              CGImageSourceGetCount(imageSource) == 1,
+              let type = CGImageSourceGetType(imageSource) as String?,
+              let properties = CGImageSourceCopyPropertiesAtIndex(imageSource, 0, nil) as? [CFString: Any],
+              let pixelWidth = properties[kCGImagePropertyPixelWidth] as? Int,
+              let pixelHeight = properties[kCGImagePropertyPixelHeight] as? Int,
+              pixelWidth > 0, pixelHeight > 0, pixelWidth <= maximumPixels / pixelHeight,
+              CGImageSourceCreateImageAtIndex(imageSource, 0, [kCGImageSourceShouldCacheImmediately: true] as CFDictionary) != nil,
+              CGImageSourceGetStatus(imageSource) == .statusComplete,
+              CGImageSourceGetStatusAtIndex(imageSource, 0) == .statusComplete else {
+            throw StudioProjectError.invalidProject("Choose a supported PNG, JPEG, HEIC, or WebP image smaller than 32 megapixels.")
+        }
+        let fileExtension: String
+        switch type {
+        case "public.png": fileExtension = "png"
+        case "public.jpeg": fileExtension = "jpg"
+        case "public.heic", "public.heif": fileExtension = "heic"
+        case "org.webmproject.webp": fileExtension = "webp"
+        default: throw StudioProjectError.invalidProject("Choose a supported PNG, JPEG, HEIC, or WebP image.")
+        }
+        let orientation = properties[kCGImagePropertyOrientation] as? Int ?? 1
+        let width = (5...8).contains(orientation) ? pixelHeight : pixelWidth
+        let height = (5...8).contains(orientation) ? pixelWidth : pixelHeight
+        let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let name = "annotation-\(digest.prefix(16)).\(fileExtension)"
+        let destination = projectDirectory.appendingPathComponent(name)
+        if !manager.fileExists(atPath: destination.path) {
+            let staging = projectDirectory.appendingPathComponent(".\(name).\(UUID().uuidString).tmp")
+            defer { try? manager.removeItem(at: staging) }
+            try data.write(to: staging, options: .atomic)
+            do {
+                try manager.moveItem(at: staging, to: destination)
+            } catch where manager.fileExists(atPath: destination.path) {
+                // Another import of the same content completed first.
+            }
+        }
+        let installedValues = try destination.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+        guard installedValues.isRegularFile == true, installedValues.isSymbolicLink != true,
+              try Data(contentsOf: destination, options: .mappedIfSafe) == data else {
+            throw StudioProjectError.invalidProject("The image could not be safely copied into the Studio project.")
+        }
+        return StudioOverlaySource(id: UUID().uuidString.lowercased(), file: name, width: width, height: height)
+    }
+}
+
+/// Copies a chosen video into a Studio project for a video annotation (section 6.10 of the project format).
+enum StudioAnnotationVideoImporter {
+    static let maximumBytes = 2 * 1024 * 1024 * 1024
+    static let maximumSide = 4096
+    static let fileExtensions = ["mp4", "m4v", "mov"]
+    static let unsupportedMessage = "Choose an MP4 or QuickTime video that is 4096 pixels or less on its longer side."
+
+    static func importVideo(from url: URL, into projectDirectory: URL) async throws -> StudioOverlaySource {
+        let manager = FileManager.default
+        let directoryValues = try projectDirectory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+        guard directoryValues.isDirectory == true, directoryValues.isSymbolicLink != true else {
+            throw StudioProjectFolderError.notAProjectFile
+        }
+        let inputValues = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        guard inputValues.isRegularFile == true, inputValues.isSymbolicLink != true,
+              let fileSize = inputValues.fileSize, fileSize > 0 else {
+            throw StudioProjectFolderError.missingFile(url.lastPathComponent)
+        }
+        guard fileSize <= maximumBytes else {
+            throw StudioProjectError.invalidProject("The video must be smaller than 2 GB.")
+        }
+        let fileExtension = url.pathExtension.lowercased()
+        guard fileExtensions.contains(fileExtension) else {
+            throw StudioProjectError.invalidProject(unsupportedMessage)
+        }
+
+        // The copy is what is probed, so the registry describes exactly the file the project keeps.
+        // It is staged hidden but keeps its extension, which AVFoundation reads its container from.
+        let name = "annotation-video-\(UUID().uuidString.lowercased()).\(fileExtension)"
+        let destination = projectDirectory.appendingPathComponent(name)
+        let staging = projectDirectory.appendingPathComponent(".\(name)")
+        defer { try? manager.removeItem(at: staging) }
+        try manager.copyItem(at: url, to: staging)
+        try Task.checkCancellation()
+        let probe = try await probe(staging)
+        try Task.checkCancellation()
+        try manager.moveItem(at: staging, to: destination)
+        return StudioOverlaySource(id: UUID().uuidString.lowercased(), kind: .video, file: name,
+                                   width: probe.width, height: probe.height, duration: probe.duration, hasAudio: probe.hasAudio)
+    }
+
+    /// The upright size and playable length of a video's first video track, once one of its frames has decoded.
+    static func probe(_ url: URL) async throws -> (width: Int, height: Int, duration: Double, hasAudio: Bool) {
+        let asset = AVURLAsset(url: url, options: [
+            AVURLAssetReferenceRestrictionsKey: AVAssetReferenceRestrictions.forbidAll.rawValue,
+            AVURLAssetPreferPreciseDurationAndTimingKey: true,
+        ])
+        guard try await asset.load(.isPlayable),
+              let track = try await asset.loadTracks(withMediaType: .video).first else {
+            throw StudioProjectError.invalidProject(unsupportedMessage)
+        }
+        let (size, transform, range) = try await track.load(.naturalSize, .preferredTransform, .timeRange)
+        let upright = CGRect(origin: .zero, size: size).applying(transform).standardized.size
+        let duration = range.duration.seconds
+        guard let width = Int(exactly: upright.width.rounded()), width > 0, width <= maximumSide,
+              let height = Int(exactly: upright.height.rounded()), height > 0, height <= maximumSide,
+              duration.isFinite, duration > 0 else {
+            throw StudioProjectError.invalidProject(unsupportedMessage)
+        }
+        // A plausible header isn't enough: make sure the local decoder can actually read a frame.
+        let generator = AVAssetImageGenerator(asset: asset)
+        generator.maximumSize = CGSize(width: 32, height: 32)
+        do {
+            _ = try await generator.image(at: range.start)
+        } catch {
+            throw StudioProjectError.invalidProject(unsupportedMessage)
+        }
+        let hasAudio = !(try await asset.loadTracks(withMediaType: .audio)).isEmpty
+        return (width, height, duration, hasAudio)
     }
 }

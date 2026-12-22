@@ -942,6 +942,106 @@ final class StudioTimelineRenderingTests: XCTestCase {
         XCTAssertEqual(Double(highlightSound[0].crossings), 88, accuracy: 2, "Keep the edited audio, rebased")
     }
 
+    /// The green card plays as a video annotation over the second clip, which starts its source at
+    /// 0.25 s. The annotation starts at 0, so its video is 0.25 s along where the clip is first seen.
+    @MainActor
+    func testVideoAnnotationPlaysOnItsOwnTrackInPreviewWrittenMovieAndHighlight() async throws {
+        var project = try manifest()
+        project.schemaVersion = 4
+        let card = paths.projectDirectory.appendingPathComponent("native.mp4")
+        let length = try await AVURLAsset(url: card).load(.duration).seconds
+        project.overlaySources = [StudioOverlaySource(id: "card", kind: .video, file: "native.mp4", width: 64, height: 48, duration: length)]
+        var annotation = StudioAnnotation(kind: StudioAnnotationKind.video, attach: .frame, x: 0.5, y: 0.5)
+        annotation.id = "video"
+        annotation.start = 0
+        annotation.end = 0.75
+        annotation.width = 0.5
+        annotation.height = 0.5
+        annotation.mediaSourceId = "card"
+        annotation.mediaStart = 0.1
+        project.timeline?.clips[1].overlays?.annotations = [annotation]
+
+        let build = try await StudioCompositionBuilder.build(project: project, paths: paths, renderSize: size)
+        let instructions = try XCTUnwrap(build.videoComposition.instructions as? [StudioVideoCompositionInstruction])
+        XCTAssertEqual(instructions.map { $0.requiredSourceTrackIDs?.count }, [2, 2, 2])
+        XCTAssertTrue(instructions.dropLast().allSatisfy { $0.primary.overlayTracks.isEmpty })
+        let overlay = try XCTUnwrap(instructions.last?.primary.overlayTracks[0])
+        XCTAssertEqual(overlay.annotationID, "video")
+        XCTAssertEqual(overlay.range.start.seconds, 0.5, accuracy: 1e-4)
+        XCTAssertEqual(overlay.range.end.seconds, 1, accuracy: 1e-4)
+        let track = try XCTUnwrap(build.composition.track(withTrackID: overlay.trackID))
+        let played = track.segments.filter { !$0.isEmpty }
+        XCTAssertEqual(played.count, 1)
+        XCTAssertEqual(try XCTUnwrap(played.first).timeMapping.source.start.seconds, 0.35, accuracy: 1e-4)
+        XCTAssertEqual(try XCTUnwrap(played.first).timeMapping.source.duration.seconds, 0.5, accuracy: 1e-4)
+        XCTAssertEqual(build.composition.tracks(withMediaType: .audio).count, 1, "A video annotation adds no sound")
+
+        let player = StudioPlayback(project: project, paths: paths, renderSize: size)
+        let item = try await player.makePlayerItem()
+        let preview = AVAssetImageGenerator(asset: item.asset)
+        preview.videoComposition = item.videoComposition
+        preview.requestedTimeToleranceBefore = .zero
+        preview.requestedTimeToleranceAfter = .zero
+        let directory = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(".build/studio-rendering-tests")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let url = directory.appendingPathComponent("\(UUID().uuidString).mp4")
+        let highlightURL = directory.appendingPathComponent("\(UUID().uuidString).mp4")
+        defer {
+            try? FileManager.default.removeItem(at: url)
+            try? FileManager.default.removeItem(at: highlightURL)
+        }
+        try await StudioExporter.export(project: project, events: StudioEvents(), paths: paths,
+                                        outputURL: url, renderSize: size, codec: .h264, quality: .standard)
+        try await StudioExporter.export(project: project, events: StudioEvents(), paths: paths,
+                                        outputURL: highlightURL, renderSize: size, codec: .h264,
+                                        quality: .standard, outputRange: 0.75..<1)
+        func generator(_ url: URL) -> AVAssetImageGenerator {
+            let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+            generator.requestedTimeToleranceBefore = .zero
+            generator.requestedTimeToleranceAfter = .zero
+            return generator
+        }
+
+        let ci = CIContext(options: [.useSoftwareRenderer: true])
+        func color(_ image: CIImage, x: Int) -> String {
+            var pixel = [UInt8](repeating: 0, count: 4)
+            ci.render(image, toBitmap: &pixel, rowBytes: 4, bounds: CGRect(x: x, y: 32, width: 1, height: 1),
+                      format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+            if pixel[1] > 180 && pixel[2] < 50 { return "green" }
+            if pixel[2] > 180 && pixel[1] < 50 { return "blue" }
+            return pixel.prefix(3).allSatisfy { $0 < 50 } ? "black" : "\(pixel)"
+        }
+        // Without it, the portrait clip is blue in the middle and black at x 30 and 80.
+        let frames: [(generator: AVAssetImageGenerator, time: CMTime)] = [
+            (preview, CMTime(value: 23, timescale: 30)),
+            (generator(url), CMTime(value: 23, timescale: 30)),
+            (generator(highlightURL), .zero),
+        ]
+        for (index, frame) in frames.enumerated() {
+            let image = CIImage(cgImage: try await frame.generator.image(at: frame.time).image)
+            XCTAssertEqual(color(image, x: 48), "green", "frame \(index)")
+            XCTAssertEqual(color(image, x: 30), "green", "The video is drawn beyond the clip's picture, frame \(index)")
+            XCTAssertEqual(color(image, x: 80), "black", "Only where the annotation is, frame \(index)")
+        }
+
+        project.timeline?.clips[1].overlays?.annotations[0].mediaOpacity = 0.5
+        let faded = try await player.apply(project: project)
+        XCTAssertTrue(faded === item, "Its look redraws without a new player item")
+        XCTAssertFalse(player.needsRebuild)
+        project.timeline?.clips[1].overlays?.annotations[0].mediaStart = 0.2
+        let dragged = try await player.apply(project: project, holdingVideoOverlayTiming: true)
+        XCTAssertTrue(dragged === item, "A slider drag keeps the item")
+        XCTAssertTrue(player.needsRebuild)
+        project.timeline?.clips[0].edits.cuts = []
+        let recut = try await player.apply(project: project, holdingVideoOverlayTiming: true)
+        XCTAssertFalse(recut === item, "Only video timing is held")
+        XCTAssertFalse(player.needsRebuild)
+        project.timeline?.clips[1].overlays?.annotations[0].mediaLoop = true
+        let looped = try await player.apply(project: project)
+        XCTAssertFalse(looped === recut, "Its timing rebuilds the composition")
+    }
+
     private func readSound(_ movie: AVAsset, windows: [Range<Double>]) async throws -> [(rms: Double, crossings: Int)] {
         let audio = try await movie.loadTracks(withMediaType: .audio)
         XCTAssertEqual(audio.count, 1)

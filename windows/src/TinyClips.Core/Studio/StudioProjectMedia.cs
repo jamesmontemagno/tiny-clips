@@ -73,6 +73,9 @@ internal static class StudioProjectMedia
             if (seen.Contains(source.File)) throw StudioProjectFolderException.SameFileTwice(source.File);
             Add(source.File, true, "timeline.audioSources[].file");
         }
+        // Image annotations may share one content-addressed file; Add accepts the same name again.
+        foreach (var source in project.OverlaySources ?? [])
+            Add(source.File, true, "overlaySources[].file");
         Add(StudioProjectStore.PosterFileName, false, "poster");
         return names.Select(pair => (pair.Key, pair.Value)).ToArray();
     }

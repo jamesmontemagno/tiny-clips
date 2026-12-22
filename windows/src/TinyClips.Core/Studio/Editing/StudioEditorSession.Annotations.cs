@@ -85,6 +85,69 @@ public sealed partial class StudioEditorSession
         return result;
     }
 
+    /// <summary>Adds an image or a video, as <paramref name="source"/> is, at the playhead of a timeline project and selects it.</summary>
+    public StudioAnnotationEditResult AddMediaAnnotationAtPlayhead(StudioOverlaySource source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var time = Playhead;
+        var result = new StudioAnnotationEditResult(false, null);
+        EditAndSelect(model =>
+        {
+            var (start, sampleTime) = GetShownFrame(model, time);
+            result = model.AddAnnotation(MediaKind(source), start, _events, sampleTime, mediaSource: source);
+            return result.Index is { } index ? EditSelection.Annotation(index) : null;
+        });
+        return result;
+    }
+
+    /// <summary>
+    /// Adds an image or a video already copied into the project at the playhead and selects it.
+    /// Either needs a timeline project of version 4 (section 6.10 of the format), so a single
+    /// recording first becomes a one-clip timeline, in the same undo step, without asking.
+    /// </summary>
+    public async Task<StudioAnnotationEditResult> AddMediaAnnotationAtPlayheadAsync(StudioOverlaySource source, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        if (Model is not { Manifest.SchemaVersion: < 2 } model)
+        {
+            return AddMediaAnnotationAtPlayhead(source);
+        }
+
+        if (!model.CanAddAnnotation || _timelineStore is not StudioProjectStore store)
+        {
+            return new StudioAnnotationEditResult(false, null);
+        }
+
+        // A single recording's clip plays its recording from the start, so its source time stays.
+        var time = Playhead;
+        var (start, sampleTime) = GetShownFrame(model, time);
+        var change = BeginTimelineChange();
+        using var lease = change.Lease ?? throw new InvalidOperationException(change.Message);
+        using var prepared = await store.StageOverlaySourceAsync(lease.BaseProject, source, token);
+        var proposed = prepared.ProposedProject;
+        var clipId = proposed.Timeline!.Clips[0].Id;
+        var converted = new StudioEditorModel(proposed);
+        converted.SelectClip(clipId);
+        var result = converted.AddAnnotation(MediaKind(source), start, _events, sampleTime, mediaSource: source);
+        if (result.Index is not { } index)
+        {
+            return result;
+        }
+
+        var outcome = CommitTimelineChange(lease, converted.Manifest, proposal => prepared.Commit(proposal, token), clipId);
+        if (!outcome.Succeeded)
+        {
+            throw new InvalidOperationException(outcome.Message);
+        }
+
+        Scrub(time);
+        SelectAnnotation(index);
+        return result;
+    }
+
+    private static string MediaKind(StudioOverlaySource source) =>
+        source.Kind == StudioOverlaySourceKind.Video ? StudioAnnotationKinds.Video : StudioAnnotationKinds.Image;
+
     /// <summary>
     /// The frame the preview shows with the playhead at <paramref name="time"/>, in the selected
     /// clip's source time: when it starts, never after the playhead, and the instant its picture
@@ -228,6 +291,15 @@ public sealed partial class StudioEditorSession
     public StudioAnnotationEditResult SetAnnotationFillOpacity(int index, double opacity) =>
         EditAnnotationSlider(index, model => model.SetAnnotationFillOpacity(index, opacity));
 
+    public StudioAnnotationEditResult SetAnnotationMediaOpacity(int index, double opacity) =>
+        EditAnnotationSlider(index, model => model.SetAnnotationMediaOpacity(index, opacity));
+
+    public StudioAnnotationEditResult SetAnnotationMediaStart(int index, double seconds) =>
+        EditAnnotationSlider(index, model => model.SetAnnotationMediaStart(index, seconds));
+
+    public StudioAnnotationEditResult SetAnnotationMediaLoop(int index, bool loops) =>
+        EditAnnotation(index, model => model.SetAnnotationMediaLoop(index, loops));
+
     public StudioAnnotationEditResult SetAnnotationCornerRadius(int index, double radius) =>
         EditAnnotationSlider(index, model => model.SetAnnotationCornerRadius(index, radius));
 
@@ -236,6 +308,10 @@ public sealed partial class StudioEditorSession
 
     public StudioAnnotationEditResult SetAnnotationSize(int index, double width, double height) =>
         EditAnnotationSlider(index, model => model.SetAnnotationSize(index, width, height));
+
+    /// <summary>Sizes an image or a video by its width, keeping its file's shape (<see cref="StudioEditorModel.SetAnnotationMediaWidth"/>).</summary>
+    public StudioAnnotationEditResult SetAnnotationMediaWidth(int index, double width) =>
+        EditAnnotationSlider(index, model => model.SetAnnotationMediaWidth(index, width));
 
     public StudioAnnotationEditResult SetAnnotationRedactStyle(int index, StudioRedactStyle style) =>
         EditAnnotation(index, model => model.SetAnnotationRedactStyle(index, style));
@@ -314,8 +390,13 @@ public sealed partial class StudioEditorSession
         }
 
         var frame = StudioLayoutResolver.Resolve(model.Project, _events, Playhead, canvasWidth, canvasHeight);
+        double? imagePixelAspectRatio = StudioAnnotationKinds.IsMedia(start.Kind)
+            ? model.Project.OverlaySources?.FirstOrDefault(source => source.Id == start.MediaSourceId) is { Width: > 0, Height: > 0 } source
+                ? source.Width / (double)source.Height
+                : null
+            : null;
         var moved = StudioAnnotationKinds.IsArea(start.Kind)
-            ? StudioAnnotationGeometry.GetAreaMoved(start, part, byX, byY, frame, canvasWidth, canvasHeight, keepsSidesEqual)
+            ? StudioAnnotationGeometry.GetAreaMoved(start, part, byX, byY, frame, canvasWidth, canvasHeight, keepsSidesEqual, imagePixelAspectRatio)
             : StudioAnnotationGeometry.GetMoved(start, part, byX, byY, frame, canvasWidth, canvasHeight, drawnBoxCenter);
         if (moved is not { } move)
         {

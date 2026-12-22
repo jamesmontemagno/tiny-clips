@@ -625,6 +625,33 @@ public sealed class StudioAnnotationTests
         Assert.Equal(move.Width!.Value * 2000, move.Height.Value * 1000, 6);
     }
 
+    [Fact]
+    public void ImageCornerDrag_KeepsItsPixelAspectRatio()
+    {
+        var image = new StudioAnnotation
+        {
+            Kind = StudioAnnotationKinds.Image,
+            Attach = StudioAnnotationAttach.Frame,
+            End = 5,
+            X = 0.5,
+            Y = 0.5,
+            Width = 0.2,
+            Height = 0.2,
+        };
+
+        var move = StudioAnnotationGeometry.GetAreaMoved(
+            image,
+            StudioAnnotationPart.BottomRight,
+            100,
+            0,
+            default,
+            1000,
+            500,
+            imagePixelAspectRatio: 2)!.Value;
+
+        Assert.Equal(2, move.Width!.Value * 1000 / (move.Height!.Value * 500), 6);
+    }
+
     private sealed class TupleComparer : IEqualityComparer<(double, double, double, double)>
     {
         public bool Equals((double, double, double, double) x, (double, double, double, double) y) =>

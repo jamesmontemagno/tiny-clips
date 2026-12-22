@@ -53,6 +53,7 @@ public static class StudioProjectJson
                 LastOpenedAt = defaults.HasLastOpenedAt ? project.LastOpenedAt : DateTimeOffset.UnixEpoch,
             };
             project = ApplyDefaults(project, json);
+            ValidateOverlaySources(project);
             StudioTimelineSound.Validate(project);
             StudioFinishedCaptionTrack.Validate(project);
             if (project.SchemaVersion >= 2 && project.Timeline is { Clips.Length: > 0 } timeline)
@@ -78,6 +79,8 @@ public static class StudioProjectJson
         ArgumentNullException.ThrowIfNull(project);
         if (project.SchemaVersion == 4 && project.Timeline is null)
             throw new StudioProjectInvalidException("Studio project version 4 requires a timeline.");
+        // A single recording is not read back below, so check its image overlays here.
+        ValidateOverlaySources(project);
         if (project.Plan is not null)
         {
             project = StudioPlanReconciler.Reconcile(project);
@@ -108,6 +111,56 @@ public static class StudioProjectJson
             _ = ReadProject(json);
         }
         return json;
+    }
+
+    private static void ValidateOverlaySources(StudioProject project)
+    {
+        var sources = project.OverlaySources ?? [];
+        var registry = new Dictionary<string, StudioOverlaySource>(StringComparer.Ordinal);
+        foreach (var source in sources)
+        {
+            if (string.IsNullOrWhiteSpace(source.Id) || registry.ContainsKey(source.Id)
+                || !IsPlainFileName(source.File) || source.Width < 1 || source.Height < 1)
+            {
+                throw new StudioProjectInvalidException("Overlay sources require unique IDs, plain file names, and positive dimensions.");
+            }
+
+            if (!Enum.IsDefined(source.Kind) || (source.Kind == StudioOverlaySourceKind.Video && source.PlayableDuration is null))
+            {
+                throw new StudioProjectInvalidException("An overlay source must be an image, or a video with a positive duration.");
+            }
+
+            registry.Add(source.Id, source);
+        }
+
+        // A stashed take keeps its clips' annotations while it is off the timeline (section 17).
+        var clips = (project.Timeline?.Clips ?? [])
+            .Concat((project.Plan?.Segments ?? []).SelectMany(segment => segment.Takes).SelectMany(take => take.Clips ?? []));
+        var media = project.Overlays.Annotations
+            .Concat(clips.SelectMany(clip => clip.Overlays?.Annotations ?? []))
+            .Where(annotation => StudioAnnotationKinds.IsMedia(annotation.Kind))
+            .ToArray();
+        if ((sources.Length > 0 || media.Length > 0) && project.SchemaVersion < StudioOverlaySource.MinimumSchemaVersion)
+        {
+            throw new StudioProjectInvalidException("Image and video overlays require Studio project version 4.");
+        }
+
+        foreach (var annotation in media)
+        {
+            var expected = annotation.Kind == StudioAnnotationKinds.Video ? StudioOverlaySourceKind.Video : StudioOverlaySourceKind.Image;
+            if (annotation.MediaSourceId is null || !registry.TryGetValue(annotation.MediaSourceId, out var source) || source.Kind != expected)
+            {
+                throw new StudioProjectInvalidException(expected == StudioOverlaySourceKind.Video
+                    ? "Video annotations must reference a registered video overlay source."
+                    : "Image annotations must reference a registered image overlay source.");
+            }
+
+            if (expected == StudioOverlaySourceKind.Video
+                && annotation.MediaStart is { } mediaStart && !(double.IsFinite(mediaStart) && mediaStart >= 0 && mediaStart < source.Duration))
+            {
+                throw new StudioProjectInvalidException("A video annotation must start playing before the end of its video.");
+            }
+        }
     }
 
     public static StudioEvents ReadEvents(string json)
@@ -1641,6 +1694,36 @@ internal sealed class StudioMediaSourceKindJsonConverter : StudioEnumJsonConvert
     };
     protected override string Write(StudioMediaSourceKind value) =>
         value == StudioMediaSourceKind.NativeRecording ? "nativeRecording" : "flatVideo";
+}
+
+/// <summary>
+/// An overlay source's kind. A missing or null kind is an image; any kind this version does not
+/// know refuses the project, since its file could not be drawn as either (section 6.10).
+/// </summary>
+internal sealed class StudioOverlaySourceKindJsonConverter : JsonConverter<StudioOverlaySourceKind>
+{
+    public override bool HandleNull => true;
+
+    public override StudioOverlaySourceKind Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        reader.TokenType switch
+        {
+            JsonTokenType.Null => StudioOverlaySourceKind.Image,
+            JsonTokenType.String => reader.GetString() switch
+            {
+                "image" => StudioOverlaySourceKind.Image,
+                "video" => StudioOverlaySourceKind.Video,
+                _ => throw new JsonException("An overlay source has a kind this version does not know."),
+            },
+            _ => throw new JsonException("An overlay source kind must be a string."),
+        };
+
+    public override void Write(Utf8JsonWriter writer, StudioOverlaySourceKind value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value switch
+        {
+            StudioOverlaySourceKind.Image => "image",
+            StudioOverlaySourceKind.Video => "video",
+            _ => throw new JsonException("An overlay source has a kind this version does not know."),
+        });
 }
 
 internal sealed class StudioClipTransitionJsonConverter : StudioEnumJsonConverter<StudioClipTransition>

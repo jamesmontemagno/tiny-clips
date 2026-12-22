@@ -47,6 +47,10 @@ public readonly record struct StudioGpuVideoFrame(ID3D11Texture2D Texture, uint 
 /// <paramref name="CanvasHeight"/> pixels. Every pixel of the canvas is written, opaque.
 /// </param>
 /// <param name="ResolvedFrame">The layout for this frame when the caller already has it; otherwise it is resolved here.</param>
+/// <param name="OverlayFrames">
+/// The picture of each video annotation showing at this time, by the annotation's index in the
+/// project's annotations. A video annotation with no picture here is left out.
+/// </param>
 public readonly record struct StudioRenderRequest(
     StudioProject Project,
     StudioEvents Events,
@@ -58,7 +62,8 @@ public readonly record struct StudioRenderRequest(
     StudioGpuVideoFrame? Camera,
     ID3D11Texture2D Target,
     StudioResolvedFrame? ResolvedFrame = null,
-    StudioRenderQuality Quality = StudioRenderQuality.Preview);
+    StudioRenderQuality Quality = StudioRenderQuality.Preview,
+    IReadOnlyDictionary<int, StudioGpuVideoFrame>? OverlayFrames = null);
 
 /// <summary>How the screen and camera pictures are scaled.</summary>
 public enum StudioRenderQuality
@@ -95,6 +100,9 @@ public sealed partial class StudioSceneRenderer : IDisposable
     private const int ScreenSlot = 0;
     private const int CameraSlot = 1;
 
+    /// <summary>The first picture-copy slot of a video annotation's frame; each one showing gets its own.</summary>
+    private const int FirstOverlaySlot = 2;
+
     /// <summary>A background image is decoded no larger than this on its long side, as on the Mac.</summary>
     private const int BackgroundImageMaxSide = 3840;
 
@@ -116,11 +124,15 @@ public sealed partial class StudioSceneRenderer : IDisposable
     private readonly ID2D1SolidColorBrush _brush;
     private readonly Dictionary<nint, ID2D1Bitmap1> _targets = new();
     private readonly Dictionary<(nint Texture, uint Subresource), Source> _sources = new();
-    private readonly Source?[] _pictureCopies = new Source?[2];
+    private Source?[] _pictureCopies = new Source?[FirstOverlaySlot];
+
+    // The brush and picture of each video annotation drawn in the current frame, by annotation index.
+    private readonly Dictionary<int, (ID2D1BitmapBrush1 Brush, StudioGpuVideoFrame Frame)> _overlayVideos = [];
     private readonly Dictionary<(float Width, float Height), ID2D1PathGeometry> _squircles = new();
     private readonly List<StudioClickPrimitive> _clickPrimitives = new();
     private readonly CachedShadow _screenShadow = new();
     private readonly CachedShadow _cameraShadow = new();
+    private readonly Dictionary<string, (long Stamp, Source? Picture)> _overlayPictures = new(StringComparer.OrdinalIgnoreCase);
     private readonly BrandingOverlayCompositor _branding = new();
 
     private ID2D1Bitmap1? _underlay;
@@ -207,6 +219,14 @@ public sealed partial class StudioSceneRenderer : IDisposable
             var target = GetTarget(request.Target);
             var frame = request.ResolvedFrame ?? StudioLayoutResolver.Resolve(project, request.Events, request.SourceTimeSeconds, width, height);
 
+            // Every picture this frame draws gets a cached source. Letting the cache go part way
+            // through would release a brush that was already prepared for this frame.
+            var overlayCount = request.OverlayFrames?.Count ?? 0;
+            if (_sources.Count + FirstOverlaySlot + overlayCount > MaxCachedSources)
+            {
+                ForgetSources();
+            }
+
             // A layer is drawn when the frame has it, it is not wholly see-through, and its
             // picture is here: the layout is not asked, because while a scene is being entered
             // the frame can have a layer its layout does not (section 6.9). Whole-pixel edges
@@ -263,6 +283,7 @@ public sealed partial class StudioSceneRenderer : IDisposable
                 PrepareCaption(caption, project.Overlays.Captions, project.Captions.Language, width, height);
             }
 
+            PrepareOverlayVideos(request.OverlayFrames);
             var hasLenses = PrepareAnnotations(project, frame, request.SourceTimeSeconds, width, height);
 
             _context.Target = target;
@@ -331,7 +352,7 @@ public sealed partial class StudioSceneRenderer : IDisposable
                     _context.BeginDraw();
                     began = true;
                 }
-                DrawAnnotations(width, height, target);
+                DrawAnnotations(width, height, target, project, request.ProjectDirectory, request.Quality);
 
                 if (project.Overlays.Branding)
                 {
@@ -359,6 +380,31 @@ public sealed partial class StudioSceneRenderer : IDisposable
         catch (Exception ex) when (ex is not StudioDeviceLostException && StudioMediaFoundation.IsDeviceLost(ex))
         {
             throw Lost(ex);
+        }
+        finally
+        {
+            _overlayVideos.Clear();
+        }
+    }
+
+    private void PrepareOverlayVideos(IReadOnlyDictionary<int, StudioGpuVideoFrame>? frames)
+    {
+        _overlayVideos.Clear();
+        if (frames is null || frames.Count == 0)
+        {
+            return;
+        }
+
+        if (_pictureCopies.Length < FirstOverlaySlot + frames.Count)
+        {
+            Array.Resize(ref _pictureCopies, FirstOverlaySlot + frames.Count);
+        }
+
+        var slot = FirstOverlaySlot;
+        foreach (var (index, picture) in frames.OrderBy(pair => pair.Key))
+        {
+            var source = PrepareSource(picture, slot++);
+            _overlayVideos[index] = (source.Brush!, picture);
         }
     }
 
@@ -447,6 +493,11 @@ public sealed partial class StudioSceneRenderer : IDisposable
         _squircles.Clear();
         _screenShadow.Dispose();
         _cameraShadow.Dispose();
+        foreach (var shadow in _imageShadows) shadow.Dispose();
+        _imageShadows.Clear();
+        _preparedImageShadows.Clear();
+        foreach (var picture in _overlayPictures.Values) picture.Picture?.Dispose();
+        _overlayPictures.Clear();
         DisposePeople();
         DisposeAnnotations();
         DisposeCaption();
@@ -882,8 +933,9 @@ public sealed partial class StudioSceneRenderer : IDisposable
     /// shape is drawn at the origin and moved into place by the world transform, which the
     /// brush follows.
     /// </summary>
-    private void DrawLayer(ID2D1BitmapBrush1 brush, int pictureWidth, int pictureHeight, StudioFrameRect destination, StudioFrameRect crop, double radius, StudioCameraShape shape, bool mirror, StudioRenderQuality quality, int rotationDegrees = 0)
+    private void DrawLayer(ID2D1BitmapBrush1 brush, int pictureWidth, int pictureHeight, StudioFrameRect destination, StudioFrameRect crop, double radius, StudioCameraShape shape, bool mirror, StudioRenderQuality quality, int rotationDegrees = 0, bool preserveTransform = false)
     {
+        var previousTransform = _context.Transform;
         var orientation = StudioVideoOrientation.Transform(pictureWidth, pictureHeight, rotationDegrees);
         if (rotationDegrees is 90 or 270)
         {
@@ -901,9 +953,60 @@ public sealed partial class StudioSceneRenderer : IDisposable
             ? Matrix3x2.CreateTranslation(-cropX - (float)cropWidth, -cropY) * Matrix3x2.CreateScale(-scaleX, scaleY)
             : Matrix3x2.CreateTranslation(-cropX, -cropY) * Matrix3x2.CreateScale(scaleX, scaleY));
 
-        _context.Transform = Matrix3x2.CreateTranslation((float)destination.X, (float)destination.Y);
+        _context.Transform = Matrix3x2.CreateTranslation((float)destination.X, (float)destination.Y) * previousTransform;
         FillShape(destination.Width, destination.Height, radius, shape, brush);
-        _context.Transform = Matrix3x2.Identity;
+        _context.Transform = preserveTransform ? previousTransform : Matrix3x2.Identity;
+    }
+
+    private Source? GetOverlayPicture(StudioProject project, string projectDirectory, string? sourceId)
+    {
+        var source = project.OverlaySources?.FirstOrDefault(candidate => candidate.Id == sourceId);
+        if (source is null || !StudioProjectJson.IsPlainFileName(source.File)
+            || StudioProjectFolder.IsLink(projectDirectory))
+        {
+            return null;
+        }
+
+        var path = Path.Combine(projectDirectory, source.File);
+        if (StudioProjectFolder.IsLink(path) || !File.Exists(path)) return null;
+        long stamp;
+        try
+        {
+            var file = new FileInfo(path);
+            stamp = Math.Max(1, unchecked(file.LastWriteTimeUtc.Ticks * 31 + file.Length) & long.MaxValue);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+        if (_overlayPictures.TryGetValue(path, out var cached) && cached.Stamp == stamp)
+        {
+            return cached.Picture;
+        }
+        cached.Picture?.Dispose();
+        _overlayPictures.Remove(path);
+
+        Source? picture = null;
+        if (StudioBackgroundImage.TryDecode(path, 4096, out var pixels, out var width, out var height))
+        {
+            var bitmap = CreateBitmap(pixels, width, height, D2DAlphaMode.Premultiplied);
+            picture = new Source(width, height, Format.B8G8R8A8_UNorm, isArray: false)
+            {
+                Bitmap = bitmap,
+                Brush = _context.CreateBitmapBrush(
+                    bitmap,
+                    new BitmapBrushProperties1(ExtendMode.Clamp, ExtendMode.Clamp, D2DInterpolationMode.Linear),
+                    null),
+            };
+        }
+        if (_overlayPictures.Count >= 8)
+        {
+            var oldest = _overlayPictures.First();
+            oldest.Value.Picture?.Dispose();
+            _overlayPictures.Remove(oldest.Key);
+        }
+        _overlayPictures[path] = (stamp, picture);
+        return picture;
     }
 
     /// <summary>Fills a shape whose bounding box is (0, 0, width, height).</summary>

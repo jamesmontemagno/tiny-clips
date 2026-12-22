@@ -170,6 +170,62 @@ public sealed class StudioTimelineMediaStoreTests : StudioProjectFolderTestBase
     }
 
     [Fact]
+    public async Task RecordingImageAndVideoAnnotationsAreCopiedUnderNewIdsAndGoWithThePortableFolder()
+    {
+        var store = FakeStore();
+        var destination = Store.Load(MakeProject(camera: false));
+        var single = Store.Load(MakeProject(camera: false));
+        var recordingPaths = Store.GetPaths(single);
+        var picture = Path.Combine(recordingPaths.ProjectDirectory, "badge.png");
+        using (var image = new Bitmap(4, 4))
+            image.Save(picture, ImageFormat.Png);
+        var badge = new StudioOverlaySource { Id = "badge", File = "badge.png", Width = 4, Height = 4 };
+        // Staging copies a video as it is: it was checked when it was added, so this one need not decode.
+        var movie = Path.Combine(recordingPaths.ProjectDirectory, "intro.mp4");
+        File.WriteAllBytes(movie, [0, 0, 0, 24, 102, 116, 121, 112]);
+        var intro = new StudioOverlaySource
+        {
+            Id = "intro", Kind = StudioOverlaySourceKind.Video, File = "intro.mp4", Width = 640, Height = 360, Duration = 5, HasAudio = true,
+        };
+        var editor = new StudioEditorModel(StudioTimelineEditing.ToTimelineProject(single) with { SchemaVersion = 4 });
+        Assert.True(editor.AddAnnotation(StudioAnnotationKinds.Image, 1, null, mediaSource: badge).Changed);
+        Assert.True(editor.AddAnnotation(StudioAnnotationKinds.Video, 1, null, mediaSource: intro).Changed);
+        var recording = editor.Manifest;
+
+        // The same recording twice: each copy of its image and video gets an id and a file of its own.
+        using var prepared = await store.StageTimelineAsync(destination,
+            [new(recordingPaths.ScreenPath, recording), new(recordingPaths.ScreenPath, recording)], Token);
+        var proposed = prepared.ProposedProject;
+        Assert.Equal(StudioOverlaySource.MinimumSchemaVersion, proposed.SchemaVersion);
+        var registry = proposed.OverlaySources!;
+        Assert.Equal(4, registry.Length);
+        Assert.Equal(4, registry.Select(entry => entry.File).Distinct().Count());
+        Assert.DoesNotContain(registry, entry => entry.Id is "badge" or "intro" || entry.File is "badge.png" or "intro.mp4");
+        Assert.Equal(registry.Select(entry => entry.Id),
+            prepared.ImportedClips.SelectMany(clip => clip.Overlays!.Annotations).Select(annotation => annotation.MediaSourceId));
+        Assert.Equal(
+            [StudioOverlaySourceKind.Image, StudioOverlaySourceKind.Video, StudioOverlaySourceKind.Image, StudioOverlaySourceKind.Video],
+            registry.Select(entry => entry.Kind));
+        Assert.All(registry.Where(entry => entry.Kind == StudioOverlaySourceKind.Video), entry =>
+        {
+            Assert.Equal((5.0, true, 640, 360), (entry.Duration, entry.HasAudio, entry.Width, entry.Height));
+            Assert.EndsWith(".mp4", entry.File, StringComparison.Ordinal);
+        });
+        var saved = prepared.Commit(proposed, Token);
+        var directory = store.GetPaths(saved).ProjectDirectory;
+        foreach (var entry in registry)
+            Assert.Equal(File.ReadAllBytes(entry.Kind == StudioOverlaySourceKind.Video ? movie : picture), File.ReadAllBytes(Path.Combine(directory, entry.File)));
+
+        var folder = Path.Combine(Outside, "Badged");
+        Save(saved.Id, folder);
+        Assert.Null(StudioProjectFolder.WhyASaveWouldNotReplace(folder));
+        var opened = Open(folder);
+        Assert.Equal(registry.Select(entry => entry.File), opened.OverlaySources!.Select(entry => entry.File));
+        foreach (var entry in opened.OverlaySources!)
+            Assert.True(File.Exists(Path.Combine(Store.GetPaths(opened).ProjectDirectory, entry.File)), entry.File);
+    }
+
+    [Fact]
     public async Task NarrationIsStagedAndPortableAndUndoKeepsItsMedia()
     {
         var project = Store.Load(MakeProject(camera: false));

@@ -530,6 +530,25 @@ A v4 timeline qualifies as a single recording only with one full-range clip of i
 
 [Finished captions](studio-project-format.md#19-finished-captions-v4) are reviewed and applied **in Studio**, not through `studio.captions.*`. `studio.export` respects the saved output choice. An active finished track suppresses all clip captions even in gaps or with drawing off. If an audio edit or take change would make the movie draw stale text, export returns `conflict` before writing a movie. Have the user review or regenerate in Studio, or explicitly export one movie there without captions. There is no unattended override.
 
+#### Add an image or video overlay
+
+When `session.hello.commands` lists `studio.annotation.media.add`, an agent with `edit` scope can put a logo, screenshot or short clip on a Studio clip as a timed annotation. It takes the usual `projectId`, `expectedModifiedAt` and `expectedRevision`, a `clipId` from `studio.timeline.get`, `kind` (`image` or `video`) and `path`. The path rules are those of `studio.timeline.import`: a regular file, not a link, directly in a configured capture folder or returned by `library.list`. Files elsewhere need the Studio editor's **Image** or **Video** tool.
+
+| `kind` | Files | Notes |
+|---|---|---|
+| `image` | PNG, JPEG, WebP; HEIC/HEIF on macOS only. Under 128 MB and 32 megapixels | Shows for 3 seconds unless `end` is given. |
+| `video` | MP4, M4V, MOV up to 2 GB and 4096 pixels on the longer side | Unless `end` is given, shows for as long as it plays from `mediaStart` on the clip's edited clock, up to the clip's end. `mediaStart` (seconds into the file, before its last 0.1 s) and `mediaLoop` (play again instead of holding the last frame) are video-only. |
+
+Tiny Clips decodes the file before copying it into the project, so a damaged file or one in the wrong format for `kind` returns `invalid_params` and changes nothing. Files are never converted. `start` and `end` are the clip's **source** seconds, like other annotations: `start` defaults to the clip's `sourceStart`, and the overlay must last at least 0.1 s inside the clip. `attach` is `frame` (the default, placed in the canvas) or `screen` (placed in the recording, so it moves with zooms). `x` and `y` are the center (0 to 1, default 0.5). `width` (0.01 to 1, default 0.25) is a share of the canvas or screen width; the height keeps the file's shape, and the width shrinks when the height would not fit. `opacity` defaults to 1.
+
+The result has `annotationId`, the new `sourceId` (an image already in the project shares its file), `kind`, the `start` and `end` used, and the new `modifiedAt` and `revision`. The edit is one undo step in an open editor. A project below [format version 4](studio-project-format.md) is updated to it, so older app versions can no longer open the project. If the project or the file changes while the file is copied, or access is withdrawn, the result is `conflict` or `missing_scope` and the copy is removed.
+
+Overlays play **without sound**: an agent cannot add audible media, and a video's own sound never reaches the edited mix or its captions. Moving, retiming or removing an overlay afterwards uses `studio.project.edit` on a single recording; on other timelines, use Studio.
+
+```sh
+tinyclips call studio.annotation.media.add --params '{"projectId":"<id>","expectedModifiedAt":"<timestamp>","expectedRevision":"<revision>","clipId":"<clip-id>","kind":"image","path":"/Users/me/Pictures/TinyClips/Logo.png","x":0.9,"y":0.1,"width":0.15}'
+```
+
 #### Plan a Studio video
 
 A plan is an ordered list of segments, each with a `title` and optional `notes`, `script`, `layout`, and capture and recording intents. Segments are recorded or imported in any order, and each one keeps its takes. Check `session.hello.commands` for `studio.plan.get` first: older app versions don't have plans. The model is in [project format §17](studio-project-format.md#17-plans), and templates in [`studio-plan-template-format.md`](studio-plan-template-format.md).

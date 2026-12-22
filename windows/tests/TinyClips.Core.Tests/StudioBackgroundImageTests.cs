@@ -30,6 +30,34 @@ public sealed class StudioBackgroundImageTests : StudioEditorSessionTestBase, ID
     }
 
     [Fact]
+    public void AnnotationImageImport_CopiesValidatedPixelsAndReusesTheContentFile()
+    {
+        var project = Path.Combine(_incoming, "project");
+        Directory.CreateDirectory(project);
+        var chosen = Write("Overlay.png", Encode(SKEncodedImageFormat.Png, SKColors.Transparent));
+
+        var imported = StudioAnnotationImageImporter.Import(chosen, project);
+        var importedAgain = StudioAnnotationImageImporter.Import(chosen, project);
+
+        Assert.Equal((4, 3), (imported.Width, imported.Height));
+        Assert.Equal(imported.File, importedAgain.File);
+        Assert.NotEqual(imported.Id, importedAgain.Id);
+        Assert.Equal(File.ReadAllBytes(chosen), File.ReadAllBytes(Path.Combine(project, imported.File)));
+        Assert.Single(Directory.GetFiles(project));
+    }
+
+    [Fact]
+    public void AnnotationImageImport_RejectsDamagedInputWithoutCreatingAnAsset()
+    {
+        var project = Path.Combine(_incoming, "project");
+        Directory.CreateDirectory(project);
+        var damaged = Write("damaged.png", [1, 2, 3]);
+
+        Assert.Throws<InvalidDataException>(() => StudioAnnotationImageImporter.Import(damaged, project));
+        Assert.Empty(Directory.GetFiles(project));
+    }
+
+    [Fact]
     public void Import_RejectsWhatStudioCannotDrawAndLeavesNothingBehind()
     {
         var project = Path.Combine(_incoming, "project");

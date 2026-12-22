@@ -80,6 +80,7 @@ struct StudioEditableState: Equatable, Sendable {
     var schemaVersion: Int
     var timelineSources: StudioSources?
     var mediaSources: [StudioMediaSource]?
+    var overlaySources: [StudioOverlaySource]?
     var timeline: StudioTimeline?
     var plan: StudioPlan?
     var canvas: StudioCanvas
@@ -96,6 +97,7 @@ struct StudioEditableState: Equatable, Sendable {
         schemaVersion = project.schemaVersion
         timelineSources = project.schemaVersion >= 2 ? project.sources : nil
         mediaSources = project.mediaSources
+        overlaySources = project.overlaySources
         timeline = project.timeline
         plan = project.plan
         canvas = project.canvas
@@ -114,6 +116,7 @@ struct StudioEditableState: Equatable, Sendable {
         copy.schemaVersion = schemaVersion
         if let timelineSources { copy.sources = timelineSources }
         copy.mediaSources = mediaSources
+        copy.overlaySources = overlaySources
         copy.timeline = timeline
         copy.plan = plan
         copy.canvas = canvas
@@ -421,6 +424,7 @@ struct StudioEditorModel: Equatable, Sendable {
             else { manifest = newValue; return }
             let before = project
             manifest.canvas = newValue.canvas
+            manifest.overlaySources = newValue.overlaySources
             if newValue.screen != before.screen { clip.screen = newValue.screen }
             if newValue.camera != before.camera { clip.camera = newValue.camera }
             if newValue.scenes != before.scenes { clip.scenes = newValue.scenes }
@@ -2487,6 +2491,17 @@ struct StudioEditorModel: Equatable, Sendable {
         let before = editableState
         body(&project)
         pushUndo(before)
+    }
+
+    /// Like `mutate`, then changes the manifest itself in the same undo step, for what the selected
+    /// clip's projection does not carry back, such as the project's version.
+    mutating func mutate(_ body: (inout StudioProject) -> Void, manifest change: (inout StudioProject) -> Void) {
+        typingInAnnotation = nil
+        choosingColorInAnnotation = nil
+        let before = groupedSnapshot == nil ? editableState : nil
+        body(&project)
+        change(&manifest)
+        if let before { pushUndo(before) }
     }
 
     private mutating func pushUndo(_ snapshot: StudioEditableState) {

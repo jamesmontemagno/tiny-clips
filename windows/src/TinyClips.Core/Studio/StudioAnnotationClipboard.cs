@@ -10,7 +10,8 @@ public static class StudioAnnotationClipboard
     public const string Format = "com.tinyclips.studio.annotation.v1";
     public const int MaximumPayloadBytes = 1024 * 1024;
 
-    public static bool IsSupportedKind(string? kind) => StudioAnnotationKinds.IsKnown(kind);
+    public static bool IsSupportedKind(string? kind) =>
+        StudioAnnotationKinds.IsKnown(kind) && !StudioAnnotationKinds.IsMedia(kind);
 
     public static byte[] Encode(StudioAnnotationTransfer transfer)
     {

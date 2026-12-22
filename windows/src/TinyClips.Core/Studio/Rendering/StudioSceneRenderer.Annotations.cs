@@ -48,6 +48,12 @@ public sealed partial class StudioSceneRenderer
 
     private readonly List<StudioResolvedAnnotation> _annotations = [];
 
+    // An image's or a video's shadow is drawn into its own bitmap before the frame, as the screen's
+    // and the camera's are: drawing it during the frame would begin a second draw on the same
+    // context. One slot per overlay with a shadow, in the order they are drawn, so a still frame reuses them.
+    private readonly List<CachedShadow> _imageShadows = [];
+    private readonly Dictionary<int, CachedShadow> _preparedImageShadows = [];
+
     private bool PrepareAnnotations(StudioProject project, in StudioResolvedFrame frame, double time, int width, int height)
     {
         _annotations.Clear();
@@ -63,10 +69,49 @@ public sealed partial class StudioSceneRenderer
         }
         PrepareEmojiPictures();
         PreparePointerPictures();
+        PrepareImageShadows();
         return hasLenses;
     }
 
-    private void DrawAnnotations(int width, int height, ID2D1Bitmap1 target)
+    private void PrepareImageShadows()
+    {
+        _preparedImageShadows.Clear();
+        var slot = 0;
+        foreach (var resolved in _annotations)
+        {
+            if (!StudioAnnotationKinds.IsMedia(resolved.Kind) || !resolved.HasShadow)
+            {
+                continue;
+            }
+
+            if (slot == _imageShadows.Count)
+            {
+                _imageShadows.Add(new CachedShadow());
+            }
+
+            var rect = PixelAlign(resolved.Rect);
+            if (EnsureShadow(_imageShadows[slot], rect.Width, rect.Height, resolved.Radius, ImageShape(resolved), ImageShadow(rect)) is { } shadow)
+            {
+                _preparedImageShadows[resolved.Index] = shadow;
+            }
+
+            slot++;
+        }
+
+        for (var extra = _imageShadows.Count - 1; extra >= slot; extra--)
+        {
+            _imageShadows[extra].Dispose();
+            _imageShadows.RemoveAt(extra);
+        }
+    }
+
+    private static StudioCameraShape ImageShape(in StudioResolvedAnnotation image) =>
+        image.Radius > 0 ? StudioCameraShape.RoundedRectangle : StudioCameraShape.Rectangle;
+
+    private static StudioResolvedShadow ImageShadow(StudioFrameRect rect) =>
+        new(Math.Min(rect.Width, rect.Height) * 0.04, Math.Min(rect.Width, rect.Height) * 0.012, 0.5);
+
+    private void DrawAnnotations(int width, int height, ID2D1Bitmap1 target, StudioProject project, string projectDirectory, StudioRenderQuality quality)
     {
         foreach (var resolved in _annotations)
         {
@@ -74,6 +119,59 @@ public sealed partial class StudioSceneRenderer
             if (resolved.Kind == StudioAnnotationKinds.Redact)
             {
                 DrawRedaction(resolved, target, width, height);
+                continue;
+            }
+
+            if (StudioAnnotationKinds.IsMedia(resolved.Kind))
+            {
+                ID2D1BitmapBrush1 brush;
+                int pictureWidth, pictureHeight;
+                var pictureRotation = 0;
+                if (resolved.Kind == StudioAnnotationKinds.Video)
+                {
+                    // A video whose frame is not here (a missing or undecodable file) is left out, as a missing image is.
+                    if (!_overlayVideos.TryGetValue(resolved.Index, out var video)) continue;
+                    (brush, pictureWidth, pictureHeight, pictureRotation) =
+                        (video.Brush, video.Frame.Width, video.Frame.Height, video.Frame.RotationDegrees);
+                }
+                else if (GetOverlayPicture(project, projectDirectory, resolved.MediaSourceId) is { Brush: { } imageBrush } picture)
+                {
+                    (brush, pictureWidth, pictureHeight) = (imageBrush, picture.Width, picture.Height);
+                }
+                else
+                {
+                    continue;
+                }
+
+                var rect = PixelAlign(resolved.Rect);
+                _preparedImageShadows.TryGetValue(resolved.Index, out var shadow);
+                var imageTransform = _context.Transform;
+                var fades = false;
+                try
+                {
+                    // Rotate first, so the fading layer's bounds turn with the image and do not clip it.
+                    _context.Transform = Matrix3x2.CreateRotation((float)(resolved.Rotation * Math.PI / 180), ToVector(resolved.Anchor)) * imageTransform;
+                    fades = BeginFade((float)resolved.Opacity, rect, shadow);
+                    if (shadow is not null) DrawShadow(shadow, rect);
+                    DrawLayer(
+                        brush,
+                        pictureWidth,
+                        pictureHeight,
+                        rect,
+                        new StudioFrameRect(0, 0, 1, 1),
+                        resolved.Radius,
+                        ImageShape(resolved),
+                        mirror: false,
+                        quality: quality,
+                        rotationDegrees: pictureRotation,
+                        preserveTransform: true);
+                }
+                finally
+                {
+                    EndFade(fades);
+                    _context.Transform = imageTransform;
+                }
+
                 continue;
             }
 

@@ -61,6 +61,9 @@ public static class StudioGlyphs
 
     public static string AddMagnify => "\uE721";
 
+    /// <summary>Video, in the Annotate panel and on a video overlay's block in the Annotations lane: a camera (Video).</summary>
+    public static string AddVideo => "\uE714";
+
     /// <summary>Bring forward: an arrow up (Up).</summary>
     public static string BringForward => "\uE74A";
 
@@ -113,7 +116,7 @@ public static class StudioGlyphs
     public static IReadOnlyList<string> All =>
     [
         .. StudioInspectorPanels.All.Select(StudioInspectorPanels.GetGlyph),
-        SplitScene, AddZoom, AddCut, AddSpeed, AddArrow, AddLine, AddPointer, AddCallout, AddText, AddRectangle, AddEllipse, AddShape, AddRedaction, AddEmoji, AddMagnify, BringForward, SendBack, SuggestZooms, RemoveSuggestions, Delete, MergeCaptions,
+        SplitScene, AddZoom, AddCut, AddSpeed, AddArrow, AddLine, AddPointer, AddCallout, AddText, AddRectangle, AddEllipse, AddShape, AddRedaction, AddEmoji, AddMagnify, AddVideo, BringForward, SendBack, SuggestZooms, RemoveSuggestions, Delete, MergeCaptions,
         TrimStart, TrimEnd, ResetCrop, ShowScene, SaveRecording, AddSilence, AddNarration,
         OpenProject, OpenRecentProject, SaveProject, DeleteProject, Styles,
     ];

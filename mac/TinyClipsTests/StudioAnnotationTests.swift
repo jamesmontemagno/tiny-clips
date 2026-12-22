@@ -1,7 +1,9 @@
 import XCTest
 import Combine
+import AppKit
 import CoreImage
 import CoreMedia
+import ImageIO
 @testable import TinyClips
 
 /// Section 6.10 of the project format, against the fixtures Windows is held to as well.
@@ -13,11 +15,20 @@ final class StudioAnnotationTests: XCTestCase {
         XCTAssertEqual(transfer.outputDurationSeconds, 3)
         XCTAssertEqual(transfer.annotation.extra["futureField"], .object(["keep": .bool(true)]))
         for kind in StudioAnnotationKind.known {
+            guard !StudioAnnotationKind.isMedia(kind) else { continue }
             var annotation = transfer.annotation
             annotation.kind = kind
             let input = StudioAnnotationTransfer(annotation: annotation, outputDurationSeconds: 3)
             XCTAssertEqual(try StudioAnnotationTransfer.decode(input.encoded()), input)
         }
+    }
+
+    func testImageAnnotationsCannotBeTransferredWithoutTheirProjectMedia() throws {
+        var annotation = StudioAnnotation(end: 5)
+        annotation.kind = StudioAnnotationKind.image
+        annotation.mediaSourceId = "source"
+        let transfer = StudioAnnotationTransfer(annotation: annotation, outputDurationSeconds: 3)
+        XCTAssertThrowsError(try transfer.encoded())
     }
 
     func testClipboardRejectsIncompleteUnknownAndOversizedPayloads() throws {
@@ -327,6 +338,22 @@ final class StudioAnnotationTests: XCTestCase {
             frame: wholeCanvas(source: StudioRect(x: 0, y: 0, width: 0.5, height: 0.5)), canvasWidth: 1000, canvasHeight: 500))
         XCTAssertEqual(try XCTUnwrap(move.height), 1, accuracy: 1e-9)
         XCTAssertEqual(try XCTUnwrap(move.width) * 2000, try XCTUnwrap(move.height) * 1000, accuracy: 1e-6)
+    }
+
+    func testImageCornerDragKeepsItsPixelAspectRatio() throws {
+        let start = StudioAnnotation(kind: StudioAnnotationKind.image, attach: .frame, end: 5, x: 0.5, y: 0.5, width: 0.2, height: 0.2)
+        let move = try XCTUnwrap(StudioAnnotationGeometry.moved(
+            start,
+            part: .bottomRight,
+            byX: 100,
+            byY: 0,
+            imagePixelAspectRatio: 2,
+            frame: wholeCanvas(),
+            canvasWidth: 1000,
+            canvasHeight: 500
+        ))
+
+        XCTAssertEqual(try XCTUnwrap(move.width) * 1000 / (try XCTUnwrap(move.height) * 500), 2, accuracy: 1e-6)
     }
 
     func testRotatedAreaCanEnterTheCropWithItsCenterOutsideIt() throws {
@@ -898,6 +925,264 @@ final class StudioAnnotationTests: XCTestCase {
         XCTAssertEqual(list[2].start, 60 - StudioEditorModel.minimumAnnotationDuration, accuracy: 1e-9)
         XCTAssertEqual(list[2].end, 60)
         XCTAssertEqual(Set(list.map(\.id)).count, 3)
+    }
+
+    func testAddingImageAnnotationRegistersItsMediaUpgradesToV4AndKeepsItsAspectRatio() throws {
+        let source = StudioOverlaySource(id: "image-source", file: "annotation-image.png", width: 400, height: 200)
+
+        // A single recording is converted to a timeline by the view model first.
+        var single = model()
+        XCTAssertFalse(single.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil, mediaSource: source).changed)
+        XCTAssertNil(single.manifest.overlaySources)
+
+        var original = StudioTimelineEditing.timelineProject(from: model().project)
+        original.schemaVersion = 3
+        var editor = StudioEditorModel(project: original)
+        XCTAssertFalse(editor.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil).changed)
+        let result = editor.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil, mediaSource: source)
+
+        XCTAssertEqual(result, StudioAnnotationEditResult(changed: true, index: 0))
+        XCTAssertEqual(editor.manifest.overlaySources, [source])
+        XCTAssertEqual(editor.manifest.schemaVersion, StudioOverlaySource.minimumSchemaVersion)
+        let annotation = editor.project.overlays.annotations[0]
+        XCTAssertEqual(annotation.mediaSourceId, source.id)
+        XCTAssertEqual(annotation.width, 0.25, accuracy: 1e-9)
+        XCTAssertEqual(annotation.height / annotation.width, 1920.0 / 1080.0 * 200.0 / 400.0, accuracy: 1e-9)
+
+        // The same ID naming another file is not the same image.
+        var other = source
+        other.file = "other.png"
+        XCTAssertFalse(editor.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil, mediaSource: other).changed)
+
+        // The registry is saved with the annotation, and opacity 1 is the default left unwritten.
+        let saved = editor.editableState.applied(to: original)
+        XCTAssertEqual(saved.overlaySources, [source])
+        XCTAssertEqual(saved.schemaVersion, 4)
+        let json = try XCTUnwrap(String(data: StudioJSON.makeEncoder().encode(saved), encoding: .utf8))
+        XCTAssertFalse(json.contains("mediaOpacity"))
+        XCTAssertTrue(editor.setAnnotationMediaOpacity(at: 0, to: 0.4).changed)
+        XCTAssertEqual(editor.project.overlays.annotations[0].mediaOpacity, 0.4, accuracy: 1e-9)
+        let faded = try XCTUnwrap(String(data: StudioJSON.makeEncoder().encode(editor.editableState.applied(to: original)), encoding: .utf8))
+        XCTAssertTrue(faded.contains("\"mediaOpacity\""))
+
+        editor.undo()
+        editor.undo()
+        XCTAssertTrue(editor.project.overlays.annotations.isEmpty)
+        XCTAssertEqual(editor.manifest.schemaVersion, 3)
+        XCTAssertNil(editor.manifest.overlaySources)
+        XCTAssertEqual(editor.editableState, StudioEditableState(project: original))
+        editor.redo()
+        XCTAssertEqual(editor.manifest.schemaVersion, 4)
+        XCTAssertEqual(editor.manifest.overlaySources, [source])
+
+        // A new width keeps the file's shape in the space the annotation is measured in.
+        XCTAssertTrue(editor.setAnnotationAttach(at: 0, to: .frame, time: 1, events: nil).changed)
+        XCTAssertTrue(editor.setAnnotationMediaWidth(at: 0, to: 0.5).changed)
+        let wide = editor.project.overlays.annotations[0]
+        XCTAssertEqual(wide.width, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(wide.height, 0.5 * 1920.0 / 1080.0 * 200.0 / 400.0, accuracy: 1e-9)
+        XCTAssertTrue(editor.setAnnotationMediaWidth(at: 0, to: 1).changed)
+        XCTAssertEqual(editor.project.overlays.annotations[0].width, 1, accuracy: 1e-9)
+    }
+
+    // MARK: - Video overlays
+
+    private struct VideoClockFixture: Decodable {
+        struct Case: Decodable {
+            struct Annotation: Decodable {
+                let start: Double
+                let end: Double
+                let mediaStart: Double
+                let mediaLoop: Bool
+            }
+            struct Sample: Decodable {
+                let time: Double
+                let media: Double?
+            }
+            let name: String
+            let sourceDuration: Double
+            let edits: StudioEdits
+            let annotation: Annotation
+            let duration: Double
+            let samples: [Sample]
+        }
+        let cases: [Case]
+    }
+
+    func testVideoClockMatchesTheSharedFixture() throws {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("shared/studio/fixtures/overlays/video-clock.json")
+        let fixture = try StudioJSON.makeDecoder().decode(VideoClockFixture.self, from: Data(contentsOf: url))
+        XCTAssertFalse(fixture.cases.isEmpty)
+        for testCase in fixture.cases {
+            let map = StudioTimeMap(sourceDuration: testCase.sourceDuration, edits: testCase.edits)
+            var annotation = StudioAnnotation()
+            annotation.kind = StudioAnnotationKind.video
+            annotation.start = testCase.annotation.start
+            annotation.end = testCase.annotation.end
+            annotation.mediaStart = testCase.annotation.mediaStart
+            annotation.mediaLoop = testCase.annotation.mediaLoop
+            for sample in testCase.samples {
+                let label = "\(testCase.name) at \(sample.time)"
+                let media = StudioVideoOverlayClock.mediaTime(at: sample.time, of: annotation, duration: testCase.duration, map: map)
+                if let expected = sample.media {
+                    XCTAssertEqual(try XCTUnwrap(media, label), expected, accuracy: 1e-9, label)
+                } else {
+                    XCTAssertNil(media, label)
+                }
+            }
+        }
+    }
+
+    func testAVideoTrackPlaysUntilItsEndThenHoldsOrLoopsFromItsStartSecond() {
+        func check(_ parts: [StudioVideoOverlayPart], _ expected: [StudioVideoOverlayPart], _ label: String) {
+            XCTAssertEqual(parts.count, expected.count, label)
+            for (part, wanted) in zip(parts, expected) {
+                XCTAssertEqual(part.media, wanted.media, accuracy: 1e-9, label)
+                XCTAssertEqual(part.from, wanted.from, accuracy: 1e-9, label)
+                XCTAssertEqual(part.to, wanted.to, accuracy: 1e-9, label)
+                XCTAssertEqual(part.holds, wanted.holds, label)
+            }
+        }
+        check(StudioCompositionBuilder.videoOverlayParts(elapsed: 0.5, from: 10, to: 14, mediaStart: 1, loops: false, duration: 3),
+              [.init(media: 1.5, from: 10, to: 11.5, holds: false), .init(media: 3, from: 11.5, to: 14, holds: true)], "holds")
+        check(StudioCompositionBuilder.videoOverlayParts(elapsed: 0.5, from: 10, to: 14, mediaStart: 1, loops: true, duration: 3),
+              [.init(media: 1.5, from: 10, to: 11.5, holds: false), .init(media: 1, from: 11.5, to: 13.5, holds: false),
+               .init(media: 1, from: 13.5, to: 14, holds: false)], "loops")
+        check(StudioCompositionBuilder.videoOverlayParts(elapsed: 5, from: 0, to: 2, mediaStart: 0, loops: false, duration: 3),
+              [.init(media: 3, from: 0, to: 2, holds: true)], "already ended")
+        check(StudioCompositionBuilder.videoOverlayParts(elapsed: 0, from: 0, to: 1, mediaStart: 2.95, loops: true, duration: 3),
+              [.init(media: 2.95, from: 0, to: 0.05, holds: false), .init(media: 3, from: 0.05, to: 1, holds: true)], "short loop")
+    }
+
+    func testAddingAVideoPlaysItThroughOnTheClipsEditedClockAndUpgradesToV4() throws {
+        let video = StudioOverlaySource(id: "video-source", kind: .video, file: "annotation-video-a.mp4",
+                                        width: 640, height: 360, duration: 4, hasAudio: true)
+        var original = StudioTimelineEditing.timelineProject(from: model().project)
+        original.schemaVersion = 3
+        original.timeline?.clips[0].edits.speed = [StudioSpeedRange(start: 2, end: 4, rate: 2)]
+        var editor = StudioEditorModel(project: original)
+        var still = video
+        still.kindName = StudioOverlaySource.Kind.image.rawValue
+        still.duration = nil
+        XCTAssertFalse(editor.addAnnotation(kind: StudioAnnotationKind.video, at: 1, events: nil).changed)
+        XCTAssertFalse(editor.addAnnotation(kind: StudioAnnotationKind.video, at: 1, events: nil, mediaSource: still).changed)
+        XCTAssertFalse(editor.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil, mediaSource: video).changed)
+        var endless = video
+        endless.duration = 0
+        XCTAssertFalse(editor.addAnnotation(kind: StudioAnnotationKind.video, at: 1, events: nil, mediaSource: endless).changed)
+
+        XCTAssertTrue(editor.addAnnotation(kind: StudioAnnotationKind.video, at: 1, events: nil, mediaSource: video).changed)
+        XCTAssertEqual(editor.manifest.schemaVersion, 4)
+        XCTAssertEqual(editor.manifest.overlaySources, [video])
+        let added = editor.project.overlays.annotations[0]
+        XCTAssertEqual(added.kind, StudioAnnotationKind.video)
+        XCTAssertEqual(added.start, 1)
+        // 1 s plays 1 to 2, the double-speed 2 to 4 plays 1 s, and the last 2 s of video play 4 to 6.
+        XCTAssertEqual(added.end, 6, accuracy: 1e-9)
+        XCTAssertEqual(added.height / added.width, 1920.0 / 1080.0 * 360.0 / 640.0, accuracy: 1e-9)
+        XCTAssertEqual(added.mediaStart, 0)
+        XCTAssertFalse(added.mediaLoop)
+        XCTAssertEqual(StudioEditorModel.annotationAddedMessage(StudioAnnotationKind.video), "Video added.")
+
+        XCTAssertTrue(editor.setAnnotationMediaStart(at: 0, to: 9).changed)
+        XCTAssertEqual(editor.project.overlays.annotations[0].mediaStart, 4 - StudioEditorModel.minimumAnnotationDuration, accuracy: 1e-9)
+        XCTAssertFalse(editor.setAnnotationMediaStart(at: 0, to: .nan).changed)
+        XCTAssertTrue(editor.setAnnotationMediaStart(at: 0, to: 1.5).changed)
+        XCTAssertTrue(editor.setAnnotationMediaLoop(at: 0, to: true).changed)
+        XCTAssertTrue(editor.setAnnotationMediaOpacity(at: 0, to: 0.5).changed)
+
+        let saved = editor.editableState.applied(to: original)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: StudioJSON.makeEncoder().encode(saved)) as? [String: Any])
+        let source = try XCTUnwrap((json["overlaySources"] as? [[String: Any]])?.first)
+        XCTAssertEqual(source["kind"] as? String, "video")
+        XCTAssertEqual(source["duration"] as? Double, 4)
+        XCTAssertEqual(source["hasAudio"] as? Bool, true)
+        let clip = try XCTUnwrap((json["timeline"] as? [String: Any]).flatMap { $0["clips"] as? [[String: Any]] }?.first)
+        let annotation = try XCTUnwrap(((clip["overlays"] as? [String: Any])?["annotations"] as? [[String: Any]])?.first)
+        XCTAssertEqual(annotation["mediaStart"] as? Double, 1.5)
+        XCTAssertEqual(annotation["mediaLoop"] as? Bool, true)
+        XCTAssertNil(annotation["mediaMuted"], "Sound is reserved and not written")
+        XCTAssertThrowsError(try editor.annotationTransfer(at: 0).encoded(), "A video needs its project media")
+
+        for _ in 0..<5 { editor.undo() }
+        XCTAssertEqual(editor.editableState, StudioEditableState(project: original))
+
+        // Started 2.5 s in, it has 1.5 s to play: 1 to 2, then 2 to 3 at double speed.
+        XCTAssertTrue(editor.addAnnotation(kind: StudioAnnotationKind.video, at: 1, events: nil, mediaSource: video, mediaStart: 2.5).changed)
+        XCTAssertEqual(editor.project.overlays.annotations[0].mediaStart, 2.5)
+        XCTAssertEqual(editor.project.overlays.annotations[0].end, 3, accuracy: 1e-9)
+    }
+
+    func testVideoSourcesAndAnnotationsAreValidatedAndKeepTheirReservedSoundFields() throws {
+        let video = StudioOverlaySource(id: "video-source", kind: .video, file: "annotation-video-a.mp4", width: 640, height: 360, duration: 4)
+        var editor = StudioEditorModel(project: StudioTimelineEditing.timelineProject(from: model().project))
+        XCTAssertTrue(editor.addAnnotation(kind: StudioAnnotationKind.video, at: 1, events: nil, mediaSource: video).changed)
+        var project = editor.manifest
+        project.timeline?.clips[0].overlays?.annotations[0].extra["mediaMuted"] = .bool(false)
+        project.timeline?.clips[0].overlays?.annotations[0].extra["mediaVolume"] = .number(0.5)
+        let decoded = try StudioJSON.makeDecoder().decode(StudioProject.self, from: StudioJSON.makeEncoder().encode(project))
+        XCTAssertEqual(decoded, project)
+        XCTAssertEqual(decoded.timeline?.clips[0].overlays?.annotations[0].extra["mediaVolume"], .number(0.5))
+
+        func refuses(_ change: (inout StudioProject) -> Void, _ label: String) {
+            var broken = project
+            change(&broken)
+            XCTAssertThrowsError(try StudioJSON.makeEncoder().encode(broken), label)
+        }
+        refuses({ $0.overlaySources?[0].kindName = StudioOverlaySource.Kind.image.rawValue }, "a video naming an image")
+        refuses({ $0.overlaySources?[0].kindName = "gif" }, "an unknown source kind")
+        refuses({ $0.overlaySources?[0].duration = nil }, "a video without a length")
+        refuses({ $0.timeline?.clips[0].overlays?.annotations[0].mediaStart = 4 }, "a start at the end of the video")
+        refuses({ $0.schemaVersion = 3 }, "a video before version 4")
+    }
+
+    func testOnlyAVideosTimingRebuildsThePlayer() {
+        let video = StudioOverlaySource(id: "video-source", kind: .video, file: "annotation-video-a.mp4", width: 640, height: 360, duration: 4)
+        var editor = StudioEditorModel(project: StudioTimelineEditing.timelineProject(from: model().project))
+        let empty = StudioTimelineSignature(project: editor.manifest)
+        XCTAssertTrue(editor.addAnnotation(kind: StudioAnnotationKind.video, at: 1, events: nil, mediaSource: video).changed)
+        let placed = StudioTimelineSignature(project: editor.manifest)
+        XCTAssertNotEqual(placed, empty)
+        XCTAssertTrue(editor.setAnnotationCornerRadius(at: 0, to: 0.1).changed)
+        XCTAssertTrue(editor.setAnnotationMediaOpacity(at: 0, to: 0.5).changed)
+        XCTAssertEqual(StudioTimelineSignature(project: editor.manifest), placed)
+        XCTAssertTrue(editor.setAnnotationMediaLoop(at: 0, to: true).changed)
+        XCTAssertNotEqual(StudioTimelineSignature(project: editor.manifest), placed)
+    }
+
+    func testImageAnnotationsAndTheirRegistryRequireVersion4EvenInAStashedTake() throws {
+        let source = StudioOverlaySource(id: "image-source", file: "annotation-image.png", width: 400, height: 200)
+        var original = StudioTimelineEditing.timelineProject(from: model().project)
+        original.schemaVersion = 3
+        var editor = StudioEditorModel(project: original)
+        _ = editor.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil, mediaSource: source)
+        let v4 = editor.manifest
+        let encoded = try StudioJSON.makeEncoder().encode(v4)
+        XCTAssertEqual(try StudioJSON.makeDecoder().decode(StudioProject.self, from: encoded).overlaySources, [source])
+
+        func refusal(_ project: StudioProject) -> String {
+            do {
+                _ = try StudioJSON.makeEncoder().encode(project)
+                return ""
+            } catch {
+                return "\(error)"
+            }
+        }
+        var older = v4
+        older.schemaVersion = 3
+        XCTAssertTrue(refusal(older).contains("version 4"), refusal(older))
+        var registryOnly = older
+        registryOnly.timeline?.clips[0].overlays?.annotations = []
+        XCTAssertTrue(refusal(registryOnly).contains("version 4"), refusal(registryOnly))
+        var stashed = registryOnly
+        stashed.overlaySources = nil
+        var stashedClip = try XCTUnwrap(v4.timeline?.clips.first)
+        stashedClip.id = "stashed-clip"
+        let take = StudioPlanTake(id: "take", origin: .imported, sourceIds: [stashedClip.sourceId], clips: [stashedClip])
+        stashed.plan = StudioPlan(segments: [StudioPlanSegment(id: "segment", title: "Intro", takes: [take])])
+        XCTAssertTrue(refusal(stashed).contains("version 4"), refusal(stashed))
     }
 
     func testAddingGoesInTheMiddleOfWhatIsInView() {
@@ -1721,6 +2006,96 @@ final class StudioAnnotationDrawingTests: XCTestCase {
 
         assertColor(blueOnTop, 600, 100, blue, "the last of red, blue")
         assertColor(redOnTop, 600, 100, red, "the last of blue, red")
+    }
+
+    func testImageOverlayKeepsItsUprightPixelOrderAndOpacity() throws {
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.setFillColor(NSColor.red.cgColor)
+        context.fill(CGRect(x: 0, y: 1, width: 1, height: 1))
+        context.setFillColor(NSColor.green.cgColor)
+        context.fill(CGRect(x: 1, y: 1, width: 1, height: 1))
+        context.setFillColor(NSColor.blue.cgColor)
+        context.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
+        context.setFillColor(NSColor.yellow.cgColor)
+        context.fill(CGRect(x: 1, y: 0, width: 1, height: 1))
+        let png = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(png, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try XCTUnwrap(context.makeImage()), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try (png as Data).write(to: directory.appendingPathComponent("overlay.png"))
+
+        let source = StudioOverlaySource(id: "overlay", file: "overlay.png", width: 2, height: 2)
+        var project = StudioProject(
+            id: "00000000-0000-0000-0000-000000000001",
+            sources: StudioSources(screen: StudioScreenSource(width: 1920, height: 1080, duration: 60)),
+            scenes: [StudioScene(layout: .screen)]
+        )
+        project.canvas.padding = 0
+        project.overlaySources = [source]
+        var annotation = StudioResolvedAnnotation(
+            index: 0, kind: StudioAnnotationKind.image, opacity: 0.5, fill: "#FFFFFF", textColor: "#FFFFFF",
+            anchor: StudioAnnotationPoint(x: 640, y: 360)
+        )
+        annotation.rect = StudioRect(x: 320, y: 180, width: 640, height: 360)
+        annotation.mediaSourceId = source.id
+        let drawn = compositor.drawAnnotations(
+            [annotation], project: project, projectDirectory: directory, over: background, renderSize: size
+        )
+
+        assertColor(drawn, 480, 270, [128, 0, 0], "top-left source pixels")
+        assertColor(drawn, 800, 270, [0, 128, 0], "top-right source pixels")
+        assertColor(drawn, 480, 450, [0, 0, 128], "bottom-left source pixels")
+        assertColor(drawn, 800, 450, [128, 128, 0], "bottom-right source pixels")
+    }
+
+    func testImageOverlayShadowNeverShowsACardThroughTransparentPixels() throws {
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.clear(CGRect(x: 0, y: 0, width: 2, height: 2))
+        let png = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(png, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try XCTUnwrap(context.makeImage()), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try (png as Data).write(to: directory.appendingPathComponent("clear.png"))
+
+        let source = StudioOverlaySource(id: "clear", file: "clear.png", width: 2, height: 2)
+        var project = StudioProject(
+            id: "00000000-0000-0000-0000-000000000001",
+            sources: StudioSources(screen: StudioScreenSource(width: 1920, height: 1080, duration: 60)),
+            scenes: [StudioScene(layout: .screen)]
+        )
+        project.overlaySources = [source]
+        var annotation = StudioResolvedAnnotation(
+            index: 0, kind: StudioAnnotationKind.image, opacity: 1, fill: "#FFFFFF", textColor: "#FFFFFF",
+            anchor: StudioAnnotationPoint(x: 640, y: 360)
+        )
+        annotation.rect = StudioRect(x: 320, y: 180, width: 640, height: 360)
+        annotation.mediaSourceId = source.id
+        annotation.shadow = true
+        let gray = CIImage(color: CIColor(red: 0.5, green: 0.5, blue: 0.5)).cropped(to: CGRect(origin: .zero, size: size))
+        let drawn = compositor.drawAnnotations(
+            [annotation], project: project, projectDirectory: directory, over: gray, renderSize: size
+        )
+
+        // Only the shadow darkens the frame under a transparent image; nothing lightens it.
+        let center = pixels(drawn, x: 640, y: 360)[0]
+        XCTAssertLessThan(center[0], 110, "the shadow is drawn under the image: \(center)")
+        XCTAssertEqual(center[0], center[2], accuracy: 3, "the shadow is neutral: \(center)")
+        let far = pixels(drawn, x: 60, y: 60)[0]
+        XCTAssertEqual(far[0], 128, accuracy: 3, "the frame elsewhere is unchanged: \(far)")
     }
 
     func testACalloutIsABoxWithItsTextAndAPointerToWhatItPointsAt() {

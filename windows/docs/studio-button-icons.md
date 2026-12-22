@@ -33,7 +33,9 @@ Every button keeps its words and gains a symbol in front of them. The names are 
 | Rectangle, Ellipse, Redaction | Annotate panel, annotation blocks | on Windows `\uE71A`, `\uEA3A`, `\uED1A`, the screenshot editor's |
 | Line, Mouse pointer | Annotate panel, annotation blocks | `line.diagonal`, `cursorarrow`; on Windows `\uE73C`, `\uE7C9`. The pointer's menu draws each cursor's own outline |
 | Shapes (star, triangle, diamond, polygon, heart, checkmark, X mark) | Annotate panel, annotation blocks | on Windows `\uE734`; each shape in its menu draws its own outline |
-| Emoji | Annotate panel, annotation blocks | on Windows `\uE76E` || Bring Forward, Send Back | Annotate panel | `arrow.up`, `arrow.down`; on Windows `\uE74A`, `\uE74B` |
+| Emoji | Annotate panel, annotation blocks | on Windows `\uE76E` |
+| Video | Annotate panel, annotation blocks | on Windows `\uE714` |
+| Bring Forward, Send Back | Annotate panel | `arrow.up`, `arrow.down`; on Windows `\uE74A`, `\uE74B` |
 
 **The one rule:** a button that adds what a panel edits has that panel's symbol, so the rail,
 the timeline row, and the panel's own button show one picture for one thing. A test holds it.

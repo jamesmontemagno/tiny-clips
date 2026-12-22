@@ -183,6 +183,20 @@
       "decision": "allow"
     },
     {
+      "name": "reading a project does not add media to it",
+      "enabled": true,
+      "scopes": ["read", "export"],
+      "command": "studio.annotation.media.add",
+      "decision": "missing_scope"
+    },
+    {
+      "name": "adding an eligible image or video overlay is an edit",
+      "enabled": true,
+      "scopes": ["edit"],
+      "command": "studio.annotation.media.add",
+      "decision": "allow"
+    },
+    {
       "name": "reading a timeline does not grant clip removal",
       "enabled": true,
       "scopes": ["read"],
