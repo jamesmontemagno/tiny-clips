@@ -158,6 +158,26 @@ dimensions without changing selection controls or accessibility guidance. Agents
 already specify region rectangles in capture pixels through the existing capture and recording
 commands, so neither the interactive keys nor these preferences are Agent settings or commands.
 
+**Precision Tools** (Pick Color with its HEX, RGB and HSL copy and nearby shades, Measure with
+copyable dimensions, and QR code or barcode results), **Pin to Screen**, and **Freeze before
+selecting** (`screenshotFreezeBeforeSelecting`) are interactive on both platforms. No Agent
+command picks a color, measures, decodes a code, or pins a capture, and these preferences are not
+Agent settings. Agent captures never use the interactive picker, so they never freeze the screen
+first. Use `capture.screenshot` for pixels, `capture.ocr` for text, and `library.preview` to look
+at a saved screenshot.
+
+Recording setup's microphone menu and its GIF length menu (5 s, 10 s, or Manual up to the area's
+limit) are interactive too. `recording.startVideo` and the Studio
+record commands take only `microphone: true|false` for one take and record from the microphone
+chosen in Tiny Clips; agents cannot list or choose input devices. `recording.startGif` has no
+length: an agent GIF runs until `recording.stop` or its capacity (see [Targeted recording and scrolling capture](#targeted-recording-and-scrolling-capture)).
+
+`showMouseClickVisualsInVideo` and `showMouseClickVisualsInGif` draw click rings into ordinary
+videos and GIFs. A Studio recording never has rings drawn into its video: Studio records the clicks
+as events and draws them while editing and exporting, and `showMouseClickVisualsInVideo` only
+decides whether a new project starts with `overlays.clicks.enabled` on. Change a project's click
+visuals with `studio.project.edit` (`overlays.clicks`).
+
 ## Troubleshooting setup
 
 | Problem | Recovery |
@@ -406,6 +426,8 @@ The read-only `studioProjectFolder` setting (`settings.get key=studioProjectFold
 
 New Studio recordings start in v4. They still support single-source editing, zoom suggestions and source captions, just like v1. `studio.project.get` includes the timeline and shows the recording's effective settings at the top level. Patch those fields, not `timeline` or `mediaSources`. Edits go to the recording's clip, except `canvas` which applies to the project. The revision covers the **whole project**.
 
+Moments a person marked while recording are in the `studio.project.get` JSON as `sources.screen.moments` (and each `mediaSources[].sources.screen.moments`): sorted times in seconds on that source recording. Agents can read them, for example to place zooms or annotations, but cannot add, move or clear them: `studio.project.edit` never changes source recordings, neither app offers **Mark moment** during a take an agent started, and **Clear all marks** and jumping between marks are editor actions. See section 9 of [`studio-project-format.md`](studio-project-format.md#9-defaults-for-a-new-project).
+
 For example, `{"canvas":{"size":{"width":1920,"height":1080},"aspect":"auto"}}` sets the whole project's base frame to Full HD without modifying any take. Each dimension must be an even integer from 2 to 8192. Set `size` to `null` to return to source-based sizing. New projects start at Full HD; older projects keep their existing frame until edited. Export resolution can still downscale this canvas.
 
 On a single-source project, `studio.project.edit` can change `overlays.annotations` on both platforms. Lenses draw below all other markup; within each group the last item is on top. Both preview and export place annotations over the camera and under the badge and captions. Read the current array and send the whole list back with your change:
@@ -533,6 +555,10 @@ A segment's `capture` intent (a display by name or index, a window, a normalized
 A project with nothing recorded yet reports `planOnly: true`. `studio.export` refuses it with `invalid_params` until a segment has a take.
 
 To send one step on its own, pass `segmentId` to `studio.export`. It renders only that included, recorded segment's active take, with the transitions between its own clips but none into or out of other steps, so the movie starts at the step's first frame and includes all of it, even where the full movie dissolves into the next step. The project, its timeline and its export list are not changed, and the movie is not linked to the project. Private notes, scripts, other takes and paths never reach the movie. Narration that overlaps the step is left out unless `includeNarration` is `true`. Finished captions were reviewed for the whole movie, not the step, so a step that would draw them returns `conflict` unless you pass `captions: false`. `captions: false` always leaves finished captions out of that movie only, even when they are already reviewed for the step. Only a person can review a step's captions, in Studio's **Export step**. A segment that is unknown, not recorded, skipped or excluded is `invalid_params`, and `includeNarration` or `captions` without `segmentId` is `invalid_params`. The result also reports `segmentId` and the `narration` clip IDs it included. See [project format §17.7](studio-project-format.md#177-exporting-a-step). The app's "how do you want to start?" chooser and its `studioAskHowToStart` setting are UI-only; agent commands never see the chooser.
+
+Highlights, **Plan → Chapters** and **Demo Kit** are interactive on both platforms, with no commands of their own. A segment's saved Highlights are in the `studio.project.get` JSON as `plan.segments[].highlights` ([§17.8](studio-project-format.md#178-saving-highlights)); `studio.plan.get` does not list them, and agents cannot create, change or export one. Chapter review only copies text. To list chapter times, take each included, recorded segment's first clip (`clipIds` in `studio.plan.get`) and its `projectStart` in `studio.timeline.get` ([§17.6](studio-project-format.md#176-reviewing-chapters)). A Demo Kit needs a person to choose and review its files; agents can export the full movie or one step with `studio.export` and subtitles with `studio.captions.export` instead.
+
+In the video trimmer, **Continue in Studio**, **Annotate This Frame** and **Make GIF from Selection** are interactive. Their agent equivalents are `editor.open` with `studio: true` for a Library video, and `editor.saveFrame` followed by `editor.annotate` for a frame. No command turns part of a video into a GIF.
 
 The built-ins are `builtin:basic-video` (camera-only Intro and Outro, with an ask-when-recording Demo Recording), `builtin:tutorial` and `builtin:feature-announcement`. Hiding a built-in in the app changes only the local pickers; `studio.plan.template.list` and `studio.plan.template.get` still expose it. Template Hide/Restore, collapsing the editor controls or the timeline, and the plan's width are UI-only preferences, not project edits or Agent commands.
 

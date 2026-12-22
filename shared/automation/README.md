@@ -91,6 +91,14 @@ The interactive screenshot save preference is UI-only. `capture.screenshot` and
 `capture.scrolling.stop` always produce persistent files. Changes to the existing screenshot
 clipboard or editor settings return `conflict` if they would disable the last screenshot output.
 
+Tiny Clips 3 adds interactive features that are intentionally not Agent commands or settings,
+on both platforms: Precision Tools (Pick Color, Measure, QR and barcode results), Pin to Screen,
+Freeze before selecting, the recording setup's microphone and GIF length menus, Mark moment and
+Clear all marks, Highlights, chapter review, Demo Kit, and the trimmer's Continue in Studio,
+Annotate This Frame and Make GIF from Selection. Marked moments and saved Highlights stay
+readable in `studio.project.get`. See the [integration guide](../../docs/agent-integration.md)
+for the agent alternatives before adding coverage for any of them.
+
 Video/Studio starts on macOS and Windows additionally accept optional `microphone` and `camera` booleans. Omitted values use saved preferences; `false` prevents device capture for this recording only. `true` requires both the saved device opt-in and existing OS permission, otherwise `permission_required`; no permission prompt or preference write occurs. Choices survive countdown, Studio fallback, and restart, with authorization rechecked before capture starts again. `recording.status` reports effective capture as `microphone` and `camera`; Windows also returns these fields in the start response. macOS schedules startup/countdown asynchronously, so poll status; its optional `error: {code, message}` reports startup/device failures and clears at the next recording setup or restart. It also reports an agent-started take that stopped by itself because its file stopped accepting frames. Its device booleans reflect running sessions, so are false during countdown and startup until a session runs. While a take is paused, `camera` is false until its session runs again, but `microphone` stays true: the microphone stays on and its audio is discarded until the take resumes. System audio is unchanged. GIFs use neither device.
 
 On macOS, resume and restart recheck device opt-ins and OS access for agent-controlled video takes, whether requested from the panel or an agent. If this check fails, the take is preserved and a paused take stays paused.
