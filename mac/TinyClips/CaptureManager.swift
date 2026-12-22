@@ -911,6 +911,7 @@ class CaptureManager: ObservableObject {
     private var scrollingCaptureSession: ScrollingPanoramaCapture?
     private var scrollingCapturePanelPosition: NSPoint?
     private var scrollingCaptureScaleFactor: CGFloat = 1
+    private var scrollingCaptureDisplayID: CGDirectDisplayID?
     private var scrollingCaptureFrameCount = 0
     private var scrollingCaptureIsAutomation = false
     private var scrollingScreenshotRequest: ScreenshotCaptureRequest?
@@ -1398,6 +1399,7 @@ class CaptureManager: ObservableObject {
             throw AutomationError(.busy, "A scrolling capture is already active.")
         }
         scrollingCaptureScaleFactor = region.scaleFactor
+        scrollingCaptureDisplayID = region.displayID
         scrollingCaptureFrameCount = 0
         scrollingCaptureIsAutomation = isAutomation
         scrollingScreenshotRequest = screenshotRequest
@@ -1591,6 +1593,7 @@ class CaptureManager: ObservableObject {
         guard scrollingCaptureSession === session else { return }
         let wasAutomation = scrollingCaptureIsAutomation
         let imageScaleFactor = scrollingCaptureScaleFactor
+        let displayID = scrollingCaptureDisplayID
         let request = scrollingScreenshotRequest
         if let panel = scrollingCapturePanel {
             scrollingCapturePanelPosition = panel.frame.origin
@@ -1600,6 +1603,7 @@ class CaptureManager: ObservableObject {
         dismissRegionIndicator()
         scrollingCaptureSession = nil
         scrollingCaptureScaleFactor = 1
+        scrollingCaptureDisplayID = nil
         scrollingCaptureFrameCount = 0
         scrollingCaptureIsAutomation = false
         scrollingScreenshotRequest = nil
@@ -1651,7 +1655,7 @@ class CaptureManager: ObservableObject {
                 didPresentEditor = try self.deliverScreenshot(
                     image,
                     scaleFactor: imageScaleFactor,
-                    displayID: region.displayID,
+                    displayID: displayID,
                     request: request,
                     reopenPickerAfterClose: shouldReturnToPicker
                 )
