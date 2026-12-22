@@ -620,7 +620,7 @@ final class StudioAnnotationTests: XCTestCase {
         let resolved = StudioAnnotationGeometry.resolveAll(project: project, frame: frame, time: 1, canvasWidth: 1000, canvasHeight: 500)
         let line = try XCTUnwrap(resolved.first { $0.index == 1 })
         XCTAssertTrue(line.isLine)
-        near(line.tail, StudioAnnotationPoint(x: 300, y: 250), "tail")
+        near(line.tail, StudioAnnotationPoint(x: 400, y: 250), "tail is 0.2 short sides, 100 of the 500, left of the anchor")
         near(line.fillOpacity, 0.4, "fillOpacity")
         near(line.stroke, 500 * 0.009, "stroke")
     }
@@ -768,7 +768,7 @@ final class StudioAnnotationTests: XCTestCase {
         XCTAssertNil(StudioAnnotationGeometry.calloutOutline(resolved[3], box: rectangle.box))
         for (item, placed) in [(resolved[1], oval), (resolved[2], thought)] {
             let outline = try XCTUnwrap(StudioAnnotationGeometry.calloutOutline(item, box: placed.box))
-            let bounds = outline.boundingBox
+            let bounds = outline.boundingBoxOfPath
             XCTAssertEqual(Double(bounds.maxY), 250, accuracy: 0.01, "\(item.calloutShape) reaches its point")
             XCTAssertGreaterThanOrEqual(Double(bounds.minX), placed.box.x - 0.5)
             XCTAssertLessThanOrEqual(Double(bounds.maxX), placed.box.maxX + 0.5)

@@ -1877,7 +1877,7 @@ struct StudioCursorOverlay: Codable, Equatable, Sendable {
         // A style that is not a known name, or not text at all, reads as the pop.
         let styleName = try? container.decodeIfPresent(String.self, forKey: StudioJSONKey("clickBounceStyle"))
         clickBounceStyle = styleName.flatMap { StudioClickBounceStyle(rawValue: $0) } ?? .pop
-        clickBounceAmount = try container.decodeDouble("clickBounceAmount", default: Self.defaultClickBounceAmount)
+        clickBounceAmount = (try? container.decodeIfPresent(Double.self, forKey: StudioJSONKey("clickBounceAmount"))) ?? Self.defaultClickBounceAmount
         smoothing = try container.decodeDouble("smoothing", default: 0.5)
         hideWhenIdle = try container.decodeBool("hideWhenIdle", default: false)
         idleDelay = try container.decodeDouble("idleDelay", default: 2)
