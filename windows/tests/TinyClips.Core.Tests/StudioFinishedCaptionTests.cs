@@ -35,6 +35,7 @@ public sealed class StudioFinishedCaptionMixTests : StudioEditorSessionTestBase
     [Fact]
     public void FinishedReviewUsesCleanupOnTheAuthorizedRecordingWithoutWritingIt()
     {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Media Foundation is only on Windows.");
         var id = CreateProject(writeScreenFile: false);
         var paths = Projects.GetPaths(id);
         var file = Path.Combine(paths.ProjectDirectory, "original.wav");

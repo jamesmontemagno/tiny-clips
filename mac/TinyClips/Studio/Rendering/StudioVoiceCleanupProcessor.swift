@@ -33,6 +33,7 @@ final class StudioVoiceCleanupProcessor {
     static let hop = 128
     /// Noise reduction delays its channel by this many samples (about 8 ms at 48 kHz).
     static let latency = frameLength - hop
+    private static let meaningfulPower: Float = 1e-9
 
     let sampleRate: Double
     let channelCount: Int
@@ -90,11 +91,14 @@ final class StudioVoiceCleanupProcessor {
         private var imaginary: [Float]
         private var smoothed: [Float]
         private var noise: [Float]
+        private var power: [Float]
+        private var voiceFloor: [Float]
         private var gains: [Float]
         private var shapedGains: [Float]
         private var rover: Int
         private var framesSinceReset = 0
         private let warmupFrames: Int
+        private let lastVoiceBin: Int
         private let slowRise: Float
         private let fastRise: Float
         private let smoothing: Float
@@ -114,11 +118,14 @@ final class StudioVoiceCleanupProcessor {
             imaginary = Array(repeating: 0, count: n / 2)
             smoothed = Array(repeating: 0, count: n / 2 + 1)
             noise = Array(repeating: 0, count: n / 2 + 1)
+            power = Array(repeating: 0, count: n / 2 + 1)
+            voiceFloor = Array(repeating: .infinity, count: n / 2 + 1)
             gains = Array(repeating: 1, count: n / 2 + 1)
             shapedGains = Array(repeating: 1, count: n / 2 + 1)
             rover = StudioVoiceCleanupProcessor.latency
             let framesPerSecond = sampleRate / Double(StudioVoiceCleanupProcessor.hop)
             warmupFrames = Int(framesPerSecond * 0.25)
+            lastVoiceBin = min(n / 2 - 3, Int(4_000 * Double(n) / sampleRate))
             // Power ratios per analysis frame: 3 dB a second once settled, 80 dB a second for the
             // first quarter second, so a seek or a new clip hears its room within a moment.
             slowRise = Float(pow(10, 0.3 / framesPerSecond))
@@ -154,48 +161,20 @@ final class StudioVoiceCleanupProcessor {
         }
 
         private func processFrame(strength: Float) {
-            for i in 0..<n { frame[i] = input[i] * window[i] }
+            var energy: Float = 0
+            for i in 0..<n {
+                let sample = input[i] * window[i]
+                frame[i] = sample
+                energy += sample * sample
+            }
             for i in 0..<(n / 2) {
                 evenIn[i] = frame[2 * i]
                 oddIn[i] = frame[2 * i + 1]
             }
             vDSP_DFT_Execute(forward, evenIn, oddIn, &real, &imaginary)
 
-            // Over-subtraction and the deepest cut both grow with strength: from 1x and -6 dB to
-            // 3x and -24 dB.
-            let overSubtraction = 1 + 2 * strength
-            let floorGain = Float(pow(10, Double(-6 - 18 * strength) / 20))
-            let rise = framesSinceReset < warmupFrames ? fastRise : slowRise
-            for k in 0..<bins {
-                let power: Float
-                if k == 0 { power = real[0] * real[0] }
-                else if k == bins - 1 { power = imaginary[0] * imaginary[0] }
-                else { power = real[k] * real[k] + imaginary[k] * imaginary[k] }
-                if framesSinceReset == 0 {
-                    smoothed[k] = power
-                    noise[k] = power
-                } else {
-                    smoothed[k] = smoothing * smoothed[k] + (1 - smoothing) * power
-                    noise[k] = smoothed[k] < noise[k] ? smoothed[k] : min(noise[k] * rise, smoothed[k])
-                }
-                // Even averaged, the minimum sits a little below the noise's mean.
-                let estimate = 1.5 * noise[k] * overSubtraction
-                let raw = power > 1e-20 ? sqrt(max(0, 1 - estimate / power)) : 0
-                let target = max(floorGain, raw)
-                // Open at once for an onset, close more gently, which keeps tones from warbling.
-                gains[k] = target > gains[k] ? target : 0.5 * gains[k] + 0.5 * target
-            }
-            framesSinceReset += 1
-            for k in 0..<bins {
-                let left = gains[max(0, k - 1)]
-                let right = gains[min(bins - 1, k + 1)]
-                shapedGains[k] = 0.25 * left + 0.5 * gains[k] + 0.25 * right
-            }
-            real[0] *= shapedGains[0]
-            imaginary[0] *= shapedGains[bins - 1]
-            for k in 1..<(bins - 1) {
-                real[k] *= shapedGains[k]
-                imaginary[k] *= shapedGains[k]
+            if energy >= Float(n) * StudioVoiceCleanupProcessor.meaningfulPower {
+                applyNoiseReduction(strength: strength)
             }
             vDSP_DFT_Execute(inverse, real, imaginary, &evenIn, &oddIn)
 
@@ -209,6 +188,82 @@ final class StudioVoiceCleanupProcessor {
             for i in 0..<(2 * n - hop) { accumulator[i] = accumulator[i + hop] }
             for i in (2 * n - hop)..<(2 * n) { accumulator[i] = 0 }
             for i in 0..<StudioVoiceCleanupProcessor.latency { input[i] = input[i + hop] }
+        }
+
+        private func applyNoiseReduction(strength: Float) {
+            for k in 0..<bins {
+                let value: Float
+                if k == 0 { value = real[0] * real[0] }
+                else if k == bins - 1 { value = imaginary[0] * imaginary[0] }
+                else { value = real[k] * real[k] + imaginary[k] * imaginary[k] }
+                power[k] = value
+                smoothed[k] = framesSinceReset == 0 ? value : smoothing * smoothed[k] + (1 - smoothing) * value
+                voiceFloor[k] = .infinity
+            }
+            // Seed bins in a resolved harmonic series from the neighboring background rather
+            // than learning a voice that is already sounding at the start of playback.
+            if lastVoiceBin >= 3 {
+                for k in 3...lastVoiceBin where isPeak(k) {
+                    for order in 2...3 {
+                        let first = k * order - 1
+                        let last = min(lastVoiceBin, k * order + 1)
+                        guard first <= last else { continue }
+                        for harmonic in first...last where isPeak(harmonic) && smoothed[harmonic] >= smoothed[k] * 0.04 {
+                            protectPeak(k)
+                            protectPeak(harmonic)
+                        }
+                    }
+                }
+            }
+            // Over-subtraction and the deepest cut both grow with strength: from 1x and -6 dB to
+            // 3x and -24 dB.
+            let overSubtraction = 1 + 2 * strength
+            let floorGain = Float(pow(10, Double(-6 - 18 * strength) / 20))
+            let rise = framesSinceReset < warmupFrames ? fastRise : slowRise
+            for k in 0..<bins {
+                let observed = min(smoothed[k], voiceFloor[k])
+                noise[k] = framesSinceReset == 0 || noise[k] <= 1e-20 ? observed : min(noise[k] * rise, observed)
+                // Even averaged, the minimum sits a little below the noise's mean.
+                let estimate = 1.5 * noise[k] * overSubtraction
+                let raw = power[k] > 1e-20 ? sqrt(max(0, 1 - estimate / power[k])) : 0
+                let target = max(floorGain, raw)
+                // Open at once for an onset, close more gently, which keeps tones from warbling.
+                gains[k] = target > gains[k] ? target : 0.5 * gains[k] + 0.5 * target
+            }
+            if framesSinceReset < warmupFrames {
+                // A lone peak gets only a short grace period; a steady whine must still be learned.
+                if lastVoiceBin >= 3 {
+                    for k in 3...lastVoiceBin where isPeak(k) {
+                        for bin in (k - 1)...(k + 1) { gains[bin] = max(0.9, gains[bin]) }
+                    }
+                }
+                framesSinceReset += 1
+            }
+            for k in 0..<bins {
+                let left = gains[max(0, k - 1)]
+                let right = gains[min(bins - 1, k + 1)]
+                shapedGains[k] = 0.25 * left + 0.5 * gains[k] + 0.25 * right
+            }
+            real[0] *= shapedGains[0]
+            imaginary[0] *= shapedGains[bins - 1]
+            for k in 1..<(bins - 1) {
+                real[k] *= shapedGains[k]
+                imaginary[k] *= shapedGains[k]
+            }
+        }
+
+        private func neighborhood(_ bin: Int) -> Float {
+            max(smoothed[bin - 3], smoothed[bin + 3])
+        }
+
+        private func isPeak(_ bin: Int) -> Bool {
+            smoothed[bin] >= smoothed[bin - 1] && smoothed[bin] >= smoothed[bin + 1]
+                && smoothed[bin] > 8 * max(neighborhood(bin), 1e-12)
+        }
+
+        private func protectPeak(_ center: Int) {
+            let background = neighborhood(center)
+            for bin in (center - 1)...(center + 1) { voiceFloor[bin] = min(voiceFloor[bin], background) }
         }
     }
 
@@ -227,14 +282,16 @@ final class StudioVoiceCleanupProcessor {
         private let attack: Float
         private let release: Float
         private let floorRise: Float
+        private let floorLearningBlocks: Int
         private let limiterRelease: Float
         private var envelope: Float = 0
         private var gainDecibels: Float = 0
         private var currentGain: Float = 1
-        private var floorDecibels: Float = -90
+        private var step: Float = 0
+        private var floorDecibels: Float = 0
         private var limiterGain: Float = 1
         private var position = 0
-        private var hasHeard = false
+        private var floorBlocks = 0
 
         init(sampleRate: Double) {
             func coefficient(_ seconds: Double, per samples: Double = 1) -> Float {
@@ -244,6 +301,7 @@ final class StudioVoiceCleanupProcessor {
             attack = coefficient(0.03, per: Double(Self.block))
             release = coefficient(0.4, per: Double(Self.block))
             floorRise = Float(1.0 * Double(Self.block) / sampleRate)
+            floorLearningBlocks = Int(ceil(0.2 * sampleRate / Double(Self.block)))
             limiterRelease = coefficient(0.05)
         }
 
@@ -251,16 +309,16 @@ final class StudioVoiceCleanupProcessor {
             envelope = 0
             gainDecibels = 0
             currentGain = 1
-            floorDecibels = -90
+            step = 0
+            floorDecibels = 0
             limiterGain = 1
             position = 0
-            hasHeard = false
+            floorBlocks = 0
         }
 
         func process(_ channels: [UnsafeMutablePointer<Float>], channelCount: Int, offset: Int, count: Int, strength: Float) {
             let limit: Float = 0.891 // -1 dBFS
             let channelScale = 1 / Float(max(1, channelCount))
-            var step: Float = 0
             for i in offset..<(offset + count) {
                 if position == 0 {
                     let target = nextGainDecibels(strength: strength)
@@ -284,11 +342,17 @@ final class StudioVoiceCleanupProcessor {
 
         private func nextGainDecibels(strength: Float) -> Float {
             let level = 10 * log10(max(envelope, 1e-12))
-            // The quietest level heard recently is the room; speech is well above it.
-            floorDecibels = level < floorDecibels || !hasHeard ? level : min(level, floorDecibels + floorRise)
-            hasHeard = true
-            let isSpeech = level > -55 && level > floorDecibels + 8
-            if isSpeech {
+            // Let the envelope settle on real input before opening the boost gate.
+            if envelope >= StudioVoiceCleanupProcessor.meaningfulPower {
+                if floorBlocks < floorLearningBlocks {
+                    floorDecibels = level
+                    floorBlocks += 1
+                } else {
+                    floorDecibels = min(level, floorDecibels + floorRise)
+                }
+            }
+            let canBoost = floorBlocks >= floorLearningBlocks && level > -55 && level > floorDecibels + 8
+            if level > Self.targetDecibels || canBoost {
                 let wanted = min(Self.maxBoost, max(-Self.maxCut, Self.targetDecibels - level)) * strength
                 let coefficient = wanted < gainDecibels ? attack : release
                 gainDecibels = coefficient * gainDecibels + (1 - coefficient) * wanted

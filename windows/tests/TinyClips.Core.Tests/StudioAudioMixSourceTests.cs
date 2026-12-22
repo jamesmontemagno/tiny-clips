@@ -44,6 +44,39 @@ public sealed class StudioAudioMixSourceTests
     }
 
     [Fact]
+    public void CleanupLearnsTonalNoiseAfterDigitalSilenceWithoutSuppressingVoicedStarts()
+    {
+        const int rate = 48000;
+        var noise = new short[3 * rate];
+        var voice = new short[3 * rate];
+        for (var i = 0; i < voice.Length; i++)
+        {
+            double Tone(int hz) => Math.Sin(2 * Math.PI * hz * i / rate);
+            if (i >= rate / 2) noise[i] = (short)(1000 * Tone(700));
+            voice[i] = (short)(2800 * Tone(440) + 1150 * Tone(880) + 820 * Tone(1320));
+        }
+        var settings = new StudioVoiceCleanup { ReduceNoise = true, NoiseStrength = 1 };
+        var cleaned = Process(noise, settings, 317);
+        Assert.All(cleaned[..(rate / 2)], value => Assert.Equal(0, value));
+        Assert.True(Rms(cleaned[rate..(3 * rate)]) < Rms(noise[rate..].Select(value => value / 32768f)) * 0.25);
+        var voiced = Process(voice, settings, 317);
+        foreach (var start in new[] { rate / 20, rate, 2 * rate })
+            Assert.True(Rms(voiced[start..(start + rate / 5)]) > Rms(voice[start..(start + rate / 5)].Select(value => value / 32768f)) * 0.75);
+    }
+
+    [Fact]
+    public void LevelingLearnsAudibleRoomNoiseBeforeBoosting()
+    {
+        const int rate = 48000;
+        var random = new Random(855);
+        var input = Enumerable.Range(0, 4 * rate)
+            .Select(i => i < rate / 2 ? (short)0 : (short)((random.NextDouble() * 2 - 1) * 255)).ToArray();
+        var output = Process(input, new() { LevelVoice = true, LevelStrength = 1 }, 317);
+        var original = Rms(input[rate..].Select(value => value / 32768f));
+        Assert.InRange(Rms(output[rate..]) / original, 0.98, 1.02);
+    }
+
+    [Fact]
     public void LevelingKeepsTheRoomQuietAndLimitsPeaks()
     {
         const int rate = 48000;

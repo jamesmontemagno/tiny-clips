@@ -7,9 +7,11 @@ internal sealed class StudioVoiceCleanupProcessor(int sampleRate, int channels)
     private readonly float _envelopeRate = Coefficient(0.05, sampleRate);
     private readonly float _attack = Coefficient(0.03, sampleRate, 64);
     private readonly float _release = Coefficient(0.4, sampleRate, 64);
+    private readonly int _floorLearningBlocks = (int)Math.Ceiling(0.2 * sampleRate / 64);
+    private const float MeaningfulPower = 1e-9f;
     private float _power, _gainDb, _step;
-    private float _gain = 1, _floor = -120, _limiter = 1;
-    private int _position;
+    private float _gain = 1, _floor, _limiter = 1;
+    private int _position, _floorBlocks;
     private bool _reduce, _level;
 
     private static float Coefficient(double seconds, int rate, int samples = 1) =>
@@ -20,8 +22,8 @@ internal sealed class StudioVoiceCleanupProcessor(int sampleRate, int channels)
         foreach (var channel in _noise) channel.Reset();
         _power = _gainDb = _step = 0;
         _gain = _limiter = 1;
-        _floor = -120;
-        _position = 0;
+        _floor = 0;
+        _position = _floorBlocks = 0;
     }
 
     public void Process(ReadOnlySpan<short> input, Span<float> output, StudioVoiceCleanup? settings)
@@ -48,8 +50,18 @@ internal sealed class StudioVoiceCleanupProcessor(int sampleRate, int channels)
             if (_position == 0)
             {
                 var db = 10 * MathF.Log10(Math.Max(_power, 1e-12f));
-                _floor = Math.Min(db, _floor + 64f / sampleRate);
-                if (db > -55 && db > _floor + 8)
+                // Let the envelope settle on real input before opening the boost gate.
+                if (_power >= MeaningfulPower)
+                {
+                    if (_floorBlocks < _floorLearningBlocks)
+                    {
+                        _floor = db;
+                        _floorBlocks++;
+                    }
+                    else
+                        _floor = Math.Min(db, _floor + 64f / sampleRate);
+                }
+                if (db > -20 || (_floorBlocks >= _floorLearningBlocks && db > -55 && db > _floor + 8))
                 {
                     var target = Math.Clamp(-20 - db, -10, 18) * (float)settings!.LevelStrength;
                     var rate = target < _gainDb ? _attack : _release;
@@ -86,9 +98,12 @@ internal sealed class StudioVoiceCleanupProcessor(int sampleRate, int channels)
         private readonly float[] _input = new float[Size], _accumulator = new float[Size], _output = new float[Hop];
         private readonly float[] _real = new float[Size], _imaginary = new float[Size];
         private readonly float[] _smooth = new float[Bins], _floor = new float[Bins], _gain = new float[Bins];
+        private readonly float[] _power = new float[Bins], _voiceFloor = new float[Bins];
         private readonly float _smoothRate = Coefficient(0.08, sampleRate, Hop);
         private readonly float _fastRise = MathF.Pow(10, 8f * Hop / sampleRate);
         private readonly float _slowRise = MathF.Pow(10, 0.3f * Hop / sampleRate);
+        private readonly int _warmupFrames = sampleRate / (4 * Hop);
+        private readonly int _lastVoiceBin = Math.Min(Bins - 4, 4000 * Size / sampleRate);
         private int _position, _frames;
 
         public void Reset()
@@ -113,38 +128,61 @@ internal sealed class StudioVoiceCleanupProcessor(int sampleRate, int channels)
 
         private void Analyze(float strength)
         {
-            for (var i = 0; i < Size; i++) _real[i] = _input[i] * Window[i];
-            Array.Clear(_imaginary);
-            Transform(inverse: false);
-            var minimumGain = MathF.Pow(10, (-6 - 18 * strength) / 20);
-            var subtraction = 1.5f * (1 + 2 * strength);
-            var rise = _frames < sampleRate / (4 * Hop) ? _fastRise : _slowRise;
-            for (var i = 0; i < Bins; i++)
-            {
-                var power = _real[i] * _real[i] + _imaginary[i] * _imaginary[i];
-                _smooth[i] = _frames == 0 ? power : _smoothRate * _smooth[i] + (1 - _smoothRate) * power;
-                _floor[i] = _frames == 0 ? power : Math.Min(_smooth[i], Math.Max(1e-20f, _floor[i]) * rise);
-                var gain = Math.Max(minimumGain, MathF.Sqrt(Math.Max(0, 1 - subtraction * _floor[i] / Math.Max(1e-20f, power))));
-                var previous = _frames == 0 ? 1 : _gain[i];
-                _gain[i] = gain >= previous ? gain : (gain + previous) * 0.5f;
-            }
-            // After a cut, sustained voiced harmonics may be present before the first noise estimate.
-            for (var i = 3; i <= Math.Min(Bins - 4, 4000 * Size / sampleRate); i++)
-            {
-                var peak = _smooth[i];
-                var neighborhood = Math.Max(_smooth[i - 3], _smooth[i + 3]);
-                if (peak >= _smooth[i - 1] && peak >= _smooth[i + 1] && peak > 8 * Math.Max(neighborhood, 1e-12f))
-                {
-                    for (var adjacent = i - 1; adjacent <= i + 1; adjacent++)
-                        _gain[adjacent] = Math.Max(0.9f, _gain[adjacent]);
-                }
-            }
+            float energy = 0;
             for (var i = 0; i < Size; i++)
             {
-                var bin = Math.Min(i, Size - i);
-                var gain = (_gain[Math.Max(0, bin - 1)] + 2 * _gain[bin] + _gain[Math.Min(Bins - 1, bin + 1)]) * 0.25f;
-                _real[i] *= gain;
-                _imaginary[i] *= gain;
+                var sample = _input[i] * Window[i];
+                _real[i] = sample;
+                energy += sample * sample;
+            }
+            Array.Clear(_imaginary);
+            Transform(inverse: false);
+            if (energy >= Size * MeaningfulPower)
+            {
+                var rise = _frames < _warmupFrames ? _fastRise : _slowRise;
+                for (var i = 0; i < Bins; i++)
+                {
+                    _power[i] = _real[i] * _real[i] + _imaginary[i] * _imaginary[i];
+                    _smooth[i] = _frames == 0 ? _power[i] : _smoothRate * _smooth[i] + (1 - _smoothRate) * _power[i];
+                }
+                Array.Fill(_voiceFloor, float.PositiveInfinity);
+                for (var i = 3; i <= _lastVoiceBin; i++)
+                {
+                    if (!IsPeak(i)) continue;
+                    // A lone tonal peak may be a fan. Only protect a resolved harmonic series
+                    // after warm-up; estimate its background from neighboring bins.
+                    for (var order = 2; order <= 3; order++)
+                    for (var harmonic = i * order - 1; harmonic <= Math.Min(_lastVoiceBin, i * order + 1); harmonic++)
+                    {
+                        if (!IsPeak(harmonic) || _smooth[harmonic] < _smooth[i] * 0.04f) continue;
+                        ProtectPeak(i);
+                        ProtectPeak(harmonic);
+                    }
+                }
+                var minimumGain = MathF.Pow(10, (-6 - 18 * strength) / 20);
+                var subtraction = 1.5f * (1 + 2 * strength);
+                for (var i = 0; i < Bins; i++)
+                {
+                    var observed = Math.Min(_smooth[i], _voiceFloor[i]);
+                    _floor[i] = _frames == 0 || _floor[i] <= 1e-20f ? observed : Math.Min(observed, _floor[i] * rise);
+                    var gain = Math.Max(minimumGain, MathF.Sqrt(Math.Max(0, 1 - subtraction * _floor[i] / Math.Max(1e-20f, _power[i]))));
+                    var previous = _frames == 0 ? 1 : _gain[i];
+                    _gain[i] = gain >= previous ? gain : (gain + previous) * 0.5f;
+                }
+                if (_frames < _warmupFrames)
+                {
+                    for (var i = 3; i <= _lastVoiceBin; i++)
+                        if (IsPeak(i))
+                            for (var bin = i - 1; bin <= i + 1; bin++) _gain[bin] = Math.Max(0.9f, _gain[bin]);
+                }
+                if (_frames < int.MaxValue) _frames++;
+                for (var i = 0; i < Size; i++)
+                {
+                    var bin = Math.Min(i, Size - i);
+                    var gain = (_gain[Math.Max(0, bin - 1)] + 2 * _gain[bin] + _gain[Math.Min(Bins - 1, bin + 1)]) * 0.25f;
+                    _real[i] *= gain;
+                    _imaginary[i] *= gain;
+                }
             }
             Transform(inverse: true);
             for (var i = 0; i < Size; i++) _accumulator[i] += _real[i] * Window[i] / (2 * Size);
@@ -152,7 +190,18 @@ internal sealed class StudioVoiceCleanupProcessor(int sampleRate, int channels)
             _accumulator.AsSpan(Hop).CopyTo(_accumulator);
             _accumulator.AsSpan(Size - Hop).Clear();
             _input.AsSpan(Hop).CopyTo(_input);
-            if (_frames < int.MaxValue) _frames++;
+        }
+
+        private float Neighborhood(int bin) => Math.Max(_smooth[bin - 3], _smooth[bin + 3]);
+
+        private bool IsPeak(int bin) => _smooth[bin] >= _smooth[bin - 1] && _smooth[bin] >= _smooth[bin + 1]
+            && _smooth[bin] > 8 * Math.Max(Neighborhood(bin), 1e-12f);
+
+        private void ProtectPeak(int center)
+        {
+            var background = Neighborhood(center);
+            for (var bin = center - 1; bin <= center + 1; bin++)
+                _voiceFloor[bin] = Math.Min(_voiceFloor[bin], background);
         }
 
         private void Transform(bool inverse)

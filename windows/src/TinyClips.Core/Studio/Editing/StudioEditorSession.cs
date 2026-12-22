@@ -752,6 +752,11 @@ public sealed partial class StudioEditorSession
             return;
         }
         FinishAnnotationPreview();
+        if (_voiceCleanupPreviewPending)
+        {
+            _voiceCleanupPreviewPending = false;
+            if (!_isClosed) SyncPreview();
+        }
         var geometryDragChanged = _geometryDragChanged;
         if (geometryDragChanged)
         {

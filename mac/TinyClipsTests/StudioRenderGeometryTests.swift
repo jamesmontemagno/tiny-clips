@@ -1134,7 +1134,7 @@ final class StudioTimelineRenderingTests: XCTestCase {
         sqrt(samples.reduce(0) { $0 + $1 * $1 } / Float(max(1, samples.count)))
     }
 
-    private static func cleaned(_ input: [Float], _ cleanup: StudioVoiceCleanup) throws -> [Float] {
+    private static func cleaned(_ input: [Float], _ cleanup: StudioVoiceCleanup, blockSize: Int = 1_024) throws -> [Float] {
         var samples = input
         let parameters = try XCTUnwrap(StudioVoiceCleanupParameters(cleanup))
         let processor = StudioVoiceCleanupProcessor(sampleRate: 48_000, channelCount: 1)
@@ -1142,7 +1142,7 @@ final class StudioTimelineRenderingTests: XCTestCase {
             // Blocks of a player's size, not the whole signal at once.
             var offset = 0
             while offset < buffer.count {
-                let count = min(1_024, buffer.count - offset)
+                let count = min(blockSize, buffer.count - offset)
                 processor.process([buffer.baseAddress!], offset: offset, frameCount: count, parameters: parameters)
                 offset += count
             }
@@ -1165,6 +1165,43 @@ final class StudioTimelineRenderingTests: XCTestCase {
         XCTAssertEqual(try Self.cleaned(input, StudioVoiceCleanup(reduceNoise: true, noiseStrength: 1)), output, "Deterministic")
         let gentle = try Self.cleaned(input, StudioVoiceCleanup(reduceNoise: true, noiseStrength: 0))
         XCTAssertGreaterThan(Self.rms(gentle[(rate)..<(2 * rate)]), fanAfter, "Strength sets how deep the cut goes.")
+    }
+
+    func testDenoisingPreservesVoicedStartsAndLearnsWhineAfterDigitalSilence() throws {
+        let rate = 48_000
+        let cleanup = StudioVoiceCleanup(reduceNoise: true, noiseStrength: 1)
+        func tone(_ frequency: Double, at index: Int) -> Float {
+            Float(sin(2 * Double.pi * frequency * Double(index) / Double(rate)))
+        }
+        let voice = (0..<(3 * rate)).map { i in
+            0.085 * tone(440, at: i) + 0.035 * tone(880, at: i) + 0.025 * tone(1_320, at: i)
+        }
+        let voiced = try Self.cleaned(voice, cleanup, blockSize: 317)
+        for start in [rate / 20, rate, 2 * rate] {
+            let range = start..<(start + rate / 5)
+            XCTAssertGreaterThan(Self.rms(voiced[range]), Self.rms(voice[range]) * 0.75)
+        }
+
+        let noise = (0..<(3 * rate)).map { i in i < rate / 2 ? 0 : 0.03 * tone(700, at: i) }
+        let cleaned = try Self.cleaned(noise, cleanup, blockSize: 317)
+        XCTAssertEqual(Self.rms(cleaned[..<(rate / 2)]), 0)
+        XCTAssertLessThan(Self.rms(cleaned[rate...]), Self.rms(noise[rate...]) * 0.25)
+    }
+
+    func testLevelingLearnsAudibleRoomNoiseAndKeepsGainRampsAcrossBuffers() throws {
+        let rate = 48_000
+        let room = Array(repeating: Float(0), count: rate / 2) + Self.noise(3 * rate, amplitude: 0.0078)
+        let cleanup = StudioVoiceCleanup(levelVoice: true, levelStrength: 1)
+        let quiet = try Self.cleaned(room, cleanup, blockSize: 317)
+        XCTAssertEqual(Self.rms(quiet[rate...]), Self.rms(room[rate...]), accuracy: 0.0001)
+
+        var spoken = room
+        for i in rate..<spoken.count {
+            spoken[i] += Float(0.03 * sin(2 * Double.pi * 300 * Double(i) / Double(rate)))
+        }
+        let reference = try Self.cleaned(spoken, cleanup)
+        XCTAssertGreaterThan(Self.rms(reference[(2 * rate)...]), Self.rms(spoken[(2 * rate)...]) * 2)
+        XCTAssertEqual(try Self.cleaned(spoken, cleanup, blockSize: 317), reference)
     }
 
     func testLevelVoiceRaisesAQuietVoiceButNotTheRoomOrPastFullScale() throws {

@@ -208,6 +208,7 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         Pump();
         var changes = new List<string?>();
         vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        var previewUpdates = Preview.Updates.Count;
         vm.BeginGesture();
         vm.ComputerNoiseStrength = 0.65;
         vm.ComputerNoiseStrength = 0.85;
@@ -215,7 +216,10 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         Assert.Equal(0.85, vm.ComputerNoiseStrength);
         Assert.Contains(nameof(vm.ComputerNoiseStrengthText), changes);
         Assert.DoesNotContain(string.Empty, changes);
+        Assert.Equal(previewUpdates, Preview.Updates.Count);
         vm.EndGesture();
+        Assert.Equal(previewUpdates + 1, Preview.Updates.Count);
+        Assert.Equal(0.85, Preview.Updates[^1].Audio.Cleanup?.System?.NoiseStrength);
         Assert.Single(changes, name => name == string.Empty);
         vm.Undo();
         Assert.Equal(0.5, vm.ComputerNoiseStrength);

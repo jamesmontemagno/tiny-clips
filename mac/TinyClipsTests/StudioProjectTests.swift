@@ -691,6 +691,31 @@ final class StudioProjectTests: XCTestCase {
         XCTAssertEqual(StudioEditorModel(project: single).voiceCleanupTargets, [])
     }
 
+    func testNarrationCleanupSamplesUpdateOneClipAndCommitOneUndoStep() throws {
+        let project = try StudioPlanFixtures.project("../timeline/voice-cleanup.json")
+        let clips = try XCTUnwrap(project.timeline?.audioClips)
+        let id = try XCTUnwrap(clips.first?.id)
+        var model = StudioEditorModel(project: project)
+        XCTAssertFalse(try model.applyNarrationCleanupSample(id, noise: nil, level: 0.7))
+        model.beginEditingGroup()
+        for strength in [0.6, 0.7, 0.8] {
+            XCTAssertTrue(try model.applyNarrationCleanupSample(id, noise: nil, level: strength))
+            XCTAssertEqual(model.manifest.timeline?.audioClips.first?.cleanup?.levelStrength, strength)
+            XCTAssertFalse(model.canUndo)
+            XCTAssertFalse(model.finishedCaptionsStale)
+        }
+        XCTAssertThrowsError(try model.applyNarrationCleanupSample(id, noise: nil, level: 1.5))
+        XCTAssertEqual(model.manifest.timeline?.audioClips.first?.cleanup?.levelStrength, 0.8)
+        XCTAssertEqual(model.manifest.timeline?.audioClips.dropFirst().first, clips.dropFirst().first)
+        try StudioTimelineSound.validate(model.manifest)
+        model.commitEditingGroup()
+        XCTAssertTrue(model.finishedCaptionsStale)
+        model.undo()
+        XCTAssertEqual(model.manifest.timeline?.audioClips, clips)
+        XCTAssertFalse(model.canUndo)
+        XCTAssertFalse(model.finishedCaptionsStale)
+    }
+
     func testOnlyApplyingUpgradesAndReplacingCorrectedTextIsOneUndoStep() throws {
         let project = try StudioPlanFixtures.project("../timeline/narration.json")
         let mix = try StudioFinishedCaptionTrack.fingerprint(project)

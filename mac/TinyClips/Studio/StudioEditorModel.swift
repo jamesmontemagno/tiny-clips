@@ -1828,6 +1828,22 @@ struct StudioEditorModel: Equatable, Sendable {
         mutate { $0.audio.cleanup = cleanup }
     }
 
+    /// Applies a narration slider sample without building or comparing another undo snapshot.
+    @discardableResult
+    mutating func applyNarrationCleanupSample(_ id: String, noise: Double?, level: Double?) throws -> Bool {
+        guard isGroupingEdits, let index = manifest.timeline?.audioClips.firstIndex(where: { $0.id == id }) else { return false }
+        let current = manifest.timeline?.audioClips[index].cleanup ?? StudioVoiceCleanup()
+        var value = current
+        if let noise { value.noiseStrength = noise }
+        if let level { value.levelStrength = level }
+        guard StudioVoiceCleanup.isValidStrength(value.noiseStrength), StudioVoiceCleanup.isValidStrength(value.levelStrength) else {
+            throw StudioProjectError.invalidProject("Voice cleanup strengths must be between 0 and 1.")
+        }
+        guard value != current else { return false }
+        manifest.timeline?.audioClips[index].cleanup = value
+        return true
+    }
+
     private var finishedMix: String?
     private var finishedDuration = 0.0
     var usesFinishedCaptions: Bool { manifest.timeline?.finishedCaptions?.active == true }

@@ -342,7 +342,8 @@ internal static class TimelineChecks
         for (var i = 0; i < samples.Length / 2; i++)
         {
             var noise = (random.NextDouble() * 2 - 1) * 0.05;
-            var voice = i >= 2 * Media.AudioRate ? 0.10 * Math.Sin(2 * Math.PI * 1000 * i / Media.AudioRate) : 0;
+            double Tone(int hz) => Math.Sin(2 * Math.PI * hz * i / Media.AudioRate);
+            var voice = i >= 2 * Media.AudioRate ? 0.085 * Tone(440) + 0.035 * Tone(880) + 0.025 * Tone(1320) : 0;
             samples[2 * i] = samples[2 * i + 1] = (short)((noise + voice) * short.MaxValue);
         }
         Media.WriteClip(input, ClipSpec.Screen(640, 480), 30, 1, 90, samples);

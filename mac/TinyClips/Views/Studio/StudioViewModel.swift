@@ -467,6 +467,7 @@ final class StudioViewModel: ObservableObject {
     private var playback: StudioPlayback?
     private(set) var isInGesture = false
     private var gestureChanged = false
+    private var narrationCleanupGestureChanged = false
     private var gesturePreviewTask: Task<Void, Never>?
     private var trimChase = StudioChaseSeek()
     private var needsPreviewRefresh = false
@@ -1602,12 +1603,25 @@ final class StudioViewModel: ObservableObject {
                 if hasUnsavedEdits, saveTask == nil { scheduleSave() }
             }
         }
+        var restorePreview = false
+        if narrationCleanupGestureChanged {
+            narrationCleanupGestureChanged = false
+            if let manifest {
+                do {
+                    try StudioTimelineSound.validate(manifest)
+                } catch {
+                    editor?.cancelEditingGroup()
+                    assemblyError = error.localizedDescription
+                    restorePreview = true
+                }
+            }
+        }
         editor?.commitEditingGroup()
         guard isInGesture else { return }
         isInGesture = false
         if gestureChanged {
             gestureChanged = false
-            if gesturePreviewTask != nil {
+            if gesturePreviewTask != nil || restorePreview {
                 gesturePreviewTask?.cancel()
                 gesturePreviewTask = nil
                 if !isTornDown { refreshPreview() }
@@ -2863,7 +2877,19 @@ final class StudioViewModel: ObservableObject {
 
     func setNarrationCleanup(_ id: String, reduceNoise: Bool? = nil, levelVoice: Bool? = nil,
                              noiseStrength: Double? = nil, levelStrength: Double? = nil) {
-        guard isEditable, let manifest, let clip = manifest.timeline?.audioClips.first(where: { $0.id == id }) else { return }
+        guard isEditable, !isTornDown else { return }
+        if isInGesture, reduceNoise == nil, levelVoice == nil, selectedNarrationID == id,
+           var model = editor, model.isGroupingEdits {
+            do {
+                if try model.applyNarrationCleanupSample(id, noise: noiseStrength, level: levelStrength) {
+                    narrationCleanupGestureChanged = true
+                    editorState.model = model
+                    requestGesturePreview()
+                }
+            } catch { assemblyError = error.localizedDescription }
+            return
+        }
+        guard let manifest, let clip = manifest.timeline?.audioClips.first(where: { $0.id == id }) else { return }
         var value = clip.cleanup ?? StudioVoiceCleanup()
         if let reduceNoise { value.reduceNoise = reduceNoise }
         if let levelVoice { value.levelVoice = levelVoice }
@@ -2872,11 +2898,7 @@ final class StudioViewModel: ObservableObject {
         guard value != (clip.cleanup ?? StudioVoiceCleanup()) else { return }
         do {
             let state = StudioEditableState(project: try StudioTimelineSound.edit(manifest, clipID: id, voiceCleanup: value))
-            if noiseStrength != nil || levelStrength != nil {
-                editCanvasGesture(\.manifest.timeline) { $0.applyManifestEdit(state) }
-            } else {
-                edit { $0.applyManifestEdit(state) }
-            }
+            edit { $0.applyManifestEdit(state) }
         } catch { assemblyError = error.localizedDescription }
     }
 
