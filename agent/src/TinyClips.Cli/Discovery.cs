@@ -57,7 +57,7 @@ internal static class Discovery
         var hello = await HelloAsync(env, cancellationToken);
         if (cleanup && (!Names(hello, "commands", true).Contains(command) ||
             !Names(hello, "features", false).Contains(VoiceCleanupFeature)))
-            throw new AutomationException("not_supported", "The running app does not support Studio voice cleanup. Update Tiny Clips or use the macOS app; the cleanup was not ignored.");
+            throw new AutomationException("not_supported", "The running app does not support Studio voice cleanup. Update Tiny Clips; the cleanup was not ignored.");
         if (!Names(hello, "commands", true).Contains(command) ||
             (query && !Names(hello, "features", false).Contains(LibraryQueryFeature)))
             throw new AutomationException("not_supported", "The running app does not support this Library workflow. Update Tiny Clips; requested filters were not ignored.");

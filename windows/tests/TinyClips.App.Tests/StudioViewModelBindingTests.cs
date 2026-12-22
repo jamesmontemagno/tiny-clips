@@ -199,6 +199,33 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
     }
 
     [Fact]
+    public async Task VoiceCleanupStrengthRefreshesOnlySoundAndUndoesOneDrag()
+    {
+        var vm = await OpenAsync(CreateEditedProject(), _controls);
+        Assert.False(vm.ShowVoiceCleanup);
+        Assert.True(vm.ShowComputerCleanup);
+        vm.ComputerReduceNoise = true;
+        Pump();
+        var changes = new List<string?>();
+        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        vm.BeginGesture();
+        vm.ComputerNoiseStrength = 0.65;
+        vm.ComputerNoiseStrength = 0.85;
+        Pump();
+        Assert.Equal(0.85, vm.ComputerNoiseStrength);
+        Assert.Contains(nameof(vm.ComputerNoiseStrengthText), changes);
+        Assert.DoesNotContain(string.Empty, changes);
+        vm.EndGesture();
+        Assert.Single(changes, name => name == string.Empty);
+        vm.Undo();
+        Assert.Equal(0.5, vm.ComputerNoiseStrength);
+        Assert.True(vm.ComputerReduceNoise);
+        vm.Undo();
+        Assert.False(vm.ComputerReduceNoise);
+        await CloseAsync(vm);
+    }
+
+    [Fact]
     public async Task AnnotationSliders_KeepLabelsAndHandlesInStepWithoutRefreshingTheWindow()
     {
         var vm = await OpenAsync(CreateEditedProject(), _controls);
@@ -1355,7 +1382,7 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
     [Fact]
     public async Task WhatTheUserAsksOfAControl_ReachesTheProject_AsOneEdit()
     {
-        var viewModel = await OpenAsync(CreateEditedProject(), _controls);
+        var viewModel = await OpenAsync(CreateEditedProject(withLabeledAudio: true), _controls);
         foreach (var binding in _controls.Bindings)
         {
             if (binding.Property is nameof(StudioViewModel.HasError) or nameof(StudioViewModel.NarrationMuted) or nameof(StudioViewModel.NarrationVolume)
@@ -1366,6 +1393,9 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
                 continue;
             }
 
+            if ((binding.Property.StartsWith("Voice", StringComparison.Ordinal) ||
+                 binding.Property.StartsWith("Computer", StringComparison.Ordinal)) && viewModel.IsMuted)
+                viewModel.IsMuted = false;
             Select(viewModel, binding.Property);
             Pump();
             var before = Preview.Updates.Count;
@@ -1597,8 +1627,15 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
     /// one of them a suggestion that looks below the crop, a cut, a speed change, and three
     /// scenes of which the second differs from the first in all a scene holds.
     /// </summary>
-    private string CreateEditedProject() => CreateProject(project => project with
+    private string CreateEditedProject(bool withLabeledAudio = false) => CreateProject(project => project with
     {
+        Sources = withLabeledAudio ? project.Sources with
+        {
+            Screen = project.Sources.Screen with
+            {
+                ExtensionData = new() { ["audioTracks"] = System.Text.Json.JsonSerializer.SerializeToElement(new[] { "microphone", "system" }) },
+            },
+        } : project.Sources,
         Screen = project.Screen with
         {
             Crop = new StudioRect(CropLeft, CropTop, CropWidth, CropHeight),

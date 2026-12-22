@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Preview;
 using TinyClips.Core.Studio.Rendering;
+using TinyClips.Core.Studio.Transcription;
 using Vortice.Direct3D11;
 
 namespace TinyClips.Tools.StudioRenderCheck;
@@ -20,6 +21,7 @@ internal static class TimelineChecks
         await harness.Check("timeline", "timeline: dissolve with software rendering and encoding", context => Joins(context, StudioClipTransition.CrossDissolve, warp: true));
         await harness.Check("timeline", "timeline: slow fade preparation and seeking between fades", SeekBetweenFades);
         await harness.Check("timeline", "timeline: overlapping narration, original silences and a muted incoming clip", Narration);
+        await harness.Check("timeline", "timeline: voice cleanup in edited PCM, caption review and decoded export", VoiceCleanup);
         await harness.Check("timeline", "timeline: finished captions in preview and decoded MP4", FinishedCaptions);
         await harness.Check("timeline", "timeline: reopen and export a new native recording without finished captions", NativeRecording);
         await harness.Check("timeline", "timeline: native camera offset and rotated Mac test card", NativeAndRotated);
@@ -328,6 +330,85 @@ internal static class TimelineChecks
         var previewLevel = Tones.Rms(MemoryMarshal.Cast<byte, short>(pcm).ToArray());
         context.Expect(Math.Abs(previewLevel / level - 1.5) < 0.05, "Preview PCM agrees with decoded export after seeking");
         context.Note($"Original silence RMS {Rms(0.95, 1.08):0.0}; overlap / single {Rms(1.65, 1.85) / level:0.000}; preview / single {previewLevel / level:0.000}");
+    }
+
+    private static async Task VoiceCleanup(CheckContext context)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        var folder = context.Folder();
+        var input = Path.Combine(folder, "noise.mp4");
+        var random = new Random(855);
+        var samples = new short[3 * Media.AudioRate * 2];
+        for (var i = 0; i < samples.Length / 2; i++)
+        {
+            var noise = (random.NextDouble() * 2 - 1) * 0.05;
+            var voice = i >= 2 * Media.AudioRate ? 0.10 * Math.Sin(2 * Math.PI * 1000 * i / Media.AudioRate) : 0;
+            samples[2 * i] = samples[2 * i + 1] = (short)((noise + voice) * short.MaxValue);
+        }
+        Media.WriteClip(input, ClipSpec.Screen(640, 480), 30, 1, 90, samples);
+        var before = File.ReadAllBytes(input);
+        var single = new StudioProject
+        {
+            Id = "voice-cleanup",
+            Sources = new() { Screen = new() { File = "noise.mp4", Duration = 3, Width = 640, Height = 480, FrameRate = 30 } },
+            Edits = new() { Cuts = [new() { Start = 0.5, End = 0.75 }] },
+        };
+        var project = StudioTimelineEditing.ToTimelineProject(single);
+        var clipId = project.Timeline!.Clips[0].Id;
+        project = StudioTimelineSound.Edit(project, clipId, silences: [new() { Start = 1.75, End = 2 }]);
+        var paths = new StudioProjectPaths(project.Id, folder, "", input, null, "", "");
+        var plain = StudioCaptionGenerator.ReadFinishedSound(project, paths, null, timeout.Token);
+        project = StudioTimelineSound.EditWithCleanup(project, clipId,
+            systemCleanup: new() { ReduceNoise = true, NoiseStrength = 1 });
+        var review = StudioCaptionGenerator.ReadFinishedSound(project, paths, null, timeout.Token);
+        var output = Path.Combine(folder, "cleaned.mp4");
+        await new StudioExporter().ExportAsync(project, new StudioEvents(), paths, output,
+            new StudioExportOptions(LongSideLimit: 640), cancellationToken: timeout.Token);
+        var sound = Media.ReadAudio(output)!;
+        using var startup = StudioMediaFoundation.Startup();
+        using var mix = new StudioTimelineAudio(project, paths, timeout.Token);
+        var preview = new List<short>();
+        while (mix.TryRead(out _, out var pcm))
+        {
+            var interleaved = MemoryMarshal.Cast<byte, short>(pcm);
+            for (var i = 0; i < interleaved.Length; i += 2) preview.Add(interleaved[i]);
+        }
+        static double Rms(float[] values, int rate, double from, double to) =>
+            Math.Sqrt(values[(int)(rate * from)..(int)(rate * to)].Average(value => value * value));
+        var rendered = Array.ConvertAll(sound.Left, value => value / 32768f);
+        var playing = preview.Select(value => value / 32768f).ToArray();
+        var noiseBefore = Rms(plain, 16000, 0.85, 1.35);
+        foreach (var (audio, rate) in new[] { (review, 16000), (rendered, sound.SampleRate), (playing, mix.Format.SampleRate) })
+        {
+            context.Expect(Rms(audio, rate, 0.85, 1.35) < noiseBefore * 0.4, "Cleanup attenuates the background after the cut");
+            context.Expect(Rms(audio, rate, 1.55, 1.70) < 0.001, "Cleanup does not leak into the silence");
+            context.Expect(Math.Abs(Rms(audio, rate, 2.25, 2.55) - Rms(review, 16000, 2.25, 2.55)) < 0.006,
+                "Voice level agrees in preview PCM, caption review and exported audio");
+        }
+        var plainVoice = Rms(plain, 16000, 2.25, 2.55);
+        var cleanedVoice = Rms(review, 16000, 2.25, 2.55);
+        context.Expect(cleanedVoice > Math.Max(0.045, plainVoice * 0.7),
+            $"Cleanup preserves the voice immediately after a silence (RMS {plainVoice:F4} → {cleanedVoice:F4})");
+        context.Expect(before.AsSpan().SequenceEqual(File.ReadAllBytes(input)), "Cleanup never writes the original recording");
+
+        single = single with { Audio = project.Timeline!.Clips[0].Audio! };
+        single = single with { Audio = single.Audio with { Silences = null } };
+        foreach (var manifest in new[] { single, project })
+        {
+            await using var player = await new StudioPreviewFactory(new StudioPreviewOptions { ZeroVolume = true })
+                .OpenAsync(manifest, new StudioEvents(), paths, timeout.Token);
+            var failure = new TaskCompletionSource<StudioPreviewFailedEventArgs>();
+            player.Failed += (_, e) => failure.TrySetResult(e);
+            foreach (var start in new[] { 0.8, 2.15 })
+            {
+                player.Seek(start);
+                player.Play();
+                await Wait(() => player.Position >= start + 0.15 || failure.Task.IsCompleted, timeout.Token);
+                if (failure.Task.IsCompleted)
+                    throw new InvalidOperationException(failure.Task.Result.Message, failure.Task.Result.Exception);
+                player.Pause();
+            }
+        }
     }
 
     private static async Task FinishedCaptions(CheckContext context)

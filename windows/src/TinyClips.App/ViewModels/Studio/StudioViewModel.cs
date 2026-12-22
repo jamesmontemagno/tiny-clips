@@ -773,6 +773,11 @@ public sealed partial class StudioViewModel : ObservableObject
 
     private void OnSessionChanged(object? sender, StudioEditorChangedEventArgs e)
     {
+        if (e.Changes == StudioEditorChanges.VoiceCleanup)
+        {
+            RaiseVoiceCleanupChanges();
+            return;
+        }
         if (e.Includes(StudioEditorChanges.TrimDraft))
         {
             OnPropertyChanged(nameof(TrimStart));

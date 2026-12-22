@@ -462,7 +462,10 @@ internal sealed class StudioExportJob
                 renderer = new StudioSceneRenderer(graphics.Device, PersonFinderFactory);
                 screen = StudioVideoSource.Open(screenPath, "screen recording", graphics, readerManager);
                 camera = cameraPath is null ? null : StudioVideoSource.Open(cameraPath, "camera recording", graphics, readerManager);
-                audio = _project.Audio.Muted ? null : StudioAudioMixSource.TryOpen(screenPath, "screen recording", _project.Sources.Screen.Duration);
+                if (StudioSound.HasVoiceCleanup(_project.Audio))
+                    timelineAudio = new StudioTimelineAudio(_project, _paths, _cancellationToken);
+                else if (!_project.Audio.Muted)
+                    audio = StudioAudioMixSource.TryOpen(screenPath, "screen recording", _project.Sources.Screen.Duration);
             }
             var audioFormat = timelineAudio is { HasAudio: true } ? timelineAudio.Format : audio?.Format;
 

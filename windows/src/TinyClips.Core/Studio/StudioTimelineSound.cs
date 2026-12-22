@@ -10,6 +10,8 @@ public static class StudioTimelineSound
         var timeline = project.Timeline;
         var stashed = (project.Plan?.Segments ?? []).SelectMany(segment => segment.Takes).SelectMany(take => take.Clips ?? []);
         var videos = (timeline?.Clips ?? []).Concat(stashed);
+        project.Audio.Cleanup?.Validate();
+        foreach (var clip in videos) clip.Audio?.Cleanup?.Validate();
         if (project.SchemaVersion < 3)
         {
             if (timeline?.AudioSources is { Length: > 0 } || timeline?.AudioClips is { Length: > 0 }
@@ -49,6 +51,7 @@ public static class StudioTimelineSound
         }
         foreach (var clip in timeline?.AudioClips ?? [])
         {
+            clip.Cleanup?.Validate();
             if (string.IsNullOrWhiteSpace(clip.Id) || !ids.Add(clip.Id) || string.IsNullOrWhiteSpace(clip.SourceId)
                 || !durations.TryGetValue(clip.SourceId, out var duration) || !ValidInterval(clip.SourceStart, clip.SourceEnd, duration)
                 || !double.IsFinite(clip.ProjectEnd) || clip.ProjectStart < 0 || clip.ProjectEnd <= clip.ProjectStart
@@ -141,11 +144,17 @@ public static class StudioTimelineSound
     }
 
     public static StudioProject Edit(StudioProject project, string clipId, bool? muted = null, double? volume = null,
-        StudioTimeRange[]? silences = null, double? projectStart = null, double? sourceStart = null, double? sourceEnd = null, bool remove = false)
+        StudioTimeRange[]? silences = null, double? projectStart = null, double? sourceStart = null, double? sourceEnd = null, bool remove = false) =>
+        EditWithCleanup(project, clipId, muted, volume, silences, projectStart, sourceStart, sourceEnd, remove);
+
+    internal static StudioProject EditWithCleanup(StudioProject project, string clipId, bool? muted = null, double? volume = null,
+        StudioTimeRange[]? silences = null, double? projectStart = null, double? sourceStart = null, double? sourceEnd = null,
+        bool remove = false, StudioVoiceCleanup? voiceCleanup = null, StudioVoiceCleanup? systemCleanup = null)
     {
         ArgumentNullException.ThrowIfNull(project);
         var hasTiming = projectStart.HasValue || sourceStart.HasValue || sourceEnd.HasValue;
-        if (remove == (muted.HasValue || volume.HasValue || silences is not null || hasTiming))
+        var hasCleanup = voiceCleanup is not null || systemCleanup is not null;
+        if (remove == (muted.HasValue || volume.HasValue || silences is not null || hasTiming || hasCleanup))
             throw new StudioProjectInvalidException("Supply audio edits or remove a narration, not both.");
         if (volume.HasValue && (!double.IsFinite(volume.Value) || volume is < 0 or > 1))
             throw new StudioProjectInvalidException("Volume must be between 0 and 1.");
@@ -155,11 +164,13 @@ public static class StudioTimelineSound
         if (recordings.FirstOrDefault(clip => clip.Id == clipId) is { } recording)
         {
             if (silences is not null) throw new StudioProjectInvalidException("Silences apply to original video audio only.");
+            if (systemCleanup is not null) throw new StudioProjectInvalidException("Computer audio cleanup applies to video clips only.");
             if (projectStart is { } start && start != recording.ProjectStart) RequirePlacement(project, start);
             var replacement = recording with
             {
                 ProjectStart = projectStart ?? recording.ProjectStart, SourceStart = sourceStart ?? recording.SourceStart,
                 SourceEnd = sourceEnd ?? recording.SourceEnd, Muted = muted ?? recording.Muted, Volume = volume ?? recording.Volume,
+                Cleanup = voiceCleanup ?? recording.Cleanup,
             };
             timeline = timeline with { AudioClips = remove ? recordings.Where(clip => clip.Id != clipId).ToArray()
                 : recordings.Select(clip => clip.Id == clipId ? replacement : clip).ToArray() };
@@ -171,6 +182,12 @@ public static class StudioTimelineSound
             if (remove || hasTiming) throw new StudioProjectInvalidException("Audio timing and removal apply to narration only.");
             var audio = video.Audio ?? project.Audio;
             audio = audio with { Muted = muted ?? audio.Muted, Volume = volume ?? audio.Volume, Silences = silences ?? audio.Silences };
+            if (hasCleanup)
+                audio = audio with { Cleanup = (audio.Cleanup ?? new()) with
+                {
+                    Microphone = voiceCleanup ?? audio.Cleanup?.Microphone,
+                    System = systemCleanup ?? audio.Cleanup?.System,
+                } };
             timeline = timeline with { Clips = timeline.Clips.Select(clip => clip.Id == clipId ? clip with { Audio = audio } : clip).ToArray() };
         }
         var result = project with { SchemaVersion = silences is { Length: > 0 } ? Math.Max(3, project.SchemaVersion) : project.SchemaVersion, Timeline = timeline };

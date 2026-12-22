@@ -1,6 +1,5 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 
 namespace TinyClips.Core.Studio;
 
@@ -49,6 +48,7 @@ public static class StudioFinishedCaptionTrack
             writer.Write(text);
         }
         void Number(double value) => writer.Write(value == 0 ? 0d : value);
+        var cleanup = new List<(int Clip, int? Track, StudioVoiceCleanup Settings)>();
 
         Number(map.Duration);
         writer.Write(map.Clips.Count);
@@ -64,11 +64,17 @@ public static class StudioFinishedCaptionTrack
             Number(span.ProjectStart);
             Number(span.ProjectEnd);
             writer.Write(audio.Muted);
-            var tracks = screen.ExtensionData.TryGetValue("audioTracks", out var labels) && labels.ValueKind == JsonValueKind.Array
-                ? Math.Max(1, labels.GetArrayLength()) : 1;
+            var tracks = Math.Max(1, StudioSound.RegisteredTrackLabels(screen)?.Length ?? 0);
             writer.Write(tracks);
             foreach (var gain in StudioSound.TrackGains(screen, audio, tracks))
                 Number(audio.Muted ? 0 : StudioSound.Volume(audio) * gain);
+            if (!audio.Muted && audio.Cleanup is not null)
+            {
+                var kinds = StudioSound.TrackLabels(screen, tracks);
+                for (var track = 0; track < kinds.Length; track++)
+                    if (StudioSound.CleanupForTrack(audio, kinds[track]) is { IsActive: true } settings)
+                        cleanup.Add((index, track, settings));
+            }
 
             writer.Write(span.TimeMap.Pieces.Count);
             foreach (var piece in span.TimeMap.Pieces)
@@ -89,14 +95,31 @@ public static class StudioFinishedCaptionTrack
 
         var voices = (timeline.AudioClips ?? []).Where(clip => clip.ProjectStart < map.Duration).ToArray();
         writer.Write(voices.Length);
-        foreach (var voice in voices)
+        for (var index = 0; index < voices.Length; index++)
         {
+            var voice = voices[index];
+            if (!voice.Muted && voice.Cleanup is { IsActive: true } settings)
+                cleanup.Add((index, null, settings));
             Id(voice.SourceId);
             Number(voice.ProjectStart);
             Number(voice.SourceStart);
             Number(Math.Min(voice.SourceEnd, voice.SourceStart + (map.Duration - voice.ProjectStart)));
             writer.Write(voice.Muted);
             Number(voice.Muted ? 0 : voice.Volume);
+        }
+        if (cleanup.Count > 0)
+        {
+            writer.Write(cleanup.Count);
+            foreach (var (index, track, settings) in cleanup)
+            {
+                writer.Write((byte)(track.HasValue ? 0 : 1));
+                writer.Write(index);
+                if (track is { } trackIndex) writer.Write(trackIndex);
+                writer.Write(settings.ReduceNoise);
+                writer.Write(settings.LevelVoice);
+                if (settings.ReduceNoise) Number(settings.NoiseStrength);
+                if (settings.LevelVoice) Number(settings.LevelStrength);
+            }
         }
         return "mix1:" + Convert.ToHexStringLower(SHA256.HashData(bytes.GetBuffer().AsSpan(0, checked((int)bytes.Length))));
     }

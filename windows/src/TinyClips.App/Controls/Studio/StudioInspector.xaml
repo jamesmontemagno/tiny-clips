@@ -3626,6 +3626,48 @@
                             <TextBlock x:Name="NarrationNote" Style="{StaticResource StudioNoteStyle}" />
                             <Button Click="{x:Bind ViewModel.RemoveSelectedSound}" Content="Remove narration" ToolTipService.ToolTip="Remove this narration from the mix, not the project files" />
                         </StackPanel>
+                        <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.ShowCleanup, Mode=OneWay}">
+                            <TextBlock Style="{StaticResource StudioSectionHeadingStyle}" Text="Voice cleanup" />
+                            <TextBlock Style="{StaticResource StudioNoteStyle}" Text="Processed on this PC in preview and export. Your recordings don't change." />
+                            <StackPanel Spacing="4" Visibility="{x:Bind ViewModel.ShowVoiceCleanup, Mode=OneWay}">
+                                <TextBlock Style="{StaticResource StudioNoteStyle}" Text="{x:Bind ViewModel.VoiceCleanupLabel, Mode=OneWay}" />
+                                <CheckBox Content="Reduce noise" AutomationProperties.AutomationId="StudioVoiceReduceNoise"
+                                    IsEnabled="{x:Bind ViewModel.IsCleanupEnabled, Mode=OneWay}" IsChecked="{x:Bind ViewModel.VoiceReduceNoise, Mode=TwoWay}" />
+                                <local:StudioSliderRow Title="Noise strength" AccessibleName="{x:Bind ViewModel.VoiceNoiseName, Mode=OneWay}"
+                                    Minimum="0" Maximum="1" Step="0.05" SliderAutomationId="StudioVoiceNoiseStrength"
+                                    GestureStarted="{x:Bind ViewModel.BeginGesture}" GestureCompleted="{x:Bind ViewModel.EndGesture}"
+                                    Visibility="{x:Bind ViewModel.VoiceReduceNoise, Mode=OneWay}" IsEnabled="{x:Bind ViewModel.IsCleanupEnabled, Mode=OneWay}"
+                                    Value="{x:Bind ViewModel.VoiceNoiseStrength, Mode=TwoWay}" ValueText="{x:Bind ViewModel.VoiceNoiseStrengthText, Mode=OneWay}" />
+                                <CheckBox Content="Level voice" AutomationProperties.AutomationId="StudioVoiceLevel"
+                                    IsEnabled="{x:Bind ViewModel.IsCleanupEnabled, Mode=OneWay}" IsChecked="{x:Bind ViewModel.VoiceLevel, Mode=TwoWay}" />
+                                <local:StudioSliderRow Title="Leveling strength" AccessibleName="{x:Bind ViewModel.VoiceLevelName, Mode=OneWay}"
+                                    Minimum="0" Maximum="1" Step="0.05" SliderAutomationId="StudioVoiceLevelStrength"
+                                    GestureStarted="{x:Bind ViewModel.BeginGesture}" GestureCompleted="{x:Bind ViewModel.EndGesture}"
+                                    Visibility="{x:Bind ViewModel.VoiceLevel, Mode=OneWay}" IsEnabled="{x:Bind ViewModel.IsCleanupEnabled, Mode=OneWay}"
+                                    Value="{x:Bind ViewModel.VoiceLevelStrength, Mode=TwoWay}" ValueText="{x:Bind ViewModel.VoiceLevelStrengthText, Mode=OneWay}" />
+                            </StackPanel>
+                            <Expander Header="{x:Bind ViewModel.ComputerCleanupLabel, Mode=OneWay}" HorizontalAlignment="Stretch"
+                                Visibility="{x:Bind ViewModel.ShowComputerCleanup, Mode=OneWay}" IsEnabled="{x:Bind ViewModel.IsCleanupEnabled, Mode=OneWay}">
+                                <StackPanel Spacing="4">
+                                    <TextBlock Style="{StaticResource StudioNoteStyle}" Text="Cleanup affects the entire mixed track."
+                                        Visibility="{x:Bind ViewModel.ShowMixedCleanupNote, Mode=OneWay}" />
+                                    <CheckBox Content="Reduce noise" AutomationProperties.Name="Reduce noise in computer or mixed audio"
+                                        IsChecked="{x:Bind ViewModel.ComputerReduceNoise, Mode=TwoWay}" />
+                                    <local:StudioSliderRow Title="Noise strength" AccessibleName="Computer or mixed audio noise reduction strength"
+                                        Minimum="0" Maximum="1" Step="0.05" SliderAutomationId="StudioComputerNoiseStrength"
+                                        GestureStarted="{x:Bind ViewModel.BeginGesture}" GestureCompleted="{x:Bind ViewModel.EndGesture}"
+                                        Visibility="{x:Bind ViewModel.ComputerReduceNoise, Mode=OneWay}"
+                                        Value="{x:Bind ViewModel.ComputerNoiseStrength, Mode=TwoWay}" ValueText="{x:Bind ViewModel.ComputerNoiseStrengthText, Mode=OneWay}" />
+                                    <CheckBox Content="Level voice" AutomationProperties.Name="Level voice in computer or mixed audio"
+                                        IsChecked="{x:Bind ViewModel.ComputerLevel, Mode=TwoWay}" />
+                                    <local:StudioSliderRow Title="Leveling strength" AccessibleName="Computer or mixed audio leveling strength"
+                                        Minimum="0" Maximum="1" Step="0.05" SliderAutomationId="StudioComputerLevelStrength"
+                                        GestureStarted="{x:Bind ViewModel.BeginGesture}" GestureCompleted="{x:Bind ViewModel.EndGesture}"
+                                        Visibility="{x:Bind ViewModel.ComputerLevel, Mode=OneWay}"
+                                        Value="{x:Bind ViewModel.ComputerLevelStrength, Mode=TwoWay}" ValueText="{x:Bind ViewModel.ComputerLevelStrengthText, Mode=OneWay}" />
+                                </StackPanel>
+                            </Expander>
+                        </StackPanel>
                     </StackPanel>
 
                     <!--

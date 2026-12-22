@@ -8,6 +8,8 @@ namespace TinyClips.Core.Automation;
 
 public static class AutomationStudioTimeline
 {
+    public const string VoiceCleanupFeature = "studio.voiceCleanup.v1";
+
     public static string Revision(StudioProject project) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(StudioProjectJson.WriteProject(project))));
 
@@ -42,11 +44,14 @@ public static class AutomationStudioTimeline
                 item["transitionEnd"] = join.End;
             }
             var audio = clip.Audio ?? project.Audio;
-            item["audio"] = new JsonObject
+            var sound = new JsonObject
             {
                 ["muted"] = audio.Muted, ["volume"] = StudioSound.Volume(audio),
                 ["silences"] = new JsonArray((audio.Silences ?? []).Select(s => new JsonObject { ["start"] = s.Start, ["end"] = s.End }).ToArray()),
             };
+            if (audio.Cleanup?.Microphone is { } microphone) sound["voiceCleanup"] = CleanupJson(microphone);
+            if (audio.Cleanup?.System is { } computer) sound["systemCleanup"] = CleanupJson(computer);
+            item["audio"] = sound;
             clips.Add(item);
         }
 
@@ -73,12 +78,17 @@ public static class AutomationStudioTimeline
             }
             media.Add(item);
         }
-        var audioClips = new JsonArray((timeline.AudioClips ?? []).Select(clip => new JsonObject
+        var audioClips = new JsonArray((timeline.AudioClips ?? []).Select(clip =>
         {
-            ["clipId"] = clip.Id, ["sourceId"] = clip.SourceId, ["name"] = clip.Name,
-            ["projectStart"] = clip.ProjectStart, ["projectEnd"] = clip.ProjectEnd,
-            ["sourceStart"] = clip.SourceStart, ["sourceEnd"] = clip.SourceEnd,
-            ["muted"] = clip.Muted, ["volume"] = clip.Volume,
+            var sound = new JsonObject
+            {
+                ["clipId"] = clip.Id, ["sourceId"] = clip.SourceId, ["name"] = clip.Name,
+                ["projectStart"] = clip.ProjectStart, ["projectEnd"] = clip.ProjectEnd,
+                ["sourceStart"] = clip.SourceStart, ["sourceEnd"] = clip.SourceEnd,
+                ["muted"] = clip.Muted, ["volume"] = clip.Volume,
+            };
+            if (clip.Cleanup is { } cleanup) sound["voiceCleanup"] = CleanupJson(cleanup);
+            return sound;
         }).ToArray());
         var audioSources = new JsonArray((timeline.AudioSources ?? []).Select(source => new JsonObject
         {
@@ -341,9 +351,6 @@ public static class AutomationStudioTimeline
         if (!AutomationContract.Default.TryGetCommand("studio.timeline.audio", out var command)
             || parameters.Any(parameter => !command.Parameters.ContainsKey(parameter.Key)))
             throw Invalid("Unknown audio edit parameter.");
-        // Studio voice cleanup is macOS-only for now; never accept and silently ignore it.
-        if (parameters.ContainsKey("voiceCleanup") || parameters.ContainsKey("systemCleanup"))
-            throw new AutomationException(AutomationErrorCodes.NotSupported, "Studio voice cleanup is not available on Windows yet.");
         double? Optional(string key) => parameters.ContainsKey(key) ? Number(parameters, key) : null;
         bool? Flag(string key) => !parameters.ContainsKey(key) ? null : parameters[key]?.GetValueKind() switch
         {
@@ -359,12 +366,42 @@ public static class AutomationStudioTimeline
         }
         try
         {
-            return StudioTimelineSound.Edit(project, id, Flag("muted"), Optional("volume"), silences,
-                Optional("projectStart"), Optional("sourceStart"), Optional("sourceEnd"), Flag("remove") ?? false);
+            var narration = project.Timeline?.AudioClips?.FirstOrDefault(clip => clip.Id == id);
+            var original = project.Timeline?.Clips.FirstOrDefault(clip => clip.Id == id)?.Audio ?? project.Audio;
+            return StudioTimelineSound.EditWithCleanup(project, id, Flag("muted"), Optional("volume"), silences,
+                Optional("projectStart"), Optional("sourceStart"), Optional("sourceEnd"), Flag("remove") ?? false,
+                CleanupPatch(parameters, "voiceCleanup", narration is null ? original.Cleanup?.Microphone : narration.Cleanup),
+                CleanupPatch(parameters, "systemCleanup", original.Cleanup?.System));
         }
-        catch (StudioProjectInvalidException ex) { throw Invalid(ex.Message); }
-    }
+            catch (StudioProjectInvalidException ex) { throw Invalid(ex.Message); }
+        }
 
+        private static JsonObject CleanupJson(StudioVoiceCleanup cleanup) => new()
+        {
+            ["reduceNoise"] = cleanup.ReduceNoise, ["noiseStrength"] = cleanup.NoiseStrength,
+            ["levelVoice"] = cleanup.LevelVoice, ["levelStrength"] = cleanup.LevelStrength,
+        };
+
+        private static StudioVoiceCleanup? CleanupPatch(JsonObject parameters, string key, StudioVoiceCleanup? current)
+        {
+            if (!parameters.ContainsKey(key)) return null;
+            if (parameters[key] is not JsonObject { Count: > 0 } patch
+                || patch.Any(field => field.Key is not ("reduceNoise" or "noiseStrength" or "levelVoice" or "levelStrength")))
+                throw Invalid($"{key} accepts reduceNoise, noiseStrength, levelVoice and levelStrength.");
+            bool Flag(string flag, bool fallback) => !patch.ContainsKey(flag) ? fallback : patch[flag]?.GetValueKind() switch
+            {
+                JsonValueKind.True => true, JsonValueKind.False => false,
+                _ => throw Invalid($"{key}.{flag} must be true or false."),
+            };
+            current ??= new();
+            return current with
+            {
+                ReduceNoise = Flag("reduceNoise", current.ReduceNoise),
+                NoiseStrength = patch.ContainsKey("noiseStrength") ? Number(patch, "noiseStrength") : current.NoiseStrength,
+                LevelVoice = Flag("levelVoice", current.LevelVoice),
+                LevelStrength = patch.ContainsKey("levelStrength") ? Number(patch, "levelStrength") : current.LevelStrength,
+            };
+        }
     private static string TransitionName(StudioClipTransition transition) => transition switch
     {
         StudioClipTransition.FadeThroughBlack => "fadeThroughBlack",

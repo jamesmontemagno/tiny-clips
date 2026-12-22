@@ -65,6 +65,7 @@ public sealed partial class StudioPreviewEngine : IStudioSurfacePreview, IStudio
 
     private readonly StudioEvents _events;
     private readonly string _projectDirectory;
+    private readonly StudioProjectPaths _cleanupPaths;
     private readonly StudioPreviewTimeline _timeline;
     private readonly StudioPreviewSeekPolicy _policy;
     private readonly MediaTimelineController _controller;
@@ -142,7 +143,7 @@ public sealed partial class StudioPreviewEngine : IStudioSurfacePreview, IStudio
     private StudioPreviewEngine(
         StudioProject project,
         StudioEvents events,
-        string projectDirectory,
+        StudioProjectPaths paths,
         string screenPath,
         string? cameraPath,
         double cameraFrameRate,
@@ -160,7 +161,8 @@ public sealed partial class StudioPreviewEngine : IStudioSurfacePreview, IStudio
         _failsAfterFirstFrames = openAttempt <= options.PlayersFailedWhileOpening;
         _stopsDecodingBeforeFirstFrames = openAttempt <= options.PlayersStopDecodingWhileOpening;
         _events = events;
-        _projectDirectory = projectDirectory;
+        _projectDirectory = paths.ProjectDirectory;
+        _cleanupPaths = paths with { ScreenPath = screenPath };
         _latestProject = project;
         _renderProject = project;
         _forceMuted = options.ForceMuted;
@@ -411,7 +413,7 @@ public sealed partial class StudioPreviewEngine : IStudioSurfacePreview, IStudio
                     throw new InvalidOperationException("The preview needs a graphics device, and none could be created.", ex);
                 }
 
-                engine = new StudioPreviewEngine(project, events, paths.ProjectDirectory, screenPath, cameraPath, cameraFrameRate, screenTimes, cameraTimes, frameTimesNotes, options, graphics, renderer, attempt);
+                engine = new StudioPreviewEngine(project, events, paths, screenPath, cameraPath, cameraFrameRate, screenTimes, cameraTimes, frameTimesNotes, options, graphics, renderer, attempt);
                 global::TinyClips.Core.Capture.CaptureFlowTrace.Mark("preview open: engine and players created");
                 engine.Start(cancellationToken);
                 global::TinyClips.Core.Capture.CaptureFlowTrace.Mark("preview open: first frame shown");
@@ -993,6 +995,7 @@ public sealed partial class StudioPreviewEngine : IStudioSurfacePreview, IStudio
     // _transportLock held.
     private void StopClock()
     {
+        StopCleanupSound();
         if (_trace is not null)
         {
             Note("clock stopped");
@@ -1196,6 +1199,10 @@ public sealed partial class StudioPreviewEngine : IStudioSurfacePreview, IStudio
                 if (_controllerRunning)
                 {
                     StopClock();
+                }
+                else
+                {
+                    StopCleanupSound();
                 }
             }
         }

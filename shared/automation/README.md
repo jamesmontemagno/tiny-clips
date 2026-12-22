@@ -8,7 +8,7 @@ The optional root `features` list defines parameter-extension identifiers; apps 
 implemented extensions in `session.hello.features`. `library.query.v1` covers Library filename/date
 filters and best-effort keyset pagination. The bridge preflights those new arguments and
 `library.preview` without adding a readiness dependency to legacy commands. `studio.voiceCleanup.v1`
-covers the `voiceCleanup` and `systemCleanup` arguments of `studio.timeline.audio` (macOS only).
+covers the `voiceCleanup` and `systemCleanup` arguments of `studio.timeline.audio` on macOS and Windows.
 
 The root `resultSchemas` map describes verified core result shapes by command name, including
 `session.hello`. The CLI catalog and modern MCP tools publish success-or-error output schemas;

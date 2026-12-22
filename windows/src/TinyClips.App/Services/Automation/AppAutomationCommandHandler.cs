@@ -117,7 +117,7 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
     public string BuildFlavor => TinyClips.App.BuildFlavor.IsStoreBuild ? "store" : "direct";
 
     public IReadOnlyCollection<string> SupportedCommands => Supported;
-    public IReadOnlyCollection<string> SupportedFeatures { get; } = new[] { AutomationLibraryQuery.Feature };
+    public IReadOnlyCollection<string> SupportedFeatures { get; } = new[] { AutomationLibraryQuery.Feature, AutomationStudioTimeline.VoiceCleanupFeature };
 
     public async Task<JsonNode?> ExecuteAsync(AutomationCommandContext context, CancellationToken cancellationToken)
     {

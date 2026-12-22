@@ -52,6 +52,27 @@ public sealed partial class StudioEditorSession
         Edit(model => model.AdoptManifest(StudioTimelineSound.Edit(model.Manifest, id, muted, volume,
             projectStart: projectStart, sourceStart: sourceStart, sourceEnd: sourceEnd, remove: remove)), false);
 
+    public void SetVoiceCleanup(bool system, string? narrationId, StudioVoiceCleanup settings)
+    {
+        if (!IsEditable || Model is not { } model) return;
+        if (!model.IsGroupingEdits)
+        {
+            Edit(edit => edit.SetVoiceCleanup(system, narrationId, settings));
+            return;
+        }
+        if (!model.SetVoiceCleanup(system, narrationId, settings)) return;
+        if (!_geometryDragChanged)
+        {
+            CancelScheduledSave();
+            _geometryDragChanged = true;
+        }
+        _hasUnsavedEdits = true;
+        // Audio pulls the latest settings as it fills each PCM block.
+        if (_preview is StudioTimelinePreview timeline) timeline.UpdateVoiceCleanup(model.Manifest);
+        if (_preview is StudioPreviewEngine single) single.UpdateVoiceCleanup(model.Manifest);
+        RaiseChanged(StudioEditorChanges.VoiceCleanup);
+    }
+
     public Task SetSilencesAsync(StudioTimeRange[] ranges)
     {
         if (SelectedClipId is { } id)

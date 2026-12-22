@@ -314,6 +314,8 @@ public sealed record StudioAudioClip
     public double SourceEnd { get; init; }
     public double Volume { get; init; } = 1;
     public bool Muted { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioVoiceCleanup? Cleanup { get; init; }
     [JsonIgnore]
     public double ProjectEnd => ProjectStart + (SourceEnd - SourceStart);
 
@@ -601,9 +603,48 @@ public sealed record StudioAudio
     public double MicrophoneVolume { get; init; } = 1;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StudioTimeRange[]? Silences { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioAudioCleanup? Cleanup { get; init; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
+}
+
+public sealed record StudioVoiceCleanup
+{
+    public bool ReduceNoise { get; init; }
+    public double NoiseStrength { get; init; } = 0.5;
+    public bool LevelVoice { get; init; }
+    public double LevelStrength { get; init; } = 0.5;
+
+    [JsonIgnore]
+    public bool IsActive => ReduceNoise || LevelVoice;
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
+
+    internal void Validate()
+    {
+        if (NoiseStrength is not (>= 0 and <= 1) || LevelStrength is not (>= 0 and <= 1))
+            throw new StudioProjectInvalidException("Voice cleanup strengths must be between 0 and 1.");
+    }
+}
+
+public sealed record StudioAudioCleanup
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioVoiceCleanup? Microphone { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioVoiceCleanup? System { get; init; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
+
+    internal void Validate()
+    {
+        Microphone?.Validate();
+        System?.Validate();
+    }
 }
 
 public sealed record StudioOverlays
