@@ -23,6 +23,7 @@ public sealed partial class StudioPreviewEngine
         Ended,
         PlayerEnded,
         MediaFailed,
+        CleanupFailed,
         CopyFailed,
     }
 
@@ -562,6 +563,10 @@ public sealed partial class StudioPreviewEngine
                     Fail(signal.Message ?? "The recording stopped decoding.", signal.Error, asDataError: true);
                     break;
 
+                case SignalKind.CleanupFailed:
+                    Fail(signal.Message ?? "Studio voice cleanup could not play.", signal.Error, asDataError: false);
+                    break;
+
                 case SignalKind.CopyFailed:
                     OnCopyFailed(signal);
                     break;
@@ -744,10 +749,25 @@ public sealed partial class StudioPreviewEngine
     /// </summary>
     private void ApplyAudio(StudioProject project)
     {
-        var muted = project.Audio.Muted;
+        var cleanup = !_forceMuted && StudioSound.HasVoiceCleanup(project.Audio);
+        var muted = project.Audio.Muted || cleanup;
         var volume = StudioSound.Volume(project.Audio);
         var muteChanged = muted != _appliedProjectMuted;
         var volumeChanged = volume != _appliedProjectVolume;
+        lock (_transportLock)
+        {
+            if (!cleanup || !_controllerRunning)
+                StopCleanupSound();
+            else if (_cleanupBasis is not { } basis || basis.Edits != project.Edits
+                || basis.Audio.Volume != project.Audio.Volume || basis.Audio.Silences != project.Audio.Silences
+                || basis.Audio.MicrophoneVolume != project.Audio.MicrophoneVolume || basis.Audio.SystemVolume != project.Audio.SystemVolume)
+            {
+                StopCleanupSound();
+                PrepareCleanupSound(project);
+                _cleanupWave?.Play();
+            }
+            _cleanupSource?.UpdateCleanup(project);
+        }
         if (!muteChanged && !volumeChanged)
         {
             return;
@@ -793,6 +813,7 @@ public sealed partial class StudioPreviewEngine
             wasPlaying = _wantPlaying;
             _wantPlaying = false;
             _controllerRunning = false;
+            StopCleanupSound();
 
             // Nobody stopped it: what the players hand over from here on is not left out, and it
             // is not playback either. It answers the position the players are given next.
@@ -1007,6 +1028,7 @@ public sealed partial class StudioPreviewEngine
 
             _discardLateFrames = false;
             _playbackShut = false;
+            PrepareCleanupSound(_renderProject);
 
             // Told before the clock moves: a frame of this playback sets out after it. The device
             // lock keeps a hand-over that is under way from being caught in between.
@@ -1027,6 +1049,7 @@ public sealed partial class StudioPreviewEngine
 
             _controller.Resume();
             _controllerRunning = true;
+            _cleanupWave?.Play();
             return true;
         }
     }

@@ -389,6 +389,8 @@
 		3E2067888B99235F7647F19F /* StudioExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A70E12611BB3087DAEE68C93 /* StudioExporter.swift */; };
 		07CED5D8E70FC72F8BFDD16A /* StudioExporter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A70E12611BB3087DAEE68C93 /* StudioExporter.swift */; };
 		F8CFD962B25E6731B8E26193 /* StudioPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8570D0C6EFBF2099DAE2F7E3 /* StudioPlayback.swift */; };
+		F855C1EA0000000000000005 /* StudioVoiceCleanupProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F855C1EA0000000000000004 /* StudioVoiceCleanupProcessor.swift */; };
+		F855C1EA0000000000000006 /* StudioVoiceCleanupProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = F855C1EA0000000000000004 /* StudioVoiceCleanupProcessor.swift */; };
 		1DA46A23D7166ABB620684BA /* StudioPlayback.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8570D0C6EFBF2099DAE2F7E3 /* StudioPlayback.swift */; };
 		75EAE17CAD57EB4AC17976E3 /* StudioRecordingCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6AA390A4D115AC20BFCFD0F /* StudioRecordingCoordinator.swift */; };
 		0DBC2497957460ED836EDEBF /* StudioRecordingCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = F6AA390A4D115AC20BFCFD0F /* StudioRecordingCoordinator.swift */; };
@@ -426,6 +428,8 @@
 		BA7A2D4EF039AE719E240A21 /* StudioAudioViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA7A2D4EF039AE719E240A20 /* StudioAudioViews.swift */; };
 		BA7A2D4EF039AE719E240A22 /* StudioAudioViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA7A2D4EF039AE719E240A20 /* StudioAudioViews.swift */; };
 		02B5EC1033DC7E2DD7C22A90 /* StudioSound.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F1D43C6895A623165EE4D54 /* StudioSound.swift */; };
+		F855C1EA0000000000000002 /* StudioVoiceCleanup.swift in Sources */ = {isa = PBXBuildFile; fileRef = F855C1EA0000000000000001 /* StudioVoiceCleanup.swift */; };
+		F855C1EA0000000000000003 /* StudioVoiceCleanup.swift in Sources */ = {isa = PBXBuildFile; fileRef = F855C1EA0000000000000001 /* StudioVoiceCleanup.swift */; };
 		8C20216D11F60EF4FC95141B /* StudioSound.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F1D43C6895A623165EE4D54 /* StudioSound.swift */; };
 /* End PBXBuildFile section */
 
@@ -659,6 +663,7 @@
 		FE54467E687EC983845F1A47 /* StudioCompositor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioCompositor.swift; sourceTree = "<group>"; };
 		A70E12611BB3087DAEE68C93 /* StudioExporter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioExporter.swift; sourceTree = "<group>"; };
 		8570D0C6EFBF2099DAE2F7E3 /* StudioPlayback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioPlayback.swift; sourceTree = "<group>"; };
+		F855C1EA0000000000000004 /* StudioVoiceCleanupProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioVoiceCleanupProcessor.swift; sourceTree = "<group>"; };
 		F6AA390A4D115AC20BFCFD0F /* StudioRecordingCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioRecordingCoordinator.swift; sourceTree = "<group>"; };
 		F3F398D2F36A0A31E3BB060B /* StudioRenderGeometryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioRenderGeometryTests.swift; sourceTree = "<group>"; };
 		C575E8A9C0896B153E9401C5 /* StudioCaptureEventsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioCaptureEventsTests.swift; sourceTree = "<group>"; };
@@ -679,6 +684,7 @@
 		BA7A2D4EF039AE719E240A10 /* StudioNarrationMedia.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioNarrationMedia.swift; sourceTree = "<group>"; };
 		BA7A2D4EF039AE719E240A20 /* StudioAudioViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioAudioViews.swift; sourceTree = "<group>"; };
 		6F1D43C6895A623165EE4D54 /* StudioSound.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioSound.swift; sourceTree = "<group>"; };
+		F855C1EA0000000000000001 /* StudioVoiceCleanup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioVoiceCleanup.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -927,6 +933,7 @@
 				A9480C5581B78FF4DF1C4F5A /* StudioEditorModel.swift */,
 				BA7A2D4EF039AE719E240A10 /* StudioNarrationMedia.swift */,
 				6F1D43C6895A623165EE4D54 /* StudioSound.swift */,
+				F855C1EA0000000000000001 /* StudioVoiceCleanup.swift */,
 				175261A63DF1605546F37FEC /* StudioPlan.swift */,
 				839EEEA29038A80B5882C395 /* StudioSegmentExport.swift */,
 				D84400000000000000000001 /* StudioDemoKit.swift */,
@@ -1026,6 +1033,7 @@
 				A70E12611BB3087DAEE68C93 /* StudioExporter.swift */,
 				A400000000000000000000F8 /* StudioExportWriteJob.swift */,
 				8570D0C6EFBF2099DAE2F7E3 /* StudioPlayback.swift */,
+				F855C1EA0000000000000004 /* StudioVoiceCleanupProcessor.swift */,
 			);
 			path = Rendering;
 			sourceTree = "<group>";
@@ -1329,6 +1337,7 @@
 				B61550000000000000000002 /* StudioMagnifyKernel.swift in Sources */,
 				3E2067888B99235F7647F19F /* StudioExporter.swift in Sources */,
 				F8CFD962B25E6731B8E26193 /* StudioPlayback.swift in Sources */,
+				F855C1EA0000000000000005 /* StudioVoiceCleanupProcessor.swift in Sources */,
 				75EAE17CAD57EB4AC17976E3 /* StudioRecordingCoordinator.swift in Sources */,
 				78CB893FB694DBB2AB0D69BF /* StudioEditorModel.swift in Sources */,
 				7D6C5244078A7C08A36FD1B7 /* StudioWindow.swift in Sources */,
@@ -1346,6 +1355,7 @@
 				BA7A2D4EF039AE719E240A11 /* StudioNarrationMedia.swift in Sources */,
 				BA7A2D4EF039AE719E240A21 /* StudioAudioViews.swift in Sources */,
 				02B5EC1033DC7E2DD7C22A90 /* StudioSound.swift in Sources */,
+				F855C1EA0000000000000002 /* StudioVoiceCleanup.swift in Sources */,
 				EE3ADEBCAB1716EE44A26E8D /* StudioPlan.swift in Sources */,
 				1349BE6E145BCD377B8D6420 /* StudioSegmentExport.swift in Sources */,
 				8B44333C4CD9152676C94EA6 /* StudioPlanReconciler.swift in Sources */,
@@ -1512,6 +1522,7 @@
 				B61550000000000000000003 /* StudioMagnifyKernel.swift in Sources */,
 				07CED5D8E70FC72F8BFDD16A /* StudioExporter.swift in Sources */,
 				1DA46A23D7166ABB620684BA /* StudioPlayback.swift in Sources */,
+				F855C1EA0000000000000006 /* StudioVoiceCleanupProcessor.swift in Sources */,
 				0DBC2497957460ED836EDEBF /* StudioRecordingCoordinator.swift in Sources */,
 				59D9F7FA5F0544AC13C31D86 /* StudioEditorModel.swift in Sources */,
 				1812D91E77C2447A9F28A8E6 /* StudioWindow.swift in Sources */,
@@ -1529,6 +1540,7 @@
 				BA7A2D4EF039AE719E240A12 /* StudioNarrationMedia.swift in Sources */,
 				BA7A2D4EF039AE719E240A22 /* StudioAudioViews.swift in Sources */,
 				8C20216D11F60EF4FC95141B /* StudioSound.swift in Sources */,
+				F855C1EA0000000000000003 /* StudioVoiceCleanup.swift in Sources */,
 				158D579FC6F184473B5183F9 /* StudioPlan.swift in Sources */,
 				DFFA383869B8C2D04E9CC7B5 /* StudioSegmentExport.swift in Sources */,
 				0D5AA99EF32A6CC351BEFCC5 /* StudioPlanReconciler.swift in Sources */,

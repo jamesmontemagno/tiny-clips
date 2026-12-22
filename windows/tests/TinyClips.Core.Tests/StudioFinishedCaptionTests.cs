@@ -5,8 +5,69 @@ using TinyClips.Core.Studio.Transcription;
 
 namespace TinyClips.Core.Tests;
 
+public sealed class StudioVoiceCleanupProjectTests
+{
+    [Fact]
+    public void RoundTripsSharedCleanupAndTracksOnlyActiveSettingsForReview()
+    {
+        var json = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "StudioFixtures", "timeline", "voice-cleanup.json"));
+        var project = StudioProjectJson.ReadProject(StudioProjectJson.WriteProject(StudioProjectJson.ReadProject(json)));
+        Assert.False(StudioFinishedCaptionTrack.IsStale(project));
+        var cleanup = project.Timeline!.Clips[0].Audio!.Cleanup!.Microphone!;
+        Assert.Equal(1, cleanup.ExtensionData["futureEffect"].GetInt32());
+        var model = new StudioEditorModel(project);
+        model.BeginEditingGroup();
+        model.SetVoiceCleanup(false, null, cleanup with { NoiseStrength = 0.6 });
+        model.SetVoiceCleanup(false, null, cleanup with { NoiseStrength = 0.3 });
+        model.CommitEditingGroup();
+        Assert.True(StudioFinishedCaptionTrack.IsStale(model.Manifest));
+        model.Undo();
+        Assert.False(StudioFinishedCaptionTrack.IsStale(model.Manifest));
+        model.SetVoiceCleanup(false, null, cleanup with { LevelStrength = 0.95 });
+        Assert.False(StudioFinishedCaptionTrack.IsStale(model.Manifest));
+        Assert.Throws<StudioProjectInvalidException>(() =>
+            StudioProjectJson.ReadProject(json.Replace("\"noiseStrength\": 0.75", "\"noiseStrength\": 2", StringComparison.Ordinal)));
+    }
+}
+
 public sealed class StudioFinishedCaptionMixTests : StudioEditorSessionTestBase
 {
+    [Fact]
+    public void FinishedReviewUsesCleanupOnTheAuthorizedRecordingWithoutWritingIt()
+    {
+        Assert.SkipUnless(OperatingSystem.IsWindows(), "Media Foundation is only on Windows.");
+        var id = CreateProject(writeScreenFile: false);
+        var paths = Projects.GetPaths(id);
+        var file = Path.Combine(paths.ProjectDirectory, "original.wav");
+        var random = new Random(855);
+        using (var wav = new NAudio.Wave.WaveFileWriter(file, new NAudio.Wave.WaveFormat(48000, 16, 2)))
+        {
+            for (var i = 0; i < 144000; i++)
+            {
+                var noise = (random.NextDouble() * 2 - 1) * 0.05;
+                var voice = i >= 96000 ? 0.10 * Math.Sin(2 * Math.PI * 1000 * i / 48000) : 0;
+                wav.WriteSample((float)(noise + voice));
+                wav.WriteSample((float)(noise + voice));
+            }
+        }
+        var before = File.ReadAllBytes(file);
+        var project = Projects.Load(id) with
+        {
+            Sources = new() { Screen = new() { Duration = 3, External = true, File = file, Width = 640, Height = 360 } },
+        };
+        var authorized = Projects.GetPaths(project);
+        var token = TestContext.Current.CancellationToken;
+        var plain = StudioCaptionGenerator.ReadFinishedSound(project, authorized, null, token);
+        var cleaned = StudioCaptionGenerator.ReadFinishedSound(project with
+        {
+            Audio = new() { Cleanup = new() { System = new() { ReduceNoise = true, NoiseStrength = 1 } } },
+        }, authorized, null, token);
+        static double Rms(float[] samples) => Math.Sqrt(samples[16000..32000].Average(value => value * value));
+        Assert.True(20 * Math.Log10(Rms(cleaned) / Rms(plain)) < -12);
+        Assert.InRange(Level(cleaned, 1000, 2.5), 0.075, 0.125);
+        Assert.Equal(before, File.ReadAllBytes(file));
+    }
+
     private static void WriteTones(string path, int seconds, Func<double, int> frequency)
     {
         const int rate = 48000;

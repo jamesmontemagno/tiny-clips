@@ -1804,14 +1804,19 @@ extension AutomationCommandRouter {
             item["segmentId"] = clip.segmentId
             item["takeId"] = clip.takeId
             let audio = clip.audio ?? project.audio
-            item["audio"] = ["muted": audio.muted, "volume": StudioSound.volume(audio.volume),
-                             "silences": audio.silences.map { ["start": $0.start, "end": $0.end] }] as [String: Any]
+            var sound: [String: Any] = ["muted": audio.muted, "volume": StudioSound.volume(audio.volume),
+                                        "silences": audio.silences.map { ["start": $0.start, "end": $0.end] }]
+            if let cleanup = audio.cleanup?.microphone { sound["voiceCleanup"] = Self.cleanupJSON(cleanup) }
+            if let cleanup = audio.cleanup?.system { sound["systemCleanup"] = Self.cleanupJSON(cleanup) }
+            item["audio"] = sound
             return item
         }
         let audioClips: [[String: Any]] = lane.audioClips.map { clip in
-            ["clipId": clip.id, "sourceId": clip.sourceId, "name": clip.name,
-             "projectStart": clip.projectStart, "projectEnd": clip.projectEnd,
-             "sourceStart": clip.sourceStart, "sourceEnd": clip.sourceEnd, "muted": clip.muted, "volume": clip.volume]
+            var item: [String: Any] = ["clipId": clip.id, "sourceId": clip.sourceId, "name": clip.name,
+                                       "projectStart": clip.projectStart, "projectEnd": clip.projectEnd,
+                                       "sourceStart": clip.sourceStart, "sourceEnd": clip.sourceEnd, "muted": clip.muted, "volume": clip.volume]
+            if let cleanup = clip.cleanup { item["voiceCleanup"] = Self.cleanupJSON(cleanup) }
+            return item
         }
         let audioSources: [[String: Any]] = lane.audioSources.map { ["sourceId": $0.id, "duration": $0.duration] }
         let media: [[String: Any]] = sources.map { source in
@@ -1825,6 +1830,11 @@ extension AutomationCommandRouter {
         return ["projectId": project.id, "modifiedAt": StudioJSON.timestampString(from: project.modifiedAt),
                 "revision": try studioProjectRevision(project), "clips": clips, "sources": media, "duration": map?.duration ?? 0,
                 "audioClips": audioClips, "audioSources": audioSources]
+    }
+
+    static func cleanupJSON(_ cleanup: StudioVoiceCleanup) -> [String: Any] {
+        ["reduceNoise": cleanup.reduceNoise, "noiseStrength": cleanup.noiseStrength,
+         "levelVoice": cleanup.levelVoice, "levelStrength": cleanup.levelStrength]
     }
 
     static func studioImportURL(path: String, directories: [URL], recentPaths: [String]) throws -> URL {
@@ -1951,10 +1961,37 @@ extension AutomationCommandRouter {
                 return StudioTimeRange(start: start, end: end)
             }
         }
+        // Cleanup patches merge into the current setting, so an agent can change one effect.
+        let narration = project.timeline?.audioClips.first { $0.id == clipID }
+        let videoAudio = project.timeline?.clips.first { $0.id == clipID }.map { $0.audio ?? project.audio }
+        func cleanup(_ key: String, current: StudioVoiceCleanup?) throws -> StudioVoiceCleanup? {
+            guard let value = params[key] else { return nil }
+            guard let patch = value as? [String: Any] else { throw AutomationError(.invalidParams, "\(key) must be an object.") }
+            let known: Set<String> = ["reduceNoise", "noiseStrength", "levelVoice", "levelStrength"]
+            guard !patch.isEmpty, Set(patch.keys).isSubset(of: known) else {
+                throw AutomationError(.invalidParams, "\(key) accepts reduceNoise, noiseStrength, levelVoice and levelStrength.")
+            }
+            var result = current ?? StudioVoiceCleanup()
+            for flag in ["reduceNoise", "levelVoice"] where patch[flag] != nil {
+                guard let on = AutomationValue.bool(patch[flag]) else {
+                    throw AutomationError(.invalidParams, "\(key).\(flag) must be true or false.")
+                }
+                if flag == "reduceNoise" { result.reduceNoise = on } else { result.levelVoice = on }
+            }
+            for strength in ["noiseStrength", "levelStrength"] where patch[strength] != nil {
+                guard let n = AutomationValue.double(patch[strength]), StudioVoiceCleanup.isValidStrength(n) else {
+                    throw AutomationError(.invalidParams, "\(key).\(strength) must be a number from 0 to 1.")
+                }
+                if strength == "noiseStrength" { result.noiseStrength = n } else { result.levelStrength = n }
+            }
+            return result
+        }
         do {
+            let voice = try cleanup("voiceCleanup", current: narration?.cleanup ?? videoAudio?.cleanup?.microphone)
+            let system = try cleanup("systemCleanup", current: videoAudio?.cleanup?.system)
             return try StudioTimelineSound.edit(project, clipID: clipID, muted: optionalPlanBool(params, "muted"), volume: number("volume"),
                 silences: silences, projectStart: number("projectStart"), sourceStart: number("sourceStart"), sourceEnd: number("sourceEnd"),
-                remove: optionalPlanBool(params, "remove") ?? false)
+                voiceCleanup: voice, systemCleanup: system, remove: optionalPlanBool(params, "remove") ?? false)
         } catch let error as StudioProjectError { throw AutomationError(.invalidParams, error.localizedDescription) }
     }
 

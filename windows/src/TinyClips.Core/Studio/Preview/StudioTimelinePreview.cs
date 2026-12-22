@@ -32,6 +32,8 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview, IStudioSource
     private StudioGraphicsDevice? _graphics;
     private StudioTimelineRenderer? _renderer;
     private WaveOut? _wave;
+    private StudioTimelineAudio? _liveAudio;
+    private StudioProject? _voiceCleanupDraft;
     private Exception? _audioFailure;
     private (string ClipId, double SourceTime)? _draft;
     private long _draftStamp;
@@ -84,6 +86,16 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview, IStudioSource
     public event EventHandler? IsPlayingChanged;
     public event EventHandler<StudioPreviewFailedEventArgs>? Failed;
 
+    internal void UpdateVoiceCleanup(StudioProject project)
+    {
+        lock (_commands)
+        {
+            if (_disposed || _failed) return;
+            _voiceCleanupDraft = project;
+            _liveAudio?.UpdateCleanup(project);
+        }
+    }
+
     public void UpdateProject(StudioProject project)
     {
         ArgumentNullException.ThrowIfNull(project);
@@ -93,6 +105,7 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview, IStudioSource
         {
             if (_disposed || _failed) return;
             _project = project;
+            _voiceCleanupDraft = null;
             _duration = duration;
             _position = Clamp(_position);
             _draft = null;
@@ -321,8 +334,14 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview, IStudioSource
                     if (!updatedAnnotations && !ReferenceEquals(applied, project))
                     {
                         if (project.SchemaVersion >= 2) StudioSourceFiles.RequireTimeline(project, _paths);
+                        lock (_commands) _liveAudio = null;
                         audio?.Dispose();
                         audio = _options.ForceMuted ? null : new StudioTimelineAudio(project, _paths, _close.Token);
+                        lock (_commands)
+                        {
+                            _liveAudio = audio;
+                            if (_voiceCleanupDraft is { } draftProject) audio?.UpdateCleanup(draftProject);
+                        }
                         _renderer?.CancelFadePreparation();
                         lock (_surfaceGate)
                         lock (graphics.Gate)
@@ -502,6 +521,11 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview, IStudioSource
         finally
         {
             StopSound();
+            lock (_commands)
+            {
+                _liveAudio = null;
+                _voiceCleanupDraft = null;
+            }
             audio?.Dispose();
             _renderer?.CancelFadePreparation();
             lock (_surfaceGate)
@@ -550,7 +574,7 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview, IStudioSource
             {
                 if (args.Exception is { } ex) { Volatile.Write(ref _audioFailure, ex); Wake(); }
             };
-            _wave.Init(new WaveSource(audio));
+            _wave.Init(new WaveSource(audio, audio.Format));
             if (_options.ZeroVolume) _wave.Volume = 0;
             _wave.Play();
         }
@@ -585,11 +609,11 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview, IStudioSource
         _wake.Dispose();
     }
 
-    private sealed class WaveSource(StudioTimelineAudio audio) : IWaveProvider
+    internal sealed class WaveSource(IStudioPcmSource audio, StudioAudioFormat format) : IWaveProvider
     {
         private byte[] _block = [];
         private int _offset;
-        public WaveFormat WaveFormat { get; } = new(48000, 16, 2);
+        public WaveFormat WaveFormat { get; } = new(format.SampleRate, format.BitsPerSample, format.Channels);
         public int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
         public int Read(Span<byte> buffer)
         {

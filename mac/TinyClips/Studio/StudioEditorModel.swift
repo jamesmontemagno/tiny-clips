@@ -1803,6 +1803,47 @@ struct StudioEditorModel: Equatable, Sendable {
         project.sources.screen.audioTracks?.contains(kind.rawValue) ?? false
     }
 
+    /// What voice cleanup can apply to in this clip: the microphone when it has a track of its
+    /// own, and the computer's sound, or one track that may hold it, which is never cleaned
+    /// unless chosen (section 18.1).
+    var voiceCleanupTargets: [StudioAudioCleanupTarget] {
+        let kinds = project.sources.screen.audioTracks.map { $0.map { StudioAudioTrackKind(rawValue: $0) ?? .mixed } } ?? [.mixed]
+        return StudioAudioCleanupTarget.allCases.filter { target in
+            kinds.contains { target == .microphone ? $0 == .microphone : $0 != .microphone }
+        }
+    }
+
+    func voiceCleanup(_ target: StudioAudioCleanupTarget) -> StudioVoiceCleanup {
+        project.audio.cleanup?[target] ?? StudioVoiceCleanup()
+    }
+
+    /// Changes the cleanup of one kind of this clip's sound. Strengths outside 0...1 are not taken.
+    mutating func setVoiceCleanup(_ target: StudioAudioCleanupTarget, _ change: (inout StudioVoiceCleanup) -> Void) {
+        var cleanup = project.audio.cleanup ?? StudioAudioCleanup()
+        var value = cleanup[target] ?? StudioVoiceCleanup()
+        change(&value)
+        guard StudioVoiceCleanup.isValidStrength(value.noiseStrength), StudioVoiceCleanup.isValidStrength(value.levelStrength),
+              value != (cleanup[target] ?? StudioVoiceCleanup()) else { return }
+        cleanup[target] = value
+        mutate { $0.audio.cleanup = cleanup }
+    }
+
+    /// Applies a narration slider sample without building or comparing another undo snapshot.
+    @discardableResult
+    mutating func applyNarrationCleanupSample(_ id: String, noise: Double?, level: Double?) throws -> Bool {
+        guard isGroupingEdits, let index = manifest.timeline?.audioClips.firstIndex(where: { $0.id == id }) else { return false }
+        let current = manifest.timeline?.audioClips[index].cleanup ?? StudioVoiceCleanup()
+        var value = current
+        if let noise { value.noiseStrength = noise }
+        if let level { value.levelStrength = level }
+        guard StudioVoiceCleanup.isValidStrength(value.noiseStrength), StudioVoiceCleanup.isValidStrength(value.levelStrength) else {
+            throw StudioProjectError.invalidProject("Voice cleanup strengths must be between 0 and 1.")
+        }
+        guard value != current else { return false }
+        manifest.timeline?.audioClips[index].cleanup = value
+        return true
+    }
+
     private var finishedMix: String?
     private var finishedDuration = 0.0
     var usesFinishedCaptions: Bool { manifest.timeline?.finishedCaptions?.active == true }

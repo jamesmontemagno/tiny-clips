@@ -467,6 +467,7 @@ final class StudioViewModel: ObservableObject {
     private var playback: StudioPlayback?
     private(set) var isInGesture = false
     private var gestureChanged = false
+    private var narrationCleanupGestureChanged = false
     private var gesturePreviewTask: Task<Void, Never>?
     private var trimChase = StudioChaseSeek()
     private var needsPreviewRefresh = false
@@ -1602,12 +1603,25 @@ final class StudioViewModel: ObservableObject {
                 if hasUnsavedEdits, saveTask == nil { scheduleSave() }
             }
         }
+        var restorePreview = false
+        if narrationCleanupGestureChanged {
+            narrationCleanupGestureChanged = false
+            if let manifest {
+                do {
+                    try StudioTimelineSound.validate(manifest)
+                } catch {
+                    editor?.cancelEditingGroup()
+                    assemblyError = error.localizedDescription
+                    restorePreview = true
+                }
+            }
+        }
         editor?.commitEditingGroup()
         guard isInGesture else { return }
         isInGesture = false
         if gestureChanged {
             gestureChanged = false
-            if gesturePreviewTask != nil {
+            if gesturePreviewTask != nil || restorePreview {
                 gesturePreviewTask?.cancel()
                 gesturePreviewTask = nil
                 if !isTornDown { refreshPreview() }
@@ -2838,6 +2852,54 @@ final class StudioViewModel: ObservableObject {
 
     func setMicrophoneVolume(_ value: Double) {
         edit { $0.setMicrophoneVolume(value) }
+    }
+
+    /// Turning an effect on or off is one undo step.
+    func setVoiceCleanup(_ target: StudioAudioCleanupTarget, reduceNoise: Bool? = nil, levelVoice: Bool? = nil) {
+        edit { model in
+            model.setVoiceCleanup(target) {
+                if let reduceNoise { $0.reduceNoise = reduceNoise }
+                if let levelVoice { $0.levelVoice = levelVoice }
+            }
+        }
+    }
+
+    /// A strength drag follows the gesture fast path: the playing taps take each value without a
+    /// new composition, and the drag is saved and undone as one step.
+    func setVoiceCleanupStrength(_ target: StudioAudioCleanupTarget, noise: Double? = nil, level: Double? = nil) {
+        editCanvasGesture(\.project.audio.cleanup) { model in
+            model.setVoiceCleanup(target) {
+                if let noise { $0.noiseStrength = noise }
+                if let level { $0.levelStrength = level }
+            }
+        }
+    }
+
+    func setNarrationCleanup(_ id: String, reduceNoise: Bool? = nil, levelVoice: Bool? = nil,
+                             noiseStrength: Double? = nil, levelStrength: Double? = nil) {
+        guard isEditable, !isTornDown else { return }
+        if isInGesture, reduceNoise == nil, levelVoice == nil, selectedNarrationID == id,
+           var model = editor, model.isGroupingEdits {
+            do {
+                if try model.applyNarrationCleanupSample(id, noise: noiseStrength, level: levelStrength) {
+                    narrationCleanupGestureChanged = true
+                    editorState.model = model
+                    requestGesturePreview()
+                }
+            } catch { assemblyError = error.localizedDescription }
+            return
+        }
+        guard let manifest, let clip = manifest.timeline?.audioClips.first(where: { $0.id == id }) else { return }
+        var value = clip.cleanup ?? StudioVoiceCleanup()
+        if let reduceNoise { value.reduceNoise = reduceNoise }
+        if let levelVoice { value.levelVoice = levelVoice }
+        if let noiseStrength { value.noiseStrength = noiseStrength }
+        if let levelStrength { value.levelStrength = levelStrength }
+        guard value != (clip.cleanup ?? StudioVoiceCleanup()) else { return }
+        do {
+            let state = StudioEditableState(project: try StudioTimelineSound.edit(manifest, clipID: id, voiceCleanup: value))
+            edit { $0.applyManifestEdit(state) }
+        } catch { assemblyError = error.localizedDescription }
     }
 
     func setCaptionsDrawn(_ value: Bool) {

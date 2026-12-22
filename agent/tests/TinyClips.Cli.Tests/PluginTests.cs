@@ -94,7 +94,7 @@ public class PluginTests
                 Assert.Contains(tool.Value, knownTools);
             foreach (Match command in Regex.Matches(text, @"\b(?:app|capture|editor|recording|library|studio|settings|notifications)\.[a-zA-Z][a-zA-Z0-9.]*[a-zA-Z0-9]\b"))
                 Assert.True(Contract.Current.Find(command.Value) is not null ||
-                    command.Value == Discovery.LibraryQueryFeature ||
+                    command.Value == Discovery.LibraryQueryFeature || command.Value == Discovery.VoiceCleanupFeature ||
                     Contract.Current.Commands.Any(entry => entry.Name.StartsWith(command.Value + ".", StringComparison.Ordinal)),
                     $"Unknown Skill command: {command.Value}");
         }

@@ -76,6 +76,7 @@ struct StudioNarrationTransport: View {
 struct StudioAudioInspector<Original: View>: View {
     @ObservedObject var viewModel: StudioViewModel
     @ViewBuilder let original: () -> Original
+    @State private var showsSystemCleanup = false
 
     var body: some View {
         StudioAddNarration(viewModel: viewModel)
@@ -91,10 +92,85 @@ struct StudioAudioInspector<Original: View>: View {
         }
         if let clip = viewModel.selectedNarration {
             narrationControls(clip).id(clip.id)
+            StudioLiveControls(editorState: viewModel.editorState) { narrationCleanup(clip.id) }
         } else {
             StudioInspectorSection(title: "Original audio") { original() }
+            StudioLiveControls(editorState: viewModel.editorState) { originalCleanup }
+                .id(viewModel.selectedClipID)
             silenceControls.id(viewModel.selectedClipID)
         }
+    }
+
+    private static var cleanupNote: String { "Cleaned on this Mac in preview and export. Your recordings don’t change." }
+
+    @ViewBuilder private var originalCleanup: some View {
+        if let editor = viewModel.editor, !editor.voiceCleanupTargets.isEmpty {
+            let targets = editor.voiceCleanupTargets
+            let isMuted = editor.project.audio.muted
+            StudioInspectorSection(title: "Voice cleanup") {
+                if targets.contains(.microphone) {
+                    cleanupControls(.microphone, editor.voiceCleanup(.microphone), name: "Microphone")
+                        .disabled(isMuted)
+                }
+                if targets.contains(.system) {
+                    let isMixed = !editor.hasSystemSoundTrack
+                    let name = isMixed ? "Recording audio" : "Computer audio"
+                    let system = editor.voiceCleanup(.system)
+                    if targets.contains(.microphone) {
+                        DisclosureGroup(isExpanded: Binding(get: { showsSystemCleanup || system.isActive },
+                                                            set: { showsSystemCleanup = $0 })) {
+                            cleanupControls(.system, system, name: name)
+                        } label: {
+                            Text("Also clean computer audio")
+                        }
+                        .disabled(isMuted)
+                        .help("Computer audio is left as recorded unless you clean it here")
+                    } else {
+                        cleanupControls(.system, system, name: name)
+                            .disabled(isMuted)
+                        Text("This recording keeps the microphone and computer audio in one track, so cleanup applies to both.")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                Text(Self.cleanupNote)
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func cleanupControls(_ target: StudioAudioCleanupTarget, _ cleanup: StudioVoiceCleanup, name: String) -> some View {
+        StudioVoiceCleanupControls(
+            name: name, cleanup: cleanup,
+            setReduceNoise: { viewModel.setVoiceCleanup(target, reduceNoise: $0) },
+            setLevelVoice: { viewModel.setVoiceCleanup(target, levelVoice: $0) },
+            setNoiseStrength: { viewModel.setVoiceCleanupStrength(target, noise: $0) },
+            setLevelStrength: { viewModel.setVoiceCleanupStrength(target, level: $0) },
+            onEditingChanged: gestureChanged
+        )
+    }
+
+    @ViewBuilder private func narrationCleanup(_ id: String) -> some View {
+        if let clip = viewModel.narration.first(where: { $0.id == id }) {
+            let cleanup = clip.cleanup ?? StudioVoiceCleanup()
+            StudioInspectorSection(title: "Voice cleanup") {
+                StudioVoiceCleanupControls(
+                    name: "Narration", cleanup: cleanup,
+                    setReduceNoise: { viewModel.setNarrationCleanup(id, reduceNoise: $0) },
+                    setLevelVoice: { viewModel.setNarrationCleanup(id, levelVoice: $0) },
+                    setNoiseStrength: { viewModel.setNarrationCleanup(id, noiseStrength: $0) },
+                    setLevelStrength: { viewModel.setNarrationCleanup(id, levelStrength: $0) },
+                    onEditingChanged: gestureChanged
+                )
+                .disabled(clip.muted)
+                Text(Self.cleanupNote)
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    /// One slider drag is one undo step.
+    private func gestureChanged(_ isEditing: Bool) {
+        if isEditing { viewModel.beginGesture() } else { viewModel.endGesture() }
     }
 
     private func narrationControls(_ clip: StudioAudioClip) -> some View {
@@ -152,6 +228,46 @@ struct StudioAudioInspector<Original: View>: View {
             }
         }
     }
+}
+
+/// Reduce noise and Level voice for one sound, each with its own strength (section 18.1).
+struct StudioVoiceCleanupControls: View {
+    let name: String
+    let cleanup: StudioVoiceCleanup
+    let setReduceNoise: (Bool) -> Void
+    let setLevelVoice: (Bool) -> Void
+    let setNoiseStrength: (Double) -> Void
+    let setLevelStrength: (Double) -> Void
+    let onEditingChanged: (Bool) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle("Reduce noise", isOn: Binding(get: { cleanup.reduceNoise }, set: setReduceNoise))
+                .toggleStyle(.checkbox)
+                .accessibilityLabel("Reduce noise in \(name.lowercased())")
+                .help("Lowers steady background sound such as a fan, hum, or hiss")
+            if cleanup.reduceNoise {
+                StudioSliderRow(title: "Noise strength", accessibilityTitle: "\(name) noise reduction strength",
+                                value: cleanup.noiseStrength, range: 0...1, step: 0.05,
+                                valueText: Self.percent(cleanup.noiseStrength),
+                                onChange: setNoiseStrength, onEditingChanged: onEditingChanged)
+            }
+            Toggle("Level voice", isOn: Binding(get: { cleanup.levelVoice }, set: setLevelVoice))
+                .toggleStyle(.checkbox)
+                .accessibilityLabel("Level voice in \(name.lowercased())")
+                .help("Evens out a voice that is too quiet or too loud, without raising pauses")
+            if cleanup.levelVoice {
+                StudioSliderRow(title: "Leveling strength", accessibilityTitle: "\(name) leveling strength",
+                                value: cleanup.levelStrength, range: 0...1, step: 0.05,
+                                valueText: Self.percent(cleanup.levelStrength),
+                                onChange: setLevelStrength, onEditingChanged: onEditingChanged)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(name) cleanup")
+    }
+
+    private static func percent(_ value: Double) -> String { "\(Int((value * 100).rounded()))%" }
 }
 
 private extension StudioAudioClip {

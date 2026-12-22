@@ -73,9 +73,25 @@ enum StudioFinishedCaptionTrack {
         func number(_ value: Double) {
             withUnsafeBytes(of: (value == 0 ? 0.0 : value).bitPattern.littleEndian) { bytes.append(contentsOf: $0) }
         }
+        // Section 19.1 item 4, only present while cleanup is on, so a mix without it keeps its hash.
+        var cleaned = Data()
+        var cleanedCount = 0
+        func cleanup(_ value: StudioVoiceCleanup?, _ header: () -> Void) {
+            guard let value, value.isActive else { return }
+            let body = bytes
+            bytes = Data()
+            header()
+            bytes.append(value.reduceNoise ? 1 : 0)
+            bytes.append(value.levelVoice ? 1 : 0)
+            if value.reduceNoise { number(value.noiseStrength) }
+            if value.levelVoice { number(value.levelStrength) }
+            cleaned.append(bytes)
+            cleanedCount += 1
+            bytes = body
+        }
         number(map.duration)
         count(map.clips.count)
-        for (span, clip) in zip(map.clips, timeline.clips) {
+        for (clipIndex, (span, clip)) in zip(map.clips, timeline.clips).enumerated() {
             guard let source = sources[clip.sourceId] else {
                 throw StudioProjectError.invalidProject("A caption source is missing from the timeline.")
             }
@@ -90,6 +106,15 @@ enum StudioFinishedCaptionTrack {
             count(tracks)
             for gain in StudioSound.trackGains(project: local, trackCount: tracks) {
                 number(local.audio.muted ? 0 : gain)
+            }
+            if !local.audio.muted {
+                for (trackIndex, kind) in StudioSound.trackKinds(project: local, trackCount: tracks).enumerated() {
+                    cleanup(local.audio.cleanup?.cleanup(for: kind)) {
+                        bytes.append(0)
+                        count(clipIndex)
+                        count(trackIndex)
+                    }
+                }
             }
             count(span.timeMap.pieces.count)
             for piece in span.timeMap.pieces {
@@ -107,13 +132,23 @@ enum StudioFinishedCaptionTrack {
         }
         let voices = timeline.audioClips.filter { $0.projectStart < map.duration }
         count(voices.count)
-        for voice in voices {
+        for (voiceIndex, voice) in voices.enumerated() {
+            if !voice.muted {
+                cleanup(voice.cleanup) {
+                    bytes.append(1)
+                    count(voiceIndex)
+                }
+            }
             id(voice.sourceId)
             number(voice.projectStart)
             number(voice.sourceStart)
             number(min(voice.sourceEnd, voice.sourceStart + (map.duration - voice.projectStart)))
             bytes.append(voice.muted ? 1 : 0)
             number(voice.muted ? 0 : voice.volume)
+        }
+        if cleanedCount > 0 {
+            count(cleanedCount)
+            bytes.append(cleaned)
         }
         return "mix1:" + SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
     }

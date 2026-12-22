@@ -88,7 +88,8 @@ struct StudioTimelineSignature: Equatable, Sendable {
             audioSources = project.timeline?.audioSources ?? []
             narration = (project.timeline?.audioClips ?? []).map { clip in
                 var placement = clip
-                placement.volume = 1 // Gain alone remixes the current item.
+                placement.volume = 1 // Gain and voice cleanup alone remix the current item.
+                placement.cleanup = nil
                 return placement
             }
             let files = Dictionary((project.overlaySources ?? []).map { ($0.id, $0.file) }, uniquingKeysWith: { first, _ in first })

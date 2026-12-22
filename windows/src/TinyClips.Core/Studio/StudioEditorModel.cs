@@ -1523,6 +1523,36 @@ public sealed partial class StudioEditorModel
     public void SetMuted(bool isMuted) =>
         Mutate(project => project with { Audio = project.Audio with { Muted = isMuted } });
 
+    internal bool SetVoiceCleanup(bool system, string? narrationId, StudioVoiceCleanup settings)
+    {
+        settings.Validate();
+        if (narrationId is not null && Manifest.Timeline is not { AudioClips: not null })
+            throw new StudioProjectInvalidException("No such narration.");
+        var current = Project.Audio.Cleanup;
+        var next = (current ?? new()) with
+        {
+            Microphone = system ? current?.Microphone : settings,
+            System = system ? settings : current?.System,
+        };
+        StudioProject candidate;
+        if (narrationId is null)
+        {
+            candidate = ComposeManifest(Project with { Audio = Project.Audio with { Cleanup = next } });
+        }
+        else
+        {
+            var timeline = Manifest.Timeline!;
+            var clips = (StudioAudioClip[])timeline.AudioClips!.Clone();
+            var index = Array.FindIndex(clips, clip => clip.Id == narrationId);
+            if (index < 0) throw new StudioProjectInvalidException("No such narration.");
+            clips[index] = clips[index] with { Cleanup = settings };
+            candidate = Manifest with { Timeline = timeline with { AudioClips = clips } };
+        }
+        if (_groupedSnapshot is null) return Commit(candidate);
+        Manifest = candidate;
+        return true;
+    }
+
     /// <summary>
     /// How loud the video's sound is, from 0 (silent) to 1 (as recorded). Mute is left as it is,
     /// and a muted video stays silent. A value that is not a number changes nothing.

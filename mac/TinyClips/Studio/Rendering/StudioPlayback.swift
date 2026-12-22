@@ -18,6 +18,8 @@ final class StudioPlayback {
 
     // The gains the player item's sound was last mixed with, in the order of the file's tracks.
     private var mixedTrackGains: [[Double]] = []
+    // Which sound tracks the mix taps for voice cleanup. A new strength alone needs no new mix.
+    private var mixedCleanup: [Bool] = []
 
     init(
         project: StudioProject,
@@ -49,6 +51,7 @@ final class StudioPlayback {
         let item = AVPlayerItem(asset: build.composition)
         item.videoComposition = build.videoComposition
         mixedTrackGains = build.trackGains(for: project)
+        mixedCleanup = build.updateCleanup(for: project)
         item.audioMix = build.audioMix(for: project)
         player.replaceCurrentItem(with: item)
         return item
@@ -147,13 +150,16 @@ final class StudioPlayback {
         return try await makePlayerItem()
     }
 
-    /// Gives the playing item a new mix when a volume has changed. The mix is left alone
-    /// otherwise, so that edits to the picture never touch the sound.
+    /// Gives the playing item a new mix when a volume has changed or a track starts or stops
+    /// being cleaned. A cleanup strength reaches the playing taps without one. The mix is left
+    /// alone otherwise, so that edits to the picture never touch the sound.
     private func remixSoundIfNeeded(of item: AVPlayerItem) {
         guard let build = currentBuild else { return }
         let gains = build.trackGains(for: project)
-        guard gains != mixedTrackGains else { return }
+        let cleaned = build.updateCleanup(for: project)
+        guard gains != mixedTrackGains || cleaned != mixedCleanup else { return }
         mixedTrackGains = gains
+        mixedCleanup = cleaned
         item.audioMix = build.audioMix(for: project)
     }
 

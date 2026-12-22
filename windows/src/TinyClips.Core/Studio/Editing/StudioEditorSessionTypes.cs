@@ -166,9 +166,10 @@ public enum StudioEditorChanges
 
     /// <summary>Only the pointer's click bounce amount changed during a slider gesture.</summary>
     PointerBounceAmount = 524288,
+    VoiceCleanup = 1048576,
 
     All = State | Project | Playback | Export | Selection | Scene | ScreenRecording | Inspector | ProjectFolder | Captions
-        | Preview | AnnotationGeometry | ZoomFocus | AnnotationSlider | CanvasPadding | GradientDirection | CameraPlacement | TrimDraft | PointerSize | PointerBounceAmount,
+        | Preview | AnnotationGeometry | ZoomFocus | AnnotationSlider | CanvasPadding | GradientDirection | CameraPlacement | TrimDraft | PointerSize | PointerBounceAmount | VoiceCleanup,
 }
 
 public sealed record StudioTrimDraft(string? ClipId, bool IsStart, double Start, double End, StudioTimeMap Map)

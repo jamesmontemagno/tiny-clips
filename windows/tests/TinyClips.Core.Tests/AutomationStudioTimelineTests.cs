@@ -48,6 +48,21 @@ public sealed class AutomationStudioTimelineTests
         Assert.Same(project.Timeline!.AudioSources, updated.Timeline.AudioSources);
         args["path"] = "another.wav";
         Assert.Equal("invalid_params", Assert.Throws<AutomationException>(() => AutomationStudioTimeline.Edit("studio.timeline.audio", updated, args)).Code);
+        args.Remove("path");
+        args["voiceCleanup"] = new JsonObject { ["reduceNoise"] = true };
+        updated = AutomationStudioTimeline.Edit("studio.timeline.audio", updated, args);
+        args["voiceCleanup"] = new JsonObject { ["levelStrength"] = 0.8 };
+        updated = AutomationStudioTimeline.Edit("studio.timeline.audio", updated, args);
+        var cleanup = AutomationStudioTimeline.Describe(updated, Paths)["audioClips"]![0]!["voiceCleanup"]!;
+        Assert.True((bool)cleanup["reduceNoise"]!);
+        Assert.Equal(0.8, (double)cleanup["levelStrength"]!);
+        args["systemCleanup"] = new JsonObject { ["reduceNoise"] = true };
+        Assert.Equal("invalid_params", Assert.Throws<AutomationException>(() =>
+            AutomationStudioTimeline.Edit("studio.timeline.audio", updated, args)).Code);
+        args.Remove("systemCleanup");
+        args["voiceCleanup"] = new JsonObject { ["noiseStrength"] = 2 };
+        Assert.Equal("invalid_params", Assert.Throws<AutomationException>(() =>
+            AutomationStudioTimeline.Edit("studio.timeline.audio", updated, args)).Code);
     }
 
     [Fact]

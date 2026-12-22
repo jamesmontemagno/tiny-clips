@@ -610,6 +610,112 @@ final class StudioProjectTests: XCTestCase {
         XCTAssertTrue(model.finishedCaptionsStale)
     }
 
+    func testVoiceCleanupRoundTripsAndOnlyActiveEffectsChangeTheReviewedMix() throws {
+        let project = try StudioPlanFixtures.read(StudioPlanFixtures.write(try StudioPlanFixtures.project("../timeline/voice-cleanup.json")))
+        let first = try XCTUnwrap(project.timeline?.clips[0].audio?.cleanup)
+        XCTAssertEqual(first.microphone?.noiseStrength, 0.75)
+        XCTAssertEqual(first.microphone?.extra["futureEffect"], .number(1))
+        XCTAssertEqual(project.timeline?.clips[1].audio?.cleanup?.microphone?.noiseStrength, StudioVoiceCleanup.defaultStrength)
+        XCTAssertEqual(project.timeline?.audioClips[0].cleanup?.levelStrength, 1)
+        XCTAssertNil(project.audio.cleanup)
+        XCTAssertFalse(try StudioPlanFixtures.write(StudioPlanFixtures.project("../timeline/narration.json")).contains("cleanup"))
+        let mix = try StudioFinishedCaptionTrack.fingerprint(project)
+        XCTAssertEqual(mix, project.timeline?.finishedCaptions?.reviewedMix)
+
+        // Off, or on but muted, hashes as if cleanup were absent: older vectors keep their value.
+        var absent = project
+        for index in 0..<2 { absent.timeline?.clips[index].audio?.cleanup = nil }
+        for index in 0..<2 { absent.timeline?.audioClips[index].cleanup = nil }
+        var off = project
+        off.timeline?.clips[0].audio?.cleanup?.microphone?.reduceNoise = false
+        off.timeline?.clips[1].audio?.cleanup?.microphone?.levelVoice = false
+        off.timeline?.audioClips[0].cleanup = StudioVoiceCleanup(noiseStrength: 0.1, levelStrength: 0.9)
+        XCTAssertEqual(try StudioFinishedCaptionTrack.fingerprint(off), try StudioFinishedCaptionTrack.fingerprint(absent))
+        XCTAssertNotEqual(mix, try StudioFinishedCaptionTrack.fingerprint(absent))
+
+        // The strength of an effect that is off, and system cleanup without a system track, do not count.
+        var unheard = project
+        unheard.timeline?.clips[0].audio?.cleanup?.microphone?.levelStrength = 0.9
+        unheard.timeline?.clips[0].audio?.cleanup?.system = StudioVoiceCleanup(reduceNoise: true)
+        XCTAssertEqual(try StudioFinishedCaptionTrack.fingerprint(unheard), mix)
+        var stronger = project
+        stronger.timeline?.clips[0].audio?.cleanup?.microphone?.noiseStrength = 0.8
+        XCTAssertNotEqual(try StudioFinishedCaptionTrack.fingerprint(stronger), mix)
+
+        let file = StudioPlanFixtures.url("../timeline/voice-cleanup.json")
+        let json = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertThrowsError(try decodeProject(json.replacingOccurrences(of: #""noiseStrength": 0.75"#, with: #""noiseStrength": 1.5"#)))
+        XCTAssertThrowsError(try StudioTimelineSound.edit(project, clipID: "first", systemCleanup: StudioVoiceCleanup(reduceNoise: true)))
+        XCTAssertThrowsError(try StudioTimelineSound.edit(project, clipID: "a", voiceCleanup: StudioVoiceCleanup(levelStrength: -1)))
+        let narrated = try StudioTimelineSound.edit(project, clipID: "first", voiceCleanup: StudioVoiceCleanup())
+        XCTAssertEqual(narrated.timeline?.audioClips[0].cleanup, StudioVoiceCleanup())
+        let system = try StudioTimelineSound.edit(project, clipID: "a", systemCleanup: StudioVoiceCleanup(levelVoice: true))
+        XCTAssertEqual(system.timeline?.clips[0].audio?.cleanup?.microphone, first.microphone)
+        XCTAssertEqual(system.timeline?.clips[0].audio?.cleanup?.system?.levelVoice, true)
+    }
+
+    func testVoiceCleanupIsOneUndoStepThatFinishedCaptionsReviewFollows() throws {
+        var project = try StudioPlanFixtures.project("../timeline/finished-captions.json")
+        project.mediaSources?[0].sources.screen.audioTracks = ["system", "microphone"]
+        let reviewed = try StudioFinishedCaptionTrack.fingerprint(project)
+        project.timeline?.finishedCaptions?.reviewedMix = reviewed
+        var model = StudioEditorModel(project: project)
+        XCTAssertEqual(model.voiceCleanupTargets, [.microphone, .system])
+        XCTAssertFalse(model.finishedCaptionsStale)
+        model.setVoiceCleanup(.microphone) { $0.reduceNoise = true }
+        XCTAssertTrue(model.finishedCaptionsStale)
+        XCTAssertNil(model.manifest.timeline?.clips[0].audio?.cleanup?.system, "The computer's sound stays as recorded.")
+
+        // A strength drag is one step, and the review follows on release, not during it.
+        model.beginEditingGroup()
+        for value in [0.6, 0.7, 0.8] { model.setVoiceCleanup(.microphone) { $0.noiseStrength = value } }
+        model.commitEditingGroup()
+        XCTAssertEqual(model.voiceCleanup(.microphone).noiseStrength, 0.8)
+        model.undo()
+        XCTAssertEqual(model.voiceCleanup(.microphone).noiseStrength, StudioVoiceCleanup.defaultStrength)
+        XCTAssertTrue(model.voiceCleanup(.microphone).reduceNoise)
+
+        // Turning it back off returns to the reviewed mix without a review.
+        model.setVoiceCleanup(.microphone) { $0.reduceNoise = false }
+        XCTAssertFalse(model.finishedCaptionsStale)
+        model.undo()
+        XCTAssertTrue(model.finishedCaptionsStale)
+        model.undo()
+        XCTAssertFalse(model.finishedCaptionsStale)
+        XCTAssertNil(model.manifest.timeline?.clips[0].audio?.cleanup)
+
+        var single = project
+        single.mediaSources?[0].sources.screen.audioTracks = nil
+        XCTAssertEqual(StudioEditorModel(project: single).voiceCleanupTargets, [.system])
+        single.mediaSources?[0].sources.screen.audioTracks = []
+        XCTAssertEqual(StudioEditorModel(project: single).voiceCleanupTargets, [])
+    }
+
+    func testNarrationCleanupSamplesUpdateOneClipAndCommitOneUndoStep() throws {
+        let project = try StudioPlanFixtures.project("../timeline/voice-cleanup.json")
+        let clips = try XCTUnwrap(project.timeline?.audioClips)
+        let id = try XCTUnwrap(clips.first?.id)
+        var model = StudioEditorModel(project: project)
+        XCTAssertFalse(try model.applyNarrationCleanupSample(id, noise: nil, level: 0.7))
+        model.beginEditingGroup()
+        for strength in [0.6, 0.7, 0.8] {
+            XCTAssertTrue(try model.applyNarrationCleanupSample(id, noise: nil, level: strength))
+            XCTAssertEqual(model.manifest.timeline?.audioClips.first?.cleanup?.levelStrength, strength)
+            XCTAssertFalse(model.canUndo)
+            XCTAssertFalse(model.finishedCaptionsStale)
+        }
+        XCTAssertThrowsError(try model.applyNarrationCleanupSample(id, noise: nil, level: 1.5))
+        XCTAssertEqual(model.manifest.timeline?.audioClips.first?.cleanup?.levelStrength, 0.8)
+        XCTAssertEqual(model.manifest.timeline?.audioClips.dropFirst().first, clips.dropFirst().first)
+        try StudioTimelineSound.validate(model.manifest)
+        model.commitEditingGroup()
+        XCTAssertTrue(model.finishedCaptionsStale)
+        model.undo()
+        XCTAssertEqual(model.manifest.timeline?.audioClips, clips)
+        XCTAssertFalse(model.canUndo)
+        XCTAssertFalse(model.finishedCaptionsStale)
+    }
+
     func testOnlyApplyingUpgradesAndReplacingCorrectedTextIsOneUndoStep() throws {
         let project = try StudioPlanFixtures.project("../timeline/narration.json")
         let mix = try StudioFinishedCaptionTrack.fingerprint(project)

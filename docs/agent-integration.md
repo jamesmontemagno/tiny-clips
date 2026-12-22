@@ -523,6 +523,12 @@ tinyclips call studio.timeline.transition --params '{"projectId":"<id>","expecte
 
 When `studio.timeline.audio` is advertised, `studio.timeline.get` includes `clips[].audio` (effective mute, volume and silences), `audioSources` (IDs and durations), and `audioClips` (narration IDs, names, timing, mute and volume). Use the same `projectId`, `expectedModifiedAt`, `expectedRevision` and `clipId` as other edits. Both kinds accept `muted` and `volume` (0–1). For a video, `silences` replaces the whole array of `{start, end}` in **original source seconds**; `[]` clears it. Each silence affects only that clip. For a narration, use `projectStart` in **edited video seconds** and `sourceStart`/`sourceEnd` in its audio file, or `remove: true` alone. Removal keeps the media. The reported `projectEnd` can exceed `duration`: that tail is not played. Discovery and whole-clip gain/mute never upgrade a single recording. Adding a silence upgrades v1 and v2 projects to v3; v4 projects stay at v4. Only the user in Studio can record or import narration. Original recordings and existing captions are **not redacted** by a mute.
 
+On macOS and Windows, when `session.hello.features` includes `studio.voiceCleanup.v1`, `studio.timeline.audio` also accepts on-device voice cleanup. `voiceCleanup` applies to a video clip's microphone track or to a narration; `systemCleanup` applies to a video clip's computer audio, or to its single mixed track, and is never applied unless you set it. Each is a partial `{reduceNoise, noiseStrength, levelVoice, levelStrength}` object (strengths 0–1); omitted fields keep their current values. `studio.timeline.get` reports `clips[].audio.voiceCleanup`, `clips[].audio.systemCleanup` and `audioClips[].voiceCleanup` once set. Cleanup changes only the mix, never source files or takes, and finished captions then need review in Studio. The CLI and MCP bridge refuse these fields for apps that do not advertise the feature.
+
+```bash
+tinyclips call studio.timeline.audio --params '{"projectId":"<id>","expectedModifiedAt":"<timestamp>","expectedRevision":"<revision>","clipId":"<video-clip-id>","voiceCleanup":{"reduceNoise":true,"noiseStrength":0.6,"levelVoice":true}}'
+```
+
 ```bash
 tinyclips call studio.timeline.audio --params '{"projectId":"<id>","expectedModifiedAt":"<timestamp>","expectedRevision":"<revision>","clipId":"<video-clip-id>","silences":[{"start":2.5,"end":4}]}'
 ```
