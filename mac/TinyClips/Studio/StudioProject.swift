@@ -1683,6 +1683,8 @@ struct StudioAudio: Codable, Equatable, Sendable {
     var silences: [StudioTimeRange] = []
     /// How loud the video's sound is as a whole, whatever its tracks hold.
     var volume: Double
+    /// Voice cleanup in the mix (section 18.1). Absent until it is first set.
+    var cleanup: StudioAudioCleanup?
     var extra: [String: StudioJSONValue]
 
     init(muted: Bool = false, systemVolume: Double = 1, microphoneVolume: Double = 1, volume: Double = 1, extra: [String: StudioJSONValue] = [:]) {
@@ -1700,13 +1702,15 @@ struct StudioAudio: Codable, Equatable, Sendable {
         microphoneVolume = try container.decodeDouble("microphoneVolume", default: 1)
         volume = try container.decodeDouble("volume", default: 1)
         silences = try container.decodeCompactArray("silences", default: [])
-        extra = try StudioJSON.decodeExtra(from: container, excluding: ["muted", "systemVolume", "microphoneVolume", "volume", "silences"])
+        cleanup = try container.decodeIfPresent(StudioAudioCleanup.self, forKey: StudioJSONKey("cleanup"))
+        extra = try StudioJSON.decodeExtra(from: container, excluding: ["muted", "systemVolume", "microphoneVolume", "volume", "silences", "cleanup"])
     }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: StudioJSONKey.self)
         try StudioJSON.encodeExtra(extra, to: &container)
         if !silences.isEmpty { try container.encode(silences, forKey: StudioJSONKey("silences")) }
+        try container.encodeIfPresent(cleanup, forKey: StudioJSONKey("cleanup"))
         try container.encode(muted, forKey: StudioJSONKey("muted"))
         try container.encode(systemVolume, forKey: StudioJSONKey("systemVolume"))
         try container.encode(microphoneVolume, forKey: StudioJSONKey("microphoneVolume"))

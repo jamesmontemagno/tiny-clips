@@ -453,6 +453,45 @@ final class AutomationPolicyTests: XCTestCase {
     }
 
     @MainActor
+    func testAgentPatchesVoiceCleanupPerEffectAndNeverTouchesComputerAudioUnasked() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fixture = Self.repoRoot.appendingPathComponent("shared/studio/fixtures/timeline/narration.json")
+        let project = try StudioJSON.makeDecoder().decode(StudioProject.self, from: Data(contentsOf: fixture))
+        let store = StudioProjectStore(rootURL: root)
+        try store.save(project)
+        let controller = AutomationController(contract: try loadContract())
+        let router = AutomationCommandRouter(controller: controller, studioStore: store)
+        let command = "studio.timeline.audio"
+        func edit(_ clipID: String, _ extra: [String: Any]) async throws -> [String: Any] {
+            let read = try await router.execute(command: "studio.timeline.get", params: ["projectId": project.id])
+            let args = extra.merging(["projectId": project.id, "clipId": clipID, "expectedRevision": try XCTUnwrap(read["revision"]),
+                                      "expectedModifiedAt": try XCTUnwrap(read["modifiedAt"])]) { $1 }
+            _ = try await router.execute(command: command, params: args)
+            return try await router.execute(command: "studio.timeline.get", params: ["projectId": project.id])
+        }
+        _ = try await edit("a", ["voiceCleanup": ["reduceNoise": true, "noiseStrength": 0.8]])
+        var read = try await edit("a", ["voiceCleanup": ["levelVoice": true]])
+        let audio = try XCTUnwrap((read["clips"] as? [[String: Any]])?.first?["audio"] as? [String: Any])
+        let voice = try XCTUnwrap(audio["voiceCleanup"] as? [String: Any])
+        XCTAssertEqual(voice["reduceNoise"] as? Bool, true)
+        XCTAssertEqual(voice["noiseStrength"] as? Double, 0.8)
+        XCTAssertEqual(voice["levelVoice"] as? Bool, true)
+        XCTAssertNil(audio["systemCleanup"])
+        XCTAssertNil(try store.load(id: project.id).timeline?.clips[0].audio?.cleanup?.system)
+
+        read = try await edit("first", ["voiceCleanup": ["levelVoice": true, "levelStrength": 0.25]])
+        let narration = try XCTUnwrap((read["audioClips"] as? [[String: Any]])?.first?["voiceCleanup"] as? [String: Any])
+        XCTAssertEqual(narration["levelStrength"] as? Double, 0.25)
+        for invalid: [String: Any] in [["systemCleanup": ["reduceNoise": true]], ["voiceCleanup": ["noiseStrength": 2]],
+                                        ["voiceCleanup": ["reduceNoise": 1]], ["voiceCleanup": [:] as [String: Any]]] {
+            do { _ = try await edit("first", invalid); XCTFail("\(invalid)") }
+            catch let error as AutomationError { XCTAssertEqual(error.code, .invalidParams, "\(invalid)") }
+        }
+        XCTAssertTrue(try loadContract().features?.contains(StudioVoiceCleanup.automationFeature) == true)
+    }
+
+    @MainActor
     func testTransitionCommandChecksTheIncomingClipAndReportsTheNewProjectClock() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

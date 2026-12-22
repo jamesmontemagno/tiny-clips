@@ -539,7 +539,7 @@ private struct StudioCustomCanvasSizeView: View {
 // MARK: - Preview
 
 /// Follow a gesture without invalidating the enclosing inspector, player or timeline.
-private struct StudioLiveControls<Content: View>: View {
+struct StudioLiveControls<Content: View>: View {
     @ObservedObject var editorState: StudioEditorState
     @ViewBuilder let content: () -> Content
 

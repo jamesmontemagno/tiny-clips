@@ -52,7 +52,7 @@ Use `tinyclips_status` for live commands/features and `tinyclips_doctor` for rea
 diagnostics. The tool list stays stable when the app is closed, unpaired, or older; updating the
 plugin does not update the app or grant permissions. Doctor cannot verify every scope/device.
 Library filtering/pagination requires the app's `library.query.v1`; the bridge refuses unsupported
-requests rather than dropping filters. Modern MCP clients receive structured JSON alongside
+requests rather than dropping filters. Studio voice cleanup likewise requires `studio.voiceCleanup.v1`. Modern MCP clients receive structured JSON alongside
 existing text; older protocols retain text-only results.
 
 Screenshot pixels are **opt-in** through `tinyclips_library_preview` with `export` scope.

@@ -44,6 +44,8 @@ struct StudioAudioClip: Codable, Equatable, Sendable, Identifiable {
     var sourceEnd: Double
     var volume: Double = 1
     var muted: Bool = false
+    /// Voice cleanup in the mix (section 18.1). Absent until it is first set.
+    var cleanup: StudioVoiceCleanup?
     var extra: [String: StudioJSONValue] = [:]
 
     var projectEnd: Double { projectStart + (sourceEnd - sourceStart) }
@@ -60,8 +62,9 @@ extension StudioAudioClip {
         sourceEnd = try container.decode(Double.self, forKey: StudioJSONKey("sourceEnd"))
         volume = try container.decodeDouble("volume", default: 1)
         muted = try container.decodeBool("muted", default: false)
+        cleanup = try container.decodeIfPresent(StudioVoiceCleanup.self, forKey: StudioJSONKey("cleanup"))
         extra = try StudioJSON.decodeExtra(from: container, excluding: [
-            "id", "sourceId", "name", "projectStart", "sourceStart", "sourceEnd", "volume", "muted"
+            "id", "sourceId", "name", "projectStart", "sourceStart", "sourceEnd", "volume", "muted", "cleanup"
         ])
     }
 
@@ -76,6 +79,7 @@ extension StudioAudioClip {
         try container.encode(sourceEnd, forKey: StudioJSONKey("sourceEnd"))
         try container.encode(volume, forKey: StudioJSONKey("volume"))
         try container.encode(muted, forKey: StudioJSONKey("muted"))
+        try container.encodeIfPresent(cleanup, forKey: StudioJSONKey("cleanup"))
     }
 }
 
@@ -217,19 +221,29 @@ enum StudioTimelineSound {
         return result
     }
 
+    /// `voiceCleanup` replaces the microphone cleanup of a video clip or the cleanup of a narration;
+    /// `systemCleanup` replaces the cleanup of a video clip's computer or mixed sound.
     static func edit(_ project: StudioProject, clipID: String, muted: Bool? = nil, volume: Double? = nil,
                      silences: [StudioTimeRange]? = nil, projectStart: Double? = nil, sourceStart: Double? = nil,
-                     sourceEnd: Double? = nil, remove: Bool = false) throws -> StudioProject {
+                     sourceEnd: Double? = nil, voiceCleanup: StudioVoiceCleanup? = nil,
+                     systemCleanup: StudioVoiceCleanup? = nil, remove: Bool = false) throws -> StudioProject {
         let hasTiming = projectStart != nil || sourceStart != nil || sourceEnd != nil
-        guard remove != (muted != nil || volume != nil || silences != nil || hasTiming) else {
+        let hasCleanup = voiceCleanup != nil || systemCleanup != nil
+        guard remove != (muted != nil || volume != nil || silences != nil || hasTiming || hasCleanup) else {
             throw StudioProjectError.invalidProject("Supply audio edits or remove a narration, not both.")
         }
         if let volume, !volume.isFinite || !(0...1).contains(volume) {
             throw StudioProjectError.invalidProject("Volume must be between 0 and 1.")
         }
+        for cleanup in [voiceCleanup, systemCleanup].compactMap({ $0 }) {
+            guard StudioVoiceCleanup.isValidStrength(cleanup.noiseStrength), StudioVoiceCleanup.isValidStrength(cleanup.levelStrength) else {
+                throw StudioProjectError.invalidProject("Voice cleanup strengths must be between 0 and 1.")
+            }
+        }
         guard var timeline = project.timeline else { throw StudioProjectError.invalidProject("The project needs a video timeline.") }
         if let index = timeline.audioClips.firstIndex(where: { $0.id == clipID }) {
             guard silences == nil else { throw StudioProjectError.invalidProject("Silences apply to original video audio only.") }
+            guard systemCleanup == nil else { throw StudioProjectError.invalidProject("Computer audio cleanup applies to video clips only.") }
             if let projectStart, projectStart != timeline.audioClips[index].projectStart {
                 try requirePlacement(project, projectStart)
                 timeline.audioClips[index].projectStart = projectStart
@@ -238,6 +252,7 @@ enum StudioTimelineSound {
             if let sourceEnd { timeline.audioClips[index].sourceEnd = sourceEnd }
             if let volume { timeline.audioClips[index].volume = volume }
             if let muted { timeline.audioClips[index].muted = muted }
+            if let voiceCleanup { timeline.audioClips[index].cleanup = voiceCleanup }
             if remove { timeline.audioClips.remove(at: index) }
         } else {
             guard let index = timeline.clips.firstIndex(where: { $0.id == clipID }) else {
@@ -248,6 +263,12 @@ enum StudioTimelineSound {
             if let muted { audio.muted = muted }
             if let volume { audio.volume = volume }
             if let silences { audio.silences = silences }
+            if hasCleanup {
+                var cleanup = audio.cleanup ?? StudioAudioCleanup()
+                if let voiceCleanup { cleanup.microphone = voiceCleanup }
+                if let systemCleanup { cleanup.system = systemCleanup }
+                audio.cleanup = cleanup
+            }
             timeline.clips[index].audio = audio
         }
         var result = project

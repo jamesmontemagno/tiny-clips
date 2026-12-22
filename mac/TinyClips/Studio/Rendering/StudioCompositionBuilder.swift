@@ -8,6 +8,8 @@ import Foundation
 struct StudioCompositionSoundTrack {
     var trackID: CMPersistentTrackID
     var indexInFile: Int
+    /// Shared by every mix of this track, so a cleanup strength can change while it plays.
+    let cleanup = StudioVoiceCleanupTrack()
     struct ClipVolume {
         let range: CMTimeRange
         let state: StudioRenderState
@@ -65,13 +67,44 @@ struct StudioCompositionBuildResult {
         }
     }
 
+    /// Gives each sound track the voice cleanup of the clips and narration on it (section 18.1),
+    /// and says which tracks are cleaned anywhere.
+    @discardableResult
+    func updateCleanup(for project: StudioProject) -> [Bool] {
+        let kinds = StudioSound.trackKinds(project: project, trackCount: soundTrackCountInFile)
+        return soundTracks.map { track in
+            let segments: [StudioVoiceCleanupTrack.Segment]
+            if clips.isEmpty {
+                let kind = kinds.indices.contains(track.indexInFile) ? kinds[track.indexInFile] : .mixed
+                segments = [.init(start: -.infinity, end: .infinity, key: 0,
+                                  parameters: StudioVoiceCleanupParameters(project.audio.cleanup?.cleanup(for: kind)))]
+            } else {
+                segments = track.clipVolumes.enumerated().map { index, placement in
+                    let cleanup: StudioVoiceCleanup?
+                    if let id = placement.narrationID {
+                        cleanup = project.timeline?.audioClips.first { $0.id == id }?.cleanup
+                    } else {
+                        let local = placement.state.read().project
+                        let kinds = StudioSound.trackKinds(project: local, trackCount: placement.trackCount)
+                        cleanup = kinds.indices.contains(track.indexInFile) ? local.audio.cleanup?.cleanup(for: kinds[track.indexInFile]) : nil
+                    }
+                    return .init(start: placement.range.start.seconds, end: placement.range.end.seconds, key: index,
+                                 parameters: StudioVoiceCleanupParameters(cleanup))
+                }
+            }
+            track.cleanup.update(segments)
+            return segments.contains { $0.parameters != nil }
+        }
+    }
+
     /// The mix that plays each sound track at the gain the project gives it (section 7 of the
-    /// project format). Nil when every track plays as recorded, which needs no mix: a player
-    /// plays all of them together as they are.
+    /// project format), cleaning voices where asked. Nil when every track plays as recorded,
+    /// which needs no mix: a player plays all of them together as they are.
     func audioMix(for project: StudioProject) -> AVAudioMix? {
         let gains = trackGains(for: project)
-        guard hasAudioRamps || gains.joined().contains(where: { $0 != 1 }) else { return nil }
-        return mix(gains: gains)
+        let cleaned = updateCleanup(for: project)
+        guard hasAudioRamps || cleaned.contains(true) || gains.joined().contains(where: { $0 != 1 }) else { return nil }
+        return mix(gains: gains, cleaned: cleaned)
     }
 
     /// The mix an export is given, which also decides how many sound tracks the video gets. An
@@ -80,15 +113,19 @@ struct StudioCompositionBuildResult {
     /// the microphone as two tracks plays without the voice wherever only the first is played.
     func exportAudioMix(for project: StudioProject) -> AVAudioMix? {
         let gains = trackGains(for: project)
-        guard hasAudioRamps || StudioSound.exportIsMixed(trackGains: Array(gains.joined()), soundTracksInVideo: soundTracks.count) else { return nil }
-        return mix(gains: gains)
+        let cleaned = updateCleanup(for: project)
+        guard hasAudioRamps || cleaned.contains(true)
+                || StudioSound.exportIsMixed(trackGains: Array(gains.joined()), soundTracksInVideo: soundTracks.count) else { return nil }
+        return mix(gains: gains, cleaned: cleaned)
     }
 
-    private func mix(gains: [[Double]]) -> AVAudioMix {
+    private func mix(gains: [[Double]], cleaned: [Bool]) -> AVAudioMix {
         let mix = AVMutableAudioMix()
-        mix.inputParameters = zip(soundTracks, gains).map { soundTrack, volumes in
+        mix.inputParameters = zip(soundTracks, zip(gains, cleaned)).map { soundTrack, settings in
+            let (volumes, isCleaned) = settings
             let parameters = AVMutableAudioMixInputParameters()
             parameters.trackID = soundTrack.trackID
+            if isCleaned { parameters.audioTapProcessor = soundTrack.cleanup.makeTap() }
             if soundTrack.clipVolumes.isEmpty {
                 parameters.setVolume(Float(volumes[0]), at: .zero)
             } else {

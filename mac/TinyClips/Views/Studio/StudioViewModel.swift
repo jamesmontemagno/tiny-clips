@@ -2840,6 +2840,46 @@ final class StudioViewModel: ObservableObject {
         edit { $0.setMicrophoneVolume(value) }
     }
 
+    /// Turning an effect on or off is one undo step.
+    func setVoiceCleanup(_ target: StudioAudioCleanupTarget, reduceNoise: Bool? = nil, levelVoice: Bool? = nil) {
+        edit { model in
+            model.setVoiceCleanup(target) {
+                if let reduceNoise { $0.reduceNoise = reduceNoise }
+                if let levelVoice { $0.levelVoice = levelVoice }
+            }
+        }
+    }
+
+    /// A strength drag follows the gesture fast path: the playing taps take each value without a
+    /// new composition, and the drag is saved and undone as one step.
+    func setVoiceCleanupStrength(_ target: StudioAudioCleanupTarget, noise: Double? = nil, level: Double? = nil) {
+        editCanvasGesture(\.project.audio.cleanup) { model in
+            model.setVoiceCleanup(target) {
+                if let noise { $0.noiseStrength = noise }
+                if let level { $0.levelStrength = level }
+            }
+        }
+    }
+
+    func setNarrationCleanup(_ id: String, reduceNoise: Bool? = nil, levelVoice: Bool? = nil,
+                             noiseStrength: Double? = nil, levelStrength: Double? = nil) {
+        guard isEditable, let manifest, let clip = manifest.timeline?.audioClips.first(where: { $0.id == id }) else { return }
+        var value = clip.cleanup ?? StudioVoiceCleanup()
+        if let reduceNoise { value.reduceNoise = reduceNoise }
+        if let levelVoice { value.levelVoice = levelVoice }
+        if let noiseStrength { value.noiseStrength = noiseStrength }
+        if let levelStrength { value.levelStrength = levelStrength }
+        guard value != (clip.cleanup ?? StudioVoiceCleanup()) else { return }
+        do {
+            let state = StudioEditableState(project: try StudioTimelineSound.edit(manifest, clipID: id, voiceCleanup: value))
+            if noiseStrength != nil || levelStrength != nil {
+                editCanvasGesture(\.manifest.timeline) { $0.applyManifestEdit(state) }
+            } else {
+                edit { $0.applyManifestEdit(state) }
+            }
+        } catch { assemblyError = error.localizedDescription }
+    }
+
     func setCaptionsDrawn(_ value: Bool) {
         edit { $0.setCaptionsDrawn(value) }
     }

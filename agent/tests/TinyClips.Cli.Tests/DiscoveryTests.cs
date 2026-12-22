@@ -59,6 +59,28 @@ public sealed class DiscoveryTests
     }
 
     [Fact]
+    public async Task VoiceCleanupNeedsTheFeatureButOtherAudioEditsDoNot()
+    {
+        await using var app = new FakeApp();
+        app.Clients["test-token"] = ["edit"];
+        app.Replies["session.hello"] = JsonNode.Parse("""
+            {"app":"TinyClips","version":"test","build":"direct","protocolVersion":1,"platform":"windows","automationEnabled":true,"commands":["studio.timeline.audio"],"features":["library.query.v1"]}
+            """)!;
+        app.Replies["studio.timeline.audio"] = new JsonObject { ["revision"] = "r" };
+        var env = app.Environment(new StringWriter(), new StringWriter(), "test-token");
+        string[] edit = ["studio.timeline.audio", "projectId=p", "expectedModifiedAt=m", "expectedRevision=r", "clipId=c"];
+        Assert.Equal(2, await Cli.RunAsync([.. edit, """voiceCleanup={"reduceNoise":true}"""], env, TestContext.Current.CancellationToken));
+        Assert.Equal("session.hello", (string?)Assert.Single(app.Received)["command"]);
+        Assert.Equal(0, await Cli.RunAsync([.. edit, "muted=true"], env, TestContext.Current.CancellationToken));
+        Assert.Equal("studio.timeline.audio", (string?)app.Received[^1]["command"]);
+
+        app.Replies["session.hello"]!["features"] = new JsonArray(Discovery.VoiceCleanupFeature);
+        Assert.Equal(0, await Cli.RunAsync([.. edit, """systemCleanup={"levelVoice":true,"levelStrength":0.4}"""], env, TestContext.Current.CancellationToken));
+        Assert.Equal(0.4, (double)app.Received[^1]["params"]!["systemCleanup"]!["levelStrength"]!);
+        Assert.Equal(1, await Cli.RunAsync([.. edit, """voiceCleanup={"noiseStrength":2}"""], env, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task DoctorNeverUsesSavedScopesAsCurrentGrantsOrPrintsTokens()
     {
         await using var app = new FakeApp();

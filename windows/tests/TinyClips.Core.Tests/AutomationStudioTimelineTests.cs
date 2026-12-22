@@ -48,6 +48,9 @@ public sealed class AutomationStudioTimelineTests
         Assert.Same(project.Timeline!.AudioSources, updated.Timeline.AudioSources);
         args["path"] = "another.wav";
         Assert.Equal("invalid_params", Assert.Throws<AutomationException>(() => AutomationStudioTimeline.Edit("studio.timeline.audio", updated, args)).Code);
+        args.Remove("path");
+        args["voiceCleanup"] = new JsonObject { ["reduceNoise"] = true };
+        Assert.Equal("not_supported", Assert.Throws<AutomationException>(() => AutomationStudioTimeline.Edit("studio.timeline.audio", updated, args)).Code);
     }
 
     [Fact]

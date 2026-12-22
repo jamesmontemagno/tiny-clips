@@ -7,7 +7,8 @@ See [docs/agent-integration.md](../../docs/agent-integration.md) for the protoco
 The optional root `features` list defines parameter-extension identifiers; apps advertise only
 implemented extensions in `session.hello.features`. `library.query.v1` covers Library filename/date
 filters and best-effort keyset pagination. The bridge preflights those new arguments and
-`library.preview` without adding a readiness dependency to legacy commands.
+`library.preview` without adding a readiness dependency to legacy commands. `studio.voiceCleanup.v1`
+covers the `voiceCleanup` and `systemCleanup` arguments of `studio.timeline.audio` (macOS only).
 
 The root `resultSchemas` map describes verified core result shapes by command name, including
 `session.hello`. The CLI catalog and modern MCP tools publish success-or-error output schemas;
@@ -49,7 +50,8 @@ the import command to read arbitrary files. Import and recording recheck access 
 concurrency tokens at commit. Removing a clip never deletes source media. See the
 [timeline command reference](../../docs/agent-integration.md#assemble-a-studio-timeline).
 `studio.timeline.audio` needs `edit` and both tokens. It edits original clip mutes, gain and silences,
-or moves, trims, mutes, adjusts or removes an existing narration. Recording and importing
+or moves, trims, mutes, adjusts or removes an existing narration, and with `studio.voiceCleanup.v1`
+sets on-device voice cleanup without changing media. Recording and importing
 narration are UI-only. Discovery returns narration IDs and timing without offering access to input devices or files.
 Finished-video caption generation, import, review and output selection are also UI-only. Existing
 `studio.captions.*` operations remain source-scoped. `studio.export` respects the selected track

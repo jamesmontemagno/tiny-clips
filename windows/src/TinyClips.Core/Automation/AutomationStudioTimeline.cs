@@ -341,6 +341,9 @@ public static class AutomationStudioTimeline
         if (!AutomationContract.Default.TryGetCommand("studio.timeline.audio", out var command)
             || parameters.Any(parameter => !command.Parameters.ContainsKey(parameter.Key)))
             throw Invalid("Unknown audio edit parameter.");
+        // Studio voice cleanup is macOS-only for now; never accept and silently ignore it.
+        if (parameters.ContainsKey("voiceCleanup") || parameters.ContainsKey("systemCleanup"))
+            throw new AutomationException(AutomationErrorCodes.NotSupported, "Studio voice cleanup is not available on Windows yet.");
         double? Optional(string key) => parameters.ContainsKey(key) ? Number(parameters, key) : null;
         bool? Flag(string key) => !parameters.ContainsKey(key) ? null : parameters[key]?.GetValueKind() switch
         {

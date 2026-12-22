@@ -1119,6 +1119,128 @@ final class StudioTimelineRenderingTests: XCTestCase {
         XCTAssertEqual(sound[3].rms / sound[2].rms, 2, accuracy: 0.15)
     }
 
+    // MARK: - Voice cleanup
+
+    /// White noise from a fixed seed, so every run hears the same fan.
+    private static func noise(_ count: Int, amplitude: Float, seed: UInt64 = 0x855) -> [Float] {
+        var state = seed
+        return (0..<count).map { _ in
+            state = state &* 6364136223846793005 &+ 1442695040888963407
+            return amplitude * (Float(state >> 40) / Float(1 << 24) * 2 - 1)
+        }
+    }
+
+    private static func rms(_ samples: ArraySlice<Float>) -> Float {
+        sqrt(samples.reduce(0) { $0 + $1 * $1 } / Float(max(1, samples.count)))
+    }
+
+    private static func cleaned(_ input: [Float], _ cleanup: StudioVoiceCleanup) throws -> [Float] {
+        var samples = input
+        let parameters = try XCTUnwrap(StudioVoiceCleanupParameters(cleanup))
+        let processor = StudioVoiceCleanupProcessor(sampleRate: 48_000, channelCount: 1)
+        samples.withUnsafeMutableBufferPointer { buffer in
+            // Blocks of a player's size, not the whole signal at once.
+            var offset = 0
+            while offset < buffer.count {
+                let count = min(1_024, buffer.count - offset)
+                processor.process([buffer.baseAddress!], offset: offset, frameCount: count, parameters: parameters)
+                offset += count
+            }
+        }
+        return samples
+    }
+
+    func testReduceNoiseLowersASteadyFanAndKeepsTheVoice() throws {
+        let rate = 48_000
+        var input = Self.noise(3 * rate, amplitude: 0.05)
+        for i in (2 * rate)..<(3 * rate) { input[i] += Float(0.1 * sin(2 * Double.pi * 1_000 * Double(i) / Double(rate))) }
+        let output = try Self.cleaned(input, StudioVoiceCleanup(reduceNoise: true, noiseStrength: 1))
+        let fanBefore = Self.rms(input[(rate)..<(2 * rate)])
+        let fanAfter = Self.rms(output[(rate)..<(2 * rate)])
+        XCTAssertLessThan(20 * log10(fanAfter / fanBefore), -12, "The fan should drop by more than 12 dB.")
+        let early = 20 * log10(Self.rms(output[(rate / 4)..<(rate / 2)]) / Self.rms(input[(rate / 4)..<(rate / 2)]))
+        XCTAssertLessThan(early, -10, "A quarter second after a start or seek, the room is already learned.")
+        let voice = Self.rms(output[(2 * rate + rate / 4)..<(3 * rate)])
+        XCTAssertEqual(voice, 0.0707, accuracy: 0.015, "The tone is kept near its level.")
+        XCTAssertEqual(try Self.cleaned(input, StudioVoiceCleanup(reduceNoise: true, noiseStrength: 1)), output, "Deterministic")
+        let gentle = try Self.cleaned(input, StudioVoiceCleanup(reduceNoise: true, noiseStrength: 0))
+        XCTAssertGreaterThan(Self.rms(gentle[(rate)..<(2 * rate)]), fanAfter, "Strength sets how deep the cut goes.")
+    }
+
+    func testLevelVoiceRaisesAQuietVoiceButNotTheRoomOrPastFullScale() throws {
+        let rate = 48_000
+        var input = Self.noise(3 * rate, amplitude: 0.001)
+        for i in rate..<(3 * rate) { input[i] += Float(0.01 * sin(2 * Double.pi * 300 * Double(i) / Double(rate))) }
+        let output = try Self.cleaned(input, StudioVoiceCleanup(levelVoice: true, levelStrength: 1))
+        XCTAssertEqual(Self.rms(output[(rate / 4)..<rate]), Self.rms(input[(rate / 4)..<rate]), accuracy: 0.0002,
+                       "The room before anyone speaks is not raised.")
+        let gain = 20 * log10(Self.rms(output[(5 * rate / 2)..<(3 * rate)]) / Self.rms(input[(5 * rate / 2)..<(3 * rate)]))
+        XCTAssertEqual(gain, 18, accuracy: 2, "A voice at -43 dB is raised by the most leveling allows.")
+        let half = try Self.cleaned(input, StudioVoiceCleanup(levelVoice: true, levelStrength: 0.5))
+        let halfGain = 20 * log10(Self.rms(half[(5 * rate / 2)..<(3 * rate)]) / Self.rms(input[(5 * rate / 2)..<(3 * rate)]))
+        XCTAssertEqual(halfGain, 9, accuracy: 2)
+
+        let loud = (0..<rate).map { Float(0.99 * sin(2 * Double.pi * 200 * Double($0) / Double(rate))) }
+        let limited = try Self.cleaned(loud, StudioVoiceCleanup(levelVoice: true, levelStrength: 1))
+        XCTAssertLessThanOrEqual(limited.map(abs).max() ?? 0, 0.9)
+    }
+
+    @MainActor
+    func testVoiceCleanupPlaysInPreviewAndExportWithoutChangingTheNarrationFile() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.copyItem(at: paths.projectDirectory, to: folder)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let owned = StudioProjectPaths(id: paths.id, projectDirectory: folder, projectJSONURL: paths.projectJSONURL,
+                                       screenURL: paths.screenURL, cameraURL: nil, eventsURL: paths.eventsURL, posterURL: paths.posterURL)
+        let wav = folder.appendingPathComponent("noisy.wav")
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 48_000))
+        let channel = try XCTUnwrap(buffer.floatChannelData?[0])
+        buffer.frameLength = buffer.frameCapacity
+        // A fan throughout, and a voice-like tone over the second half.
+        for (index, value) in Self.noise(48_000, amplitude: 0.05).enumerated() {
+            channel[index] = value + (index >= 24_000 ? Float(0.1 * sin(2 * Double.pi * 1_000 * Double(index) / 48_000)) : 0)
+        }
+        let input = try AVAudioFile(forWriting: wav, settings: format.settings)
+        try input.write(from: buffer)
+        input.close()
+        let source = try await StudioNarrationMedia.copy(from: wav, into: folder)
+        let narrationURL = try source.url(in: folder)
+        let recorded = try Data(contentsOf: narrationURL)
+
+        var project = try manifest()
+        project = try StudioTimelineSound.edit(project, clipID: "native", muted: true)
+        project = try StudioTimelineSound.edit(project, clipID: "rotated", muted: true)
+        project = try StudioTimelineSound.add(project, source: source, name: "Voice", start: 0)
+        let id = try XCTUnwrap(project.timeline?.audioClips.first?.id)
+        let windows = [0.25..<0.45, 0.7..<0.9]
+        func exported(_ project: StudioProject) async throws -> [(rms: Double, crossings: Int)] {
+            let url = folder.appendingPathComponent("\(UUID().uuidString).mp4")
+            try await StudioExporter.export(project: project, events: StudioEvents(), paths: owned, outputURL: url,
+                                            renderSize: size, codec: .h264, quality: .standard)
+            return try await readSound(AVURLAsset(url: url), windows: windows)
+        }
+        let plain = try await exported(project)
+
+        let playback = StudioPlayback(project: project, paths: owned, renderSize: size)
+        let item = try await playback.makePlayerItem()
+        XCTAssertFalse(item.audioMix?.inputParameters.contains { $0.audioTapProcessor != nil } ?? false)
+        let cleaned = try StudioTimelineSound.edit(project, clipID: id, voiceCleanup: StudioVoiceCleanup(reduceNoise: true, noiseStrength: 1))
+        let remixed = try await playback.apply(project: cleaned)
+        XCTAssertTrue(remixed === item, "Cleanup remixes the playing item.")
+        let tapped = try XCTUnwrap(item.audioMix)
+        XCTAssertTrue(tapped.inputParameters.contains { $0.audioTapProcessor != nil })
+        let stronger = try StudioTimelineSound.edit(cleaned, clipID: id, voiceCleanup: StudioVoiceCleanup(reduceNoise: true, noiseStrength: 0.9))
+        _ = try await playback.apply(project: stronger)
+        XCTAssertTrue(item.audioMix === tapped, "A new strength reaches the playing tap without a new mix.")
+
+        let sound = try await exported(cleaned)
+        XCTAssertLessThan(sound[0].rms, plain[0].rms * 0.3, "The fan drops in the written movie: \(plain) -> \(sound)")
+        XCTAssertEqual(sound[1].rms, 0.0707, accuracy: 0.02)
+        XCTAssertEqual(Double(sound[1].crossings), 200, accuracy: 6)
+        XCTAssertEqual(try Data(contentsOf: narrationURL), recorded, "The narration file is never changed.")
+    }
+
     @MainActor
     func testColorFadesAndDissolveInPreviewAndWrittenMovie() async throws {
         var project = try manifest()

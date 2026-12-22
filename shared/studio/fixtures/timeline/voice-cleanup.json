@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 4,
+  "id": "f2b88be7-4e93-431c-80f0-57faca61d144",
+  "sources": { "screen": { "file": "screen.mp4", "width": 640, "height": 360, "duration": 6 } },
+  "mediaSources": [
+    { "id": "screen", "kind": "flatVideo", "sources": {
+      "screen": { "file": "screen.mp4", "width": 640, "height": 360, "duration": 6, "audioTracks": ["microphone"] }
+    } }
+  ],
+  "timeline": {
+    "clips": [
+      { "id": "a", "sourceId": "screen", "sourceStart": 0, "sourceEnd": 4,
+        "edits": { "cuts": [{ "start": 1, "end": 2 }] },
+        "audio": { "volume": 0.5, "microphoneVolume": 0.75,
+          "silences": [{ "start": 2.25, "end": 3.5 }, { "start": 3, "end": 3.75 }],
+          "cleanup": {
+            "microphone": { "reduceNoise": true, "noiseStrength": 0.75, "levelVoice": false, "levelStrength": 0.5, "futureEffect": 1 },
+            "system": { "reduceNoise": false, "noiseStrength": 1, "levelVoice": false, "levelStrength": 1 }
+          } } },
+      { "id": "b", "sourceId": "screen", "sourceStart": 4, "sourceEnd": 6, "transitionIn": "crossDissolve",
+        "audio": { "volume": 0.5, "cleanup": { "microphone": { "levelVoice": true, "levelStrength": 0.25 } } },
+        "edits": { "speed": [{ "start": 5, "end": 6, "rate": 2 }] } }
+    ],
+    "audioSources": [{ "id": "voice", "file": "narration-test.wav", "duration": 5 }],
+    "audioClips": [
+      { "id": "first", "sourceId": "voice", "projectStart": 1, "sourceStart": 0.5, "sourceEnd": 4, "volume": 0.5,
+        "cleanup": { "reduceNoise": true, "noiseStrength": 0.5, "levelVoice": true, "levelStrength": 1 } },
+      { "id": "second", "sourceId": "voice", "projectStart": 2, "sourceStart": 4, "sourceEnd": 5, "muted": true,
+        "cleanup": { "reduceNoise": true } }
+    ],
+    "finishedCaptions": {
+      "active": true,
+      "reviewedMix": "mix1:fc933054a370cecc854e24afb75ff49c1e9873307f683d281a529a04f12145c4",
+      "cues": [{ "id": "join", "start": 2.4, "end": 3.25, "text": "Next" }]
+    }
+  }
+}

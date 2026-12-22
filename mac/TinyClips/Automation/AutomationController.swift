@@ -319,7 +319,7 @@ final class AutomationController: ObservableObject {
             "protocolVersion": contract.protocolVersion,
             "automationEnabled": isEnabled && isRunning,
             "commands": contract.sessionCommands + supported,
-            "features": (contract.features ?? []).filter { $0 == AutomationLibrary.queryFeature }
+            "features": (contract.features ?? []).filter { [AutomationLibrary.queryFeature, StudioVoiceCleanup.automationFeature].contains($0) }
         ]
     }
 
