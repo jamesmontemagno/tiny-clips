@@ -1,9 +1,24 @@
+using System.Text.Json;
 using TinyClips.Core.Editing;
 
 namespace TinyClips.Core.Tests;
 
 public sealed class RecordingMomentsTests
 {
+    [Fact]
+    public void Playable_MatchesTheSharedProjectRulesFixture()
+    {
+        using var fixture = JsonDocument.Parse(File.ReadAllText(
+            Path.Combine(AppContext.BaseDirectory, "StudioFixtures", "validation", "project-rules.json")));
+        var moments = fixture.RootElement.GetProperty("moments");
+        var actual = RecordingMoments.Playable(
+            moments.GetProperty("raw").EnumerateArray().Select(value => value.GetDouble()),
+            moments.GetProperty("duration").GetDouble(),
+            moments.GetProperty("frameDuration").GetDouble());
+
+        Assert.Equal(moments.GetProperty("expected").EnumerateArray().Select(value => value.GetDouble()), actual);
+    }
+
     [Fact]
     public void Playable_SortsDropsDuplicatesAndKeepsLateMarksOnTheLastFrame()
     {

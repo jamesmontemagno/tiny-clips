@@ -146,7 +146,7 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         XCTAssertEqual(Set(entry.keys), ["id", "name", "style"])
         XCTAssertFalse(String(decoding: good, as: UTF8.self).contains("Not a recipe"))
         XCTAssertFalse(String(decoding: good, as: UTF8.self).contains(editor.sourceURL.lastPathComponent))
-        for name in [" ", " product DOCS ", "Custom", "one\ntwo"] {
+        for name in [" ", " product DOCS ", "Custom", "one\ntwo", "one\u{2028}two", "bad\u{0001}name"] {
             XCTAssertThrowsError(try catalog.create(name: name, style: docs.style))
         }
         var invalid = docs.style
@@ -197,6 +197,20 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         XCTAssertEqual(try catalog.duplicate(plain).name, "X copy 2", "names are compared ignoring case")
         XCTAssertEqual(catalog.looks.count, 7)
         XCTAssertThrowsError(try catalog.duplicate(ScreenshotLook(id: UUID(), name: "Gone", style: docs.style)))
+    }
+
+    @MainActor
+    func testScreenshotStyleNamesAllowJoinControlsButRejectLineSeparatorsAndControls() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let catalog = ScreenshotLookCatalog(url: folder.appendingPathComponent("Looks.json"))
+        let style = ScreenshotStyleDraft.starter
+
+        XCTAssertEqual(try catalog.create(name: "👩‍💻 design", style: style).name, "👩‍💻 design")
+        XCTAssertEqual(try catalog.create(name: "left\u{200C}right", style: style).name, "left\u{200C}right")
+        for name in ["one\u{2028}two", "bad\u{0001}name"] {
+            XCTAssertThrowsError(try catalog.create(name: name, style: style))
+        }
     }
 
     @MainActor

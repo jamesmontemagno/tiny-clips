@@ -79,7 +79,7 @@ struct GifSample: Equatable, Sendable {
         var end = 0.0
         var start = 0
         return range.map { index in
-            end += max(1, delays[index] * 100 / speed)
+            end += max(2, delays[index] * 100 / speed)
             let boundary = Int(end.rounded())
             let hold = index == range.upperBound ? finalHold : 0
             defer { start = boundary }

@@ -51,14 +51,14 @@ final class AutomationCommandRouter {
         controller: AutomationController,
         studioStore: StudioProjectStore = .shared,
         templateStore: StudioPlanTemplateStore = .makeDefault(),
-        studioStyles: StudioStyleCatalog = .shared,
-        screenshotStyles: ScreenshotLookCatalog = .shared
+        studioStyles: StudioStyleCatalog? = nil,
+        screenshotStyles: ScreenshotLookCatalog? = nil
     ) {
         self.controller = controller
         self.studioStore = studioStore
         self.templateStore = templateStore
-        self.studioStyles = studioStyles
-        self.screenshotStyles = screenshotStyles
+        self.studioStyles = studioStyles ?? .shared
+        self.screenshotStyles = screenshotStyles ?? .shared
     }
 
     private func captureManager() throws -> CaptureManager {

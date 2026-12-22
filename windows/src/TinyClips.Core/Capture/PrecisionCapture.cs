@@ -1,3 +1,4 @@
+using System.Globalization;
 using ZXing;
 using ZXing.Common;
 
@@ -64,9 +65,8 @@ public static class PrecisionCapture
     {
         var diagonal = Math.Sqrt((double)region.Width * region.Width + (double)region.Height * region.Height);
         var area = (long)region.Width * region.Height;
-        return $"{region.Width} × {region.Height} px · {area} px²\n"
-            + $"{region.Width / scale:0.##} × {region.Height / scale:0.##} DIP · {area / (scale * scale):0.##} DIP²\n"
-            + $"Diagonal: {diagonal:0.##} px · {diagonal / scale:0.##} DIP";
+        return string.Create(CultureInfo.InvariantCulture,
+            $"{region.Width} × {region.Height} px · {area} px² · {region.Width / scale:0.##} × {region.Height / scale:0.##} DIP · {area / (scale * scale):0.##} DIP² · Diagonal: {diagonal:0.##} px · {diagonal / scale:0.##} DIP");
     }
 
     public static string[] ReadBarcodes(CapturedFrame frame)

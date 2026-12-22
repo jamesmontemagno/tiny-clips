@@ -194,12 +194,37 @@ final class StudioStyleTests: XCTestCase {
         }
         XCTAssertTrue(try message(["camera": ["mirror": "yes"]]).contains("camera.mirror"))
         XCTAssertTrue(try message(["canvas": ["background": ["primary": 5]]]).contains("canvas.background.primary"))
-        XCTAssertTrue(try message(["canvas": ["markDefaults": ["arrow": ["fill": 5]]]]).contains("canvas.markDefaults.arrow.fill"))
         XCTAssertTrue(try message(["clicks": []]).contains("clicks"))
         XCTAssertTrue(try message(["version": "1"]).contains("version"))
 
         XCTAssertThrowsError(try StudioStyleFile.read("{")) { XCTAssertNotNil($0 as? StudioStyleInvalid) }
         XCTAssertThrowsError(try StudioStyleFile.read("[]")) { XCTAssertNotNil($0 as? StudioStyleInvalid) }
+    }
+
+    func testStyleFileTreatsMalformedMarkDefaultsAsUnset() throws {
+        let malformedKinds = try StudioStyleFile.read(jsonText([
+            "format": StudioStyleFile.formatName,
+            "version": 1,
+            "name": "Lenient marks",
+            "canvas": [
+                "markDefaults": [
+                    "arrow": ["fill": 5],
+                    "line": "not an object",
+                    "pointer": ["fillOpacity": "not a number"],
+                    "shape": ["shapeFillOpacity": "not a number"],
+                    "callout": ["calloutShape": 3],
+                ],
+            ],
+        ]))
+        XCTAssertTrue(malformedKinds.style.canvas.markDefaults.isEmpty)
+
+        let malformedRoot = try StudioStyleFile.read(jsonText([
+            "format": StudioStyleFile.formatName,
+            "version": 1,
+            "name": "Missing marks",
+            "canvas": ["markDefaults": "not an object"],
+        ]))
+        XCTAssertTrue(malformedRoot.style.canvas.markDefaults.isEmpty)
     }
 
     func testNewerVersionIsFlagged() throws {
@@ -571,6 +596,25 @@ final class StudioStyleTests: XCTestCase {
         canvas["markDefaults"] = ["callout": ["calloutShape": 3]] as [String: Any]
         json["canvas"] = canvas
         XCTAssertTrue(try decodeProject(json).canvas.markDefaults.isEmpty, "a shape that is not a string reads as unset")
+    }
+
+    func testProjectMarkDefaultsTreatMalformedRootKindsAndPropertiesAsUnset() throws {
+        var json = try projectJSON(makeProject())
+        var canvas = try XCTUnwrap(json["canvas"] as? [String: Any])
+        canvas["markDefaults"] = "not an object"
+        json["canvas"] = canvas
+        XCTAssertTrue(try decodeProject(json).canvas.markDefaults.isEmpty)
+
+        canvas["markDefaults"] = [
+            "arrow": 5,
+            "line": ["fill": 5],
+            "pointer": ["fillOpacity": "not a number"],
+            "shape": ["shapeFill": false],
+            "callout": ["textColor": ["not", "a color"]],
+            "text": ["fillOpacity": NSNull()],
+        ] as [String: Any]
+        json["canvas"] = canvas
+        XCTAssertTrue(try decodeProject(json).canvas.markDefaults.isEmpty)
     }
 
     func testANewLineTakesItsOwnColorOrTheArrowsAndANewPointerAndCalloutTakeTheirs() throws {

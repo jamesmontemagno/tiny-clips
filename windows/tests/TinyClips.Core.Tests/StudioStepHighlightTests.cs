@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Rendering;
 
@@ -68,7 +69,7 @@ public sealed class StudioStepHighlightTests
         project = StudioPlanEditing.SelectTake(project, "step", "take-step-1");
         Assert.Equal(duration, StudioSegmentExport.Find(project, "step")!.Duration);
         project = StudioProjectJson.ReadProject(StudioProjectJson.WriteProject(project));
-        Assert.Equal(highlight, Assert.Single(Step(project).Highlights!));
+        AssertHighlightValueEquals(highlight, Assert.Single(Step(project).Highlights!));
         Assert.Null(StudioStepHighlights.Resolve(project, "step", highlight));
         Assert.NotNull(StudioSegmentExport.Find(project, "step"));
         project = StudioPlanEditing.SelectTake(project, "step", highlight.TakeId);
@@ -86,7 +87,45 @@ public sealed class StudioStepHighlightTests
             Clips = lane.Clips.Select(clip => clip.Id == "c2" ? clip with { SourceStart = 0.75 } : clip).ToArray(),
         } };
         Assert.Null(StudioStepHighlights.Resolve(project, "step", highlight));
-        Assert.Equal(highlight, Assert.Single(Step(StudioProjectJson.ReadProject(StudioProjectJson.WriteProject(project))).Highlights!));
+        AssertHighlightValueEquals(
+            highlight,
+            Assert.Single(Step(StudioProjectJson.ReadProject(StudioProjectJson.WriteProject(project))).Highlights!));
+    }
+
+    [Fact]
+    public void SharedHighlightsFixturePreservesUnknownHighlightAndAnchorProperties()
+    {
+        var file = Path.Combine(AppContext.BaseDirectory, "StudioFixtures", "plan", "highlights.json");
+        using var source = JsonDocument.Parse(File.ReadAllText(file));
+        var projectElement = source.RootElement.GetProperty("project");
+        var project = StudioProjectJson.ReadProject(projectElement.GetRawText());
+        using var roundTrip = JsonDocument.Parse(StudioProjectJson.WriteProject(project));
+        var writtenProject = roundTrip.RootElement;
+        var extensionCount = 0;
+
+        var sourceSegments = projectElement.GetProperty("plan").GetProperty("segments").EnumerateArray().ToArray();
+        var writtenSegments = writtenProject.GetProperty("plan").GetProperty("segments").EnumerateArray().ToArray();
+        foreach (var segment in sourceSegments)
+        {
+            if (!segment.TryGetProperty("highlights", out var highlights)) continue;
+            var writtenSegment = writtenSegments.Single(item => item.GetProperty("id").GetString() == segment.GetProperty("id").GetString());
+            var writtenHighlights = writtenSegment.GetProperty("highlights").EnumerateArray().ToArray();
+            foreach (var highlight in highlights.EnumerateArray())
+            {
+                var writtenHighlight = writtenHighlights.Single(item => item.GetProperty("id").GetString() == highlight.GetProperty("id").GetString());
+                AssertExtensionsPreserved(highlight, writtenHighlight, ["id", "name", "takeId", "in", "out"], ref extensionCount);
+                foreach (var anchorName in new[] { "in", "out" })
+                {
+                    if (highlight.TryGetProperty(anchorName, out var anchor) && anchor.ValueKind == JsonValueKind.Object)
+                    {
+                        Assert.True(writtenHighlight.TryGetProperty(anchorName, out var writtenAnchor));
+                        AssertExtensionsPreserved(anchor, writtenAnchor, ["clipId", "sourceTime"], ref extensionCount);
+                    }
+                }
+            }
+        }
+
+        Assert.True(extensionCount > 0, "The shared fixture must exercise unknown highlight or anchor properties.");
     }
 
     [Fact]
@@ -100,5 +139,25 @@ public sealed class StudioStepHighlightTests
         Assert.Equal(1.175, frames[0].OutputTimeSeconds, 9);
         Assert.All(frames, frame => Assert.True(frame.OutputTimeSeconds >= excerpt.Start && frame.OutputTimeSeconds < excerpt.End));
         Assert.Equal((113L, 245L), StudioRenderingMath.ExcerptAudio(excerpt, 100, 350));
+    }
+
+    private static void AssertExtensionsPreserved(
+        JsonElement source, JsonElement written, string[] knownProperties, ref int extensionCount)
+    {
+        foreach (var property in source.EnumerateObject().Where(property => !knownProperties.Contains(property.Name, StringComparer.Ordinal)))
+        {
+            extensionCount++;
+            Assert.True(written.TryGetProperty(property.Name, out var writtenValue), $"Missing extension property {property.Name}.");
+            Assert.True(
+                JsonNode.DeepEquals(JsonNode.Parse(property.Value.GetRawText()), JsonNode.Parse(writtenValue.GetRawText())),
+                $"Extension property {property.Name} changed.");
+        }
+    }
+
+    private static void AssertHighlightValueEquals(StudioStepHighlight expected, StudioStepHighlight actual)
+    {
+        Assert.Equal((expected.Id, expected.Name, expected.TakeId), (actual.Id, actual.Name, actual.TakeId));
+        Assert.Equal((expected.In?.ClipId, expected.In?.SourceTime), (actual.In?.ClipId, actual.In?.SourceTime));
+        Assert.Equal((expected.Out?.ClipId, expected.Out?.SourceTime), (actual.Out?.ClipId, actual.Out?.SourceTime));
     }
 }

@@ -886,6 +886,7 @@ final class AutomationPolicyTests: XCTestCase {
         }
     }
 
+    @MainActor
     func testStudioAndScreenshotStyleCommandsAreSupportedWithLeastPrivilegeScopes() throws {
         let contract = try loadContract()
         let expected = [

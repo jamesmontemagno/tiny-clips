@@ -68,6 +68,14 @@ own `CHANGELOG.md` at the repository root.
 - Update checks and **Update now** wait until no capture is being set up, recording, or saving, and starting a capture cancels a check that is still running. Installing also waits until editors and Studio are closed, because updating closes Tiny Clips.
 
 ### Fixed
+- Screenshot **Save As** no longer permits Tiny Clips temporary storage as a destination, so an unsaved recovery copy cannot be released before a permanent save.
+- Studio style catalog write failures are reported as recoverable style errors instead of escaping as app crashes.
+- Screenshot previews stay on the display where the capture was taken, and previews on other displays no longer jump when a preview is added or closed.
+- Studio image annotations no longer repeatedly decode their source while rendering; imported image dimensions now account for image orientation.
+- Studio project handling now skips malformed enum and callout-shape JSON values safely, preserves unknown Highlight fields, and normalizes callout shapes consistently across timeline and stashed annotations.
+- Precision measurement text uses invariant formatting, and failures copying a measurement or opening a recognized link are surfaced to the user.
+- Mark Moment now distinguishes a busy recorder from a recording that has not started, so a brief stop or restart cannot announce the wrong reason.
+- Windows automation rejects unknown parameters for `studio.style.*` and `screenshot.style.*` commands, matching macOS validation.
 - Focusing a pin on another monitor keeps it on that display. First-use guidance explains how to turn off click-through using the pin icon beside the Tiny Clips title.
 - The floating panel now enables **Stop** and starts the elapsed clock first for video and GIF recordings. A problem setting up audio controls, camera preview, the teleprompter, the tray tooltip or an announcement no longer prevents the clock from starting or reports a live recording as unsaved.
 - The GIF setup panel is compact: hidden audio and camera controls no longer leave empty gaps around the duration selector, the duration button keeps its width when you change presets, and capacity notices wrap to the toolbar instead of widening the panel.

@@ -929,7 +929,11 @@ final class StudioViewModel: ObservableObject {
     }
 
     @discardableResult
-    private func runAssembly(message: String, didCommit: (() -> Void)? = nil, prepare: @escaping (StudioProject) async throws ->
+    private func runAssembly(
+        message: String,
+        didCommit: (() -> Void)? = nil,
+        didFail: (() -> Void)? = nil,
+        prepare: @escaping (StudioProject) async throws ->
                              (StudioProject, String, [StudioPreparedTimelineBase])?) -> Task<Void, Never>? {
         guard canAssemble else { return nil }
         commitCaptionText()
@@ -950,9 +954,11 @@ final class StudioViewModel: ObservableObject {
                 didCommit?()
                 if let take = recordedTake { showTakeNotice(for: take) }
             } catch is CancellationError {
+                didFail?()
                 return
             } catch {
                 assemblyError = error.localizedDescription
+                didFail?()
             }
         }
         return assemblyTask
@@ -3605,7 +3611,7 @@ final class StudioViewModel: ObservableObject {
     }
 
     func chooseAnnotationImage() {
-        guard isEditable, let directory = paths?.projectDirectory else { return }
+        guard isEditable, let directory = paths?.projectDirectory, let projectID = manifest?.id else { return }
         pause()
         let panel = NSOpenPanel()
         panel.title = "Choose Image Overlay"
@@ -3618,18 +3624,19 @@ final class StudioViewModel: ObservableObject {
 
         busyMessage = "Adding image overlay…"
         Task { [weak self] in
-            let result: Result<StudioOverlaySource, Error> = await Task.detached(priority: .userInitiated) {
+            let result: Result<(source: StudioOverlaySource, copiedNewFile: Bool), Error> =
+                await Task.detached(priority: .userInitiated) {
                 let hasAccess = url.startAccessingSecurityScopedResource()
                 defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
-                return Result { try StudioAnnotationImageImporter.importImage(from: url, into: directory) }
+                return Result { try StudioAnnotationImageImporter.importImageWithReceipt(from: url, into: directory) }
             }.value
-            self?.addMediaOverlay(result, kind: StudioAnnotationKind.image)
+            self?.addMediaOverlay(result, kind: StudioAnnotationKind.image, projectID: projectID, directory: directory)
         }
     }
 
     /// Adds a muted video overlay (section 6.10 of the format), copied into the project first.
     func chooseAnnotationVideo() {
-        guard isEditable, let directory = paths?.projectDirectory else { return }
+        guard isEditable, let directory = paths?.projectDirectory, let projectID = manifest?.id else { return }
         pause()
         let panel = NSOpenPanel()
         panel.title = "Choose Video Overlay"
@@ -3642,16 +3649,17 @@ final class StudioViewModel: ObservableObject {
 
         busyMessage = "Adding video overlay…"
         Task { [weak self] in
-            let result: Result<StudioOverlaySource, Error> = await Task.detached(priority: .userInitiated) {
+            let result: Result<(source: StudioOverlaySource, copiedNewFile: Bool), Error> =
+                await Task.detached(priority: .userInitiated) {
                 let hasAccess = url.startAccessingSecurityScopedResource()
                 defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
                 do {
-                    return .success(try await StudioAnnotationVideoImporter.importVideo(from: url, into: directory))
+                    return .success((try await StudioAnnotationVideoImporter.importVideo(from: url, into: directory), true))
                 } catch {
                     return .failure(error)
                 }
             }.value
-            self?.addMediaOverlay(result, kind: StudioAnnotationKind.video)
+            self?.addMediaOverlay(result, kind: StudioAnnotationKind.video, projectID: projectID, directory: directory)
         }
     }
 
@@ -3659,16 +3667,29 @@ final class StudioViewModel: ObservableObject {
         kind == StudioAnnotationKind.video ? "video overlay" : "image overlay"
     }
 
-    private func addMediaOverlay(_ result: Result<StudioOverlaySource, Error>, kind: String) {
+    private func addMediaOverlay(
+        _ result: Result<(source: StudioOverlaySource, copiedNewFile: Bool), Error>,
+        kind: String,
+        projectID: String,
+        directory: URL
+    ) {
         busyMessage = nil
         let name = Self.mediaOverlayName(kind)
         do {
-            let source = try result.get()
-            guard isEditable, let frameDuration = player?.currentItem?.videoComposition?.frameDuration else { return }
+            let imported = try result.get()
+            let source = imported.source
+            guard isEditable, let frameDuration = player?.currentItem?.videoComposition?.frameDuration else {
+                discardUnreferencedMediaOverlay(source, projectID: projectID, directory: directory,
+                                                copiedNewFile: imported.copiedNewFile)
+                SaveService.shared.showError("Couldn't add that \(name) because the Studio project changed while it was being copied.")
+                return
+            }
             let time = annotationStartAtPlayhead(frameDuration: frameDuration)
             let recordedEvents = events
             guard (manifest?.schemaVersion ?? 1) >= 2 else {
-                addMediaOverlayToSingleRecording(source, kind: kind, at: time, events: recordedEvents)
+                addMediaOverlayToSingleRecording(source, kind: kind, at: time, events: recordedEvents,
+                                                 projectID: projectID, directory: directory,
+                                                 copiedNewFile: imported.copiedNewFile)
                 return
             }
             var added = StudioAnnotationEditResult(changed: false, index: nil)
@@ -3676,8 +3697,14 @@ final class StudioViewModel: ObservableObject {
                 added = model.addAnnotation(kind: kind, at: time, events: recordedEvents, mediaSource: source)
                 return .annotation(added.index)
             }
-            guard added.changed else {
-                SaveService.shared.showError("Couldn't add the \(name) because there is no room at the playhead.")
+            guard added.changed,
+                  manifest?.overlaySources?.contains(where: { $0.id == source.id }) == true else {
+                discardUnreferencedMediaOverlay(source, projectID: projectID, directory: directory,
+                                                copiedNewFile: imported.copiedNewFile)
+                let reason = added.changed
+                    ? "the Studio project changed while the overlay was being added."
+                    : "there is no room at the playhead."
+                SaveService.shared.showError("Couldn't add the \(name) because \(reason)")
                 return
             }
             announce(StudioEditorModel.annotationAddedMessage(kind))
@@ -3686,17 +3713,50 @@ final class StudioViewModel: ObservableObject {
         }
     }
 
+    private func discardUnreferencedMediaOverlay(
+        _ source: StudioOverlaySource,
+        projectID: String,
+        directory: URL,
+        copiedNewFile: Bool
+    ) {
+        guard let current = manifest, current.id == projectID,
+              paths?.projectDirectory.standardizedFileURL == directory.standardizedFileURL,
+              copiedNewFile,
+              StudioJSON.isPlainFileName(source.file),
+              !(current.overlaySources ?? []).contains(where: { $0.file == source.file }) else { return }
+        let annotations = current.overlays.annotations
+            + (current.timeline?.clips ?? []).flatMap { $0.overlays?.annotations ?? [] }
+            + (current.plan?.segments ?? []).flatMap(\.takes).flatMap { $0.clips ?? [] }
+                .flatMap { $0.overlays?.annotations ?? [] }
+        guard !annotations.contains(where: { $0.mediaSourceId == source.id }) else { return }
+        let file = directory.appendingPathComponent(source.file)
+        guard let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+              values.isRegularFile == true, values.isSymbolicLink == false else { return }
+        try? FileManager.default.removeItem(at: file)
+    }
+
     /// An image or a video needs a timeline project of version 4 (section 6.10 of the format), so
     /// a single recording becomes a one-clip timeline first, as adding a clip would make it, in the
     /// same undo step and without asking. The clip plays its recording from the start, so `time`,
     /// in the recording's time, stays where it is.
-    private func addMediaOverlayToSingleRecording(_ source: StudioOverlaySource, kind: String, at time: Double, events: StudioEvents?) {
+    private func addMediaOverlayToSingleRecording(
+        _ source: StudioOverlaySource,
+        kind: String,
+        at time: Double,
+        events: StudioEvents?,
+        projectID: String,
+        directory: URL,
+        copiedNewFile: Bool
+    ) {
         let shown = playhead
         let name = Self.mediaOverlayName(kind)
-        runAssembly(message: "Adding \(name)…", didCommit: { [self] in
+        let task = runAssembly(message: "Adding \(name)…", didCommit: { [self] in
             seek(to: shown)
             selectAnnotation(annotations.lastIndex { $0.mediaSourceId == source.id })
             announce(StudioEditorModel.annotationAddedMessage(kind))
+        }, didFail: { [self] in
+            discardUnreferencedMediaOverlay(source, projectID: projectID, directory: directory,
+                                            copiedNewFile: copiedNewFile)
         }) { [self] destination in
             let prepared = try await store.prepareTimelineBase(destination: destination)
             guard let clipID = prepared.base.timeline?.clips.first?.id else {
@@ -3708,6 +3768,11 @@ final class StudioViewModel: ObservableObject {
                 throw StudioEditorInputError("Couldn't add the \(name) because there is no room at the playhead.")
             }
             return (converted.manifest, clipID, [prepared])
+        }
+        if task == nil {
+            discardUnreferencedMediaOverlay(source, projectID: projectID, directory: directory,
+                                            copiedNewFile: copiedNewFile)
+            SaveService.shared.showError("Couldn't add that \(name) because the Studio project isn't ready.")
         }
     }
 

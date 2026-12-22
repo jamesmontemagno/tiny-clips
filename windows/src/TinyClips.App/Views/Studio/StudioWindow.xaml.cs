@@ -1038,6 +1038,8 @@ public sealed partial class StudioWindow : Window
         _exportOptionsFlyout?.Hide();
         _exportOptionsAnswer?.TrySetResult(false);
         ViewModel.AddNarrationRequested -= OnAddNarration;
+        ViewModel.AddImageOverlayRequested -= OnAddImageOverlay;
+        ViewModel.AddVideoOverlayRequested -= OnAddVideoOverlay;
         _timeline.ClipStrip.AddRequested -= OnClipAddRequested;
         _timeline.ClipStrip.CanRecordSegment = null;
         DisconnectPlanPane();

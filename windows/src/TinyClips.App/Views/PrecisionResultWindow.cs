@@ -334,26 +334,27 @@ internal sealed class PrecisionResultWindow : Window
         var open = new Button { Content = "Open link\u2026" };
         open.Click += async (_, _) =>
         {
-            if (PrecisionCapture.GetWebLink(current) is not { } uri)
-                return;
-            var confirmation = new ContentDialog
-            {
-                Title = "Open link in your browser?",
-                Content = new TextBox { Text = uri.AbsoluteUri, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 120 },
-                PrimaryButtonText = "Open link",
-                CloseButtonText = "Cancel",
-                DefaultButton = ContentDialogButton.Close,
-                XamlRoot = _content.XamlRoot,
-                RequestedTheme = _content.ActualTheme,
-            };
-            if (await confirmation.ShowAsync() != ContentDialogResult.Primary)
-                return;
             try
             {
+                if (PrecisionCapture.GetWebLink(current) is not { } uri)
+                    return;
+                var confirmation = new ContentDialog
+                {
+                    Title = "Open link in your browser?",
+                    Content = new TextBox { Text = uri.AbsoluteUri, IsReadOnly = true, TextWrapping = TextWrapping.Wrap, MaxHeight = 120 },
+                    PrimaryButtonText = "Open link",
+                    CloseButtonText = "Cancel",
+                    DefaultButton = ContentDialogButton.Close,
+                    XamlRoot = _content.XamlRoot,
+                    RequestedTheme = _content.ActualTheme,
+                };
+                if (await confirmation.ShowAsync() != ContentDialogResult.Primary)
+                    return;
                 if (!await Launcher.LaunchUriAsync(uri))
                     SetStatus("Could not open the link.");
             }
-            catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException)
+            catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException
+                or IOException or UnauthorizedAccessException)
             {
                 SetStatus("Could not open the link.");
             }
@@ -441,7 +442,8 @@ internal sealed class PrecisionResultWindow : Window
             SetStatus(label is null ? "Copied." : $"{label} copied.");
             return true;
         }
-        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException)
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or InvalidOperationException
+            or IOException or UnauthorizedAccessException)
         {
             SetStatus("Could not copy. Try again.");
             return false;

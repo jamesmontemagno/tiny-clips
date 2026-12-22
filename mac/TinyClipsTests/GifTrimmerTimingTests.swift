@@ -73,6 +73,15 @@ final class GifTrimmerTimingTests: XCTestCase {
     }
 
     @MainActor
+    func testThirtyFPSAtDoubleSpeedKeepsPreviewFramesAtLeastTwoCentiseconds() throws {
+        let model = GifTrimmerViewModel(gifData: try makeData(delays: Array(repeating: 1.0 / 30, count: 30)))
+        defer { model.close() }
+        model.speed = 2
+        XCTAssertEqual(model.edit.samples.count, 30)
+        XCTAssertTrue(model.edit.samples.allSatisfy { $0.duration >= 2 })
+    }
+
+    @MainActor
     func testExportSelectedFramesAtEverySpeedAndDownscale() async throws {
         let folder = try makeFolder()
         let model = GifTrimmerViewModel(gifData: try makeData(maxWidth: 32))
@@ -108,7 +117,7 @@ final class GifTrimmerTimingTests: XCTestCase {
         model.trimEndFrame = 2
         let full = try await model.save(to: target)
         XCTAssertNotEqual(full, single)
-        assertDelays(try readDelays(full), [0.01, 0.25, 0.1])
+        assertDelays(try readDelays(full), [0.02, 0.25, 0.1])
         XCTAssertEqual(try Data(contentsOf: single), firstBytes)
     }
 

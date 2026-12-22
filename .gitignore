@@ -34,9 +34,6 @@ __pycache__/
 .mypy_cache/
 .ruff_cache/
 
-# Copilot hook session state
-.github/hooks/.state/
-
 # Editor / OS cruft
 *.backup.*
 *.swp

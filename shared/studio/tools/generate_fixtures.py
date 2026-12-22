@@ -1044,6 +1044,42 @@ def cursor_state(p, events, t):
     return {"x": x, "y": y, "shape": current[3], "opacity": opacity}
 
 
+def cursor_bounce(p, events, t):
+    overlay = normalize_cursor_overlay((p.get("overlays") or {}).get("cursor"))
+    if overlay.get("clickBounce") is not True:
+        return 1.0
+
+    amount = overlay.get("clickBounceAmount", 0.35)
+    if not isinstance(amount, (int, float)) or isinstance(amount, bool) or not math.isfinite(amount):
+        amount = 0.35
+    amount = clamp(amount, 0.1, 0.8)
+    style = overlay.get("clickBounceStyle", "pop")
+    if style not in ("pop", "press", "spring"):
+        style = "pop"
+
+    clicks = sorted_clicks(events)
+    if style in ("pop", "press"):
+        pulses = []
+        for click_time, _, _ in clicks:
+            d = t - click_time
+            if 0 <= d < 0.3:
+                pulses.append(d / 0.1 if d < 0.1 else (0.3 - d) / 0.2)
+        if not pulses:
+            return 1.0
+        pulse = ease(max(pulses))
+        return 1 + amount * pulse if style == "pop" else 1 - amount * pulse
+
+    active = []
+    for click_time, _, _ in clicks:
+        d = t - click_time
+        if 0 <= d < 0.6:
+            value = ease(d / 0.08) if d < 0.08 else math.exp(-7 * (d - 0.08)) * math.cos(2 * math.pi * 2.5 * (d - 0.08))
+            active.append(value)
+    if not active:
+        return 1.0
+    return 1 + amount * max(active, key=abs)
+
+
 def cursor_draw(p, events, t, canvas_size):
     state = cursor_state(p, events, t)
     if state is None:
@@ -1061,6 +1097,7 @@ def cursor_draw(p, events, t, canvas_size):
     r = screen["rect"]
     k = capture.get("scale", 1) * ratio * (r["width"] / (source["width"] * source_width))
     s = k * clamp(normalize_cursor_overlay(p["overlays"].get("cursor"))["size"], CURSOR_SMALLEST, CURSOR_LARGEST)
+    s *= cursor_bounce(p, events, t)
     cx = r["x"] + (state["x"] - source["x"]) / source["width"] * r["width"]
     cy = r["y"] + (state["y"] - source["y"]) / source["height"] * r["height"]
     state["rect"] = rect(cx - shape["hotX"] * s, cy - shape["hotY"] * s, shape["width"] * s, shape["height"] * s)
@@ -2879,6 +2916,79 @@ def generate_cursors():
     )
     assert_close(f["cases"][0]["expected"]["rect"]["width"], 170, "size 1000 percent")
     fixtures["size-1000-percent.json"] = f
+
+    bounce_shape = cursor_shape("1", 20, 30, 4, 6)
+
+    def bounce_fixture(description, cursor, clicks, cases, *, number=932, screen_size=(1920, 1080), capture_size=(1920, 1080), scale=1):
+        p = screen_project(
+            number,
+            "Click bounce",
+            cursor={"size": 1, "smoothing": 0, **cursor},
+            screen_size=screen_size,
+        )
+        events = separate_cursor_events(
+            cursor=[pointer(0, 0.5, 0.5)],
+            clicks=clicks,
+            shapes=[bounce_shape],
+            capture_size=capture_size,
+            scale=scale,
+        )
+        return cursor_fixture(description, p, events, cases)
+
+    bounce_cases = lambda *times: [(time, canvas) for time in times]
+    fixtures["click-bounce-amount-below-range.json"] = bounce_fixture(
+        "The amount is clamped to 0.1 to 0.8 when it is used: this project stores 0.05 for a press, which shrinks the pointer by 10% at most. The pointer is 20x30 points with its hotspot at (4, 6) at the center of a 1920x1080 screen drawn full-frame, so rect.x = 960 - 4 * s, rect.y = 540 - 6 * s and the size is 20 * s by 30 * s, where s is the bounce.",
+        {"clickBounce": True, "clickBounceStyle": "press", "clickBounceAmount": 0.05},
+        [click(1, 0.5, 0.5)],
+        bounce_cases(0.99, 1, 1.05, 1.1, 1.2, 1.3),
+    )
+    fixtures["click-bounce-press.json"] = bounce_fixture(
+        "Bounce style press at the default amount (left out of the project): a click at 1 s makes the pointer shrink to 65% over 0.1 s and ease back over 0.2 s, around its hotspot. The pointer is 20x30 points with its hotspot at (4, 6) at the center of a 1920x1080 screen drawn full-frame, so rect.x = 960 - 4 * s, rect.y = 540 - 6 * s and the size is 20 * s by 30 * s, where s is the bounce.",
+        {"clickBounce": True, "clickBounceStyle": "press"},
+        [click(1, 0.5, 0.5)],
+        bounce_cases(0.99, 1, 1.025, 1.05, 1.1, 1.15, 1.2, 1.25, 1.299, 1.3, 1.4),
+    )
+    fixtures["click-bounce-amount-above-range.json"] = bounce_fixture(
+        "The amount is clamped to 0.1 to 0.8 when it is used: this project stores 5 for a spring, which swings the pointer by 80% at most. The pointer is 20x30 points with its hotspot at (4, 6) at the center of a 1920x1080 screen drawn full-frame, so rect.x = 960 - 4 * s, rect.y = 540 - 6 * s and the size is 20 * s by 30 * s, where s is the bounce.",
+        {"clickBounce": True, "clickBounceStyle": "spring", "clickBounceAmount": 5},
+        [click(1, 0.5, 0.5)],
+        bounce_cases(0.99, 1, 1.04, 1.08, 1.1, 1.2, 1.3, 1.6),
+    )
+    fixtures["click-bounce-spring.json"] = bounce_fixture(
+        "Bounce style spring at the default amount: bounce = 1 + a * m(d) for the active click with the largest |m|. m rises to 1 over 0.08 s, then is a decaying wave of 2.5 Hz that dips below 1 and settles, until 0.6 s after the click. Clicks at 1 s and 1.2 s. The pointer is 20x30 points with its hotspot at (4, 6) at the center of a 1920x1080 screen drawn full-frame, so rect.x = 960 - 4 * s, rect.y = 540 - 6 * s and the size is 20 * s by 30 * s, where s is the bounce.",
+        {"clickBounce": True, "clickBounceStyle": "spring"},
+        [click(1, 0.5, 0.5), click(1.2, 0.5, 0.5)],
+        bounce_cases(0.99, 1, 1.04, 1.08, 1.1, 1.18, 1.2, 1.25, 1.28, 1.3, 1.4, 1.5, 1.59, 1.7, 1.79, 1.8, 1.9),
+    )
+    fixtures["click-bounce-pop-amount.json"] = bounce_fixture(
+        "Bounce style pop with the largest amount, 0.8: bounce = 1 + 0.8 * ease(pulse), for a click at 1 s and a second one at 1.2 s that overlaps it without adding. The pointer is 20x30 points with its hotspot at (4, 6) at the center of a 1920x1080 screen drawn full-frame, so rect.x = 960 - 4 * s, rect.y = 540 - 6 * s and the size is 20 * s by 30 * s, where s is the bounce.",
+        {"clickBounce": True, "clickBounceStyle": "pop", "clickBounceAmount": 0.8},
+        [click(1, 0.5, 0.5), click(1.2, 0.5, 0.5)],
+        bounce_cases(0.99, 1, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35, 1.4, 1.499, 1.5),
+    )
+    fixtures["click-bounce-unknown-style-is-pop.json"] = bounce_fixture(
+        "An unknown bounce style reads as pop, at the default amount. The pointer is 20x30 points with its hotspot at (4, 6) at the center of a 1920x1080 screen drawn full-frame, so rect.x = 960 - 4 * s, rect.y = 540 - 6 * s and the size is 20 * s by 30 * s, where s is the bounce.",
+        {"clickBounce": True, "clickBounceStyle": "swirl"},
+        [click(1, 0.5, 0.5)],
+        bounce_cases(0.99, 1, 1.05, 1.1, 1.2, 1.3),
+    )
+    fixtures["large-display-click-bounce.json"] = bounce_fixture(
+        "A 4K desktop at 150% DPI (2560x1440 points). The pointer is drawn as large in proportion to the screen as the pointer was, with no extra enlargement for large desktops. The same hotspot and 35% peak at preview and export sizes, including a double click with rings off.",
+        {"clickBounce": True},
+        [click(1.1, 0.5, 0.5), click(1, 0.5, 0.5)],
+        [
+            (0.99, canvas),
+            (1.1, size(960, 540)),
+            (1.1, size(3840, 2160)),
+            (1.2, canvas),
+            (1.3, canvas),
+            (1.4, canvas),
+        ],
+        number=912,
+        screen_size=(3840, 2160),
+        capture_size=(3840, 2160),
+        scale=1.5,
+    )
 
     return fixtures
 

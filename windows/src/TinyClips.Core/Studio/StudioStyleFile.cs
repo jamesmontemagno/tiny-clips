@@ -389,17 +389,17 @@ public static class StudioStyleFile
 
     private static StudioMarkDefaults? ReadMarkDefaults(JsonElement canvas)
     {
-        if (Part(canvas, "markDefaults", "canvas.markDefaults") is not { } marks)
+        if (MarkPart(canvas, "markDefaults") is not { } marks)
         {
             return null;
         }
 
-        var arrow = Part(marks, "arrow", "canvas.markDefaults.arrow");
-        var line = Part(marks, "line", "canvas.markDefaults.line");
-        var shape = Part(marks, "shape", "canvas.markDefaults.shape");
-        var callout = Part(marks, "callout", "canvas.markDefaults.callout");
-        var text = Part(marks, "text", "canvas.markDefaults.text");
-        var pointer = Part(marks, "pointer", "canvas.markDefaults.pointer");
+        var arrow = MarkPart(marks, "arrow");
+        var line = MarkPart(marks, "line");
+        var shape = MarkPart(marks, "shape");
+        var callout = MarkPart(marks, "callout");
+        var text = MarkPart(marks, "text");
+        var pointer = MarkPart(marks, "pointer");
         return StudioMarkDefaults.Normalize(new StudioMarkDefaults
         {
             Arrow = arrow is { } a ? new StudioArrowMarkDefaults { Fill = MarkColor(a, "fill") } : null,
@@ -428,6 +428,13 @@ public static class StudioStyleFile
                 : null,
         });
     }
+
+    private static JsonElement? MarkPart(JsonElement parent, string name) =>
+        parent.ValueKind == JsonValueKind.Object
+            && parent.TryGetProperty(name, out var value)
+            && value.ValueKind == JsonValueKind.Object
+                ? value
+                : null;
 
     private static void WriteMarkDefaults(Utf8JsonWriter writer, StudioMarkDefaults marks)
     {

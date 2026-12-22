@@ -1,0 +1,217 @@
+{
+  "description": "A valid v2 planned project with a saved highlight exercises unknown-property round-tripping at project, plan, segment, highlight, and anchor levels. The invalid cases cover the highlight rules that readers must reject.",
+  "project": {
+    "schemaVersion": 2,
+    "id": "a1000000-0000-4000-8000-000000000020",
+    "name": "Highlight fixture",
+    "createdAt": "2026-11-22T09:00:00Z",
+    "modifiedAt": "2026-11-22T09:00:00Z",
+    "futureProjectField": {
+      "source": "fixture",
+      "enabled": true
+    },
+    "sources": {
+      "screen": {
+        "file": "highlight.mp4",
+        "width": 1920,
+        "height": 1080,
+        "frameRate": 30,
+        "duration": 8
+      }
+    },
+    "mediaSources": [
+      {
+        "id": "highlight-source",
+        "kind": "flatVideo",
+        "sources": {
+          "screen": {
+            "file": "highlight.mp4",
+            "width": 1920,
+            "height": 1080,
+            "frameRate": 30,
+            "duration": 8
+          }
+        }
+      }
+    ],
+    "timeline": {
+      "clips": [
+        {
+          "id": "highlight-clip",
+          "sourceId": "highlight-source",
+          "name": "Picker walkthrough",
+          "segmentId": "picker",
+          "takeId": "picker-take",
+          "sourceStart": 0,
+          "sourceEnd": 8
+        }
+      ]
+    },
+    "plan": {
+      "futurePlanField": "kept",
+      "segments": [
+        {
+          "id": "picker",
+          "title": "Open the new picker",
+          "status": "recorded",
+          "activeTakeId": "picker-take",
+          "takes": [
+            {
+              "id": "picker-take",
+              "name": "Take 1",
+              "createdAt": "2026-11-22T09:00:00Z",
+              "origin": "recorded",
+              "sourceIds": [
+                "highlight-source"
+              ]
+            }
+          ],
+          "futureSegmentField": 17,
+          "highlights": [
+            {
+              "id": "highlight-picker",
+              "name": "Open the new picker",
+              "takeId": "picker-take",
+              "in": {
+                "clipId": "highlight-clip",
+                "sourceTime": 1.25,
+                "futureAnchorField": "in"
+              },
+              "out": {
+                "clipId": "highlight-clip",
+                "sourceTime": 5.75,
+                "futureAnchorField": "out"
+              },
+              "futureHighlightField": {
+                "version": 2
+              }
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "unknownPropertiesToPreserve": {
+    "project.futureProjectField": {
+      "source": "fixture",
+      "enabled": true
+    },
+    "project.plan.futurePlanField": "kept",
+    "project.plan.segments[0].futureSegmentField": 17,
+    "project.plan.segments[0].highlights[0].futureHighlightField": {
+      "version": 2
+    },
+    "project.plan.segments[0].highlights[0].in.futureAnchorField": "in",
+    "project.plan.segments[0].highlights[0].out.futureAnchorField": "out"
+  },
+  "invalidCases": [
+    {
+      "name": "blank ID",
+      "reason": "Highlight IDs must be nonblank.",
+      "highlights": [
+        {
+          "id": "  ",
+          "name": "Named highlight",
+          "takeId": "picker-take",
+          "in": {
+            "clipId": "highlight-clip",
+            "sourceTime": 1
+          },
+          "out": {
+            "clipId": "highlight-clip",
+            "sourceTime": 2
+          }
+        }
+      ]
+    },
+    {
+      "name": "blank name",
+      "reason": "Highlight names must be nonblank.",
+      "highlights": [
+        {
+          "id": "highlight-blank-name",
+          "name": " \t ",
+          "takeId": "picker-take",
+          "in": {
+            "clipId": "highlight-clip",
+            "sourceTime": 1
+          },
+          "out": {
+            "clipId": "highlight-clip",
+            "sourceTime": 2
+          }
+        }
+      ]
+    },
+    {
+      "name": "negative In time",
+      "reason": "Anchor source times must be finite and nonnegative.",
+      "highlights": [
+        {
+          "id": "highlight-negative-in",
+          "name": "Negative In",
+          "takeId": "picker-take",
+          "in": {
+            "clipId": "highlight-clip",
+            "sourceTime": -0.01
+          },
+          "out": {
+            "clipId": "highlight-clip",
+            "sourceTime": 2
+          }
+        }
+      ]
+    },
+    {
+      "name": "negative Out time",
+      "reason": "Anchor source times must be finite and nonnegative.",
+      "highlights": [
+        {
+          "id": "highlight-negative-out",
+          "name": "Negative Out",
+          "takeId": "picker-take",
+          "in": {
+            "clipId": "highlight-clip",
+            "sourceTime": 1
+          },
+          "out": {
+            "clipId": "highlight-clip",
+            "sourceTime": -0.01
+          }
+        }
+      ]
+    },
+    {
+      "name": "duplicate IDs within one segment",
+      "reason": "Highlight IDs must be distinct within a segment.",
+      "highlights": [
+        {
+          "id": "duplicate",
+          "name": "First",
+          "takeId": "picker-take",
+          "in": {
+            "clipId": "highlight-clip",
+            "sourceTime": 1
+          },
+          "out": {
+            "clipId": "highlight-clip",
+            "sourceTime": 2
+          }
+        },
+        {
+          "id": "duplicate",
+          "name": "Second",
+          "takeId": "picker-take",
+          "in": {
+            "clipId": "highlight-clip",
+            "sourceTime": 3
+          },
+          "out": {
+            "clipId": "highlight-clip",
+            "sourceTime": 4
+          }
+        }
+      ]
+    }
+  ]
+}

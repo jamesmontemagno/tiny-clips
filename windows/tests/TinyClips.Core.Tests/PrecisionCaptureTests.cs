@@ -1,3 +1,4 @@
+using System.Globalization;
 using TinyClips.Core.Capture;
 using ZXing;
 
@@ -38,8 +39,27 @@ public sealed class PrecisionCaptureTests
     [Fact]
     public void MeasuresAreaAndDiagonalAtFractionalDpi()
     {
-        Assert.Equal("15 × 20 px · 300 px²\n12 × 16 DIP · 192 DIP²\nDiagonal: 25 px · 20 DIP",
+        Assert.Equal("15 × 20 px · 300 px² · 12 × 16 DIP · 192 DIP² · Diagonal: 25 px · 20 DIP",
             PrecisionCapture.Measure(new PixelRect(100, 200, 15, 20), 1.25));
+    }
+
+    [Fact]
+    public void LiveMeasurementIsOneInvariantLineAndKeepsPixelAndDipUnits()
+    {
+        var originalCulture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("fr-FR");
+
+            var readout = PrecisionCapture.Measure(new PixelRect(0, 0, 15, 20), 1.2);
+
+            Assert.Equal("15 × 20 px · 300 px² · 12.5 × 16.67 DIP · 208.33 DIP² · Diagonal: 25 px · 20.83 DIP", readout);
+            Assert.DoesNotContain(Environment.NewLine, readout);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+        }
     }
 
     [Fact]

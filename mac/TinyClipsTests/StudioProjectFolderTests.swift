@@ -149,9 +149,13 @@ final class StudioProjectFolderTests: XCTestCase {
         let data = try pngData(width: 8, height: 5)
         try data.write(to: source)
 
-        let imported = try StudioAnnotationImageImporter.importImage(from: source, into: directory)
+        let fresh = try StudioAnnotationImageImporter.importImageWithReceipt(from: source, into: directory)
+        let imported = fresh.source
         let importedAgain = try StudioAnnotationImageImporter.importImage(from: source, into: directory)
+        let reused = try StudioAnnotationImageImporter.importImageWithReceipt(from: source, into: directory)
 
+        XCTAssertTrue(fresh.copiedNewFile)
+        XCTAssertFalse(reused.copiedNewFile)
         XCTAssertEqual(imported.width, 8)
         XCTAssertEqual(imported.height, 5)
         XCTAssertEqual(imported.file, importedAgain.file)

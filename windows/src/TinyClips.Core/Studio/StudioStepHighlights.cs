@@ -1,13 +1,22 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace TinyClips.Core.Studio;
 
-public sealed record StudioHighlightAnchor(string ClipId, double? SourceTime);
+public sealed record StudioHighlightAnchor(string ClipId, double? SourceTime)
+{
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> ExtensionData { get; init; } = [];
+}
 
 public sealed record StudioStepHighlight(
     string Id, string Name, string TakeId,
     [property: JsonPropertyName("in")] StudioHighlightAnchor? In,
-    [property: JsonPropertyName("out")] StudioHighlightAnchor? Out);
+    [property: JsonPropertyName("out")] StudioHighlightAnchor? Out)
+{
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> ExtensionData { get; init; } = [];
+}
 
 public readonly record struct StudioHighlightRange(double Start, double End)
 {

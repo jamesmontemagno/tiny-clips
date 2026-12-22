@@ -18,6 +18,7 @@ public sealed partial class StudioStylesPanel : UserControl
     private readonly StudioStyleCatalog _catalog = App.Services.GetRequiredService<StudioStyleCatalog>();
     private readonly Func<nint> _windowHandle;
     private readonly StyleListView _view = new();
+    private readonly Button _reload = new() { Content = "Reload styles" };
     private Guid? _requestedStyle;
     private bool _hasFocusRequest;
 
@@ -45,6 +46,9 @@ public sealed partial class StudioStylesPanel : UserControl
         AutomationProperties.SetName(_view.ImportStyleButton, "Import a Studio style file");
         _view.ImportStyleButton.Click += async (_, _) => await ImportAsync();
 
+        AutomationProperties.SetAutomationId(_reload, "ReloadStudioStyles");
+        AutomationProperties.SetName(_reload, "Reload saved Studio styles");
+        _reload.Click += (_, _) => ReloadStyles();
         AutomationProperties.SetAutomationId(_view.Status, "StudioStylesStatus");
         _view.Status.IsClosable = true;
         Content = _view;
@@ -108,11 +112,29 @@ public sealed partial class StudioStylesPanel : UserControl
     {
         if (_catalog.LoadError is { } error)
         {
+            _view.Status.IsClosable = false;
+            _view.Status.ActionButton = _reload;
             Report(InfoBarSeverity.Error, "Saved styles couldn't be read", error);
+            _view.SetUnavailable(true);
+            _view.SetRows([]);
+            return;
         }
 
+        _view.Status.ActionButton = null;
+        _view.SetUnavailable(false);
         var defaultId = _catalog.DefaultStyle?.Id;
         _view.SetRows(_catalog.Styles.Select(saved => BuildRow(saved, saved.Id == defaultId)).ToList());
+    }
+
+    private void ReloadStyles()
+    {
+        _catalog.Reload();
+        if (_catalog.LoadError is null)
+        {
+            _view.Status.IsOpen = false;
+            _view.Status.IsClosable = true;
+        }
+        Refresh();
     }
 
     private StyleRowModel BuildRow(StudioSavedStyle saved, bool isDefault) => new(
@@ -228,10 +250,10 @@ public sealed partial class StudioStylesPanel : UserControl
             return;
         }
 
-        TryImport(text, null);
+        await TryImportAsync(text, null);
     }
 
-    private void TryImport(string text, string? name)
+    private async Task TryImportAsync(string text, string? name)
     {
         try
         {
@@ -241,19 +263,34 @@ public sealed partial class StudioStylesPanel : UserControl
         }
         catch (StudioStyleCatalogException ex) when (ex.Error == StudioStyleCatalogError.NameInUse)
         {
-            string suggested;
-            try
+            var imported = StudioStyleFile.Read(text);
+            var conflictingName = name ?? imported.Name;
+            var existing = _catalog.FindByName(conflictingName);
+            if (existing is not null)
             {
-                var existing = StudioStyleFile.Read(text).Name;
-                suggested = StudioStyleDraft.SuggestName(existing, _catalog.Styles.Select(style => style.Name));
-            }
-            catch (StudioStyleInvalidException)
-            {
-                suggested = StudioStyleDraft.SuggestName(null, _catalog.Styles.Select(style => style.Name));
+                var choice = await ShowImportConflictAsync(existing.Name);
+                if (choice == ContentDialogResult.Primary)
+                {
+                    try
+                    {
+                        var replaced = _catalog.Edit(existing.Id, imported.Name, imported.Description, imported.Style);
+                        _view.CloseHost();
+                        Report(InfoBarSeverity.Success, "Style replaced", $"Replaced “{replaced.Name}”.");
+                    }
+                    catch (Exception replaceError) when (replaceError is StudioStyleCatalogException or StudioStyleInvalidException)
+                    {
+                        Report(InfoBarSeverity.Error, "Style couldn't be replaced", replaceError.Message);
+                    }
+                    return;
+                }
+
+                if (choice != ContentDialogResult.Secondary)
+                    return;
             }
 
-            Report(InfoBarSeverity.Warning, "That name is already used", "Choose another name to import this style.");
-            ShowNamePrompt("Name for the imported style", "Import", suggested, newName =>
+            var suggested = StudioStyleDraft.SuggestName(conflictingName, _catalog.Styles.Select(style => style.Name));
+            Report(InfoBarSeverity.Warning, "That name is already used", "Choose another name to keep both styles.");
+            ShowNamePrompt("Name for the imported style", "Keep both", suggested, newName =>
                 StudioStyleFile.NameProblem(newName) is { } problem
                     ? problem
                     : ImportAs(text, newName));
@@ -262,6 +299,21 @@ public sealed partial class StudioStylesPanel : UserControl
         {
             Report(InfoBarSeverity.Error, "Style couldn't be imported", ex.Message);
         }
+    }
+
+    private async Task<ContentDialogResult> ShowImportConflictAsync(string existingName)
+    {
+        var dialog = new ContentDialog
+        {
+            Title = $"Replace “{existingName}”?",
+            Content = "Replace keeps the saved style ID. Keep both leaves the original intact and lets you rename the imported style.",
+            PrimaryButtonText = "Replace",
+            SecondaryButtonText = "Keep both",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+            XamlRoot = _view.XamlRoot,
+        };
+        return await dialog.ShowAsync();
     }
 
     private string? ImportAs(string text, string name)

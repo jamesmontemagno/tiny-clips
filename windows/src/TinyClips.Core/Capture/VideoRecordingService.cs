@@ -147,21 +147,49 @@ public sealed class VideoRecordingService : IVideoRecordingService
         }
     }
 
-    public TimeSpan? MarkRecordingMoment()
+    public RecordingMomentMarkResult MarkRecordingMoment()
     {
         // Never queue a mark across a pause, restart or automatic stop.
-        if (!_gate.Wait(0)) return null;
+        if (!TryAcquireMarkGate(_gate)) return new(RecordingMomentMarkStatus.Busy, null);
         try
         {
-            var time = PlayableRecordingTime;
-            if (_activeOptions.RecordForStudio && time is { } mark)
-                _studioMoments.Add(mark.TotalSeconds);
-            return time;
+            var timeline = _recordingTimeline;
+            if (!IsRecording || timeline is null)
+                return new(RecordingMomentMarkStatus.NotRecording, null);
+            if (IsPaused || timeline.IsPaused)
+                return new(RecordingMomentMarkStatus.Paused, null);
+            if (!_encoderWrites.HasWrittenVideo)
+                return new(RecordingMomentMarkStatus.AwaitingFrame, null);
+
+            var time = timeline.Elapsed;
+            if (time < TimeSpan.Zero)
+                return new(RecordingMomentMarkStatus.AwaitingFrame, null);
+            if (_activeOptions.RecordForStudio)
+                _studioMoments.Add(time.TotalSeconds);
+            return new(RecordingMomentMarkStatus.Marked, time);
         }
         finally
         {
             _gate.Release();
         }
+    }
+
+    internal static bool TryAcquireMarkGate(SemaphoreSlim gate)
+    {
+        for (var attempt = 0; attempt < 4; attempt++)
+        {
+            if (gate.Wait(0))
+            {
+                return true;
+            }
+
+            if (attempt < 3)
+            {
+                Thread.Yield();
+            }
+        }
+
+        return false;
     }
 
     public bool CanMuteSystemAudio => _audio?.CanMuteSystemAudio == true;

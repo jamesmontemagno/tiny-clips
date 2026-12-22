@@ -2630,6 +2630,11 @@ enum StudioAnnotationImageImporter {
     static let fileExtensions = ["png", "jpg", "jpeg", "heic", "heif", "webp"]
 
     static func importImage(from url: URL, into projectDirectory: URL) throws -> StudioOverlaySource {
+        try importImageWithReceipt(from: url, into: projectDirectory).source
+    }
+
+    static func importImageWithReceipt(from url: URL, into projectDirectory: URL)
+        throws -> (source: StudioOverlaySource, copiedNewFile: Bool) {
         let manager = FileManager.default
         let directoryValues = try projectDirectory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
         guard directoryValues.isDirectory == true, directoryValues.isSymbolicLink != true else {
@@ -2670,22 +2675,32 @@ enum StudioAnnotationImageImporter {
         let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         let name = "annotation-\(digest.prefix(16)).\(fileExtension)"
         let destination = projectDirectory.appendingPathComponent(name)
+        var copiedNewFile = false
         if !manager.fileExists(atPath: destination.path) {
             let staging = projectDirectory.appendingPathComponent(".\(name).\(UUID().uuidString).tmp")
             defer { try? manager.removeItem(at: staging) }
             try data.write(to: staging, options: .atomic)
             do {
                 try manager.moveItem(at: staging, to: destination)
+                copiedNewFile = true
             } catch where manager.fileExists(atPath: destination.path) {
                 // Another import of the same content completed first.
             }
         }
-        let installedValues = try destination.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-        guard installedValues.isRegularFile == true, installedValues.isSymbolicLink != true,
-              try Data(contentsOf: destination, options: .mappedIfSafe) == data else {
-            throw StudioProjectError.invalidProject("The image could not be safely copied into the Studio project.")
+        do {
+            let installedValues = try destination.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
+            guard installedValues.isRegularFile == true, installedValues.isSymbolicLink != true,
+                  try Data(contentsOf: destination, options: .mappedIfSafe) == data else {
+                throw StudioProjectError.invalidProject("The image could not be safely copied into the Studio project.")
+            }
+        } catch {
+            if copiedNewFile { try? manager.removeItem(at: destination) }
+            throw error
         }
-        return StudioOverlaySource(id: UUID().uuidString.lowercased(), file: name, width: width, height: height)
+        return (
+            StudioOverlaySource(id: UUID().uuidString.lowercased(), file: name, width: width, height: height),
+            copiedNewFile
+        )
     }
 }
 

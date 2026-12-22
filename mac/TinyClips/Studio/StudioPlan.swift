@@ -146,6 +146,27 @@ struct StudioPlanHighlight: Codable, Equatable, Sendable, Identifiable {
     struct Anchor: Codable, Equatable, Sendable {
         var clipId: String
         var sourceTime: Double
+        var extra: [String: StudioJSONValue]
+
+        init(clipId: String, sourceTime: Double, extra: [String: StudioJSONValue] = [:]) {
+            self.clipId = clipId
+            self.sourceTime = sourceTime
+            self.extra = extra
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: StudioJSONKey.self)
+            clipId = try container.decode(String.self, forKey: StudioJSONKey("clipId"))
+            sourceTime = try container.decode(Double.self, forKey: StudioJSONKey("sourceTime"))
+            extra = try StudioJSON.decodeExtra(from: container, excluding: ["clipId", "sourceTime"])
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: StudioJSONKey.self)
+            try StudioJSON.encodeExtra(extra, to: &container)
+            try container.encode(clipId, forKey: StudioJSONKey("clipId"))
+            try container.encode(sourceTime, forKey: StudioJSONKey("sourceTime"))
+        }
     }
 
     var id: String
@@ -153,11 +174,42 @@ struct StudioPlanHighlight: Codable, Equatable, Sendable, Identifiable {
     var takeId: String
     var start: Anchor
     var end: Anchor
+    var extra: [String: StudioJSONValue]
 
-    enum CodingKeys: String, CodingKey {
-        case id, name, takeId
-        case start = "in"
-        case end = "out"
+    init(
+        id: String,
+        name: String,
+        takeId: String,
+        start: Anchor,
+        end: Anchor,
+        extra: [String: StudioJSONValue] = [:]
+    ) {
+        self.id = id
+        self.name = name
+        self.takeId = takeId
+        self.start = start
+        self.end = end
+        self.extra = extra
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: StudioJSONKey.self)
+        id = try container.decode(String.self, forKey: StudioJSONKey("id"))
+        name = try container.decode(String.self, forKey: StudioJSONKey("name"))
+        takeId = try container.decode(String.self, forKey: StudioJSONKey("takeId"))
+        start = try container.decode(Anchor.self, forKey: StudioJSONKey("in"))
+        end = try container.decode(Anchor.self, forKey: StudioJSONKey("out"))
+        extra = try StudioJSON.decodeExtra(from: container, excluding: ["id", "name", "takeId", "in", "out"])
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: StudioJSONKey.self)
+        try StudioJSON.encodeExtra(extra, to: &container)
+        try container.encode(id, forKey: StudioJSONKey("id"))
+        try container.encode(name, forKey: StudioJSONKey("name"))
+        try container.encode(takeId, forKey: StudioJSONKey("takeId"))
+        try container.encode(start, forKey: StudioJSONKey("in"))
+        try container.encode(end, forKey: StudioJSONKey("out"))
     }
 
     var isValid: Bool {

@@ -148,8 +148,12 @@ struct SettingsView: View {
                     .onChange(of: settingsWindowManager.styleFocusRequest, initial: true) { _, request in
                         guard let request else { return }
                         selectedTab = .styles
+                        let target = switch request.kind {
+                        case .screenshot: ScreenshotStyleSettings.focusTarget(for: request)
+                        case .studio: StudioStyleSettings.focusTarget(for: request)
+                        }
                         DispatchQueue.main.async {
-                            proxy.scrollTo(ScreenshotStyleSettings.focusTarget(for: request), anchor: .center)
+                            proxy.scrollTo(target, anchor: .center)
                         }
                     }
             }

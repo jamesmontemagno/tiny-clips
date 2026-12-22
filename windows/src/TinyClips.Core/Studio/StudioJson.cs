@@ -91,19 +91,7 @@ public static class StudioProjectJson
             project = project with { Canvas = canvas with { MarkDefaults = StudioMarkDefaults.Normalize(canvas.MarkDefaults) } };
         }
 
-        if (project.Overlays.Annotations is { } drawn && drawn.Any(annotation => annotation is { CalloutShape: not StudioCalloutShape.Rectangle } && annotation.Kind != StudioAnnotationKinds.Callout))
-        {
-            // Only a callout has a bubble shape.
-            project = project with
-            {
-                Overlays = project.Overlays with
-                {
-                    Annotations = [.. drawn.Select(annotation => annotation is { CalloutShape: not StudioCalloutShape.Rectangle } && annotation.Kind != StudioAnnotationKinds.Callout
-                        ? annotation with { CalloutShape = StudioCalloutShape.Rectangle }
-                        : annotation)],
-                },
-            };
-        }
+        project = NormalizeCalloutShapes(project);
 
         var json = JsonSerializer.Serialize(project, StudioJsonContext.Default.StudioProject);
         if (project.SchemaVersion >= 2 || project.Timeline?.FinishedCaptions is not null)
@@ -112,6 +100,46 @@ public static class StudioProjectJson
         }
         return json;
     }
+
+    private static StudioProject NormalizeCalloutShapes(StudioProject project)
+    {
+        static StudioOverlays NormalizeOverlays(StudioOverlays overlays) =>
+            overlays with { Annotations = NormalizeCalloutShapes(overlays.Annotations) };
+
+        static StudioTimelineClip NormalizeClip(StudioTimelineClip clip) =>
+            clip.Overlays is { } overlays ? clip with { Overlays = NormalizeOverlays(overlays) } : clip;
+
+        var timeline = project.Timeline is { } lane
+            ? lane with { Clips = lane.Clips.Select(NormalizeClip).ToArray() }
+            : null;
+        var plan = project.Plan is { } planValue
+            ? planValue with
+            {
+                Segments = planValue.Segments.Select(segment => segment with
+                {
+                    Takes = segment.Takes.Select(take => take.Clips is { } clips
+                        ? take with { Clips = clips.Select(NormalizeClip).ToArray() }
+                        : take).ToArray(),
+                }).ToArray(),
+            }
+            : null;
+
+        return project with
+        {
+            Overlays = NormalizeOverlays(project.Overlays),
+            Timeline = timeline,
+            Plan = plan,
+        };
+    }
+
+    private static StudioAnnotation[] NormalizeCalloutShapes(StudioAnnotation[] annotations) =>
+        annotations.Select(annotation =>
+        {
+            var shape = Enum.IsDefined(annotation.CalloutShape) ? annotation.CalloutShape : StudioCalloutShape.Rectangle;
+            return annotation.Kind == StudioAnnotationKinds.Callout || shape == StudioCalloutShape.Rectangle
+                ? annotation with { CalloutShape = shape }
+                : annotation with { CalloutShape = StudioCalloutShape.Rectangle };
+        }).ToArray();
 
     private static void ValidateOverlaySources(StudioProject project)
     {
@@ -1267,6 +1295,7 @@ public static class StudioProjectJson
     Converters =
     [
         typeof(StudioTimestampJsonConverter),
+        typeof(StudioMarkDefaultsJsonConverter),
         typeof(StudioNullAsDefaultInt32JsonConverter),
         typeof(StudioNullAsDefaultDoubleJsonConverter),
         typeof(StudioNullAsDefaultBoolJsonConverter),
@@ -1274,6 +1303,90 @@ public static class StudioProjectJson
 [JsonSerializable(typeof(StudioProject))]
 [JsonSerializable(typeof(StudioEvents))]
 internal sealed partial class StudioJsonContext : JsonSerializerContext;
+
+internal sealed class StudioMarkDefaultsJsonConverter : JsonConverter<StudioMarkDefaults?>
+{
+    public override StudioMarkDefaults? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.StartObject)
+        {
+            reader.Skip();
+            return null;
+        }
+
+        using var document = JsonDocument.ParseValue(ref reader);
+        var root = document.RootElement;
+        var result = new StudioMarkDefaults();
+        foreach (var property in root.EnumerateObject())
+        {
+            switch (property.Name)
+            {
+                case "arrow":
+                    result = result with { Arrow = ReadPart<StudioArrowMarkDefaults>(property.Value, options) };
+                    break;
+                case "line":
+                    result = result with { Line = ReadPart<StudioLineMarkDefaults>(property.Value, options) };
+                    break;
+                case "shape":
+                    result = result with { Shape = ReadPart<StudioShapeMarkDefaults>(property.Value, options) };
+                    break;
+                case "callout":
+                    result = result with { Callout = ReadPart<StudioCalloutMarkDefaults>(property.Value, options) };
+                    break;
+                case "text":
+                    result = result with { Text = ReadPart<StudioTextMarkDefaults>(property.Value, options) };
+                    break;
+                case "pointer":
+                    result = result with { Pointer = ReadPart<StudioPointerMarkDefaults>(property.Value, options) };
+                    break;
+                default:
+                    result.ExtensionData[property.Name] = property.Value.Clone();
+                    break;
+            }
+        }
+
+        return StudioMarkDefaults.Normalize(result);
+    }
+
+    public override void Write(Utf8JsonWriter writer, StudioMarkDefaults? value, JsonSerializerOptions options)
+    {
+        if (value is null)
+        {
+            writer.WriteNullValue();
+            return;
+        }
+
+        writer.WriteStartObject();
+        WritePart(writer, "arrow", value.Arrow, options);
+        WritePart(writer, "line", value.Line, options);
+        WritePart(writer, "shape", value.Shape, options);
+        WritePart(writer, "callout", value.Callout, options);
+        WritePart(writer, "text", value.Text, options);
+        WritePart(writer, "pointer", value.Pointer, options);
+        foreach (var (name, extension) in value.ExtensionData)
+        {
+            writer.WritePropertyName(name);
+            extension.WriteTo(writer);
+        }
+        writer.WriteEndObject();
+    }
+
+    private static T? ReadPart<T>(JsonElement value, JsonSerializerOptions options)
+        where T : class =>
+        value.ValueKind == JsonValueKind.Object ? value.Deserialize<T>(options) : null;
+
+    private static void WritePart<T>(Utf8JsonWriter writer, string name, T? value, JsonSerializerOptions options)
+        where T : class
+    {
+        if (value is null)
+        {
+            return;
+        }
+
+        writer.WritePropertyName(name);
+        JsonSerializer.Serialize(writer, value, options);
+    }
+}
 
 internal sealed class StudioNullAsDefaultInt32JsonConverter : JsonConverter<int>
 {
@@ -1414,6 +1527,11 @@ internal abstract class StudioEnumJsonConverter<TEnum> : JsonConverter<TEnum>
     {
         if (reader.TokenType != JsonTokenType.String)
         {
+            if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
+            {
+                reader.Skip();
+            }
+
             return DefaultValue;
         }
 

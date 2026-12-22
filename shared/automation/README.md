@@ -103,7 +103,10 @@ Tiny Clips 3 adds interactive features that are intentionally not Agent commands
 on both platforms: Precision Tools (Pick Color, Measure, QR and barcode results), Pin to Screen,
 Freeze before selecting, the recording setup's microphone and GIF length menus, Mark moment and
 Clear all marks, Highlights, chapter review, Demo Kit, and the trimmer's Continue in Studio,
-Annotate This Frame and Make GIF from Selection. Marked moments and saved Highlights stay
+Annotate This Frame and Make GIF from Selection. The GIF editor's Fit to size and crop controls,
+and the video editor's Sharp text and Smooth motion quality modes, are also UI-only. `editor.trim`
+can choose a video's or GIF's output time range with `start` and `end`, but does not apply those
+editor adjustments. Marked moments and saved Highlights stay
 readable in `studio.project.get`. See the [integration guide](../../docs/agent-integration.md)
 for the agent alternatives before adding coverage for any of them.
 
@@ -114,5 +117,18 @@ On macOS, resume and restart recheck device opt-ins and OS access for agent-cont
 `editor.open resultFormat=standard` returns `opened: true`, `path` (the absolute file path), and `editor` (the editor kind) on both platforms. Omission retains the original platform-specific result.
 
 On macOS, `editor.open` reuses an already open screenshot editor for the same file. `editor.list` (`read`) lists screenshot sessions with `id`, `path`, `canCloseSafely`, and an optional `reason`. `editor.closeAll` (`edit`) closes only safe screenshot sessions, returning `closed` IDs and `remaining` session objects. Reasons are `unsavedChanges`, `unsavedCapture`, `saving`, `notReady`, and `busy`. No force-discard option exists; Studio and video/GIF trimmers are excluded. Both new commands are macOS-only, omitted from Windows capability/tool lists, and return `not_supported` on Windows.
+
+Style command scopes are consistent across the local Studio and screenshot style catalogs:
+
+| Commands | Scope | Behavior |
+|---|---|---|
+| `studio.style.list`, `studio.style.get`, `screenshot.style.list`, `screenshot.style.get` | `read` | List or read saved styles. |
+| `studio.style.save`, `screenshot.style.save`, `studio.style.apply` | `edit` | Create or replace a style, or apply a Studio style to a project. |
+| `studio.style.delete`, `screenshot.style.delete` | `delete` | Delete a style; each deletion requires in-app approval. |
+
+Saving under an existing name returns `conflict` unless `replace: true` is supplied. Replacing a
+customized screenshot style also replaces its per-tool settings with the palette. Applying a Studio
+style is a project edit; it does not require a separate in-app approval. See the [style command
+reference](../../docs/agent-integration.md#styles) for parameters and behavior.
 
 Studio automation uses `studio.projects.list` and `studio.project.get` for discovery, `studio.project.open` to open a project by ID, `studio.project.edit` for validated atomic patches to editable fields, including `overlays.captions` to draw captions into the picture, `studio.zoom.suggest` for read-only proposals, `studio.captions.check`, `studio.captions.fix`, and `studio.captions.import` for captions, `studio.captions.export` for new SRT and WebVTT files, `studio.captions.models` and `studio.captions.generate` for making captions on the device, `studio.export.options` for the resolutions and qualities on offer, and `studio.export` for unattended MP4 rendering. On macOS and Windows, `studio.project.saveCopy` uses export scope to create a portable, unlinked project snapshot in a new folder directly inside the configured video folder, copying imported videos without changing their originals. Project edits use an `expectedModifiedAt` concurrency check, preserve source/identity/bookkeeping fields, and apply to an open editor through its undo history. Studio exports must target a new MP4 directly in the configured video folder. Their `resolution` and `quality` default to the choices last made in Studio's Export popup, which agents can read and set as the `studioExportResolution` and `studioExportQuality` settings. The read-only `studioProjectFolder` setting reports where Studio's Save Project and Save Project As start: a folder chosen in Settings, or `Studio` inside the video folder when default folders are enabled or no custom folder is chosen. Turning default folders off restores the saved custom choice. It does not move drafts, source recordings, exports, or `studio.project.saveCopy` snapshots.

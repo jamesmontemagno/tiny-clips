@@ -67,12 +67,15 @@ Colors the Annotate tools give a **new** annotation. It is also a property of a 
 ```
 
 - Colors are `#RRGGBB` (read in either case, written in uppercase). Anything else, including a color
-  with alpha, reads as not set.
+  with alpha or the wrong JSON type, reads as not set.
 - `shapeFillOpacity`, `fillOpacity` (of a `text` or a `pointer`) are 0 to 1, clamped. Not set means the
-  annotation defaults (0.35 and 1).
+  annotation defaults (0.35 and 1); a value of the wrong JSON type reads as not set.
 - `callout.calloutShape` is `rectangle`, `oval` or `thought`: the shape a new callout starts with, as
   the screenshot editor's **Callout style** (project format section 6.10). Anything else reads as not set,
   which is `rectangle`. Writers keep an explicit `rectangle` as it is.
+- `markDefaults` and each kind value (`arrow`, `line`, `pointer`, `shape`, `callout`, `text`) must be
+  objects to contribute values. A non-object or `null` at either level reads as unset, as does a known
+  property with the wrong JSON type. These malformed values do not reject a project or style file.
 - Each kind object and each property is optional. An absent or empty value means today's built-in
   style: red arrows and shapes, a dark callout, a white text box, a white pointer. Writers omit empty
   objects, and omit `markDefaults` itself when nothing is set.
@@ -122,7 +125,8 @@ One UTF-8 JSON file named `<name>.tinyclips-style.json`, at most 1 MB.
 Readers are strict about what would change the meaning and tolerant of the rest:
 
 - A wrong `format`, a `version` other than 1, an invalid `name`, a file over 1 MB, or a property of the
-  wrong JSON type rejects the whole file with a message naming the field.
+  wrong JSON type rejects the whole file with a message naming the field, except malformed values
+  inside `canvas.markDefaults`, which read as unset as described above.
 - Writers write every part with every property in the order above (`clicks.style` only when it is not
   `ring`), two-space indentation, `\n` line
   endings, `markDefaults` only when something is set, and no properties outside the table.
@@ -240,9 +244,9 @@ not drawn. The sample says it is an illustration.
 ## Edge cases both apps follow
 
 - **Colors.** Style-file colors outside `markDefaults` read `#RRGGBB` or `#RRGGBBAA` and drop the
-  alpha; an invalid one takes the default. `markDefaults` colors are `#RRGGBB` only, and anything else
-  reads as unset. A wrong JSON type in a style file is rejected, and so is a wrong enum type, but an
-  unknown enum string reads as the default.
+  alpha; an invalid one takes the default. `markDefaults` colors are `#RRGGBB` only, and anything else,
+  including a wrong JSON type, reads as unset. A wrong JSON type elsewhere in a style file is rejected,
+  including a wrong enum type, but an unknown enum string reads as the default.
 - **`background.secondary`.** An explicit `null` means no secondary color; a missing key reads as the
   default `#2EE0BF`. An image background in a file becomes `gradient` when a secondary color exists
   and `solid` otherwise.

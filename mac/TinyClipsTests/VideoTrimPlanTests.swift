@@ -331,6 +331,20 @@ final class VideoTrimPlanTests: XCTestCase {
 }
 
 final class RecordingMomentsTests: XCTestCase {
+    func testPlayableMomentsMatchTheSharedProjectRulesFixture() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("shared/studio/fixtures/validation/project-rules.json")
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let moments = try XCTUnwrap(fixture["moments"] as? [String: Any])
+        let actual = RecordingMoments.playable(
+            try XCTUnwrap(moments["raw"] as? [Double]),
+            videoEnd: try XCTUnwrap(moments["duration"] as? Double),
+            frame: try XCTUnwrap(moments["frameDuration"] as? Double)
+        )
+
+        XCTAssertEqual(actual, try XCTUnwrap(moments["expected"] as? [Double]))
+    }
+
     func testPlayableMomentsAreSortedDistinctAndNeverPastTheLastFrame() {
         let moments = RecordingMoments.playable(
             [7, .nan, 2.004, -1, 2, 12, 30],

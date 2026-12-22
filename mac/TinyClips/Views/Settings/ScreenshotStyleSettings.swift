@@ -48,7 +48,7 @@ struct ScreenshotStyleSettings: View {
         }
         .onAppear { reload() }
         .onChange(of: windows.styleFocusRequest, initial: true) { _, request in
-            guard let request else { return }
+            guard let request, request.kind == .screenshot else { return }
             DispatchQueue.main.async {
                 guard windows.styleFocusRequest == request else { return }
                 if draft == nil { focusedRow = Self.focusTarget(for: request) }

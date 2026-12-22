@@ -328,5 +328,15 @@ public sealed class AutomationContractTests
         Assert.True(contract.TryGetCommand("library.delete", out var delete));
         Assert.False(AutomationHost.TryValidateParams(delete, new System.Text.Json.Nodes.JsonObject(), out _, out error));
         Assert.Contains("path", error);
+
+        Assert.True(contract.TryGetCommand("studio.style.apply", out var applyStyle));
+        Assert.False(AutomationHost.TryValidateParams(
+            applyStyle, new System.Text.Json.Nodes.JsonObject { ["unexpected"] = true }, out _, out error));
+        Assert.Contains("unexpected", error);
+
+        Assert.True(contract.TryGetCommand("screenshot.style.save", out var saveScreenshotStyle));
+        Assert.False(AutomationHost.TryValidateParams(
+            saveScreenshotStyle, new System.Text.Json.Nodes.JsonObject { ["unexpected"] = true }, out _, out error));
+        Assert.Contains("unexpected", error);
     }
 }

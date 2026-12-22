@@ -228,15 +228,17 @@ final class ScreenshotOutputSuccess {
 final class ScreenshotRecoveryFrame {
     var image: CGImage?
     let scaleFactor: CGFloat
+    let displayID: CGDirectDisplayID?
     let request: ScreenshotCaptureRequest
     var previewPresented = false
     let outputSuccess = ScreenshotOutputSuccess {
         CaptureAnalyticsStore.shared.recordCapture(.screenshot)
     }
 
-    init(image: CGImage, scaleFactor: CGFloat, request: ScreenshotCaptureRequest) {
+    init(image: CGImage, scaleFactor: CGFloat, displayID: CGDirectDisplayID? = nil, request: ScreenshotCaptureRequest) {
         self.image = image
         self.scaleFactor = scaleFactor
+        self.displayID = displayID
         self.request = request
     }
 }
@@ -1376,7 +1378,7 @@ class CaptureManager: ObservableObject {
                 if shouldReturnToPicker { showScreenshotPicker(cursorScreen: cursorScreen) }
                 return
             }
-            if try deliverScreenshot(frame.image, scaleFactor: frame.scaleFactor, request: request,
+            if try deliverScreenshot(frame.image, scaleFactor: frame.scaleFactor, displayID: frame.displayID, request: request,
                                      reopenPickerAfterClose: shouldReturnToPicker) { return }
         } catch {
             SaveService.shared.showError("Screenshot failed: \(error.localizedDescription)")
@@ -1649,6 +1651,7 @@ class CaptureManager: ObservableObject {
                 didPresentEditor = try self.deliverScreenshot(
                     image,
                     scaleFactor: imageScaleFactor,
+                    displayID: region.displayID,
                     request: request,
                     reopenPickerAfterClose: shouldReturnToPicker
                 )
@@ -1704,7 +1707,7 @@ class CaptureManager: ObservableObject {
     // Acquisition has no output policy or file lease. Only the ordinary capture caller delivers it.
     private func acquireScreenshot(
         mode: CapturePickerMode, isRegionShortcut: Bool = false, countdown: Int, cursorScreen: NSScreen?
-    ) async throws -> (image: CGImage, scaleFactor: CGFloat)? {
+    ) async throws -> (image: CGImage, scaleFactor: CGFloat, displayID: CGDirectDisplayID?)? {
         let freeze = mode.shouldFreezeBeforeSelection(
             isRegionShortcut: isRegionShortcut, hasCountdown: countdown > 0,
             freezeAfterCountdown: CaptureSettings.shared.screenshotFreezeBeforeSelecting
@@ -1749,14 +1752,18 @@ class CaptureManager: ObservableObject {
         }
         isScreenshotCaptureInProgress = true
         AccessibilityAnnouncementService.shared.announceCaptureStart(for: .screenshot, countdownCompleted: countdown > 0)
-        if let window { return try await ScreenshotCapture.captureWindowImage(window) }
+        if let window {
+            let captured = try await ScreenshotCapture.captureWindowImage(window)
+            return (captured.image, captured.scaleFactor, nil)
+        }
         guard let region else { return nil }
         if let frames {
             guard let frame = frames[region.displayID] else { throw ScreenshotReplacementError.missingDisplay }
             let screen = NSScreen.screens.first { CaptureRegion.fullScreen(for: $0)?.displayID == region.displayID }
-            return (try frame.crop(region, currentScreenFrame: screen?.frame), frame.geometry.scale)
+            return (try frame.crop(region, currentScreenFrame: screen?.frame), frame.geometry.scale, region.displayID)
         }
-        return try await ScreenshotCapture.captureImageWithScale(region: region)
+        let captured = try await ScreenshotCapture.captureImageWithScale(region: region)
+        return (captured.image, captured.scaleFactor, region.displayID)
     }
 
     private func waitForScreenshotCountdown(duration: Int, screen: NSScreen?) async -> Bool {
@@ -1772,10 +1779,11 @@ class CaptureManager: ObservableObject {
     private func deliverScreenshot(
         _ image: CGImage,
         scaleFactor: CGFloat,
+        displayID: CGDirectDisplayID? = nil,
         request: ScreenshotCaptureRequest,
         reopenPickerAfterClose: Bool
     ) throws -> Bool {
-        let frame = ScreenshotRecoveryFrame(image: image, scaleFactor: scaleFactor, request: request)
+        let frame = ScreenshotRecoveryFrame(image: image, scaleFactor: scaleFactor, displayID: displayID, request: request)
         var temporaryFile = request.temporaryFile
         var sourceURL: URL
         var copiedInRecovery = false
@@ -2271,7 +2279,7 @@ class CaptureManager: ObservableObject {
             return
         }
         let url = lease?.url ?? sourceURL
-        ScreenshotPreviewStack.shared.show(url: url, lease: lease, canAnnotate: true,
+        ScreenshotPreviewStack.shared.show(url: url, lease: lease, canAnnotate: true, displayID: frame.displayID,
                                            timeout: settings.screenshotPreviewTimeout, annotate: { [weak self] in
             guard let self else { return }
             // Focus the auto-opened editor if it still exists; otherwise open the preview's source.

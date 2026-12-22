@@ -166,12 +166,22 @@ public sealed partial class StudioViewModel
         {
             var directory = _store.GetPaths(ProjectId).ProjectDirectory;
             var source = await Task.Run(() => import(directory), cancellationToken);
-            if (!IsEditable) return;
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!IsEditable)
+            {
+                ShowError($"Couldn't add the {what} overlay because the project is no longer editable.");
+                return;
+            }
+
             var result = await _session.AddMediaAnnotationAtPlayheadAsync(source, cancellationToken);
-            Announce(
-                result.Changed ? StudioEditorText.GetAnnotationAddedMessage(kind) : StudioEditorText.NoRoomForAnnotationMessage,
-                AnnotationActivityId,
-                StudioAnnouncementKind.Completed);
+            if (result.Changed)
+            {
+                Announce(StudioEditorText.GetAnnotationAddedMessage(kind), AnnotationActivityId, StudioAnnouncementKind.Completed);
+            }
+            else
+            {
+                ShowError(StudioEditorText.NoRoomForAnnotationMessage);
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

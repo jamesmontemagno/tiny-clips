@@ -85,6 +85,23 @@ public sealed class StudioVideoOverlayTests
     }
 
     [Fact]
+    public void SharedProjectRulesFixtureValidatesOverlaySources()
+    {
+        using var fixture = JsonDocument.Parse(File.ReadAllText(
+            Path.Combine(AppContext.BaseDirectory, "StudioFixtures", "validation", "project-rules.json")));
+        var projectJson = fixture.RootElement.GetProperty("project").GetRawText();
+        var project = StudioProjectJson.ReadProject(projectJson);
+        Assert.Equal(2, project.OverlaySources?.Length);
+
+        foreach (var invalidCase in fixture.RootElement.GetProperty("invalidOverlaySources").EnumerateArray())
+        {
+            var root = JsonNode.Parse(projectJson)!.AsObject();
+            root["overlaySources"] = JsonNode.Parse(invalidCase.GetProperty("sources").GetRawText());
+            Assert.Throws<StudioProjectInvalidException>(() => StudioProjectJson.ReadProject(root.ToJsonString()));
+        }
+    }
+
+    [Fact]
     public void AVideo_IsWrittenWithItsKind_LeavesItsDefaultsUnwritten_AndKeepsWhatItDoesNotKnow()
     {
         var root = WithVideo((source, annotation) =>

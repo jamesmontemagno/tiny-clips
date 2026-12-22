@@ -114,7 +114,7 @@ struct StyleListRow<Preview: View>: View {
                             Text("Default")
                                 .font(.caption.weight(.semibold))
                                 .padding(.horizontal, 6).padding(.vertical, 1)
-                                .background(Capsule().fill(Color.accentColor.opacity(0.2)))
+                                .background(Capsule().fill(Color.secondary.opacity(0.14)))
                         }
                     }
                     Text(detail).settingsDescription().lineLimit(2)

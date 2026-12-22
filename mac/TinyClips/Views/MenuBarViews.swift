@@ -7,8 +7,19 @@ import AppKit
 class SettingsWindowManager: ObservableObject {
     static let shared = SettingsWindowManager()
     struct StyleFocusRequest: Equatable {
+        enum Kind: Equatable {
+            case screenshot
+            case studio
+        }
+
         let id = UUID()
+        let kind: Kind
         let styleID: UUID?
+
+        init(kind: Kind = .screenshot, styleID: UUID? = nil) {
+            self.kind = kind
+            self.styleID = styleID
+        }
     }
 
     @Published var styleFocusRequest: StyleFocusRequest?

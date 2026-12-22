@@ -251,7 +251,8 @@ namespace TinyClips.Tools.StudioWindowCheck.Host
         public bool IsPaused => false;
 
         public TimeSpan? PlayableRecordingTime => null;
-        public TimeSpan? MarkRecordingMoment() => null;
+        public RecordingMomentMarkResult MarkRecordingMoment() =>
+            new(RecordingMomentMarkStatus.NotRecording, null);
 
         public void IgnoreClicksOnWindow(nint hwnd)
         {

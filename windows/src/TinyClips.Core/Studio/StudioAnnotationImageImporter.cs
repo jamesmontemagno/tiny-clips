@@ -36,12 +36,21 @@ public static class StudioAnnotationImageImporter
         {
             throw new InvalidDataException("The image must be smaller than 128 MB.");
         }
+        int originalWidth;
+        int originalHeight;
         using (var codec = SKCodec.Create(source))
         {
             if (codec is null || codec.FrameCount > 1 || codec.Info.Width <= 0 || codec.Info.Height <= 0
                 || codec.Info.Width > MaximumPixels / codec.Info.Height)
             {
                 throw new InvalidDataException("The image is damaged or larger than 32 megapixels.");
+            }
+
+            originalWidth = codec.Info.Width;
+            originalHeight = codec.Info.Height;
+            if ((int)codec.EncodedOrigin is >= 5 and <= 8)
+            {
+                (originalWidth, originalHeight) = (originalHeight, originalWidth);
             }
         }
         if (!StudioBackgroundImage.TryDecode(source, DecodeMaxSide, out var pixels, out var width, out var height)
@@ -87,8 +96,8 @@ public static class StudioAnnotationImageImporter
         {
             Id = Guid.NewGuid().ToString("D"),
             File = name,
-            Width = width,
-            Height = height,
+            Width = originalWidth,
+            Height = originalHeight,
         };
     }
 }

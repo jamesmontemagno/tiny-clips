@@ -67,7 +67,9 @@ struct StudioStylesButton: View {
 
     private func manageStyles() {
         isPresented = false
-        SettingsWindowManager.shared.selectedTab = .styles
+        let manager = SettingsWindowManager.shared
+        manager.styleFocusRequest = .init(kind: .studio, styleID: activeStyleID)
+        manager.selectedTab = .styles
         openWindow(id: "settings-window")
     }
 }

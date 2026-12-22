@@ -2,6 +2,17 @@ using TinyClips.Core.Models;
 
 namespace TinyClips.Core.Capture;
 
+public enum RecordingMomentMarkStatus
+{
+    Marked,
+    NotRecording,
+    Paused,
+    AwaitingFrame,
+    Busy,
+}
+
+public readonly record struct RecordingMomentMarkResult(RecordingMomentMarkStatus Status, TimeSpan? Time);
+
 public sealed record VideoRecordingFailure(bool WriteFailed, string? UnfinishedPath, bool IsTemporary, string? TemporaryCameraPath)
 {
     public string? FallbackScreenPath { get; init; }
@@ -60,8 +71,8 @@ public interface IVideoRecordingService
     /// </summary>
     TimeSpan? PlayableRecordingTime { get; }
 
-    /// <summary>Returns the mark for panel feedback and the trimmer, retaining Studio marks for project creation.</summary>
-    TimeSpan? MarkRecordingMoment();
+    /// <summary>Returns an explicit outcome so a contended recording gate is not reported as an unstarted recording.</summary>
+    RecordingMomentMarkResult MarkRecordingMoment();
 
     /// <summary>
     /// Leaves presses on this window out of the click rings of the current recording, for

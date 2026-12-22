@@ -1457,7 +1457,8 @@ extension ScreenshotEditorView {
     }
 
     private var canDeleteSource: Bool {
-        !lifecycle.isVideoFrame && !viewModel.replacementSaves.protectsInputs && !viewModel.isReplacingImage
+        !deleteSourceAfterSave && !lifecycle.isVideoFrame
+            && !viewModel.replacementSaves.protectsInputs && !viewModel.isReplacingImage
     }
 
     private var commandActions: ScreenshotEditorCommandActions {

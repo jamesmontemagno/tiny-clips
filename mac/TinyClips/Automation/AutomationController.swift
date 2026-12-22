@@ -278,7 +278,17 @@ final class AutomationController: ObservableObject {
             details.append("Studio project: \(id)")
         }
         if command.hasSuffix(".style.delete"), let id = params["styleId"] as? String {
-            details.append("Style: \(id)")
+            let styleName: String?
+            if command == "studio.style.delete", let styleID = UUID(uuidString: id) {
+                try? router.studioStyles.reload()
+                styleName = router.studioStyles.style(id: styleID)?.name
+            } else if command == "screenshot.style.delete", let styleID = UUID(uuidString: id) {
+                try? router.screenshotStyles.reload()
+                styleName = router.screenshotStyles.looks.first { $0.id == styleID }?.name
+            } else {
+                styleName = nil
+            }
+            details.append("Style: \(styleName.map { "“\($0)” (\(id))" } ?? id)")
         }
         let allowTitle: String
         switch contract.command(named: command)?.scope {

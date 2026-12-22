@@ -107,6 +107,19 @@ public sealed class StudioStyleCatalogTests : IDisposable
     }
 
     [Fact]
+    public void AWriteFailure_IsTranslatedToAnUnwritableCatalogError()
+    {
+        Directory.CreateDirectory(_directory);
+        File.WriteAllText(Path.Combine(_directory, "TinyClips"), "not a directory");
+        var catalog = NewCatalog();
+
+        var error = Assert.Throws<StudioStyleCatalogException>(() => catalog.Create("Docs", Styled()));
+
+        Assert.Equal(StudioStyleCatalogError.Unwritable, error.Error);
+        Assert.IsAssignableFrom<IOException>(error.InnerException);
+    }
+
+    [Fact]
     public void Update_ReplacesTheStyleAndKeepsTheIdNameAndPlace()
     {
         var catalog = NewCatalog();

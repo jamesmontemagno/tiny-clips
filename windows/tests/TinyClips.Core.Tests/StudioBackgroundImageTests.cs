@@ -47,6 +47,43 @@ public sealed class StudioBackgroundImageTests : StudioEditorSessionTestBase, ID
     }
 
     [Fact]
+    public void AnnotationImageImport_PersistsOriginalDimensionsWhenDecodeIsScaled()
+    {
+        var project = Path.Combine(_incoming, "project");
+        Directory.CreateDirectory(project);
+        using var bitmap = new SKBitmap(5000, 2);
+        bitmap.Erase(SKColors.CornflowerBlue);
+        using var image = SKImage.FromBitmap(bitmap);
+        using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
+        var chosen = Write("large.png", encoded.ToArray());
+
+        var imported = StudioAnnotationImageImporter.Import(chosen, project);
+
+        Assert.Equal((5000, 2), (imported.Width, imported.Height));
+    }
+
+    [Theory]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    public void AnnotationImageImport_PersistsUprightDimensionsForExifRotations(int orientation)
+    {
+        var project = Path.Combine(_incoming, "project");
+        Directory.CreateDirectory(project);
+        var jpeg = Encode(SKEncodedImageFormat.Jpeg, SKColors.CornflowerBlue);
+        byte[] exif = [0x49, 0x49, 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0,
+            (byte)orientation, 0, 0, 0, 0, 0, 0, 0];
+        byte[] oriented = [0xff, 0xd8, 0xff, 0xe1, 0, (byte)(exif.Length + 8),
+            (byte)'E', (byte)'x', (byte)'i', (byte)'f', 0, 0, .. exif, .. jpeg.AsSpan(2)];
+        var chosen = Write("oriented.jpg", oriented);
+
+        var imported = StudioAnnotationImageImporter.Import(chosen, project);
+
+        Assert.Equal((3, 4), (imported.Width, imported.Height));
+    }
+
+    [Fact]
     public void AnnotationImageImport_RejectsDamagedInputWithoutCreatingAnAsset()
     {
         var project = Path.Combine(_incoming, "project");

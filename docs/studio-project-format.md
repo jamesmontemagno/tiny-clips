@@ -48,7 +48,7 @@ Defaults apply when a property is missing. Clamps are applied when the value is 
 
 | Property | Type | Default | Notes |
 |---|---|---|---|
-| `schemaVersion` | int | 1 | Version 1 is the single-source format. Version 2 adds `mediaSources` and `timeline`; version 3 adds narration and original-audio silences (§18); version 4 adds optional finished captions (§19), marked moments (§9) and image and video annotations with `overlaySources` (§6.10), and is the starting format for new native Studio recordings. Readers refuse versions above the highest one they support. |
+| `schemaVersion` | int | 1 | Version 1 is the single-source format. Version 2 adds `mediaSources` and `timeline`; version 3 adds narration and original-audio silences (§18); version 4 adds optional finished captions (§19) and image and video annotations with `overlaySources` (§6.10), and is the starting format for new native Studio recordings. Marked moments (§9) are optional source metadata and do not require a version upgrade. Readers refuse versions above the highest one they support. |
 | `id` | string | | Lowercase UUID |
 | `name` | string | `""` | Display name |
 | `createdAt`, `modifiedAt`, `lastOpenedAt` | timestamp | | |
@@ -100,7 +100,7 @@ A recording's frames are not always evenly spaced. The macOS recorder writes a f
 | `background.secondary` | color or null | `#2EE0BF` | | |
 | `background.gradientDirectionDegrees` | number | 45 | 0 to 360 | Direction from primary to secondary in frame pixel space; 0 is left to right and 90 is top to bottom |
 | `background.image` | string or null | null | | File name relative to the project folder |
-| `markDefaults` | object | absent | | Colors for **new** annotations: optional `arrow`, `line`, `pointer`, `shape`, `callout` and `text` objects of `#RRGGBB` colors and opacities, and the `calloutShape` a new callout starts with. Absent means the built-in styles. See [studio-style-format.md](studio-style-format.md#canvasmarkdefaults) |
+| `markDefaults` | object | absent | | Colors for **new** annotations: optional `arrow`, `line`, `pointer`, `shape`, `callout` and `text` objects of `#RRGGBB` colors and opacities, and the `calloutShape` a new callout starts with. A non-object `markDefaults` or kind value, or a known property of the wrong type, reads as unset; it does not invalidate the project. Absent means the built-in styles. See [studio-style-format.md](studio-style-format.md#canvasmarkdefaults) |
 
 Background drawing: `none` is black. `solid` fills with `primary`. `gradient` uses `gradientDirectionDegrees` from `primary` to `secondary`, matching the screenshot editors. `image` is aspect-filled and falls back to `primary` if the file is missing.
 
@@ -179,9 +179,9 @@ A crop is **valid** when `x >= 0`, `y >= 0`, `width >= 0.05`, `height >= 0.05`, 
 | `overlays.clicks.duration` | number | 0.45 | Seconds |
 | `overlays.cursor.enabled` | bool | true | Draw the pointer. Only a recording whose video was made without the pointer (section 4, `capture.cursorInVideo`) has one for Studio to draw; for any other recording the `cursor` settings do nothing |
 | `overlays.cursor.size` | number | 1 | Multiplier of the pointer's recorded size (§6.11). 1 is as large as the pointer was on screen. Clamped to 0.25 to 10 when used |
-| `overlays.cursor.clickBounce` | bool | false | Briefly change the pointer's size on each click, independently of click highlights. Optional in v4; omitted when off |
-| `overlays.cursor.clickBounceStyle` | enum | `pop` | `pop`, `press` or `spring`: how the pointer's size changes on a click (§6.11). Anything else reads as `pop`. Optional in v4; omitted when `pop` |
-| `overlays.cursor.clickBounceAmount` | number | 0.35 | How far the size changes, 0.1 to 0.8 when used (§6.11). Optional in v4; omitted when 0.35 |
+| `overlays.cursor.clickBounce` | bool | false | Briefly change the pointer's size on each click, independently of click highlights. Optional in every schema version; omitted when off |
+| `overlays.cursor.clickBounceStyle` | enum | `pop` | `pop`, `press` or `spring`: how the pointer's size changes on a click (§6.11). Anything else reads as `pop`. Optional in every schema version; omitted when `pop` |
+| `overlays.cursor.clickBounceAmount` | number | 0.35 | How far the size changes, 0.1 to 0.8 when used (§6.11). Optional in every schema version; omitted when 0.35 |
 | `overlays.cursor.smoothing` | number | 0.5 | How much the pointer's movement is smoothed, from 0 (as recorded) to 1. Clamped to that range when used. Section 6.11 |
 | `overlays.cursor.hideWhenIdle` | bool | false | Fade the pointer out while it rests |
 | `overlays.cursor.idleDelay` | number | 2 | Seconds a pointer rests before it fades. Clamped to 0.5 to 10 when used |
@@ -954,6 +954,8 @@ opacity = 1 - clamp(d / 0.25, 0, 1)
 So a resting pointer fades out over 0.25 s once it has been still for `idle`, and fades back in over the 0.25 s before its glide to the next position starts. Otherwise `opacity` is 1. Nothing is drawn while it is 0.
 
 **Click bounce.** When `o.clickBounce` is true the pointer's size changes around the hotspot on each click, by `a = clamp(o.clickBounceAmount, 0.1, 0.8)` (0.35 when missing) in the way `o.clickBounceStyle` says. This uses source time even when speed changes. Double clicks overlap without multiplying the effect. `overlays.clicks.enabled` only controls the click highlights.
+
+All three click-bounce properties are optional in every schema version. Missing or `null` values use their defaults; their presence does not upgrade a project.
 
 ```
 for each click with d = t - click.t:
@@ -1757,6 +1759,8 @@ A recorded segment can have named Highlights. In the standalone step preview, ma
 IDs must be distinct within a segment. IDs and names must be nonblank; source times are finite nonnegative seconds. A highlight stores neither absolute movie time nor raw media. Resolve its endpoints on the current standalone step's timeline, on the named clips and only when its take is active. In is inclusive; Out is exclusive. At a cut the In anchor belongs to the kept piece after the cut, and the Out anchor belongs to the piece before it.
 
 A different active take (even at the same length), a missing or cut-away anchor, or an empty or reversed resolved range needs review. Keep the saved highlight and ask for new bounds before using it. Switching back or undoing can restore a valid range. An edit to an earlier step does not shift the highlighted action. Creating, changing or removing a highlight does not edit the picture, audio, chapter list or full export. Highlights do not travel in plan templates. Saving and exporting highlights is interactive: agents can read them from the manifest that `studio.project.get` returns, but `studio.plan.get` does not list them, and no Agent command creates, changes or exports one.
+
+`shared/studio/fixtures/plan/highlights.json` covers valid and invalid entries and unknown-property preservation.
 
 The excerpt uses the same composed picture and edited mix as the standalone preview. Standalone export applies the same narration and finished-caption review rules as Export Step. Cropping is performed in the step's edited output time, not on source media.
 

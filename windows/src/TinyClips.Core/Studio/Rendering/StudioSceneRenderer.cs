@@ -109,6 +109,9 @@ public sealed partial class StudioSceneRenderer : IDisposable
     /// <summary>How often the background image file is looked at for a change, in milliseconds.</summary>
     private const long BackgroundImageCheckInterval = 500;
 
+    /// <summary>How often a still overlay's path and file stamp are checked again.</summary>
+    private const long OverlayImageCheckInterval = 500;
+
     /// <summary>The widest blur Direct2D's shadow effect takes.</summary>
     private const double MaxShadowBlur = 250;
 
@@ -132,7 +135,8 @@ public sealed partial class StudioSceneRenderer : IDisposable
     private readonly List<StudioClickPrimitive> _clickPrimitives = new();
     private readonly CachedShadow _screenShadow = new();
     private readonly CachedShadow _cameraShadow = new();
-    private readonly Dictionary<string, (long Stamp, Source? Picture)> _overlayPictures = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (long Stamp, long CheckedAt, Source? Picture)> _overlayPictures = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Source?> _preparedOverlayPictures = new(StringComparer.Ordinal);
     private readonly BrandingOverlayCompositor _branding = new();
 
     private ID2D1Bitmap1? _underlay;
@@ -285,6 +289,7 @@ public sealed partial class StudioSceneRenderer : IDisposable
 
             PrepareOverlayVideos(request.OverlayFrames);
             var hasLenses = PrepareAnnotations(project, frame, request.SourceTimeSeconds, width, height);
+            PrepareOverlayPictures(project, request.ProjectDirectory);
 
             _context.Target = target;
             var began = false;
@@ -960,31 +965,83 @@ public sealed partial class StudioSceneRenderer : IDisposable
 
     private Source? GetOverlayPicture(StudioProject project, string projectDirectory, string? sourceId)
     {
-        var source = project.OverlaySources?.FirstOrDefault(candidate => candidate.Id == sourceId);
-        if (source is null || !StudioProjectJson.IsPlainFileName(source.File)
-            || StudioProjectFolder.IsLink(projectDirectory))
+        _ = project;
+        _ = projectDirectory;
+        return sourceId is not null && _preparedOverlayPictures.TryGetValue(sourceId, out var picture)
+            ? picture
+            : null;
+    }
+
+    private void PrepareOverlayPictures(StudioProject project, string projectDirectory)
+    {
+        _preparedOverlayPictures.Clear();
+        var activePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var safeProjectDirectory = !StudioProjectFolder.IsLink(projectDirectory);
+        foreach (var resolved in _annotations)
         {
-            return null;
+            if (resolved.Kind != StudioAnnotationKinds.Image)
+            {
+                continue;
+            }
+
+            if (resolved.MediaSourceId is not { } sourceId)
+            {
+                continue;
+            }
+
+            var source = project.OverlaySources?.FirstOrDefault(candidate => candidate.Id == sourceId);
+            if (!safeProjectDirectory || source is null || !StudioProjectJson.IsPlainFileName(source.File))
+            {
+                _preparedOverlayPictures[sourceId] = null;
+                continue;
+            }
+
+            var path = Path.Combine(projectDirectory, source.File);
+            activePaths.Add(path);
+            _preparedOverlayPictures[sourceId] = GetOverlayPicture(path);
         }
 
-        var path = Path.Combine(projectDirectory, source.File);
-        if (StudioProjectFolder.IsLink(path) || !File.Exists(path)) return null;
+        foreach (var path in GetOverlayPictureEvictions(_overlayPictures.Keys.ToArray(), activePaths))
+        {
+            _overlayPictures[path].Picture?.Dispose();
+            _overlayPictures.Remove(path);
+        }
+    }
+
+    private Source? GetOverlayPicture(string path)
+    {
+        var now = Environment.TickCount64;
+        if (_overlayPictures.TryGetValue(path, out var cached)
+            && now - cached.CheckedAt < OverlayImageCheckInterval)
+        {
+            return cached.Picture;
+        }
+
         long stamp;
         try
         {
+            if (StudioProjectFolder.IsLink(path) || !File.Exists(path))
+            {
+                cached.Picture?.Dispose();
+                _overlayPictures[path] = (0, now, null);
+                return null;
+            }
+
             var file = new FileInfo(path);
             stamp = Math.Max(1, unchecked(file.LastWriteTimeUtc.Ticks * 31 + file.Length) & long.MaxValue);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {
+            cached.Picture?.Dispose();
+            _overlayPictures[path] = (0, now, null);
             return null;
         }
-        if (_overlayPictures.TryGetValue(path, out var cached) && cached.Stamp == stamp)
+        if (cached.Picture is not null && cached.Stamp == stamp)
         {
+            _overlayPictures[path] = (stamp, now, cached.Picture);
             return cached.Picture;
         }
         cached.Picture?.Dispose();
-        _overlayPictures.Remove(path);
 
         Source? picture = null;
         if (StudioBackgroundImage.TryDecode(path, 4096, out var pixels, out var width, out var height))
@@ -999,14 +1056,14 @@ public sealed partial class StudioSceneRenderer : IDisposable
                     null),
             };
         }
-        if (_overlayPictures.Count >= 8)
-        {
-            var oldest = _overlayPictures.First();
-            oldest.Value.Picture?.Dispose();
-            _overlayPictures.Remove(oldest.Key);
-        }
-        _overlayPictures[path] = (stamp, picture);
+        _overlayPictures[path] = (stamp, now, picture);
         return picture;
+    }
+
+    internal static string[] GetOverlayPictureEvictions(IReadOnlyCollection<string> cachedPaths, IReadOnlySet<string> activePaths)
+    {
+        var removeCount = Math.Max(0, cachedPaths.Count - Math.Max(8, activePaths.Count));
+        return cachedPaths.Where(path => !activePaths.Contains(path)).Take(removeCount).ToArray();
     }
 
     /// <summary>Fills a shape whose bounding box is (0, 0, width, height).</summary>

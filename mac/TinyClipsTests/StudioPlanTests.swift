@@ -20,6 +20,28 @@ final class StudioPlanTests: XCTestCase {
         XCTAssertNil(try StudioPlanChapters(manifest: split, map: StudioTimelineMap(project: stash)))
     }
 
+    func testPlanHighlightsAndAnchorsPreserveUnknownProperties() throws {
+        struct Fixture: Decodable {
+            let project: StudioProject
+        }
+        let fixture = try JSONDecoder().decode(
+            Fixture.self,
+            from: Data(contentsOf: StudioPlanFixtures.url("highlights.json"))
+        )
+        let project = fixture.project
+        let highlight = try XCTUnwrap(project.plan?.segments.first?.highlights.first)
+        XCTAssertEqual(highlight.extra["futureHighlightField"], .object(["version": .number(2)]))
+        XCTAssertEqual(highlight.start.extra["futureAnchorField"], .string("in"))
+        XCTAssertEqual(highlight.end.extra["futureAnchorField"], .string("out"))
+
+        let encoded = try StudioPlanFixtures.write(project)
+        let roundTrip = try StudioPlanFixtures.read(encoded)
+        let restored = try XCTUnwrap(roundTrip.plan?.segments.first?.highlights.first)
+        XCTAssertEqual(restored, highlight)
+        XCTAssertEqual(restored.start.extra["futureAnchorField"], .string("in"))
+        XCTAssertEqual(restored.end.extra["futureAnchorField"], .string("out"))
+    }
+
     func testChapterReviewUsesEditedJoinBoundariesAndProtectsPublicLabels() throws {
         var source = try StudioPlanFixtures.project("../timeline/narration.json")
         var lane = try XCTUnwrap(source.timeline)

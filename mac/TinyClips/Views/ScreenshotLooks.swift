@@ -533,7 +533,7 @@ final class ScreenshotLookCatalog: ObservableObject {
         for look in entries {
             guard ids.insert(look.id).inserted, look.style.canvas.isValid, look.style.tools.isValid else { throw Failure.invalid }
             guard !look.name.isEmpty, look.name == look.name.trimmingCharacters(in: .whitespacesAndNewlines),
-                  look.name.rangeOfCharacter(from: .controlCharacters) == nil else { throw Failure.name }
+                  StudioStyleFile.isOneLine(look.name) else { throw Failure.name }
             guard names.insert(look.name.folding(options: .caseInsensitive, locale: nil)).inserted else { throw Failure.duplicate }
         }
     }

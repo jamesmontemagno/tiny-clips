@@ -100,8 +100,8 @@ final class GifTimingTests: XCTestCase {
     func testEditorRoundsCumulativeBoundariesAndSplitsAnOverlongHold() {
         let source = Array(repeating: 1.0 / 30, count: 300) + [0.005]
         let samples = GifSample.schedule(delays: source, range: 0...300, speed: 1)
-        XCTAssertEqual(samples.map(\.duration).reduce(0, +), 1001)
-        XCTAssertEqual(samples.last?.duration, 1)
+        XCTAssertEqual(samples.map(\.duration).reduce(0, +), 1002)
+        XCTAssertEqual(samples.last?.duration, 2)
         XCTAssertEqual(GifSample.index(at: 2, in: samples), 0)
         XCTAssertEqual(GifSample.index(at: 3, in: samples), 1)
         let long = GifSample.schedule(delays: [0.5, 655.36], range: 1...1, speed: 1)

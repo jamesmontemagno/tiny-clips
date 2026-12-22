@@ -140,6 +140,8 @@
     <EmbeddedResource Include="..\..\src\TinyClips.App\Views\ScreenshotEditorWindow.xaml" LogicalName="ScreenshotOutputMarkup.ScreenshotEditorWindow.xaml" />
     <EmbeddedResource Include="..\..\src\TinyClips.App\Views\ScreenshotRecoveryWindow.cs" LogicalName="ScreenshotOutputMarkup.ScreenshotRecoveryWindow.cs" />
     <EmbeddedResource Include="..\..\src\TinyClips.App\Views\ScreenshotOutputNoticeWindow.cs" LogicalName="ScreenshotOutputMarkup.ScreenshotOutputNoticeWindow.cs" />
+    <EmbeddedResource Include="..\..\src\TinyClips.App\Views\ScreenshotEditorWindow.xaml.cs" LogicalName="ReviewMarkup.ScreenshotEditorWindow.xaml.cs" />
+    <EmbeddedResource Include="..\..\src\TinyClips.App\Views\PrecisionResultWindow.cs" LogicalName="ReviewMarkup.PrecisionResultWindow.cs" />
   </ItemGroup>
 
   <ItemGroup>

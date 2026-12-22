@@ -30,6 +30,9 @@ public enum StudioStyleCatalogError
 
     /// <summary>The file is unreadable, invalid or made by a newer version. It is never repaired by writing.</summary>
     Unreadable,
+
+    /// <summary>The catalog could not be written because its folder or file is not writable.</summary>
+    Unwritable,
 }
 
 /// <summary>A catalog operation that was refused. <see cref="Error"/> tells callers how to answer it.</summary>
@@ -51,6 +54,7 @@ public sealed class StudioStyleCatalog(string path, ICaptureSettings? settings =
     public const string ChangedMessage = "Saved Studio styles have changed. Reopen Styles and try again.";
     private const string UnreadableMessage = "Saved Studio styles are unreadable or invalid. The file was not changed.";
     private const string NewerMessage = "Saved Studio styles were made by a newer version of Tiny Clips. The file was not changed.";
+    private const string UnwritableMessage = "Saved Studio styles could not be written. Check that the folder is writable.";
 
     private static readonly UTF8Encoding StrictUtf8 = new(false, true);
 
@@ -286,16 +290,23 @@ public sealed class StudioStyleCatalog(string path, ICaptureSettings? settings =
                 return;
             }
 
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
             var staged = $"{path}.{Guid.NewGuid():N}.tmp";
             try
             {
-                File.WriteAllBytes(staged, new UTF8Encoding(false).GetBytes(text));
-                File.Move(staged, path, overwrite: true);
+                try
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+                    File.WriteAllBytes(staged, new UTF8Encoding(false).GetBytes(text));
+                    File.Move(staged, path, overwrite: true);
+                }
+                finally
+                {
+                    File.Delete(staged);
+                }
             }
-            finally
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                File.Delete(staged);
+                throw new StudioStyleCatalogException(StudioStyleCatalogError.Unwritable, UnwritableMessage, ex);
             }
 
             _snapshot = new Snapshot(text, next, null);

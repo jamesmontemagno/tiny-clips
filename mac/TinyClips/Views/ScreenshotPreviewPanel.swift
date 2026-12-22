@@ -13,15 +13,27 @@ final class ScreenshotPreviewStack: ObservableObject {
     }
 
     func show(url: URL, lease: ScreenshotTemporaryFileLease?, canAnnotate: Bool,
-              timeout: Int, annotate: @escaping () -> Void, saveOrShow: @escaping () -> Bool) {
-        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else {
+              displayID: CGDirectDisplayID? = nil, timeout: Int, annotate: @escaping () -> Void,
+              saveOrShow: @escaping () -> Bool) {
+        let capturedScreen = displayID.flatMap { id in
+            NSScreen.screens.first {
+                ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID) == id
+            }
+        }
+        guard let screen = capturedScreen
+            ?? NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
+            ?? NSScreen.main else {
             NSLog("Could not show screenshot preview: no display available.")
             return
         }
         let capacity = max(1, min(3, Int((screen.visibleFrame.height - 16) / (ScreenshotPreviewPanel.height + 8))))
-        while panels.count >= capacity {
-            guard let oldest = panels.last(where: { !$0.isPinned && !$0.isInteracting }) else { return }
+        let targetDisplayID = monitorID(for: screen)
+        var onScreen = panels.filter { monitorID(for: $0.screen) == targetDisplayID }
+        while onScreen.count >= capacity || panels.count >= 3 {
+            let candidates = onScreen.count >= capacity ? onScreen : panels
+            guard let oldest = candidates.last(where: { !$0.isPinned && !$0.isInteracting }) else { return }
             oldest.dismiss()
+            onScreen.removeAll { $0 === oldest }
         }
         guard let panel = ScreenshotPreviewPanel(url: url, lease: lease, canAnnotate: canAnnotate,
                                                  timeout: timeout, annotate: annotate, saveOrShow: saveOrShow) else {
@@ -35,7 +47,7 @@ final class ScreenshotPreviewStack: ObservableObject {
         }
         panels.insert(panel, at: 0)
         previewIDs.insert(panel.previewID, at: 0)
-        layout(on: screen)
+        layout(on: screen, placing: panel)
         panel.showPreview()
     }
 
@@ -47,12 +59,21 @@ final class ScreenshotPreviewStack: ObservableObject {
         panels.first { $0.previewID == id }?.focusForKeyboard()
     }
 
-    private func layout(on screen: NSScreen) {
-        let work = screen.visibleFrame
-        for (index, panel) in panels.enumerated() {
+    private func layout(on fallbackScreen: NSScreen, placing newPanel: ScreenshotPreviewPanel? = nil) {
+        var indices: [CGDirectDisplayID: Int] = [:]
+        for panel in panels {
+            let screen = panel === newPanel ? fallbackScreen : (panel.screen ?? fallbackScreen)
+            let monitor = monitorID(for: screen) ?? CGMainDisplayID()
+            let index = indices[monitor, default: 0]
+            indices[monitor] = index + 1
+            let work = screen.visibleFrame
             panel.setFrameOrigin(NSPoint(x: work.maxX - ScreenshotPreviewPanel.width - 16,
                                          y: work.minY + 16 + CGFloat(index) * (ScreenshotPreviewPanel.height + 8)))
         }
+    }
+
+    private func monitorID(for screen: NSScreen?) -> CGDirectDisplayID? {
+        screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID
     }
 }
 

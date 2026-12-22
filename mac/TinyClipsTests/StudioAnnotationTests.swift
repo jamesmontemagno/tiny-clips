@@ -1138,6 +1138,23 @@ final class StudioAnnotationTests: XCTestCase {
         refuses({ $0.schemaVersion = 3 }, "a video before version 4")
     }
 
+    func testSharedProjectRulesFixtureValidatesOverlaySources() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("shared/studio/fixtures/validation/project-rules.json")
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let projectJSON = try JSONSerialization.data(withJSONObject: try XCTUnwrap(fixture["project"]))
+        let project = try StudioJSON.makeDecoder().decode(StudioProject.self, from: projectJSON)
+        XCTAssertEqual(project.overlaySources?.count, 2)
+
+        for invalidCase in try XCTUnwrap(fixture["invalidOverlaySources"] as? [[String: Any]]) {
+            var invalidProject = try XCTUnwrap(JSONSerialization.jsonObject(with: projectJSON) as? [String: Any])
+            invalidProject["overlaySources"] = invalidCase["sources"]
+            let invalidData = try JSONSerialization.data(withJSONObject: invalidProject)
+            XCTAssertThrowsError(try StudioJSON.makeDecoder().decode(StudioProject.self, from: invalidData),
+                                 invalidCase["name"] as? String ?? "invalid overlay sources")
+        }
+    }
+
     func testOnlyAVideosTimingRebuildsThePlayer() {
         let video = StudioOverlaySource(id: "video-source", kind: .video, file: "annotation-video-a.mp4", width: 640, height: 360, duration: 4)
         var editor = StudioEditorModel(project: StudioTimelineEditing.timelineProject(from: model().project))

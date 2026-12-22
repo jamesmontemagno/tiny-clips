@@ -11,9 +11,9 @@ namespace TinyClips.App;
 public partial class App
 {
     private readonly List<ScreenshotPreviewWindow> _screenshotPreviews = [];
+    private readonly Dictionary<ScreenshotPreviewWindow, (nint HMonitor, AppWindowTarget Target)> _screenshotPreviewPositions = [];
     private readonly SemaphoreSlim _screenshotPreviewPreparation = new(1);
     private Button? _focusScreenshotPreviewButton;
-    private AppWindowTarget _screenshotPreviewTarget;
 
     private Button CreateScreenshotPreviewButton(Action dismissTray)
     {
@@ -41,7 +41,7 @@ public partial class App
     }
 
     private async Task PresentScreenshotPreviewAsync(ScreenshotRoutingResult result, ScreenshotEditorWindow? editor,
-        bool canAnnotate, ScreenshotTemporaryFileLease? source)
+        bool canAnnotate, ScreenshotTemporaryFileLease? source, nint? capturedHMonitor)
     {
         var settings = Services.GetRequiredService<ICaptureSettings>();
         if (_isExiting || !settings.ShowScreenshotPreview || !result.HasOutput || result.Path is not { } path ||
@@ -54,8 +54,13 @@ public partial class App
         var preparing = false;
         try
         {
+            var monitorService = Services.GetRequiredService<IMonitorService>();
+            var monitor = capturedHMonitor is { } hMonitor
+                ? monitorService.GetMonitors().FirstOrDefault(item => item.HMonitor == hMonitor)
+                : null;
+            monitor ??= monitorService.GetMonitorUnderCursor() ?? monitorService.GetPrimaryMonitor();
+            if (monitor is null) return;
             lease = source?.Retain();
-            var monitor = Services.GetRequiredService<IMonitorService>().GetMonitorUnderCursor();
             // Queue before thumbnail decoding so an older preview can never evict a newer one.
             await _screenshotPreviewPreparation.WaitAsync();
             preparing = true;
@@ -77,9 +82,14 @@ public partial class App
             var itemHeight = AppWindowPlacement.DipToPixels(ScreenshotPreviewWindow.HeightDip + 8, target.Scale);
             var margin = AppWindowPlacement.DipToPixels(16, target.Scale);
             var capacity = Math.Clamp((target.WorkArea.Height - margin) / itemHeight, 1, 3);
-            while (_screenshotPreviews.Count >= capacity)
+            var monitorPreviews = _screenshotPreviews
+                .Where(item => _screenshotPreviewPositions.TryGetValue(item, out var position)
+                    && position.HMonitor == monitor.HMonitor)
+                .ToList();
+            while (monitorPreviews.Count >= capacity || _screenshotPreviews.Count >= 3)
             {
-                var oldest = _screenshotPreviews.LastOrDefault(item => !item.IsPinned && !item.IsInteracting);
+                var candidates = monitorPreviews.Count >= capacity ? monitorPreviews : _screenshotPreviews;
+                var oldest = candidates.LastOrDefault(item => !item.IsPinned && !item.IsInteracting);
                 if (oldest is null)
                 {
                     preview.Dismiss();
@@ -92,12 +102,15 @@ public partial class App
                     preview.Dismiss();
                     return;
                 }
+                monitorPreviews.Remove(oldest);
             }
-            _screenshotPreviewTarget = target;
             _screenshotPreviews.Insert(0, preview);
+            _screenshotPreviewPositions.Add(preview, (monitor.HMonitor, target));
             preview.Closed += (sender, _) =>
             {
-                _screenshotPreviews.Remove((ScreenshotPreviewWindow)sender);
+                var closed = (ScreenshotPreviewWindow)sender;
+                _screenshotPreviews.Remove(closed);
+                _screenshotPreviewPositions.Remove(closed);
                 LayoutScreenshotPreviews();
             };
             LayoutScreenshotPreviews();
@@ -174,8 +187,14 @@ public partial class App
 
     private void LayoutScreenshotPreviews()
     {
-        for (var index = 0; index < _screenshotPreviews.Count; index++)
-            _screenshotPreviews[index].Place(_screenshotPreviewTarget, index);
+        var indices = new Dictionary<nint, int>();
+        foreach (var preview in _screenshotPreviews)
+        {
+            if (!_screenshotPreviewPositions.TryGetValue(preview, out var position)) continue;
+            var index = indices.GetValueOrDefault(position.HMonitor);
+            preview.Place(position.Target, index);
+            indices[position.HMonitor] = index + 1;
+        }
         if (_focusScreenshotPreviewButton is { } button)
             button.Visibility = _screenshotPreviews.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
     }

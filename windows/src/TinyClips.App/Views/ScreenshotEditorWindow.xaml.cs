@@ -1018,7 +1018,16 @@ public sealed partial class ScreenshotEditorWindow : Window
     private async Task<bool> SaveToPathAsync(string path, bool updateActiveSavePath, bool createNew = false)
     {
         if (_isClosed || IsPreviewBusy || !_controller.CanPublish) return false;
-        if (IsVideoFrame) VideoEditorInput.RequirePermanentOutput(path);
+        try
+        {
+            VideoEditorInput.RequirePermanentOutput(path);
+        }
+        catch (System.IO.IOException ex)
+        {
+            if (!_isClosed) ShowOutputWarning(ex.Message);
+            return false;
+        }
+
         using var snapshot = _controller.CaptureRenderSnapshot(_outputScalePercent);
         var quality = App.Services.GetRequiredService<ICaptureSettings>().JpegQuality;
         var savedPath = await EncodeToFileAsync(path, snapshot, quality, createNew);

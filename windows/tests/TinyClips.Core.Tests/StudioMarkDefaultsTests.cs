@@ -57,6 +57,51 @@ public sealed class StudioMarkDefaultsTests
         Assert.False(JsonNode.Parse(StudioProjectJson.WriteProject(new StudioProject { Id = "p" }))!["canvas"]!.AsObject().ContainsKey("markDefaults"));
     }
 
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("null")]
+    [InlineData("7")]
+    public void AProjectTreatsMalformedMarkDefaultsAndKnownPropertiesAsUnset(string malformed)
+    {
+        var root = StudioProjectJson.ReadProject(ProjectJson(malformed));
+        Assert.Null(root.Canvas.MarkDefaults);
+
+        var perKind = StudioProjectJson.ReadProject(ProjectJson(
+            """{"arrow":""" + malformed + ""","shape":{"fill":[],"shapeFill":"#123456","shapeFillOpacity":{}},"callout":{"calloutShape":[]},"text":{"fillOpacity":[]}}"""));
+        var marks = perKind.Canvas.MarkDefaults!;
+        Assert.Null(marks.Arrow);
+        Assert.Equal("#123456", marks.Shape!.ShapeFill);
+        Assert.Null(marks.Shape.Fill);
+        Assert.Null(marks.Shape.ShapeFillOpacity);
+        Assert.Null(marks.Callout);
+        Assert.Null(marks.Text);
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("null")]
+    [InlineData("42")]
+    public void AStyleFileTreatsMalformedMarkDefaultsAndKindObjectsAsUnset(string malformed)
+    {
+        var rootValue = """{"format":"tinyclips-studio-style","version":1,"name":"Lenient","canvas":{"markDefaults":""" + malformed + "}}";
+
+        var whole = StudioStyleFile.Read(rootValue);
+        Assert.Null(whole.Style.Canvas.MarkDefaults);
+
+        var invalidKind = StudioStyleFile.Read(
+            """{"format":"tinyclips-studio-style","version":1,"name":"Lenient","canvas":{"markDefaults":{"arrow":""" + malformed + "}}}");
+        Assert.Null(invalidKind.Style.Canvas.MarkDefaults);
+    }
+
+    [Fact]
+    public void AStyleFileTreatsWrongTypesInKnownMarkPropertiesAsUnset()
+    {
+        var style = StudioStyleFile.Read(
+            """{"format":"tinyclips-studio-style","version":1,"name":"Lenient","canvas":{"markDefaults":{"arrow":{"fill":[]},"shape":{"shapeFillOpacity":{}},"callout":{"calloutShape":["oval"]}}}}""");
+
+        Assert.Null(style.Style.Canvas.MarkDefaults);
+    }
+
     [Fact]
     public void PropertiesThisVersionDoesNotKnow_SurviveASaveOfTheProject()
     {

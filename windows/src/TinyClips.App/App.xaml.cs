@@ -75,6 +75,7 @@ public partial class App : Application
     private SettingsWindow? _settingsWindow;
     private GuideWindow? _guideWindow;
     private ClipsLibraryWindow? _clipsManagerWindow;
+    private PrecisionResultWindow? _precisionResultWindow;
     private QuickBugReportWindow? _quickBugReportWindow;
     private OnboardingWindow? _onboardingWindow;
     private readonly HashSet<ScreenshotEditorWindow> _editorWindows = new(ReferenceEqualityComparer.Instance);
@@ -1672,7 +1673,7 @@ public partial class App : Application
             if (tool == PrecisionTool.Measure)
             {
                 var scale = monitors.First(m => m.HMonitor == result.HMonitor).ScaleFactor;
-                ActivateWindowToForeground(new PrecisionResultWindow(PrecisionMeasurement.Create(result.Region, scale)));
+                ShowPrecisionResultWindow(new PrecisionResultWindow(PrecisionMeasurement.Create(result.Region, scale)));
                 return;
             }
 
@@ -1681,7 +1682,7 @@ public partial class App : Application
             {
                 var color = PrecisionCapture.Sample(frame);
                 var window = new PrecisionResultWindow(color);
-                ActivateWindowToForeground(window);
+                ShowPrecisionResultWindow(window);
                 await window.CopyAsync("HEX", color.Hex);
                 return;
             }
@@ -1691,7 +1692,7 @@ public partial class App : Application
             if (values.Length == 0)
                 ShowMessageNotification("No readable QR code or barcode was found in the selected area.");
             else
-                ActivateWindowToForeground(new PrecisionResultWindow(values));
+                ShowPrecisionResultWindow(new PrecisionResultWindow(values));
         }
         catch (OperationCanceledException) when (flow.IsCancellationRequested)
         {
@@ -1709,6 +1710,18 @@ public partial class App : Application
         {
             _captureFlowCts = null;
         }
+    }
+
+    private void ShowPrecisionResultWindow(PrecisionResultWindow window)
+    {
+        _precisionResultWindow?.Close();
+        _precisionResultWindow = window;
+        window.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_precisionResultWindow, window))
+                _precisionResultWindow = null;
+        };
+        ActivateWindowToForeground(window);
     }
 
     /// <summary>
@@ -2397,7 +2410,8 @@ public partial class App : Application
             }
 
             await TrackScreenshotPresentationAsync(
-                PresentScreenshotFrameAsync(frame, settings, wasPickerInitiated, alreadyBranded: true));
+                PresentScreenshotFrameAsync(frame, settings, wasPickerInitiated, alreadyBranded: true,
+                    capturedHMonitor: ResolveMonitorForTarget(selection.Target)?.HMonitor));
         }
     }
 
@@ -2434,10 +2448,12 @@ public partial class App : Application
         ICaptureSettings settings,
         bool wasPickerInitiated,
         bool alreadyBranded,
-        bool allowEditor = true)
+        bool allowEditor = true,
+        nint? capturedHMonitor = null)
     {
         var selection = ScreenshotOutputPolicy.Read(settings);
-        var state = new ScreenshotPresentationState(frame, selection, allowEditor, alreadyBranded, wasPickerInitiated);
+        var state = new ScreenshotPresentationState(
+            frame, selection, allowEditor, alreadyBranded, wasPickerInitiated, capturedHMonitor);
         if (!selection.HasAnyOutput)
         {
             ShowScreenshotRecovery(state, NoScreenshotOutputMessage);
@@ -2450,13 +2466,14 @@ public partial class App : Application
 
     private sealed class ScreenshotPresentationState(
         CapturedFrame frame, ScreenshotOutputSelection selection, bool fitsEditor,
-        bool alreadyBranded, bool wasPickerInitiated)
+        bool alreadyBranded, bool wasPickerInitiated, nint? capturedHMonitor)
     {
         public CapturedFrame Frame => Progress.Frame ??
             throw new InvalidOperationException("The screenshot no longer needs recovery.");
         public bool FitsEditor { get; } = fitsEditor;
         public bool AlreadyBranded { get; } = alreadyBranded;
         public bool WasPickerInitiated { get; } = wasPickerInitiated;
+        public nint? CapturedHMonitor { get; } = capturedHMonitor;
         public ScreenshotRecoveryProgress Progress { get; } = new(selection, fitsEditor, frame);
         public ScreenshotRoutingResult? LastResult { get; set; }
         public ScreenshotEditorWindow? Editor { get; set; }
@@ -2501,7 +2518,8 @@ public partial class App : Application
                 (result.IsPermanent || source is not null))
             {
                 state.PreviewPresented = true;
-                _ = PresentScreenshotPreviewAsync(result, editor, state.FitsEditor, source);
+                _ = PresentScreenshotPreviewAsync(
+                    result, editor, state.FitsEditor, source, state.CapturedHMonitor);
             }
             if (state.Progress.RequiresRecovery(result, editorIsOpen, editor?.HasPermanentSave == true))
             {
@@ -4709,10 +4727,18 @@ public partial class App : Application
             return;
         }
 
-        if (video.MarkRecordingMoment() is not { } time)
+        var result = video.MarkRecordingMoment();
+        if (result.Status != RecordingMomentMarkStatus.Marked || result.Time is not { } time)
         {
+            var message = result.Status switch
+            {
+                RecordingMomentMarkStatus.Busy => "Recording is busy. Try marking the moment again.",
+                RecordingMomentMarkStatus.Paused => "Recording is paused. Moment not marked.",
+                RecordingMomentMarkStatus.AwaitingFrame => "Recording has not produced a frame yet. Moment not marked.",
+                _ => "Recording is not active. Moment not marked.",
+            };
             Announce(AutomationNotificationKind.ActionAborted, AutomationNotificationProcessing.MostRecent,
-                "Recording has not started yet. Moment not marked.", "RecordingMoment");
+                message, "RecordingMoment");
             return;
         }
 

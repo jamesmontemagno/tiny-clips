@@ -50,7 +50,7 @@ struct StudioStyleFile: Equatable, Sendable {
         return trimmed
     }
 
-    private static func isOneLine(_ text: String) -> Bool {
+    static func isOneLine(_ text: String) -> Bool {
         text.unicodeScalars.allSatisfy { scalar in
             switch scalar.properties.generalCategory {
             case .control, .lineSeparator, .paragraphSeparator: return false
@@ -185,7 +185,7 @@ extension StudioStyle {
         }
         style.canvas.background.gradientDirectionDegrees = try background.number("gradientDirectionDegrees")
             ?? defaults.canvas.background.gradientDirectionDegrees
-        style.canvas.markDefaults = try readMarkDefaults(canvas.part("markDefaults"))
+        style.canvas.markDefaults = readMarkDefaults(canvas.markPart("markDefaults"))
 
         let screen = try fields.part("screen")
         style.screen.cornerRadius = try screen.number("cornerRadius") ?? defaults.screen.cornerRadius
@@ -216,31 +216,31 @@ extension StudioStyle {
         return style.normalized()
     }
 
-    private static func readMarkDefaults(_ fields: StudioStyleFields) throws -> StudioMarkDefaults {
-        let arrow = try fields.part("arrow")
-        let line = try fields.part("line")
-        let pointer = try fields.part("pointer")
-        let shape = try fields.part("shape")
-        let callout = try fields.part("callout")
-        let text = try fields.part("text")
+    private static func readMarkDefaults(_ fields: StudioStyleFields) -> StudioMarkDefaults {
+        let arrow = fields.markPart("arrow")
+        let line = fields.markPart("line")
+        let pointer = fields.markPart("pointer")
+        let shape = fields.markPart("shape")
+        let callout = fields.markPart("callout")
+        let text = fields.markPart("text")
         return StudioMarkDefaults(
-            arrow: .init(fill: try arrow.markColor("fill")),
-            line: .init(fill: try line.markColor("fill")),
-            pointer: .init(fill: try pointer.markColor("fill"), fillOpacity: try pointer.number("fillOpacity")),
+            arrow: .init(fill: arrow.markColor("fill")),
+            line: .init(fill: line.markColor("fill")),
+            pointer: .init(fill: pointer.markColor("fill"), fillOpacity: pointer.markNumber("fillOpacity")),
             shape: .init(
-                fill: try shape.markColor("fill"),
-                shapeFill: try shape.markColor("shapeFill"),
-                shapeFillOpacity: try shape.number("shapeFillOpacity")
+                fill: shape.markColor("fill"),
+                shapeFill: shape.markColor("shapeFill"),
+                shapeFillOpacity: shape.markNumber("shapeFillOpacity")
             ),
             callout: .init(
-                fill: try callout.markColor("fill"),
-                textColor: try callout.markColor("textColor"),
+                fill: callout.markColor("fill"),
+                textColor: callout.markColor("textColor"),
                 calloutShape: callout.markCalloutShape("calloutShape")
             ),
             text: .init(
-                fill: try text.markColor("fill"),
-                textColor: try text.markColor("textColor"),
-                fillOpacity: try text.number("fillOpacity")
+                fill: text.markColor("fill"),
+                textColor: text.markColor("textColor"),
+                fillOpacity: text.markNumber("fillOpacity")
             )
         )
     }
@@ -370,6 +370,14 @@ struct StudioStyleFields {
         return StudioStyleFields(object: object, path: name(key))
     }
 
+    /// Unknown or malformed mark kinds are omitted; each known mark property is independently optional.
+    func markPart(_ key: String) -> StudioStyleFields {
+        guard case .object(let object)? = present(key) else {
+            return StudioStyleFields(object: [:], path: name(key))
+        }
+        return StudioStyleFields(object: object, path: name(key))
+    }
+
     func number(_ key: String) throws -> Double? {
         guard let value = present(key) else { return nil }
         guard case .number(let number) = value, number.isFinite else { throw invalid(key, "must be a number.") }
@@ -401,9 +409,14 @@ struct StudioStyleFields {
     }
 
     /// A mark color: `#RRGGBB` only, and anything else is not set.
-    func markColor(_ key: String) throws -> String? {
-        guard let text = try text(key) else { return nil }
+    func markColor(_ key: String) -> String? {
+        guard case .string(let text)? = present(key) else { return nil }
         return StudioMarkDefaults.normalizedColor(text)
+    }
+
+    func markNumber(_ key: String) -> Double? {
+        guard case .number(let number)? = present(key), number.isFinite else { return nil }
+        return number
     }
 
     /// The shape a new callout starts with. Anything but rectangle, oval or thought is not set.

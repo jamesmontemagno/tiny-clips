@@ -98,6 +98,7 @@ struct StudioStyleRowPreview: View {
 /// The Studio list on Settings > Styles.
 struct StudioStyleSettings: View {
     @ObservedObject var catalog: StudioStyleCatalog
+    @ObservedObject private var windows = SettingsWindowManager.shared
     private struct EditorRequest: Identifiable {
         let id = UUID()
         var draft: StudioStyleDraft
@@ -110,8 +111,13 @@ struct StudioStyleSettings: View {
     @State private var choosingScreenshotStyle = false
     @State private var report: (result: StudioStyleFromScreenshot.Result, name: String)?
     @State private var conflict: ImportConflict?
-    @State private var errorMessage: String?
+    @State private var catalogErrorMessage: String?
+    @State private var operationErrorMessage: String?
     @FocusState private var focusedRow: String?
+
+    static func focusTarget(for request: SettingsWindowManager.StyleFocusRequest) -> String {
+        StudioStyleCatalog.shared.styles.first { $0.id == request.styleID }?.id.uuidString ?? "studio-new-style"
+    }
 
     var body: some View {
         SettingsFormSection("Studio styles", icon: "film",
@@ -120,19 +126,38 @@ struct StudioStyleSettings: View {
                 Button("Import…") { importStyle() }
                 Button("New from screenshot style…") { choosingScreenshotStyle = true }
                 Button("New style…") { editor = EditorRequest(draft: StudioStyleDraft()) }
+                    .focused($focusedRow, equals: "studio-new-style")
             }
-            .disabled(errorMessage != nil)
-            if catalog.styles.isEmpty && errorMessage == nil {
+            .disabled(catalogErrorMessage != nil)
+            .id("studio-new-style")
+            if catalog.styles.isEmpty && catalogErrorMessage == nil && operationErrorMessage == nil {
                 StyleListEmptyRow(message: "No saved Studio styles yet. Create one here, import a file, or save the look of a project from Studio.")
             }
             ForEach(catalog.styles) { saved in
                 row(saved)
             }
-            if let errorMessage {
-                StyleListErrorRow(message: errorMessage, reload: reload)
+            if let operationErrorMessage {
+                LabeledContent {
+                    Button("Dismiss") { self.operationErrorMessage = nil }
+                } label: {
+                    Text("Couldn't complete that action. \(operationErrorMessage)")
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if let catalogErrorMessage {
+                StyleListErrorRow(message: catalogErrorMessage, reload: reload)
             }
         }
         .onAppear(perform: reload)
+        .onChange(of: windows.styleFocusRequest, initial: true) { _, request in
+            guard let request, request.kind == .studio else { return }
+            DispatchQueue.main.async {
+                guard windows.styleFocusRequest == request else { return }
+                focusedRow = Self.focusTarget(for: request)
+                windows.styleFocusRequest = nil
+            }
+        }
         .sheet(item: $editor, onDismiss: reload) { request in
             StudioStyleEditor(catalog: catalog, draft: request.draft)
         }
@@ -159,7 +184,7 @@ struct StudioStyleSettings: View {
             titleVisibility: .visible, presenting: deleting
         ) { saved in
             Button("Delete style", role: .destructive) {
-                do { try catalog.delete(saved.id) } catch { show(error) }
+                run { try catalog.delete(saved.id) }
             }
             Button("Cancel", role: .cancel) {}
                 .keyboardShortcut(.defaultAction)
@@ -170,7 +195,7 @@ struct StudioStyleSettings: View {
                isPresented: Binding(get: { conflict != nil }, set: { if !$0 { conflict = nil } }),
                presenting: conflict) { pending in
             Button("Replace", role: .destructive) {
-                do { _ = try catalog.importFile(data: pending.data, replace: true) } catch { show(error) }
+                run { _ = try catalog.importFile(data: pending.data, replace: true) }
             }
             Button("Cancel", role: .cancel) {}
         } message: { _ in
@@ -185,7 +210,7 @@ struct StudioStyleSettings: View {
             name: saved.name,
             detail: described ?? StyleSummary.text(for: saved.style),
             isDefault: isDefault,
-            isEnabled: errorMessage == nil,
+            isEnabled: catalogErrorMessage == nil,
             focus: $focusedRow,
             focusID: saved.id.uuidString,
             onToggleDefault: { setDefault(isDefault ? nil : saved.id) },
@@ -203,20 +228,26 @@ struct StudioStyleSettings: View {
     private func setDefault(_ id: UUID?) { run { try catalog.setDefault(id) } }
 
     private func run(_ work: () throws -> Void) {
-        do { try work() } catch { show(error) }
-    }
-
-    private func reload() {
         do {
-            try catalog.reload()
-            errorMessage = nil
+            try work()
+            operationErrorMessage = nil
         } catch {
             show(error)
         }
     }
 
+    private func reload() {
+        do {
+            try catalog.reload()
+            catalogErrorMessage = nil
+        } catch {
+            catalogErrorMessage = error.localizedDescription
+            AccessibilityAnnouncementService.shared.announce(error.localizedDescription, priority: .medium)
+        }
+    }
+
     private func show(_ error: Error) {
-        errorMessage = error.localizedDescription
+        operationErrorMessage = error.localizedDescription
         AccessibilityAnnouncementService.shared.announce(error.localizedDescription, priority: .medium)
     }
 
@@ -243,6 +274,7 @@ struct StudioStyleSettings: View {
             let data = try StudioStyleFile.bytes(of: url)
             do {
                 _ = try catalog.importFile(data: data, replace: false)
+                operationErrorMessage = nil
             } catch StudioStyleCatalogError.duplicate {
                 let name = (try? StudioStyleFile.read(data: data).name) ?? url.deletingPathExtension().lastPathComponent
                 conflict = ImportConflict(data: data, name: name)

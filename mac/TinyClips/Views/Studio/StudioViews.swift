@@ -1585,12 +1585,18 @@ private struct StudioInspectorView: View {
                         accessibilityTitle: "Pointer bounce amount",
                         value: StudioPointer.clampedBounceAmount(cursor.clickBounceAmount),
                         range: StudioPointer.smallestBounceAmount...StudioPointer.largestBounceAmount,
-                        step: 0.05,
+                        step: 0.01,
                         valueText: percentText(StudioPointer.clampedBounceAmount(cursor.clickBounceAmount)),
                         onChange: { viewModel.setCursorClickBounceAmount($0) },
                         onEditingChanged: { gestureChanged($0) }
                     )
                     .help("How far the pointer grows or shrinks, from 10% to 80%")
+                    Button("Reset to 35%", systemImage: "arrow.counterclockwise") {
+                        viewModel.setCursorClickBounceAmount(StudioCursorOverlay.defaultClickBounceAmount)
+                    }
+                    .accessibilityLabel("Reset pointer bounce amount to 35%")
+                    .disabled(abs(StudioPointer.clampedBounceAmount(cursor.clickBounceAmount)
+                                  - StudioCursorOverlay.defaultClickBounceAmount) < 0.005)
                 }
                 Toggle("Hide when idle", isOn: Binding(
                     get: { cursor.hideWhenIdle },
