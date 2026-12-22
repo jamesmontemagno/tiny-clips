@@ -496,12 +496,14 @@ public sealed partial class StudioEditorModel
 
     /// <summary>
     /// Makes a text box a callout, or a callout a text box, leaving its text, colors and turn as they
-    /// are and its box where it is in the picture at <paramref name="sampleTime"/>.
+    /// are and its box where it is in the picture at <paramref name="sampleTime"/>. A callout is given
+    /// <paramref name="shape"/>, or keeps the one it has when that is null, as one edit like any other.
     /// </summary>
-    public StudioAnnotationEditResult SetAnnotationKind(int index, string kind, StudioEvents? events, double sampleTime)
+    public StudioAnnotationEditResult SetAnnotationKind(int index, string kind, StudioEvents? events, double sampleTime, StudioCalloutShape? shape = null)
     {
         ArgumentNullException.ThrowIfNull(kind);
-        if (!HasAnnotation(index) || kind is not (StudioAnnotationKinds.Text or StudioAnnotationKinds.Callout))
+        if (!HasAnnotation(index) || kind is not (StudioAnnotationKinds.Text or StudioAnnotationKinds.Callout)
+            || (shape is { } given && !Enum.IsDefined(given)))
         {
             return AnnotationUnchanged(index);
         }
@@ -509,7 +511,7 @@ public sealed partial class StudioEditorModel
         var canvas = StudioCanvasMath.NaturalSize(Project);
         var frame = StudioLayoutResolver.Resolve(Project, events, Math.Clamp(sampleTime, 0, SourceDuration), canvas.Width, canvas.Height);
         return EditAnnotation(index, annotation => annotation.Kind is StudioAnnotationKinds.Text or StudioAnnotationKinds.Callout
-            ? StudioAnnotationGeometry.GetKindChanged(annotation, kind, frame, canvas.Width, canvas.Height)
+            ? StudioAnnotationGeometry.GetKindChanged(annotation, kind, frame, canvas.Width, canvas.Height, shape)
             : annotation);
     }
 

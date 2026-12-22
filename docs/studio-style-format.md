@@ -18,7 +18,7 @@ Every part is optional in a file. A missing part or property takes the project d
 | `canvas` | `aspect`, `padding`, `background` (`style` of `none`, `solid` or `gradient`, `primary`, `secondary`, `gradientDirectionDegrees`), `markDefaults` | `canvas` |
 | `screen` | `cornerRadius`, `shadow` | `screen` |
 | `camera` | `shape`, `cornerRadius`, `mirror`, `borderWidth`, `borderColor`, `shadow`, `cutout` | `camera` |
-| `clicks` | `color`, `size`, `strokeWidth`, `opacity`, `duration` | `overlays.clicks` without `enabled` |
+| `clicks` | `color`, `size`, `strokeWidth`, `opacity`, `duration`, `style` | `overlays.clicks` without `enabled` |
 | `captions` | `size`, `position`, `appearance` | `overlays.captions` without `enabled` |
 
 Values use the clamps and defaults of the project format, and both apps enforce them everywhere a
@@ -36,6 +36,12 @@ style is read, imported, saved or applied (a value that is not a finite number t
 | `clicks.strokeWidth` | 1 to 12 |
 | `clicks.opacity` | 0.1 to 1 |
 | `clicks.duration` | 0.1 to 2 |
+| `clicks.style` | `ring` (default), `ripple`, `pulse`, `target`, `burst` or `confetti`; anything else reads as `ring` |
+
+`clicks.style` is the highlight drawn at each click (section 6.7 of the project format). `pulse` and
+`confetti` draw no stroke, so a style that uses either keeps `strokeWidth` but it has no effect there.
+It is written only when it is not `ring`. The pointer's click bounce (`overlays.cursor.clickBounce`, its
+style and amount) is not part of a style.
 
 Fixtures: [`style-file.json`](../shared/studio/fixtures/styles/style-file.json).
 
@@ -52,26 +58,34 @@ Colors the Annotate tools give a **new** annotation. It is also a property of a 
 ```json
 "markDefaults": {
   "arrow":   { "fill": "#F97316" },
+  "line":    { "fill": "#F97316" },
+  "pointer": { "fill": "#FFFFFF", "fillOpacity": 0.9 },
   "shape":   { "fill": "#F97316", "shapeFill": "#FFD500", "shapeFillOpacity": 0.38 },
-  "callout": { "fill": "#0B1F3A", "textColor": "#FFFFFF" },
+  "callout": { "fill": "#0B1F3A", "textColor": "#FFFFFF", "calloutShape": "oval" },
   "text":    { "fill": "#0B1F3A", "textColor": "#FFFFFF", "fillOpacity": 0.9 }
 }
 ```
 
 - Colors are `#RRGGBB` (read in either case, written in uppercase). Anything else, including a color
   with alpha, reads as not set.
-- `shapeFillOpacity` and `fillOpacity` are 0 to 1, clamped. Not set means the annotation defaults
-  (0.35 and 1).
+- `shapeFillOpacity`, `fillOpacity` (of a `text` or a `pointer`) are 0 to 1, clamped. Not set means the
+  annotation defaults (0.35 and 1).
+- `callout.calloutShape` is `rectangle`, `oval` or `thought`: the shape a new callout starts with, as
+  the screenshot editor's **Callout style** (project format section 6.10). Anything else reads as not set,
+  which is `rectangle`. Writers keep an explicit `rectangle` as it is.
 - Each kind object and each property is optional. An absent or empty value means today's built-in
-  style: red arrows and shapes, a dark callout, a white text box. Writers omit empty objects, and omit
-  `markDefaults` itself when nothing is set.
+  style: red arrows and shapes, a dark callout, a white text box, a white pointer. Writers omit empty
+  objects, and omit `markDefaults` itself when nothing is set.
+- A `line` with no `fill` takes `arrow.fill`, so a style written before `line` was a mark default keeps
+  drawing its lines in its arrow color; once `line.fill` is set it is used on its own.
 - When an annotation is **added** (a tool, a key, or an agent that adds through the editor model):
-  `arrow` for an arrow; `shape` for rectangle, ellipse, star, triangle, diamond, polygon and heart
-  (all three properties); `shape.fill` only for checkmark and xmark; `callout` for a callout; `text`
-  for a text box. Set properties become the new annotation's `fill`, `textColor`, `shapeFill`,
-  `shapeFillOpacity` and `fillOpacity`. Redactions, emoji and lenses ignore it. Existing annotations,
-  duplicates and pasted annotations are never changed. Editing `style` on an annotation clears its
-  custom colors, as it does today.
+  `arrow` for an arrow; `line` (or `arrow` when it has none) for a line; `pointer` for a mouse pointer,
+  where `fill` is the cursor's fill and `fillOpacity` its opacity; `shape` for rectangle, ellipse, star,
+  triangle, diamond, polygon and heart (all three properties); `shape.fill` only for checkmark and xmark;
+  `callout` for a callout, with `calloutShape`; `text` for a text box. Set properties become the new
+  annotation's `fill`, `textColor`, `shapeFill`, `shapeFillOpacity`, `fillOpacity` and `calloutShape`.
+  Redactions, emoji and lenses ignore it. Existing annotations, duplicates and pasted annotations are
+  never changed. Editing `style` on an annotation clears its custom colors, as it does today.
 - Unknown properties survive a save (section 2).
 
 ## The portable file
@@ -92,7 +106,7 @@ One UTF-8 JSON file named `<name>.tinyclips-style.json`, at most 1 MB.
   },
   "screen": { "cornerRadius": 0.02, "shadow": 0.5 },
   "camera": { "shape": "circle", "borderWidth": 0.004, "borderColor": "#FFFFFF" },
-  "clicks": { "color": "#F97316", "size": 40, "strokeWidth": 3, "opacity": 0.85, "duration": 0.45 },
+  "clicks": { "color": "#F97316", "size": 40, "strokeWidth": 3, "opacity": 0.85, "duration": 0.45, "style": "ripple" },
   "captions": { "size": "medium", "position": "bottom", "appearance": "contrastPanel" }
 }
 ```
@@ -109,7 +123,8 @@ Readers are strict about what would change the meaning and tolerant of the rest:
 
 - A wrong `format`, a `version` other than 1, an invalid `name`, a file over 1 MB, or a property of the
   wrong JSON type rejects the whole file with a message naming the field.
-- Writers write every part with every property in the order above, two-space indentation, `\n` line
+- Writers write every part with every property in the order above (`clicks.style` only when it is not
+  `ring`), two-space indentation, `\n` line
   endings, `markDefaults` only when something is set, and no properties outside the table.
 - Fixtures: [`shared/studio/fixtures/styles/style-file.json`](../shared/studio/fixtures/styles/style-file.json).
 
@@ -160,7 +175,7 @@ Apply works in **sections**. Without a choice, every section except `frame` is a
 | `screen` | `screen.cornerRadius`, `screen.shadow` | `screen.crop` stays. |
 | `camera` | every camera style property | `camera.crop` stays. |
 | `marks` | `canvas.markDefaults`, replaced by the style's (cleared when the style has none) | Existing annotations are untouched. |
-| `clicks` | `overlays.clicks` `color`, `size`, `strokeWidth`, `opacity`, `duration` | `enabled` stays. |
+| `clicks` | `overlays.clicks` `color`, `size`, `strokeWidth`, `opacity`, `duration`, `style` (a style without one makes the project's `ring`) | `enabled` stays. |
 | `captions` | `overlays.captions` `size`, `position`, `appearance` | `enabled` and every cue stay. |
 
 Apply is one undoable edit that is saved with the project. It never changes sources, scenes, zooms,
@@ -188,6 +203,8 @@ color is ARGB, with alpha), then maps them with the rules below. Fixtures:
 | `canvas.background` | canvas backdrop | Solid: `solid` with the color. Gradient: `gradient` from the primary to the secondary at the same direction (same convention: 0 is left to right, 90 top to bottom). Both colors must have alpha 255. | Exact |
 | `canvas.aspect` | frame preset | Original is `auto`; Square, 4:3, 16:9, 3:4 and 9:16 map to the matching enumeration. | Exact |
 | `canvas.markDefaults.arrow.fill` | arrow ink | The RGB of the ink. | Exact |
+| `canvas.markDefaults.line.fill` | line ink | The RGB of the ink. | Exact |
+| `canvas.markDefaults.pointer` | mouse pointer | `fill` is the RGB of the pointer's fill and `fillOpacity` is its opacity, clamped 0 to 1 and rounded to two decimals. The outline and shadow are not brought over. | Exact |
 | `canvas.markDefaults.shape` | rectangle stroke | `fill` is the ink. `shapeFill` and `shapeFillOpacity` are the fill's RGB and alpha/255 when the fill's alpha is above 0, otherwise not set. | Exact |
 | `canvas.markDefaults.callout` | rectangle callout label | `fill` is the box fill and `textColor` the label's text color, only when the box fill's alpha is above 0. | Exact |
 | `canvas.markDefaults.text` | plain text label | Same as callout, and `fillOpacity` is the box fill's alpha/255. | Exact |
@@ -199,20 +216,23 @@ Pixel values use a reference canvas short side of 1080 pixels and a screenshot s
 pixels. They are a starting point to tune in the style editor. Rounding is half away from zero.
 Opacities are rounded to two decimals. Colors are written as `#RRGGBB` in uppercase.
 
-**Not brought over**, always reported: `strokeWidths`, `outlines`, `fonts`, `counters`, `pointers`,
-`lines`, `pens`, `lens`, `emoji`, `redaction`. Reported only when they apply, with the Studio default
-kept: `backgroundNone` (a screenshot's transparent backdrop is not Studio's black), `backgroundKeep`,
-`backgroundTranslucent` (any backdrop color with alpha below 255), `calloutNoBox`, `textNoBox`.
+**Not brought over**, always reported: `strokeWidths`, `outlines`, `fonts`, `counters`, `pointers`
+(the pointer's shapes, outline and shadow), `pens`, `lens`, `emoji`, `redaction`. Reported only when they
+apply, with the Studio default kept: `backgroundNone` (a screenshot's transparent backdrop is not
+Studio's black), `backgroundKeep`, `backgroundTranslucent` (any backdrop color with alpha below 255),
+`calloutNoBox`, `textNoBox`. A screenshot style holds no callout shape (the shape is chosen as a
+callout is drawn), so `calloutShape` is not set and a new callout starts as a rectangle.
 
 The result lists `exact`, `approximate` and `skipped` as the keys `background`, `aspect`, `arrow`,
-`shape`, `callout`, `text` (exact), `padding`, `corners`, `shadow` (approximate), and the conditional
-reasons above (skipped), in the order of this paragraph.
+`line`, `pointer`, `shape`, `callout`, `text` (exact), `padding`, `corners`, `shadow` (approximate), and
+the conditional reasons above (skipped), in the order of this paragraph.
 
 ## The sample
 
 The style editor shows a drawn illustration, not the video renderer: a backdrop, a screen card with a
-sample window, a placeholder camera bubble, one arrow, callout, text box and shape in the draft's mark
-colors, a click ring and a caption line, in the draft's aspect. Positions and sizes come from
+sample window, a placeholder camera bubble, one arrow, line, mouse pointer, callout, text box and shape
+in the draft's mark colors (the callout in its shape), a click ring and a caption line, in the draft's
+aspect. Positions and sizes come from
 `StudioLayoutResolver` on a throwaway project with a 1920 by 1080 screen and a camera, and from the
 annotation geometry of section 6.10. Only the fills and strokes are platform drawing. Camera cutout is
 not drawn. The sample says it is an illustration.

@@ -100,7 +100,7 @@ A recording's frames are not always evenly spaced. The macOS recorder writes a f
 | `background.secondary` | color or null | `#2EE0BF` | | |
 | `background.gradientDirectionDegrees` | number | 45 | 0 to 360 | Direction from primary to secondary in frame pixel space; 0 is left to right and 90 is top to bottom |
 | `background.image` | string or null | null | | File name relative to the project folder |
-| `markDefaults` | object | absent | | Colors for **new** annotations: optional `arrow`, `shape`, `callout` and `text` objects of `#RRGGBB` colors and opacities. Absent means the built-in styles. See [studio-style-format.md](studio-style-format.md#canvasmarkdefaults) |
+| `markDefaults` | object | absent | | Colors for **new** annotations: optional `arrow`, `line`, `pointer`, `shape`, `callout` and `text` objects of `#RRGGBB` colors and opacities, and the `calloutShape` a new callout starts with. Absent means the built-in styles. See [studio-style-format.md](studio-style-format.md#canvasmarkdefaults) |
 
 Background drawing: `none` is black. `solid` fills with `primary`. `gradient` uses `gradientDirectionDegrees` from `primary` to `secondary`, matching the screenshot editors. `image` is aspect-filled and falls back to `primary` if the file is missing.
 
@@ -171,14 +171,17 @@ A crop is **valid** when `x >= 0`, `y >= 0`, `width >= 0.05`, `height >= 0.05`, 
 | `audio.volume` | number | 1 | How loud the video's sound is, from 0 (silent) to 1 (as recorded). Clamped to that range when used. It is on top of the two below: see section 7 |
 | `audio.systemVolume`, `audio.microphoneVolume` | number | 1 | How loud the sound tracks of that kind are in the video, from 0 (silent) to 1 (as recorded). Clamped to that range when used. See section 7 |
 | `overlays.clicks.enabled` | bool | true | |
+| `overlays.clicks.style` | enum | `ring` | `ring`, `ripple`, `pulse`, `target`, `burst` or `confetti`: how a click is drawn (§6.7). Anything else reads as `ring`. Optional in v4; omitted when `ring` |
 | `overlays.clicks.color` | color | `#0A84FF` | |
-| `overlays.clicks.size` | number | 40 | Ring diameter in points of the captured screen |
-| `overlays.clicks.strokeWidth` | number | 3 | Points |
+| `overlays.clicks.size` | number | 40 | Diameter in points of the captured screen |
+| `overlays.clicks.strokeWidth` | number | 3 | Points. Not used by `pulse` and `confetti` |
 | `overlays.clicks.opacity` | number | 0.85 | |
 | `overlays.clicks.duration` | number | 0.45 | Seconds |
 | `overlays.cursor.enabled` | bool | true | Draw the pointer. Only a recording whose video was made without the pointer (section 4, `capture.cursorInVideo`) has one for Studio to draw; for any other recording the `cursor` settings do nothing |
 | `overlays.cursor.size` | number | 1 | Multiplier of the pointer's recorded size (§6.11). 1 is as large as the pointer was on screen. Clamped to 0.25 to 10 when used |
-| `overlays.cursor.clickBounce` | bool | false | Briefly enlarge the pointer on each click, independently of click rings. Optional in v4; omitted when off |
+| `overlays.cursor.clickBounce` | bool | false | Briefly change the pointer's size on each click, independently of click highlights. Optional in v4; omitted when off |
+| `overlays.cursor.clickBounceStyle` | enum | `pop` | `pop`, `press` or `spring`: how the pointer's size changes on a click (§6.11). Anything else reads as `pop`. Optional in v4; omitted when `pop` |
+| `overlays.cursor.clickBounceAmount` | number | 0.35 | How far the size changes, 0.1 to 0.8 when used (§6.11). Optional in v4; omitted when 0.35 |
 | `overlays.cursor.smoothing` | number | 0.5 | How much the pointer's movement is smoothed, from 0 (as recorded) to 1. Clamped to that range when used. Section 6.11 |
 | `overlays.cursor.hideWhenIdle` | bool | false | Fade the pointer out while it rests |
 | `overlays.cursor.idleDelay` | number | 2 | Seconds a pointer rests before it fades. Clamped to 0.5 to 10 when used |
@@ -220,6 +223,7 @@ The recorder saves only display labels and their playable ranges as existing `ti
 | `text` | string | `""` | | What a callout or a text box says, with `\n` for a new line, or an emoji's emoji. With nothing but white space it is not drawn. An arrow, a line, and a pointer do not use it |
 | `shadow` | boolean | false | | A soft drop shadow under an emoji, a pointer, an image, or a video. Anything but `true` reads as false. Other kinds do not use it. A pointer made in the editor starts with it `true` |
 | `pointerStyle` | enum | `arrow` | | `pointer` only: `arrow`, `hand`, or `text`, the three cursors of the screenshot editor's Pointer tool (section 6.10). Anything else, a non-string included, reads as `arrow`. Omitted when `arrow`. Other kinds do not use it |
+| `calloutShape` | enum | `rectangle` | | `callout` only: `rectangle`, `oval`, or `thought`, the screenshot editor's **Callout style** shapes (section 6.10). Anything else, a non-string included, reads as `rectangle`. Omitted when `rectangle`, and dropped from every other kind when a project is saved. In the editor, **Callout style** None is a `text` box and the others are a `callout` of that shape; changing it keeps the text and the colors |
 | `mediaSourceId` | string or null | null | | `image` and `video` only: ID in the root `overlaySources` registry, of an entry of the same `kind` |
 | `mediaOpacity` | number | 1 | 0 to 1 | `image` and `video` only: opacity multiplied by attachment visibility. Writers omit the default 1 |
 | `mediaStart` | number | 0 | 0 to below the source's `duration` | `video` only: the second of the video that plays first (section 6.10). Writers omit 0 |
@@ -240,7 +244,7 @@ The recorder saves only display labels and their playable ranges as existing `ti
 
 Studio's **Copy Annotation** / **Paste Annotation** controls (Command-C/V on macOS, Ctrl-C/V on Windows outside text fields) transfer one selected annotation between clips, projects, and open windows. Image and video annotations are not clipboard-transferable because their project-owned media is not embedded; Duplicate remains available within the project. This does not change the project schema or convert v1 projects to v2. The custom clipboard type on both platforms is `com.tinyclips.studio.annotation.v1`; plain text is not treated as annotation JSON.
 
-The UTF-8 JSON envelope is `{ "version": 1, "annotation": <Annotation>, "outputDurationSeconds": <number> }`, bounded to 1 MiB. It contains the complete transferable Annotation fields above, preserving extension properties but no source paths/media. Version 1 accepts supported annotation kinds and enum values, finite numeric values, `end > start`, and positive finite `outputDurationSeconds`. It preserves values outside the renderer's documented clamps, including a negative start, just as project files do. The three lens fields are optional so earlier clipboard payloads remain valid, and so is `pointerStyle` (a string `arrow`, `hand` or `text` when present). Missing required fields, unsupported types, and malformed custom data fail explicitly without editing a project.
+The UTF-8 JSON envelope is `{ "version": 1, "annotation": <Annotation>, "outputDurationSeconds": <number> }`, bounded to 1 MiB. It contains the complete transferable Annotation fields above, preserving extension properties but no source paths/media. Version 1 accepts supported annotation kinds and enum values, finite numeric values, `end > start`, and positive finite `outputDurationSeconds`. It preserves values outside the renderer's documented clamps, including a negative start, just as project files do. The three lens fields are optional so earlier clipboard payloads remain valid, and so are `pointerStyle` (a string `arrow`, `hand` or `text` when present) and `calloutShape` (a string `rectangle`, `oval` or `thought` when present). Missing required fields, unsupported types, and malformed custom data fail explicitly without editing a project.
 
 Copy computes the remaining playback duration through the selected clip's section 7 time map: `sourceToOutput(end) - sourceToOutput(start)`. Paste starts on the destination playhead's displayed kept frame and preserves that duration in destination output time, clamping to the clip's edited end before converting back to source seconds. A range ending exactly at a cut keeps the preceding kept edge. If the minimum editable annotation duration cannot fit, Paste reports no room instead of moving earlier. Joins retain their normal clip-local blending behavior.
 
@@ -445,7 +449,7 @@ A squircle is drawn as the superellipse `|x/a|^5 + |y/b|^5 = 1` inscribed in the
 
 Camera timing: `tc = t - camera.startOffset`. The camera is `visible` when `0 <= tc <= camera.duration`, and `sourceTime = clamp(tc, 0, camera.duration)`. Visibility never changes the geometry.
 
-Draw order: background, screen shadow, screen, click rings (clipped to the screen card), the pointer (section 6.11, clipped to the screen card), camera shadow, camera, camera border, branding.
+Draw order: background, screen shadow, screen, click effects (clipped to the screen card), the pointer (section 6.11, clipped to the screen card), camera shadow, camera, camera border, branding.
 
 ### 6.6 Resolved frame
 
@@ -485,19 +489,59 @@ These are not covered by fixtures, because they describe pixels rather than geom
 - **Shadow.** The layer's shape, moved down by `offsetY`, is blurred with a Gaussian whose standard deviation is `blur` pixels, then drawn in black at `opacity` under the layer. A renderer may limit the blur; Direct2D stops at 250 pixels, which no canvas up to 3840 pixels reaches.
 - **Layer edges.** A renderer may move a layer's edges to the nearest whole pixel before drawing.
 - **Camera border.** A stroke of `borderWidth` pixels (at least 1 when the width is above 0) drawn inside the camera shape, in `camera.borderColor`.
-- **Click rings.** A click at time `tc` is drawn while `0 <= t - tc <= overlays.clicks.duration`, with `p = (t - tc) / duration`:
+- **Click effects.** A click at time `tc` is drawn while `0 <= t - tc <= overlays.clicks.duration`, with `p = (t - tc) / duration`. `overlays.clicks.style` says what is drawn. Every style is drawn in `overlays.clicks.color`, clipped to the screen card, and is built from the same shared numbers:
 
   ```
   k        = capture.scale * (sources.screen.width / capture.width) * (screenRect.width / (source.width * sources.screen.width))
-  diameter = overlays.clicks.size * k
-  radius   = diameter / 2 + diameter * 0.58 * p        the center line of the stroke
-  stroke   = overlays.clicks.strokeWidth * k
-  alpha    = (1 - p) * clamp(overlays.clicks.opacity, 0, 1)
-  center   = screenRect origin + ((click - source origin) / source size) * screenRect size
+  D        = max(0, overlays.clicks.size) * k           the diameter
+  S        = max(0, overlays.clicks.strokeWidth) * k    the stroke
+  A        = clamp(overlays.clicks.opacity, 0, 1)
+  center C = screenRect origin + ((click - source origin) / source size) * screenRect size
+  eo(x)    = 1 - (1 - x)^3
   ```
 
-  `k` is canvas pixels per point of the captured screen. `source` is the resolved screen source rect. When `capture.width` is missing or 0 the ratio `sources.screen.width / capture.width` is 1. A click whose center falls outside the visible source rect is not drawn.
-- **Opacity.** A layer whose `opacity` is below 1 is put together by itself first, with everything that belongs to it: its shadow, its picture, its border, and for the screen its click rings and pointer. The whole is then laid on the frame that much see-through. So a card that fades does not show its own shadow through itself, and its border and its click rings fade with it. A layer whose `opacity` is 0 is not drawn.
+  `k` is canvas pixels per point of the captured screen. `source` is the resolved screen source rect. When `capture.width` is missing or 0 the ratio `sources.screen.width / capture.width` is 1. A click whose center falls outside the visible source rect is not drawn. A style is a list of primitives, in canvas pixels, drawn in order, each with its own `alpha`:
+
+  - `Ring(cx, cy, radius, stroke, alpha)`: a circle whose stroke is centered on `radius`.
+  - `Disc(cx, cy, radius, alpha)`: a filled circle.
+  - `Line(x1, y1, x2, y2, stroke, alpha)`: a straight stroke with a round cap at both ends.
+  - `Chip(cx, cy, width, height, rotation, alpha, hue)`: a filled rectangle centered on `(cx, cy)`, turned clockwise on the screen by `rotation` radians (y points down). It is drawn in the click color with its HSV hue turned by `hue` degrees, keeping saturation and value, so a grey click color stays grey.
+
+  A primitive whose `alpha` is 1e-12 or less, or any of whose numbers is not finite, is skipped, and so is a stroked primitive (`Ring`, `Line`) whose `stroke` is 0 or less. The area a click can touch is the union of its primitives' reach, plus 1 pixel, which a renderer clips to the screen card.
+
+  | `style` | Primitives, for `0 <= p <= 1` |
+  |---|---|
+  | `ring` | `Ring(C, D/2 + D*0.58*p, S, (1 - p)*A)`. The only style older apps know |
+  | `ripple` | for `i` in 0, 1, 2 with `q = (p - 0.2*i) / 0.6`, when `0 <= q <= 1`: `Ring(C, D*(0.15 + 0.7*eo(q)), S*(1 - 0.5*q), (1 - q)*A*(1 - 0.25*i))` |
+  | `pulse` | `Disc(C, D*0.5*(0.4 + 0.8*eo(p)), (1 - p)*A*0.55)`. Does not use the stroke |
+  | `target` | with `R = D*0.5*(1.5 - 0.9*eo(p))` and `a = (1 - p*p)*A`: `Ring(C, R, S, a)`; four `Line`s at `theta = i*90°` for `i` in 0 to 3, along `(cos theta, sin theta)` from the distance `R + S` to `R + S + D*0.16` from `C`, stroke `S`, alpha `a`; and `Disc(C, max(S*1.25, D*0.05), A*min(1, 4*p)*(1 - p))` |
+  | `burst` | with `e = eo(p)`, `rin = D*0.5*(0.3 + 0.9*e)` and `rout = rin + D*0.28*(1 - p)`: eight `Line`s at `theta = i*45°` for `i` in 0 to 7, from `rin` to `rout` along `(cos theta, sin theta)`, stroke `S`, alpha `(1 - p)*A` |
+  | `confetti` | 14 `Chip`s, see below. Does not use the stroke |
+
+  The ease `eo` is computed by multiplying, `1 - (1 - x)*(1 - x)*(1 - x)`, so that every platform gets the same bits.
+
+  **Confetti.** The pieces come from the time of the click, so they are the same in every frame and in every app:
+
+  ```
+  seed      = uint32 of round-half-away-from-zero(tc * 1000), with tc below 0 read as 0
+  hash(x)   = lowbias32 on uint32, wrapping:  x ^= x >> 16;  x *= 0x7feb352d;  x ^= x >> 15;  x *= 0x846ca68b;  x ^= x >> 16
+  rnd(j, n) = hash(seed ^ ((j*8 + n + 1) * 0x9E3779B9 mod 2^32)) / 4294967296        in [0, 1)
+  for j in 0 ... 13:
+    angle = 2*pi * (j + rnd(j, 0)) / 14
+    dist  = D * (0.5 + 0.9*rnd(j, 1))
+    side  = D * 0.14 * (0.7 + 0.9*rnd(j, 2))
+    rot0  = 2*pi * rnd(j, 3)
+    spin  = (rnd(j, 4) * 2 - 1) * 10
+    Chip(cx = C.x + cos(angle)*dist*eo(p),
+         cy = C.y + sin(angle)*dist*eo(p) + D*0.8*p*p,
+         width = side, height = side*0.5, rotation = rot0 + spin*p,
+         alpha = (1 - p*p)*A, hue = (j mod 6) * 60)
+  ```
+
+  So the pieces fly out from `C`, spinning, and then fall. A zoom enlarges every size and distance with the picture, because `D`, `S` and `C` come from the resolved source rect.
+
+  The fixtures in `clicks/` give the primitives of each style at several values of `p`, and the numbers behind the confetti.
+- **Opacity.** A layer whose `opacity` is below 1 is put together by itself first, with everything that belongs to it: its shadow, its picture, its border, and for the screen its click effects and pointer. The whole is then laid on the frame that much see-through. So a card that fades does not show its own shadow through itself, and its border and its click effects fade with it. A layer whose `opacity` is 0 is not drawn.
 - **Person cutout.** With `camera.cutout` set to `blur` or `remove`, the renderer finds the people in each camera frame. How it does that is the platform's own and is not specified, so the edge of a person is not the same pixel for pixel on two platforms. macOS uses the Vision framework. Windows runs a segmentation model with the machine learning API that is part of Windows, and lays the 256 by 256 picture it gets back over the camera frame with a cubic filter.
   - `blur`: everything but the people is blurred with a Gaussian whose standard deviation is 2 percent of the longer side of the camera frame, in camera pixels, before the frame is cropped, mirrored, and scaled into the layer. The layer is otherwise drawn as always.
   - `remove`: everything but the people is transparent, so the layer shows what is under it there. The shape still clips the layer. The layer has no shadow and no border, because those belong to a frame that is no longer there.
@@ -572,7 +616,7 @@ else:                     window = held(zoom, t)
 
 A zoom with `easeIn` 0 cuts in, and one with `easeOut` 0 cuts out. Between two chained zooms the window moves straight from the first place to the second and does not open out in between.
 
-Nothing else changes for a zoom. The click rings follow by themselves, because their size and position are already computed from the resolved source rectangle (section 6.7).
+Nothing else changes for a zoom. The click effects follow by themselves, because their size and position are already computed from the resolved source rectangle (section 6.7).
 
 ### 6.9 Scene transitions
 
@@ -756,6 +800,26 @@ otherwise: the left edge when anchor.x < box.x, otherwise the right edge
   base = (edge, cy - half) and (edge, cy + half)
 ```
 
+**Oval and thought bubble.** `calloutShape` of a `callout` swaps the rounded box for the screenshot editor's shapes, with the same geometry (`CalloutGeometry` and `ThoughtCloudGeometry` in the Windows app, the `callout` fixtures in `shared/screenshot/fixtures/`). A text box (`kind` `text`) is always a rectangle. The shape's body is the box above with the text kept to a smaller share of it, and `textRect` is centered in the body:
+
+```
+factor       = 1 for rectangle, 1 / sqrt(2) for oval, 0.56 for thought
+maxTextWidth = max(font, W * 0.7 * factor - 2 * padX)
+
+body.width   = (tw + 2 * padX) / factor
+body.height  = (th + 2 * padY) / factor
+body.x, y    = placed and pushed inside the canvas as the box above is
+textRect     = (body.x + (body.width - tw) / 2, body.y + (body.height - th) / 2, tw, th)
+pointerWidth = font * 0.9      (2 * the half base above)
+```
+
+`box` in the fixtures is the body, and it is what a click on the callout hits, except that an oval is hit inside its ellipse. The tail exists when `distance = hypot((anchor.x - cx) / (body.width / 2), (anchor.y - cy) / (body.height / 2))` is more than 1, with `(cx, cy)` the body's center, and `pointerWidth` is above 0. The fill (and its opacity) is that of a rectangle callout, and `radius` is not used. A callout of any shape is always opaque, and the whole shape and the text turn about `anchor` with `rotation`.
+
+- **Oval.** One outline: the ellipse of `body` with the arc that faces `anchor` cut out and replaced by two lines to `anchor`. With `rx = body.width / 2`, `ry = body.height / 2`, `a = atan2((anchor.y - cy) / ry, (anchor.x - cx) / rx)`, `tangent = hypot(rx * sin(a), ry * cos(a))`, `delta = min(PI / 3, asin(min(1, pointerWidth / (2 * tangent))), acos(1 / distance))`, the ellipse is drawn clockwise from the angle `a + delta` to `a + 2 * PI - delta` (parameter angles, so the point is `(cx + rx * cos(t), cy + ry * sin(t))`), then lines to `anchor` and back to the start. The fixtures' `tailBase` is those two points on the ellipse, start first.
+- **Thought bubble.** The cloud of the screenshot editor, which is `ThoughtCloudGeometry.Build(body)` (the puffs of `cloud.json`), filled together with up to three dots toward `anchor`. With `boundary = (cx, cy) + (anchor - (cx, cy)) / distance`, `gap` the length from `boundary` to `anchor`, and `r = min(pointerWidth / 2, gap * 0.14)`, the dots are circles at `boundary + (anchor - boundary) * f` of radius `r` for `f = 0.22`, `0.66 * r` for `f = 0.55` and `0.40 * r` for `f = 1 - 0.40 * r / gap`, in that order. The fixtures' `dots` are those circles.
+
+A thought bubble's dots are separate outlines, so the spaces between them are not hit.
+
 **Opacity and drawing.** An annotation below an opacity of 1 is put together by itself and laid on the frame that much see-through, so its parts do not show through one another (section 6.7). A renderer may let a pointer or a shaft run a pixel or more into the shape it joins, so no seam shows, and may move a box to whole pixels.
 
 **Magnify.** A lens uses the point anchor and opacity above. Its diameter is `clamp(diameter, 0.05, 1) * m`, independent of the screen's crop, zoom and aspect. Its rim grip resizes around the anchor. It is clipped at the canvas edge, never rotated, and ignores `width`, `height`, `scale`, `size`, `style` and `shadow`.
@@ -865,7 +929,7 @@ S(t) = sum over i of samples[i].(x, y) * (F((until_i - t) / h) - F((from_i - t) 
 S(t) = current.(x, y)                                                                     when h = 0
 ```
 
-**Clicks pin the pointer.** So that click rings stay under the pointer, the smoothed pointer is pulled onto each click while it happens:
+**Clicks pin the pointer.** So that click highlights stay under the pointer, the smoothed pointer is pulled onto each click while it happens:
 
 ```
 P(t) = S(t)
@@ -889,15 +953,23 @@ opacity = 1 - clamp(d / 0.25, 0, 1)
 
 So a resting pointer fades out over 0.25 s once it has been still for `idle`, and fades back in over the 0.25 s before its glide to the next position starts. Otherwise `opacity` is 1. Nothing is drawn while it is 0.
 
-**Click bounce.** When `o.clickBounce` is true, grow around the hotspot by up to 35% over 0.1 seconds and ease back over 0.2 seconds. This uses source time even when speed changes. Double clicks overlap without multiplying the effect. `overlays.clicks.enabled` only controls the rings.
+**Click bounce.** When `o.clickBounce` is true the pointer's size changes around the hotspot on each click, by `a = clamp(o.clickBounceAmount, 0.1, 0.8)` (0.35 when missing) in the way `o.clickBounceStyle` says. This uses source time even when speed changes. Double clicks overlap without multiplying the effect. `overlays.clicks.enabled` only controls the click highlights.
 
 ```
-for each click with 0 <= d = t - click.t < 0.3:
-  pulse = d / 0.1 if d < 0.1, otherwise (0.3 - d) / 0.2
-bounce = 1 + 0.35 * ease(max(pulses))      or 1 if off or no active clicks
+for each click with d = t - click.t:
+pop, press   active when 0 <= d < 0.3
+               pulse = d / 0.1 if d < 0.1, otherwise (0.3 - d) / 0.2
+               v     = ease(max(pulses over the active clicks))
+               pop:   bounce = 1 + a * v          (a of 0.35 is the bounce of every earlier version)
+               press: bounce = 1 - a * v
+spring       active when 0 <= d < 0.6
+               m(d)  = ease(d / 0.08) if d < 0.08, otherwise exp(-7 * (d - 0.08)) * cos(2*pi * 2.5 * (d - 0.08))
+               take the active click whose |m| is the largest
+               bounce = 1 + a * m                 it overshoots, dips a little under 1, and settles
+bounce = 1 when o.clickBounce is false or no click is active
 ```
 
-**Drawing.** With `shape` the entry of `cursorShapes` named by `current.shape`, and `k` the canvas pixels per point of the click rings (section 6.7), the pointer is drawn as large on the screen as it was when recorded. `shape.width` and `shape.height` are the points the system drew it at, so `k` alone gives that size and no further enlargement is added for large desktops.
+**Drawing.** With `shape` the entry of `cursorShapes` named by `current.shape`, and `k` the canvas pixels per point of the click highlights (section 6.7), the pointer is drawn as large on the screen as it was when recorded. `shape.width` and `shape.height` are the points the system drew it at, so `k` alone gives that size and no further enlargement is added for large desktops.
 
 ```
 s      = k * clamp(o.size, 0.25, 10) * bounce
@@ -906,7 +978,7 @@ rect   = Rect(center.x - shape.hotX * s, center.y - shape.hotY * s, shape.width 
 ```
 
 Size 10 (1000%) is the largest. A pointer that large may reach past the screen card; it is clipped to the card like any other, and its hotspot stays on `center`.
-The image is drawn into `rect` with a high-quality filter at `opacity`, after the click rings, clipped to the screen card, and belongs to the screen layer for the opacity rule of section 6.7. A zoom enlarges it with the picture, as it would a pointer in the video. A frame without a screen layer draws no pointer. A zoom that follows the pointer (section 6.8) and zoom suggestions (section 8) keep using the recorded samples, not `P(t)`.
+The image is drawn into `rect` with a high-quality filter at `opacity`, after the click effects, clipped to the screen card, and belongs to the screen layer for the opacity rule of section 6.7. A zoom enlarges it with the picture, as it would a pointer in the video. A frame without a screen layer draws no pointer. A zoom that follows the pointer (section 6.8) and zoom suggestions (section 8) keep using the recorded samples, not `P(t)`.
 
 The fixtures in `cursor/` give `x`, `y` (`P(t)`), `shape`, `opacity` and `rect` for each case, or `null` when nothing is drawn.
 
@@ -956,7 +1028,7 @@ Without speed entries the pieces are the kept segments, each with rate 1.
 
 Speed entries are not clamped to the trim. Which of two overlapping entries counts is decided by where they are in the recording, so the rate at a source time is the same wherever the trim and the cuts are. An entry counts only where video is kept.
 
-Everything else stays in source time. A zoom, a move between scenes, and a click ring inside a faster piece therefore pass faster in the video, as the picture does.
+Everything else stays in source time. A zoom, a move between scenes, and a click effect inside a faster piece therefore pass faster in the video, as the picture does.
 
 Editors retain a stored range at rate 1 so the Speed slider can pass through normal speed without losing its selection, and the range remains editable after reopening. Such a range has no effect on the time map above.
 
@@ -1149,7 +1221,7 @@ Annotation fixtures, in `annotations/`, cover section 6.10:
 }
 ```
 
-`expected` lists what is drawn at that time, bottom first. `index` is the annotation's place in the list after `null` elements are dropped. `pointer` is the two base points, or null. `textSize` stands in for measuring the text.
+`expected` lists what is drawn at that time, bottom first. `index` is the annotation's place in the list after `null` elements are dropped. `pointer` is the two base points, or null. `textSize` stands in for measuring the text. A callout of the `oval` or `thought` `calloutShape` in `callout-shapes.json` has `calloutShape` (omitted for `rectangle`), no `pointer`, and, when its tail is drawn, `tailBase` (an oval's two points on the ellipse) or `dots` (a thought bubble's circles, each with `x`, `y` and `r`); `box` is the body and `textRect` the centered text of the section above.
 
 A `line` entry has the arrow's `stroke`, `tail`, `headBase` (the anchor), `halfWidth` (0) and `hasShaft` (true), and also `fillOpacity` and `rotation` (normalized degrees) and `turnedTail`, the tail after `rotation` about the anchor, clockwise on the canvas (y down). A `pointer` entry has `pointerStyle`, `side`, `stroke` (the outline's width), `shadow`, `fillOpacity`, `rotation`, `bounds` (the box that holds the unturned outline), `corners` (the outline's corners on the canvas, unturned, in order) and `turnedCorners` (after `rotation` about the anchor). `fill` and `textColor` are a pointer's fill and outline. Entries whose kind a reader does not know (`pointer-3d` in `pointer.json`) are left out of `expected`, like every kind that is not drawn.
 
@@ -1199,7 +1271,13 @@ Pointer fixtures, in `cursor/`, cover section 6.11:
 }
 ```
 
-`expected` is `null` when no pointer is drawn.
+`expected` is `null` when no pointer is drawn. `click-bounce-*.json` cover the bounce of section 6.11 (press, spring, the amount and its limits, an unknown style) in the same format: the pointer's `rect` carries the scale.
+
+Click effect fixtures, in `clicks/`, cover section 6.7:
+
+- `effects.json`: the primitives each style draws, in canvas pixels and in draw order, for given inputs: `style`, `clickTime` (seconds; confetti's seed), `center`, `diameter` (D), `strokeWidth` (S), `opacity` (A) and `progress` (p). Compare numbers with the stated `tolerance`.
+- `confetti-random.json`: `hashes` (lowbias32), `random` (rnd for seeds 0, 1234 and 4294967295), `seedOfTime` and `hues` (the click color with its hue turned).
+- `in-a-frame-<style>.json`: a `project` and `events` with clicks, and for each case a `time` and `canvas` size the `primitives` the clicks draw then, so the scale `k`, the center and the visible-source rule are covered too.
 
 Recording fixtures, in `recording/`:
 

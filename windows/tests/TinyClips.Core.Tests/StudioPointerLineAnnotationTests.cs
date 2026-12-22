@@ -371,6 +371,36 @@ public sealed class StudioPointerLineAnnotationTests
         AssertNear(before, BoxCenter(model.Project.Overlays.Annotations[0]));
     }
 
+    [Theory]
+    [InlineData(StudioCalloutShape.Oval)]
+    [InlineData(StudioCalloutShape.Thought)]
+    public void ACalloutShape_IsOneEditThatKeepsTheContentAndTheBoxInPlace(StudioCalloutShape shape)
+    {
+        var text = new StudioAnnotation
+        {
+            Id = "t", Kind = StudioAnnotationKinds.Text, Attach = StudioAnnotationAttach.Frame, Start = 0, End = 5, X = 0.4, Y = 0.5, Text = "Hi",
+            OffsetX = 0.1, OffsetY = -0.2, Rotation = 33, Style = StudioAnnotationStyle.Blue, Fill = "#102030",
+        };
+        var model = Model([text]);
+
+        Assert.True(model.SetAnnotationKind(0, StudioAnnotationKinds.Callout, null, 1, shape).Changed);
+        var bubble = model.Project.Overlays.Annotations[0];
+        Assert.Equal((StudioAnnotationKinds.Callout, shape, "Hi", StudioAnnotationStyle.Blue, "#102030", 33d), (bubble.Kind, bubble.CalloutShape, bubble.Text, bubble.Style, bubble.Fill, bubble.Rotation));
+
+        // Callout to callout changes only the shape, so the box does not move.
+        var other = shape == StudioCalloutShape.Oval ? StudioCalloutShape.Thought : StudioCalloutShape.Oval;
+        Assert.True(model.SetAnnotationKind(0, StudioAnnotationKinds.Callout, null, 1, other).Changed);
+        var changed = model.Project.Overlays.Annotations[0];
+        Assert.Equal((other, bubble.X, bubble.Y, bubble.OffsetX, bubble.OffsetY), (changed.CalloutShape, changed.X, changed.Y, changed.OffsetX, changed.OffsetY));
+        Assert.False(model.SetAnnotationKind(0, StudioAnnotationKinds.Callout, null, 1, other).Changed);
+
+        // Without a shape the callout keeps the one it has; text has none.
+        Assert.False(model.SetAnnotationKind(0, StudioAnnotationKinds.Callout, null, 1).Changed);
+        Assert.True(model.SetAnnotationKind(0, StudioAnnotationKinds.Text, null, 1).Changed);
+        Assert.Equal(StudioCalloutShape.Rectangle, model.Project.Overlays.Annotations[0].CalloutShape);
+        Assert.False(model.SetAnnotationKind(0, StudioAnnotationKinds.Callout, null, 1, (StudioCalloutShape)9).Changed);
+    }
+
     [Fact]
     public void OnlyATextAndACalloutSwitch()
     {

@@ -1,0 +1,18 @@
+{
+  "description": "Bounce style press at the default amount (left out of the project): a click at 1 s makes the pointer shrink to 65% over 0.1 s and ease back over 0.2 s, around its hotspot. The pointer is 20x30 points with its hotspot at (4, 6) at the center of a 1920x1080 screen drawn full-frame, so rect.x = 960 - 4 * s, rect.y = 540 - 6 * s and the size is 20 * s by 30 * s, where s is the bounce.",
+  "project": {"schemaVersion":1,"id":"00000000-0000-4000-8000-000000000932","sources":{"screen":{"file":"screen.mp4","width":1920,"height":1080,"frameRate":30,"duration":6}},"canvas":{"aspect":"auto","padding":0},"scenes":[{"start":0,"layout":"screen"}],"overlays":{"cursor":{"size":1,"smoothing":0,"clickBounce":true,"clickBounceStyle":"press"},"clicks":{"enabled":false}}},
+  "events": {"schemaVersion":1,"capture":{"width":1920,"height":1080,"scale":1,"kind":"display","cursorInVideo":false},"cursor":[{"t":0,"x":0.5,"y":0.5,"shape":"1"}],"clicks":[{"t":1,"x":0.5,"y":0.5}],"cursorShapes":[{"id":"1","width":20,"height":30,"hotX":4,"hotY":6,"image":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg=="}]},
+  "cases": [
+    {"time":0.99,"canvas":{"width":1920,"height":1080},"expected":{"x":0.5,"y":0.5,"shape":"1","opacity":1,"rect":{"x":956,"y":534,"width":20,"height":30}}},
+    {"time":1,"canvas":{"width":1920,"height":1080},"expected":{"x":0.5,"y":0.5,"shape":"1","opacity":1,"rect":{"x":956,"y":534,"width":20,"height":30}}},
+    {"time":1.025,"canvas":{"width":1920,"height":1080},"expected":{"x":0.5,"y":0.5,"shape":"1","opacity":1,"rect":{"x":956.21875,"y":534.328125,"width":18.906250000000007,"height":28.35937500000001}}},
+    {"time":1.05,"canvas":{"width":1920,"height":1080},"expected":{"x":0.5,"y":0.5,"shape":"1","opacity":1,"rect":{"x":956.7,"y":535.05,"width":16.499999999999993,"height":24.749999999999993}}},
+    {"time":1.1,"canvas":{"width":1920,"height":1080},"expected":{"x":0.5,"y":0.5,"shape":"1","opacity":1,"rect":{"x":957.4,"y":536.1,"width":13,"height":19.5}}},
+    {"time":1.15,"canvas":{"width":1920,"height":1080},"expected":{"x":0.5,"y":0.5,"shape":"1","opacity":1,"rect":{"x":957.18125,"y":535.771875,"width":14.093749999999998,"height":21.140624999999996}}},
+    {"time":1.2,"canvas":{"width":1920,"height":1080},"expected":{"x":0.5,"y":0.5,"shape":"1","opacity":1,"rect":{"x":956.7,"y":535.05,"width":16.5,"height":24.75}}},
+    {"time":1.25,"canvas":{"width":1920,"height":1080},"expected":{"x":0.5,"y":0.5,"shape":"1","opacity":1,"rect":{"x":956.21875,"y":534.328125,"width":18.90625,"height":28.359375}}},
+    {"time":1.299,"canvas":{"width":1920,"height":1080},"expected":{"x":0.5,"y":0.5,"shape":"1","opacity":1,"rect":{"x":956.00010465,"y":534.000156975,"width":19.99947675,"height":29.999215125}}},
+    {"time":1.3,"canvas":{"width":1920,"height":1080},"expected":{"x":0.5,"y":0.5,"shape":"1","opacity":1,"rect":{"x":956,"y":534,"width":20,"height":30}}},
+    {"time":1.4,"canvas":{"width":1920,"height":1080},"expected":{"x":0.5,"y":0.5,"shape":"1","opacity":1,"rect":{"x":956,"y":534,"width":20,"height":30}}}
+  ]
+}

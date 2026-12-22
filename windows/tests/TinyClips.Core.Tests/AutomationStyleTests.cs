@@ -252,10 +252,26 @@ public sealed class AutomationStyleTests : IDisposable
     [InlineData("""{ "canvas": { "markDefaults": { "text": { "fillOpacity": 1.5 } } } }""")]
     [InlineData("""{ "canvas": { "markDefaults": { "shape": { "shapeFill": "#12345678" } } } }""")]
     [InlineData("""{ "canvas": { "markDefaults": { "callout": "#FF0000" } } }""")]
+    [InlineData("""{ "canvas": { "markDefaults": { "line": { "fill": "red" } } } }""")]
+    [InlineData("""{ "canvas": { "markDefaults": { "pointer": { "fill": "#12345678" } } } }""")]
+    [InlineData("""{ "canvas": { "markDefaults": { "pointer": { "fillOpacity": 1.5 } } } }""")]
+    [InlineData("""{ "canvas": { "markDefaults": { "callout": { "calloutShape": "hexagon" } } } }""")]
+    [InlineData("""{ "canvas": { "markDefaults": { "callout": { "calloutShape": 2 } } } }""")]
     [InlineData("""{ "canvas": { "markDefaults": [] } }""")]
     public void MarkDefaults_RejectInvalidValues(string patch)
     {
         Assert.Equal("invalid_params", Code(() => AutomationStudioStyles.ValidateMarkDefaults(Json(patch))));
+    }
+
+    [Fact]
+    public void MarkDefaults_AcceptALineAPointerAndEveryCalloutShape()
+    {
+        foreach (var shape in new[] { "rectangle", "oval", "thought", null })
+        {
+            AutomationStudioStyles.ValidateMarkDefaults(Json($$"""
+                { "canvas": { "markDefaults": { "line": { "fill": "#112233" }, "pointer": { "fill": "#ffffff", "fillOpacity": 0.5 }, "callout": { "calloutShape": {{(shape is null ? "null" : "\"" + shape + "\"")}} } } } }
+                """));
+        }
     }
 
     [Fact]

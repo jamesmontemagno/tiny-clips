@@ -88,7 +88,7 @@ enum StudioStyleChanges {
         case .screen: "Screen card"
         case .camera: "Camera"
         case .marks: "New marks"
-        case .clicks: "Click rings"
+        case .clicks: "Click highlights"
         case .captions: "Captions"
         }
     }
@@ -99,8 +99,8 @@ enum StudioStyleChanges {
         case .frame: "Aspect and padding. This changes the shape of the picture."
         case .screen: "Corner radius and shadow"
         case .camera: "Shape, corners, mirror, border, shadow and cutout"
-        case .marks: "Colors for marks you add from now on. Marks already placed stay as they are."
-        case .clicks: "Color, size, stroke, opacity and duration"
+        case .marks: "Colors for marks you add from now on, and the shape a new callout starts with. Marks already placed stay as they are."
+        case .clicks: "Style, color, size, stroke, opacity and duration"
         case .captions: "Size, position and appearance"
         }
     }
@@ -167,6 +167,8 @@ enum StudioStyleReportText {
         case .background: "Background colors"
         case .aspect: "Aspect"
         case .arrow: "Arrow color"
+        case .line: "Line color"
+        case .pointer: "Pointer color and opacity"
         case .shape: "Shape colors"
         case .callout: "Callout colors"
         case .text: "Text colors"
@@ -182,8 +184,7 @@ enum StudioStyleReportText {
         case .outlines: "Outlines"
         case .fonts: "Fonts"
         case .counters: "Step counters"
-        case .pointers: "Pointers"
-        case .lines: "Lines"
+        case .pointers: "Pointer shapes, outlines and shadows"
         case .pens: "Pens and highlighters"
         case .lens: "Magnifier lenses"
         case .emoji: "Emoji"

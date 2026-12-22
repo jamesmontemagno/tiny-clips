@@ -164,7 +164,13 @@ public sealed class StudioStyleFixtureTests
         Assert.Equal("#0B1F3A", result.Style.Canvas.Background.Primary);
         Assert.Equal("#1D4ED8", result.Style.Canvas.Background.Secondary);
         Assert.Equal(StudioArgb.From(look.Tools.Strokes.Arrow.Ink).ToRgbHex(), result.Style.Canvas.MarkDefaults!.Arrow!.Fill);
+        Assert.Equal(StudioArgb.From(look.Tools.Strokes.Line.Ink).ToRgbHex(), result.Style.Canvas.MarkDefaults!.Line!.Fill);
+        Assert.Equal(StudioArgb.From(look.Tools.Pointer.Fill).ToRgbHex(), result.Style.Canvas.MarkDefaults!.Pointer!.Fill);
+        Assert.Equal(look.Tools.Pointer.Opacity, result.Style.Canvas.MarkDefaults!.Pointer!.FillOpacity);
         Assert.Contains("arrow", result.Report.Exact);
+        Assert.Contains("line", result.Report.Exact);
+        Assert.Contains("pointer", result.Report.Exact);
+        Assert.DoesNotContain("lines", result.Report.NotBroughtOver);
         Assert.Contains("padding", result.Report.Approximate);
     }
 
@@ -188,6 +194,8 @@ public sealed class StudioStyleFixtureTests
             var other => throw new InvalidOperationException(other),
         },
         ArrowInk = Argb(input["arrow"])!.Value,
+        LineInk = Argb(input["line"])!.Value,
+        Pointer = new StudioScreenshotPointerSwatch(Argb(input["pointer"]!["fill"])!.Value, (double)input["pointer"]!["opacity"]!),
         Shape = new StudioScreenshotShapeSwatch(Argb(input["shape"]!["ink"])!.Value, Argb(input["shape"]!["fill"])!.Value),
         Callout = new StudioScreenshotLabelSwatch(Argb(input["callout"]!["boxFill"])!.Value, Argb(input["callout"]!["text"])!.Value),
         Text = new StudioScreenshotLabelSwatch(Argb(input["text"]!["boxFill"])!.Value, Argb(input["text"]!["text"])!.Value),

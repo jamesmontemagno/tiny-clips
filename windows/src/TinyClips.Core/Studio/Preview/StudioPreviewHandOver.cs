@@ -166,7 +166,7 @@ internal static class StudioPreviewStillness
             return false;
         }
 
-        // The ring of a click grows and fades from one frame to the next for as long as it shows.
+        // What a click draws, whatever its style, moves and fades from one frame to the next for as long as it shows.
         if (project.Overlays.Clicks is { Enabled: true, Duration: > 0, Opacity: > 0 } rings && events?.Clicks is { Length: > 0 } clicks)
         {
             foreach (var click in clicks)

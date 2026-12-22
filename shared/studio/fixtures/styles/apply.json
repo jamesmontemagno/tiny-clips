@@ -86,6 +86,29 @@
       }
     },
     {
+      "name": "line-pointer-and-callout-shape-marks-are-applied",
+      "style": {
+        "canvas": {
+          "markDefaults": {
+            "line": { "fill": "#22C55E" },
+            "pointer": { "fill": "#FFD500", "fillOpacity": 0.85 },
+            "callout": { "fill": "#0B1F3A", "calloutShape": "thought" }
+          }
+        }
+      },
+      "sections": ["marks"],
+      "expected": {
+        "applied": ["marks"],
+        "skipped": [],
+        "values": {
+          "canvas.markDefaults.line.fill": "#22C55E", "canvas.markDefaults.pointer.fill": "#FFD500",
+          "canvas.markDefaults.pointer.fillOpacity": 0.85, "canvas.markDefaults.callout.fill": "#0B1F3A",
+          "canvas.markDefaults.callout.calloutShape": "thought", "canvas.padding": 0.1
+        },
+        "absent": ["canvas.markDefaults.arrow"]
+      }
+    },
+    {
       "name": "empty-style-resets-screen-and-camera-to-defaults",
       "style": {},
       "sections": ["screen", "camera"],
@@ -97,6 +120,41 @@
           "camera.shape": "circle", "camera.cornerRadius": 0.12, "camera.mirror": true, "camera.borderWidth": 0,
           "camera.borderColor": "#FFFFFF", "camera.shadow": 0.35, "camera.cutout": "none"
         },
+        "absent": []
+      }
+    },
+    {
+      "name": "click-style-is-copied-with-the-clicks",
+      "style": { "clicks": { "style": "confetti", "size": 48 } },
+      "sections": ["clicks"],
+      "expected": {
+        "applied": ["clicks"],
+        "skipped": [],
+        "values": { "overlays.clicks.style": "confetti", "overlays.clicks.size": 48, "overlays.clicks.enabled": false },
+        "absent": []
+      }
+    },
+    {
+      "name": "a-style-with-ring-clicks-takes-the-click-style-away",
+      "projectPatch": { "overlays": { "clicks": { "style": "burst" } } },
+      "style": { "clicks": { "size": 48 } },
+      "sections": ["clicks"],
+      "expected": {
+        "applied": ["clicks"],
+        "skipped": [],
+        "values": { "overlays.clicks.size": 48 },
+        "absent": ["overlays.clicks.style"]
+      }
+    },
+    {
+      "name": "the-click-style-stays-when-the-clicks-are-not-applied",
+      "projectPatch": { "overlays": { "clicks": { "style": "burst" } } },
+      "style": { "clicks": { "style": "confetti" } },
+      "sections": ["screen"],
+      "expected": {
+        "applied": ["screen"],
+        "skipped": [],
+        "values": { "overlays.clicks.style": "burst" },
         "absent": []
       }
     }

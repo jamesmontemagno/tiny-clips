@@ -26,6 +26,12 @@ enum StudioStyleFromScreenshot {
             var text: UInt32
         }
 
+        /// The pointer's fill and how opaque the whole cursor is, 0 through 1.
+        struct Pointer: Equatable {
+            var fill: UInt32
+            var opacity: Double
+        }
+
         var backdrop: Backdrop
         var primary: UInt32?
         var secondary: UInt32?
@@ -35,6 +41,8 @@ enum StudioStyleFromScreenshot {
         var shadow: Double
         var frame: Frame
         var arrow: UInt32?
+        var line: UInt32?
+        var pointer: Pointer?
         var shape: Shape?
         var callout: Label?
         var text: Label?
@@ -42,10 +50,10 @@ enum StudioStyleFromScreenshot {
 
     /// The keys of the documented buckets (`exact`, `approximate`, `skipped`, `notBroughtOver`).
     enum Key: String, CaseIterable, Sendable {
-        case background, aspect, arrow, shape, callout, text
+        case background, aspect, arrow, line, pointer, shape, callout, text
         case padding, corners, shadow
         case backgroundNone, backgroundKeep, backgroundTranslucent, calloutNoBox, textNoBox
-        case strokeWidths, outlines, fonts, counters, pointers, lines, pens, lens, emoji, redaction
+        case strokeWidths, outlines, fonts, counters, pointers, pens, lens, emoji, redaction
     }
 
     struct Report: Equatable, Sendable {
@@ -62,7 +70,7 @@ enum StudioStyleFromScreenshot {
     }
 
     static let notBroughtOverKeys: [Key] = [
-        .strokeWidths, .outlines, .fonts, .counters, .pointers, .lines, .pens, .lens, .emoji, .redaction,
+        .strokeWidths, .outlines, .fonts, .counters, .pointers, .pens, .lens, .emoji, .redaction,
     ]
 
     /// A style's reference canvas short side and the largest screenshot shadow, in pixels.
@@ -111,6 +119,17 @@ enum StudioStyleFromScreenshot {
         if let arrow = input.arrow {
             style.canvas.markDefaults.arrow = .init(fill: hex(arrow))
             report.exact.append(.arrow)
+        }
+        if let line = input.line {
+            style.canvas.markDefaults.line = .init(fill: hex(line))
+            report.exact.append(.line)
+        }
+        if let pointer = input.pointer {
+            style.canvas.markDefaults.pointer = .init(
+                fill: hex(pointer.fill),
+                fillOpacity: StudioMarkDefaults.clampedOpacity(rounded(pointer.opacity, places: 2))
+            )
+            report.exact.append(.pointer)
         }
         if let shape = input.shape {
             var defaults = StudioMarkDefaults.Shape(fill: hex(shape.ink))
@@ -169,6 +188,9 @@ enum StudioStyleFromScreenshot {
         }
         let tools = screenshot.tools
         input.arrow = tools.strokes["arrow"]?.ink.rawValue
+        input.line = tools.strokes["line"]?.ink.rawValue
+        let pointerFill = tools.pointer.fill.rawValue
+        input.pointer = Input.Pointer(fill: pointerFill, opacity: Double(alpha(pointerFill)) / 255)
         input.shape = tools.strokes["rectangle"].map { Input.Shape(ink: $0.ink.rawValue, fill: $0.fill.rawValue) }
         input.callout = label(tools.labels[CalloutShape.rectangle.rawValue], automaticBox: true)
         input.text = label(tools.labels["plain"], automaticBox: false)
@@ -237,6 +259,7 @@ enum StudioStyleFromScreenshot {
 extension StudioStyleFromScreenshot.Input {
     init(backdrop: Backdrop, padding: Double, corners: Double, shadow: Double, frame: Frame) {
         self.init(backdrop: backdrop, primary: nil, secondary: nil, direction: nil, padding: padding,
-                  corners: corners, shadow: shadow, frame: frame, arrow: nil, shape: nil, callout: nil, text: nil)
+                  corners: corners, shadow: shadow, frame: frame, arrow: nil, line: nil, pointer: nil, shape: nil, callout: nil,
+                  text: nil)
     }
 }

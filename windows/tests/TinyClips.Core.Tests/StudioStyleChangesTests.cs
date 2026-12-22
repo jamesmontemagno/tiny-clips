@@ -124,7 +124,7 @@ public sealed class StudioStyleChangesTests
             [new StudioStyleSkip(StudioStyleSection.Background, StudioStyleSkipReasons.Image)],
             true));
 
-        Assert.Equal("Applied: Screen card, Click rings. Skipped: Background (this project uses an image).", text);
+        Assert.Equal("Applied: Screen card, Click highlights. Skipped: Background (this project uses an image).", text);
     }
 }
 

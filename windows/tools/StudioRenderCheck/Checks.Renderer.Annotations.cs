@@ -155,6 +155,146 @@ internal static partial class RendererChecks
         }
     }
 
+    /// <summary>
+    /// An oval is the ellipse that holds the callout's text, with a tail; a thought bubble is a cloud with a
+    /// trail of dots toward the tip. Both keep the box's colors and text, and both keep their size and place through a zoom.
+    /// </summary>
+    private static void AnnotationCalloutShapes(CheckContext context, RenderBench bench)
+    {
+        const string Fill = "#FFD60A";
+        var yellow = Rgb.FromHex(Fill);
+        var baseProject = bench.Base(StudioLayout.Screen);
+        var plain = bench.Render(baseProject, time: 1);
+        var callout = new StudioAnnotation
+        {
+            Kind = StudioAnnotationKinds.Callout, Attach = StudioAnnotationAttach.Frame, Start = 0, End = 9,
+            X = 0.5, Y = 0.25, OffsetX = 0, OffsetY = 0.25, Text = "IIIII IIIII IIIII", Style = StudioAnnotationStyle.Yellow,
+        };
+        const int CenterY = 540;
+
+        static bool IsFill(Picture picture, Rgb fill, int x, int y) => picture.Pixel(x, y).Distance(fill) <= 12;
+
+        static (int Left, int Right) Across(Picture picture, Rgb fill, int y)
+        {
+            int left = -1, right = -1;
+            for (var x = 300; x < 1620; x++)
+            {
+                if (IsFill(picture, fill, x, y))
+                {
+                    left = left < 0 ? x : left;
+                    right = x;
+                }
+            }
+
+            return (left, right);
+        }
+
+        static int Runs(Picture picture, Rgb fill, int x, int from, int to)
+        {
+            var runs = 0;
+            var inside = false;
+            for (var y = from; y < to; y++)
+            {
+                var now = IsFill(picture, fill, x, y);
+                runs += now && !inside ? 1 : 0;
+                inside = now;
+            }
+
+            return runs;
+        }
+
+        var shapes = new Dictionary<StudioCalloutShape, (Picture Picture, int Left, int Right, int HalfHeight)>();
+        foreach (var shape in Enum.GetValues<StudioCalloutShape>())
+        {
+            var picture = bench.Render(WithAnnotations(baseProject, callout with { CalloutShape = shape }), time: 1);
+            picture.SavePng(Path.Combine(context.Folder(), $"callout-{shape.ToString().ToLowerInvariant()}.png"));
+            var (left, right) = Across(picture, yellow, CenterY);
+            var bottom = CenterY;
+            for (var x = left; x <= right; x += 4)
+            {
+                for (var y = 800; y > bottom; y--)
+                {
+                    if (IsFill(picture, yellow, x, y))
+                    {
+                        bottom = y;
+                        break;
+                    }
+                }
+            }
+
+            shapes[shape] = (picture, left, right, bottom - CenterY);
+        }
+
+        var rectangle = shapes[StudioCalloutShape.Rectangle];
+        var oval = shapes[StudioCalloutShape.Oval];
+        var thought = shapes[StudioCalloutShape.Thought];
+        double Wide(StudioCalloutShape shape) => (double)(shapes[shape].Right - shapes[shape].Left) / (rectangle.Right - rectangle.Left);
+        double Tall(StudioCalloutShape shape) => (double)shapes[shape].HalfHeight / rectangle.HalfHeight;
+        context.Expect(rectangle.Left > 0 && rectangle.HalfHeight > 20, $"the rectangle callout was not found: {rectangle.Left}..{rectangle.Right}, half height {rectangle.HalfHeight}");
+
+        // The box that holds the text is 1/sqrt(2) of the oval's width and 0.56 of the thought bubble's, both ways.
+        context.Expect(Math.Abs(Wide(StudioCalloutShape.Oval) - Math.Sqrt(2)) < 0.06 && Math.Abs(Tall(StudioCalloutShape.Oval) - Math.Sqrt(2)) < 0.08,
+            $"the oval is {Wide(StudioCalloutShape.Oval):0.00} as wide and {Tall(StudioCalloutShape.Oval):0.00} as tall as the rectangle, expected 1.41");
+        context.Expect(Wide(StudioCalloutShape.Thought) is > 1.6 and < 1.95 && Tall(StudioCalloutShape.Thought) is > 1.6 and < 1.95,
+            $"the thought bubble is {Wide(StudioCalloutShape.Thought):0.00} as wide and {Tall(StudioCalloutShape.Thought):0.00} as tall as the rectangle, expected about 1.79");
+
+        // An ellipse has no corners, and a rectangle's box does; the oval is full through the middle and has its text.
+        var (corner, inside) = ((oval.Left + 4, CenterY - oval.HalfHeight + 4), (960 + (int)(0.6 * (oval.Right - oval.Left) / 2), CenterY + (int)(0.6 * oval.HalfHeight)));
+        ExpectUnchanged(context, oval.Picture, plain, corner.Item1, corner.Item2, "the corner of the oval's box");
+        ExpectColor(context, oval.Picture, inside.Item1, inside.Item2, Fill, "inside the oval, below its text");
+        ExpectColor(context, rectangle.Picture, rectangle.Left + 6, CenterY - rectangle.HalfHeight + 8, Fill, "the corner of the rectangle's box");
+        foreach (var (shape, found) in shapes)
+        {
+            var dark = 0;
+            for (var x = found.Left; x < found.Right; x++)
+            {
+                dark += found.Picture.Pixel(x, CenterY).Distance(Rgb.FromHex("#1C1C1E")) <= 60 ? 1 : 0;
+            }
+
+            context.Expect(dark > 20, $"the {shape} callout's text was not drawn in its color: {dark} dark pixels across it");
+        }
+
+        // The oval's tail is one piece up to the tip; the thought bubble's is a trail of dots, each apart from the next.
+        // Looked at from the tip down to the top of the tallest of the three bodies, which is about 90 px above its middle.
+        var tails = new Dictionary<StudioCalloutShape, int>();
+        foreach (var (shape, found) in shapes)
+        {
+            tails[shape] = Runs(found.Picture, yellow, 960, 268, CenterY - 90);
+        }
+
+        context.Expect(tails[StudioCalloutShape.Rectangle] == 1 && tails[StudioCalloutShape.Oval] == 1 && tails[StudioCalloutShape.Thought] == 3,
+            $"the tails are made of {tails[StudioCalloutShape.Rectangle]} piece for a rectangle, {tails[StudioCalloutShape.Oval]} for an oval and {tails[StudioCalloutShape.Thought]} dots for a thought bubble, expected 1, 1 and 3");
+
+        // Turned a quarter, the oval's long side is up and down; the picture beyond it does not change.
+        var turned = bench.Render(WithAnnotations(baseProject, callout with { CalloutShape = StudioCalloutShape.Oval, Rotation = 90 }), time: 1);
+        turned.SavePng(Path.Combine(context.Folder(), "callout-oval-turned.png"));
+        var (turnedLeft, turnedRight) = Across(turned, yellow, CenterY);
+        context.Expect(turnedLeft < 0 || (turnedRight - turnedLeft) < (oval.Right - oval.Left) * 0.8, $"a turned oval is still {turnedRight - turnedLeft} px wide at its middle, from {oval.Right - oval.Left}");
+
+        // On a zoom the tip stays where it is in the recording and the bubble keeps its size.
+        var zoom = new StudioZoom { Start = 5, End = 15, Scale = 2, Focus = new StudioZoomFocus { X = 0.5, Y = 0.5 }, EaseIn = 0, EaseOut = 0 };
+        var zoomable = baseProject with { Zooms = [zoom] };
+        foreach (var shape in new[] { StudioCalloutShape.Oval, StudioCalloutShape.Thought })
+        {
+            var attached = callout with { Attach = StudioAnnotationAttach.Screen, End = 20, X = 0.4, Y = 0.3, OffsetX = 0, OffsetY = 0.2, CalloutShape = shape };
+            var widths = new List<int>();
+            foreach (var time in new[] { 1.0, 10.0 })
+            {
+                var frame = StudioLayoutResolver.Resolve(zoomable, time, 1920, 1080);
+                var screen = frame.Screen!.Value;
+                var x = screen.Rect.X + ((0.4 - screen.Source.X) / screen.Source.Width * screen.Rect.Width);
+                var y = screen.Rect.Y + ((0.3 - screen.Source.Y) / screen.Source.Height * screen.Rect.Height) + (0.2 * 1080);
+                var picture = bench.Render(WithAnnotations(zoomable, attached), time: time);
+                picture.SavePng(Path.Combine(context.Folder(), $"callout-{shape.ToString().ToLowerInvariant()}-zoom-{time:0}.png"));
+                var (left, right) = Across(picture, yellow, (int)Math.Round(y));
+                context.Expect(left > 0 && Math.Abs(((left + right) / 2.0) - x) < 4, $"the {shape} at {time} s is {left}..{right}, expected centered on x {x:0.#}");
+                widths.Add(right - left);
+            }
+
+            context.Expect(Math.Abs(widths[0] - widths[1]) <= 3, $"the {shape} is {widths[0]} px wide unzoomed and {widths[1]} px zoomed, expected the same");
+        }
+    }
+
     /// <summary>A callout's box, pointer and text; a text box; and that the later of two is on top.</summary>
     private static void AnnotationBoxes(CheckContext context, RenderBench bench)
     {

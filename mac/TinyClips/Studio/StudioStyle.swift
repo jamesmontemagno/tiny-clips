@@ -82,6 +82,7 @@ struct StudioStyle: Equatable, Sendable {
         var strokeWidth = StudioClickOverlay().strokeWidth
         var opacity = StudioClickOverlay().opacity
         var duration = StudioClickOverlay().duration
+        var style = StudioClickOverlay().style
     }
 
     struct Captions: Equatable, Sendable {
@@ -128,6 +129,8 @@ struct StudioStyle: Equatable, Sendable {
         result.canvas.background = background
         result.canvas.markDefaults = StudioMarkDefaults(
             arrow: canvas.markDefaults.arrow.styleOnly,
+            line: canvas.markDefaults.line.styleOnly,
+            pointer: canvas.markDefaults.pointer.styleOnly,
             shape: canvas.markDefaults.shape.styleOnly,
             callout: canvas.markDefaults.callout.styleOnly,
             text: canvas.markDefaults.text.styleOnly
@@ -185,7 +188,8 @@ struct StudioStyle: Equatable, Sendable {
             size: clicks.size,
             strokeWidth: clicks.strokeWidth,
             opacity: clicks.opacity,
-            duration: clicks.duration
+            duration: clicks.duration,
+            style: clicks.style
         )
         let drawn = captions ?? project.overlays.captions
         style.captions = Captions(size: drawn.size, position: drawn.position, appearance: drawn.appearance)
@@ -253,6 +257,7 @@ struct StudioStyle: Equatable, Sendable {
         overlay.strokeWidth = clicks.strokeWidth
         overlay.opacity = clicks.opacity
         overlay.duration = clicks.duration
+        overlay.style = clicks.style
     }
 
     func applyCaptions(to overlay: inout StudioCaptionOverlay) {
@@ -266,12 +271,20 @@ private extension StudioMarkDefaults.Arrow {
     var styleOnly: Self { Self(fill: fill) }
 }
 
+private extension StudioMarkDefaults.Line {
+    var styleOnly: Self { Self(fill: fill) }
+}
+
+private extension StudioMarkDefaults.Pointer {
+    var styleOnly: Self { Self(fill: fill, fillOpacity: fillOpacity) }
+}
+
 private extension StudioMarkDefaults.Shape {
     var styleOnly: Self { Self(fill: fill, shapeFill: shapeFill, shapeFillOpacity: shapeFillOpacity) }
 }
 
 private extension StudioMarkDefaults.Callout {
-    var styleOnly: Self { Self(fill: fill, textColor: textColor) }
+    var styleOnly: Self { Self(fill: fill, textColor: textColor, calloutShape: calloutShape) }
 }
 
 private extension StudioMarkDefaults.Text {

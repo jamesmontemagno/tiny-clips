@@ -117,6 +117,82 @@ public sealed class StudioEditorSessionPointerTests : StudioEditorSessionTestBas
         Assert.True(session.CanUndo);
     }
 
+    [Fact]
+    public async Task TheClickStyleAndTheBounceStyle_AreEachOneUndoStep_AndTheSameValueIsNoEdit()
+    {
+        var session = await OpenAsync(CreateProject());
+        Assert.Equal((StudioClickStyle.Ring, StudioClickBounceStyle.Pop), (session.Project!.Overlays.Clicks.Style, session.Project.Overlays.Cursor.ClickBounceStyle));
+
+        session.SetClickStyle(StudioClickStyle.Ring);
+        session.SetCursorClickBounceStyle(StudioClickBounceStyle.Pop);
+        Assert.False(session.CanUndo);
+
+        session.SetClickStyle(StudioClickStyle.Confetti);
+        session.SetCursorClickBounceStyle(StudioClickBounceStyle.Spring);
+        Assert.Equal((StudioClickStyle.Confetti, StudioClickBounceStyle.Spring), (session.Project.Overlays.Clicks.Style, session.Project.Overlays.Cursor.ClickBounceStyle));
+
+        session.Undo();
+        Assert.Equal((StudioClickStyle.Confetti, StudioClickBounceStyle.Pop), (session.Project.Overlays.Clicks.Style, session.Project.Overlays.Cursor.ClickBounceStyle));
+        session.Undo();
+        Assert.Equal(StudioClickStyle.Ring, session.Project.Overlays.Clicks.Style);
+        Assert.False(session.CanUndo);
+        session.Redo();
+        Assert.Equal(StudioClickStyle.Confetti, session.Project.Overlays.Clicks.Style);
+    }
+
+    [Fact]
+    public async Task BounceAmountSlider_CoalescesPreviewAndSavesOnlyAfterRelease_AsOneUndoStep()
+    {
+        var id = CreateProject();
+        Projects.SaveEvents(id, PointerEvents());
+        var session = await OpenAsync(id);
+        Log.Clear();
+        Changes.Clear();
+        Preview.Calls.Clear();
+
+        session.BeginGesture();
+        session.SetCursorClickBounceAmount(0.5);
+        session.SetCursorClickBounceAmount(0.8);
+        session.SetCursorClickBounceAmount(0.8);
+        Assert.Single(Preview.Calls, call => call == "UpdateProject");
+        Advance(20);
+        Assert.Equal(StudioProjectJson.WriteProject(session.Manifest!), StudioProjectJson.WriteProject(Preview.LastProject!));
+        session.SetCursorClickBounceAmount(0.15);
+        Advance(StudioEditorSession.AutosaveDelay.TotalMilliseconds * 2);
+        Assert.Equal(0, LogCount("store.save"));
+        session.SetCursorClickBounceAmount(0.1);
+        Assert.Equal(Enumerable.Repeat(StudioEditorChanges.PointerBounceAmount, 4), Changes);
+        session.EndGesture();
+        Assert.Equal(StudioEditorChanges.Project, Changes[^1]);
+        Assert.Equal(StudioProjectJson.WriteProject(session.Manifest!), StudioProjectJson.WriteProject(Preview.LastProject!));
+        Advance(StudioEditorSession.AutosaveDelay.TotalMilliseconds);
+        Assert.Equal(1, LogCount("store.save"));
+        Assert.Equal(0.1, session.Project!.Overlays.Cursor.ClickBounceAmount);
+
+        session.Undo();
+        Assert.Null(session.Project.Overlays.Cursor.ClickBounceAmount);
+        Assert.False(session.CanUndo);
+        session.Redo();
+        Assert.Equal(0.1, session.Project.Overlays.Cursor.ClickBounceAmount);
+    }
+
+    [Fact]
+    public async Task TheBounceAmount_IsLimitedToItsRange_AndTheDefaultIsStoredAsNone()
+    {
+        var session = await OpenAsync(CreateProject());
+
+        session.SetCursorClickBounceAmount(9);
+        Assert.Equal(0.8, session.Project!.Overlays.Cursor.ClickBounceAmount);
+        session.SetCursorClickBounceAmount(-1);
+        Assert.Equal(0.1, session.Project.Overlays.Cursor.ClickBounceAmount);
+        session.SetCursorClickBounceAmount(double.NaN);
+        Assert.Equal(0.1, session.Project.Overlays.Cursor.ClickBounceAmount);
+        session.SetCursorClickBounceAmount(0.35);
+        Assert.Null(session.Project.Overlays.Cursor.ClickBounceAmount);
+        Assert.Equal(0.35, session.Project.Overlays.Cursor.ResolvedClickBounceAmount);
+        Assert.DoesNotContain("clickBounceAmount", StudioProjectJson.WriteProject(session.Manifest!), StringComparison.Ordinal);
+    }
+
     private static StudioEvents PointerEvents() => new()
     {
         Capture = new StudioCaptureInfo { Width = 1920, Height = 1080, CursorInVideo = false },

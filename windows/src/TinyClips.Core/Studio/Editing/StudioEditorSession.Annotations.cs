@@ -331,11 +331,14 @@ public sealed partial class StudioEditorSession
     public StudioAnnotationEditResult SetAnnotationPointerStyle(int index, StudioPointerStyle style) =>
         EditAnnotation(index, model => model.SetAnnotationPointerStyle(index, style));
 
-    /// <summary>Makes a text box a callout or a callout a text box, with its box where it is at the playhead.</summary>
-    public StudioAnnotationEditResult SetAnnotationKind(int index, string kind)
+    /// <summary>
+    /// Makes a text box a callout or a callout a text box, with its box where it is at the playhead.
+    /// A callout has <paramref name="shape"/>, or keeps the one it has when that is null.
+    /// </summary>
+    public StudioAnnotationEditResult SetAnnotationKind(int index, string kind, StudioCalloutShape? shape = null)
     {
         var time = Playhead;
-        return EditAnnotation(index, model => model.SetAnnotationKind(index, kind, _events, GetShownFrame(model, time).SampleTime));
+        return EditAnnotation(index, model => model.SetAnnotationKind(index, kind, _events, GetShownFrame(model, time).SampleTime, shape));
     }
 
     /// <summary>
@@ -368,7 +371,7 @@ public sealed partial class StudioEditorSession
                 : resolved.IsEmoji
                 ? new StudioAnnotationHandle(index, resolved.Kind, resolved.Anchor, null, 0, StudioAnnotationTextMeasure.LayoutEmoji(resolved, canvasWidth, canvasHeight), 0)
                 : new StudioAnnotationHandle(index, resolved.Kind, resolved.Anchor, null, 0, StudioAnnotationTextMeasure.LayoutBox(resolved, canvasWidth, canvasHeight).Box, resolved.Radius);
-            handles.Add(handle with { Rotation = resolved.Rotation });
+            handles.Add(handle with { Rotation = resolved.Rotation, CalloutShape = resolved.CalloutShape });
         }
 
         return handles;

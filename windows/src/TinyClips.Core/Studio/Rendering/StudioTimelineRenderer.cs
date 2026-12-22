@@ -161,13 +161,57 @@ internal sealed class StudioTimelineRenderer : IDisposable
     /// timeline has no such clip.
     /// </summary>
     public bool RenderSource(string clipId, double sourceTime, ID3D11Texture2D target, int width, int height,
-        StudioRenderQuality quality, CancellationToken cancellationToken)
+        StudioRenderQuality quality, CancellationToken cancellationToken, bool scrubbing = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var entry = Map.Clips.FirstOrDefault(clip => string.Equals(clip.ClipId, clipId, StringComparison.Ordinal));
         if (entry is null) return false;
-        Draw(new StudioTimelineLayer(entry, Math.Max(0, sourceTime), 1), target, width, height, quality, cancellationToken);
+        LastSourceApproximate = !Draw(new StudioTimelineLayer(entry, Math.Max(0, sourceTime), 1), target, width, height, quality, cancellationToken, scrubbing);
+        ScrubFramesHeld = _clips.Values.Sum(clip => clip.Screen.ScrubFramesKept + (clip.Camera?.ScrubFramesKept ?? 0));
         return true;
+    }
+
+    /// <summary>How many frames are kept for a backward drag across the open clips, as of the last <see cref="RenderSource"/>; read from other threads by the checks.</summary>
+    public int ScrubFramesHeld { get; private set; }
+
+    /// <summary>
+    /// Decodes, for a little while, the stretch before what the sources keep for a backward drag
+    /// (see <see cref="StudioVideoSource.PrefetchScrubFrames"/>). Hold the device gate.
+    /// </summary>
+    /// <returns>True when more remains to be decoded.</returns>
+    public bool PrefetchScrub(int milliseconds, CancellationToken cancellationToken)
+    {
+        var more = false;
+        foreach (var clip in _clips.Values)
+        {
+            more |= clip.Screen.PrefetchScrubFrames(milliseconds, cancellationToken);
+            if (clip.Camera is { } camera)
+            {
+                more |= camera.PrefetchScrubFrames(milliseconds, cancellationToken);
+            }
+        }
+
+        ScrubFramesHeld = _clips.Values.Sum(clip => clip.Screen.ScrubFramesKept + (clip.Camera?.ScrubFramesKept ?? 0));
+        return more;
+    }
+
+    /// <summary>
+    /// Whether the last <see cref="RenderSource"/> drew from the shrunken frames a backward drag
+    /// keeps (see <see cref="StudioVideoSource.GetScrubFrame"/>) rather than the exact frame.
+    /// </summary>
+    public bool LastSourceApproximate { get; private set; }
+
+    /// <summary>Frees the frames kept for a backward drag, once the drag is over. Hold the device gate.</summary>
+    public void EndScrub()
+    {
+        LastSourceApproximate = false;
+        ScrubFramesHeld = 0;
+        _renderer.ForgetSources();
+        foreach (var clip in _clips.Values)
+        {
+            clip.Screen.ReleaseScrubFrames();
+            clip.Camera?.ReleaseScrubFrames();
+        }
     }
 
     private void RetainClips(StudioTimelineFrame frame, double projectTime)
@@ -244,7 +288,7 @@ internal sealed class StudioTimelineRenderer : IDisposable
                 {
                     var sourceTime = incoming.TimeMap.OutputToSource(0);
                     var size = StudioCanvasMath.NaturalSize(project);
-                    Decode(clip, sourceTime, clip.Layout.Resolve(sourceTime, size.Width, size.Height), token);
+                    Decode(clip, sourceTime, clip.Layout.Resolve(sourceTime, size.Width, size.Height), scrubbing: false, token);
                     token.ThrowIfCancellationRequested();
                     return clip;
                 }
@@ -273,16 +317,17 @@ internal sealed class StudioTimelineRenderer : IDisposable
     private static bool IsApproachingFade(StudioTimelineMapClip clip, double time) =>
         clip.Entry is { } join && time >= join.Start - FadeLookaheadSeconds && time < clip.ProjectStart;
 
-    private void Draw(StudioTimelineLayer layer, ID3D11Texture2D target, int width, int height,
-        StudioRenderQuality quality, CancellationToken cancellationToken)
+    private bool Draw(StudioTimelineLayer layer, ID3D11Texture2D target, int width, int height,
+        StudioRenderQuality quality, CancellationToken cancellationToken, bool scrubbing = false)
     {
         var clip = GetClip(layer.Clip.ClipId);
         var resolved = clip.Layout.Resolve(layer.SourceTime, width, height);
-        var (screenFrame, cameraFrame) = Decode(clip, layer.SourceTime, resolved, cancellationToken);
+        var (screenFrame, cameraFrame, exact) = Decode(clip, layer.SourceTime, resolved, scrubbing, cancellationToken);
         var overlayFrames = DecodeOverlayVideos(clip, layer, cancellationToken);
         _renderer.Render(new StudioRenderRequest(clip.Project, clip.Events, _paths.ProjectDirectory,
             layer.SourceTime, width, height, screenFrame, cameraFrame, target, resolved, quality, overlayFrames),
             suppressSourceCaptions: _finished is not null);
+        return exact;
     }
 
     // The picture of each video annotation showing at this time of the clip, on the clip's
@@ -394,14 +439,29 @@ internal sealed class StudioTimelineRenderer : IDisposable
         }
     }
 
-    private static (StudioGpuVideoFrame? Screen, StudioGpuVideoFrame? Camera) Decode(
-        Clip clip, double sourceTime, StudioResolvedFrame resolved, CancellationToken cancellationToken)
+    private static (StudioGpuVideoFrame? Screen, StudioGpuVideoFrame? Camera, bool Exact) Decode(
+        Clip clip, double sourceTime, StudioResolvedFrame resolved, bool scrubbing, CancellationToken cancellationToken)
     {
-        StudioGpuVideoFrame? screenFrame = resolved.Screen is null ? null
-            : clip.Screen.GetFrame(StudioRenderingMath.SecondsToMfTicks(sourceTime), cancellationToken);
-        StudioGpuVideoFrame? cameraFrame = clip.Camera is not null && resolved.Camera is { Visible: true } visible
-            ? clip.Camera.GetFrame(StudioRenderingMath.SecondsToMfTicks(visible.SourceTime), cancellationToken) : null;
-        return (screenFrame, cameraFrame);
+        var exact = true;
+        StudioGpuVideoFrame? screenFrame = null;
+        if (resolved.Screen is not null)
+        {
+            var ticks = StudioRenderingMath.SecondsToMfTicks(sourceTime);
+            var screenExact = true;
+            screenFrame = scrubbing ? clip.Screen.GetScrubFrame(ticks, cancellationToken, out screenExact) : clip.Screen.GetFrame(ticks, cancellationToken);
+            exact = screenExact;
+        }
+
+        StudioGpuVideoFrame? cameraFrame = null;
+        if (clip.Camera is not null && resolved.Camera is { Visible: true } visible)
+        {
+            var ticks = StudioRenderingMath.SecondsToMfTicks(visible.SourceTime);
+            var cameraExact = true;
+            cameraFrame = scrubbing ? clip.Camera.GetScrubFrame(ticks, cancellationToken, out cameraExact) : clip.Camera.GetFrame(ticks, cancellationToken);
+            exact &= cameraExact;
+        }
+
+        return (screenFrame, cameraFrame, exact);
     }
 
     public void ForgetTarget(ID3D11Texture2D target) => _renderer.ForgetTarget(target);

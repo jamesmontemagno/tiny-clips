@@ -177,6 +177,15 @@ public enum StudioPointerStyle
     Text,
 }
 
+/// <summary>The outline of a callout, as in the screenshot editor. Rectangle, the first, is the default and is not written.</summary>
+[JsonConverter(typeof(StudioCalloutShapeJsonConverter))]
+public enum StudioCalloutShape
+{
+    Rectangle,
+    Oval,
+    Thought,
+}
+
 public sealed record StudioProject
 {
     public const int CurrentSchemaVersion = 1;
@@ -826,8 +835,36 @@ public sealed record StudioAnnotation
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public StudioPointerStyle PointerStyle { get; init; }
 
+    /// <summary>
+    /// For a callout: the outline of its bubble. Rectangle is the default and is not written, and it
+    /// is the only value any other kind has. Anything but a known name reads as the rectangle.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public StudioCalloutShape CalloutShape { get; init; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
+}
+
+/// <summary>How a click is marked in the video (section 6.7). Ring, the first, is the default and is not written.</summary>
+[JsonConverter(typeof(StudioClickStyleJsonConverter))]
+public enum StudioClickStyle
+{
+    Ring,
+    Ripple,
+    Pulse,
+    Target,
+    Burst,
+    Confetti,
+}
+
+/// <summary>How the recorded pointer reacts to a click (section 6.11). Pop, the first, is the default and is not written.</summary>
+[JsonConverter(typeof(StudioClickBounceStyleJsonConverter))]
+public enum StudioClickBounceStyle
+{
+    Pop,
+    Press,
+    Spring,
 }
 
 public sealed record StudioClickOverlay
@@ -838,6 +875,10 @@ public sealed record StudioClickOverlay
     public double StrokeWidth { get; init; } = 3;
     public double Opacity { get; init; } = 0.85;
     public double Duration { get; init; } = 0.45;
+
+    /// <summary>The look of the mark. Anything but a known name reads as the ring.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public StudioClickStyle Style { get; init; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
@@ -857,6 +898,37 @@ public sealed record StudioCursorOverlay
 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool ClickBounce { get; init; }
+
+    /// <summary>How the pointer bounces on a click. Anything but a known name reads as pop.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public StudioClickBounceStyle ClickBounceStyle { get; init; }
+
+    private readonly double? _clickBounceAmount;
+
+    /// <summary>
+    /// How far a click bounces the pointer, as a share of its size. Null is the default of
+    /// <see cref="DefaultClickBounceAmount"/>, and the default is not written: setting it to the
+    /// default makes it null. Clamped to <see cref="MinimumClickBounceAmount"/> to
+    /// <see cref="MaximumClickBounceAmount"/> when used, see <see cref="ResolvedClickBounceAmount"/>.
+    /// </summary>
+    [JsonConverter(typeof(StudioLenientNullableDoubleJsonConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? ClickBounceAmount
+    {
+        get => _clickBounceAmount;
+        init => _clickBounceAmount = value == DefaultClickBounceAmount ? null : value;
+    }
+
+    public const double DefaultClickBounceAmount = 0.35;
+    public const double MinimumClickBounceAmount = 0.1;
+    public const double MaximumClickBounceAmount = 0.8;
+
+    /// <summary>The amount a click bounces the pointer by, within its limits.</summary>
+    [JsonIgnore]
+    public double ResolvedClickBounceAmount =>
+        _clickBounceAmount is { } amount && double.IsFinite(amount)
+            ? Math.Clamp(amount, MinimumClickBounceAmount, MaximumClickBounceAmount)
+            : DefaultClickBounceAmount;
 
     /// <summary>How much the movement is smoothed, 0 (as recorded) to 1 when used.</summary>
     public double Smoothing { get; init; } = 0.5;

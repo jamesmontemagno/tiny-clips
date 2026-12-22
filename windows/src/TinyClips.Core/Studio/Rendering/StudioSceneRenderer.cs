@@ -129,7 +129,7 @@ public sealed partial class StudioSceneRenderer : IDisposable
     // The brush and picture of each video annotation drawn in the current frame, by annotation index.
     private readonly Dictionary<int, (ID2D1BitmapBrush1 Brush, StudioGpuVideoFrame Frame)> _overlayVideos = [];
     private readonly Dictionary<(float Width, float Height), ID2D1PathGeometry> _squircles = new();
-    private readonly List<StudioClickRing> _rings = new();
+    private readonly List<StudioClickPrimitive> _clickPrimitives = new();
     private readonly CachedShadow _screenShadow = new();
     private readonly CachedShadow _cameraShadow = new();
     private readonly Dictionary<string, (long Stamp, Source? Picture)> _overlayPictures = new(StringComparer.OrdinalIgnoreCase);
@@ -309,7 +309,7 @@ public sealed partial class StudioSceneRenderer : IDisposable
                         }
 
                         DrawLayer(screenBrush, picture.Width, picture.Height, screenRect, screen.Source, screen.CornerRadius, screenShape, mirror: false, request.Quality, picture.RotationDegrees);
-                        DrawClickRings(project, request.Events, request.SourceTimeSeconds, screen, screenRect);
+                        DrawClickEffects(project, request.Events, request.SourceTimeSeconds, screen, screenRect);
                         DrawPointer(project, request.Events, request.SourceTimeSeconds, screen, screenRect);
                     }
                     finally
@@ -1129,11 +1129,12 @@ public sealed partial class StudioSceneRenderer : IDisposable
     // Overlays
 
     /// <summary>
-    /// The rings of the clicks showing at <paramref name="time"/>, clipped to the screen card.
-    /// A clip is set up only when a ring reaches the card's edge, and the costly kind, a layer
-    /// with the card's rounded outline as its mask, only when the card has round corners.
+    /// What the clicks showing at <paramref name="time"/> draw, in the project's click style,
+    /// clipped to the screen card. A clip is set up only when an effect reaches the card's
+    /// edge, and the costly kind, a layer with the card's rounded outline as its mask, only
+    /// when the card has round corners.
     /// </summary>
-    private void DrawClickRings(StudioProject project, StudioEvents events, double time, StudioResolvedScreen screen, StudioFrameRect card)
+    private void DrawClickEffects(StudioProject project, StudioEvents events, double time, StudioResolvedScreen screen, StudioFrameRect card)
     {
         var overlay = project.Overlays.Clicks;
         if (!overlay.Enabled || events.Clicks is not { Length: > 0 } clicks)
@@ -1141,34 +1142,31 @@ public sealed partial class StudioSceneRenderer : IDisposable
             return;
         }
 
-        _rings.Clear();
-        float left = float.MaxValue, top = float.MaxValue, right = float.MinValue, bottom = float.MinValue;
+        _clickPrimitives.Clear();
         foreach (var click in clicks)
         {
-            if (!StudioRenderingMath.TryComputeClickRing(click, time, events, project, screen, out var ring))
-            {
-                continue;
-            }
-
-            _rings.Add(ring);
-
-            // One spare pixel for the antialiased edge.
-            var reach = (float)(ring.Radius + (ring.StrokeWidth / 2) + 1);
-            left = Math.Min(left, (float)ring.CenterX - reach);
-            top = Math.Min(top, (float)ring.CenterY - reach);
-            right = Math.Max(right, (float)ring.CenterX + reach);
-            bottom = Math.Max(bottom, (float)ring.CenterY + reach);
+            StudioRenderingMath.TryComputeClickEffect(click, time, events, project, screen, _clickPrimitives);
         }
 
-        if (_rings.Count == 0)
+        if (_clickPrimitives.Count == 0)
         {
             return;
+        }
+
+        float left = float.MaxValue, top = float.MaxValue, right = float.MinValue, bottom = float.MinValue;
+        foreach (var primitive in _clickPrimitives)
+        {
+            primitive.GetReach(out var reachLeft, out var reachTop, out var reachRight, out var reachBottom);
+            left = Math.Min(left, (float)reachLeft);
+            top = Math.Min(top, (float)reachTop);
+            right = Math.Max(right, (float)reachRight);
+            bottom = Math.Max(bottom, (float)reachBottom);
         }
 
         var cardRect = new RawRectF((float)card.X, (float)card.Y, (float)(card.X + card.Width), (float)(card.Y + card.Height));
         var radius = (float)Math.Min(screen.CornerRadius, Math.Min(card.Width, card.Height) / 2);
 
-        // Inside the card and clear of its rounded corners, a ring needs no clip at all.
+        // Inside the card and clear of its rounded corners, an effect needs no clip at all.
         var inset = Math.Max(0, radius);
         var clear = left >= cardRect.Left + inset && top >= cardRect.Top + inset && right <= cardRect.Right - inset && bottom <= cardRect.Bottom - inset;
         ID2D1RoundedRectangleGeometry? mask = null;
@@ -1197,10 +1195,9 @@ public sealed partial class StudioSceneRenderer : IDisposable
             }
 
             var color = ParseColor(overlay.Color, White);
-            foreach (var ring in _rings)
+            foreach (var primitive in _clickPrimitives)
             {
-                _brush.Color = new Color4(color.R, color.G, color.B, color.A * (float)ring.Alpha);
-                _context.DrawEllipse(new Ellipse(new Vector2((float)ring.CenterX, (float)ring.CenterY), (float)ring.Radius, (float)ring.Radius), _brush, (float)ring.StrokeWidth);
+                DrawClickPrimitive(primitive, color);
             }
         }
         finally
@@ -1214,6 +1211,43 @@ public sealed partial class StudioSceneRenderer : IDisposable
             {
                 _context.PopAxisAlignedClip();
             }
+        }
+    }
+
+    private void DrawClickPrimitive(in StudioClickPrimitive primitive, Color4 color)
+    {
+        var alpha = color.A * (float)primitive.Alpha;
+        var center = new Vector2((float)primitive.X, (float)primitive.Y);
+        switch (primitive.Kind)
+        {
+            case StudioClickPrimitiveKind.Ring:
+                _brush.Color = new Color4(color.R, color.G, color.B, alpha);
+                _context.DrawEllipse(new Ellipse(center, (float)primitive.Radius, (float)primitive.Radius), _brush, (float)primitive.StrokeWidth);
+                break;
+            case StudioClickPrimitiveKind.Disc:
+                _brush.Color = new Color4(color.R, color.G, color.B, alpha);
+                _context.FillEllipse(new Ellipse(center, (float)primitive.Radius, (float)primitive.Radius), _brush);
+                break;
+            case StudioClickPrimitiveKind.Line:
+                _brush.Color = new Color4(color.R, color.G, color.B, alpha);
+                _context.DrawLine(center, new Vector2((float)primitive.X2, (float)primitive.Y2), _brush, (float)primitive.StrokeWidth, GetRoundStroke());
+                break;
+            default:
+                var (red, green, blue) = StudioClickEffects.RotateHue(color.R, color.G, color.B, primitive.HueDegrees);
+                _brush.Color = new Color4((float)red, (float)green, (float)blue, alpha);
+                var halfWidth = (float)(primitive.Width / 2);
+                var halfHeight = (float)(primitive.Height / 2);
+                _context.Transform = Matrix3x2.CreateRotation((float)primitive.Rotation, center);
+                try
+                {
+                    _context.FillRectangle(new RawRectF(center.X - halfWidth, center.Y - halfHeight, center.X + halfWidth, center.Y + halfHeight), _brush);
+                }
+                finally
+                {
+                    _context.Transform = Matrix3x2.Identity;
+                }
+
+                break;
         }
     }
 

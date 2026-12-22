@@ -225,6 +225,30 @@ public sealed class StudioEditorSessionAnnotationTests : StudioEditorSessionTest
     }
 
     [Fact]
+    public async Task ACalloutShape_IsOneUndoStep_AndADuplicateKeepsIt()
+    {
+        var session = await OpenAsync(CreateProject());
+        session.AddAnnotationAtPlayhead(StudioAnnotationKinds.Text);
+
+        Assert.True(session.SetAnnotationKind(0, StudioAnnotationKinds.Callout, StudioCalloutShape.Thought).Changed);
+        Assert.True(session.SetAnnotationKind(0, StudioAnnotationKinds.Callout, StudioCalloutShape.Oval).Changed);
+        Assert.Equal(StudioCalloutShape.Oval, Preview.LastProject!.Overlays.Annotations[0].CalloutShape);
+
+        session.Undo();
+        var thought = Preview.LastProject!.Overlays.Annotations[0];
+        Assert.Equal((StudioAnnotationKinds.Callout, StudioCalloutShape.Thought), (thought.Kind, thought.CalloutShape));
+        session.Undo();
+        Assert.Equal((StudioAnnotationKinds.Text, StudioCalloutShape.Rectangle), (Preview.LastProject!.Overlays.Annotations[0].Kind, Preview.LastProject.Overlays.Annotations[0].CalloutShape));
+
+        session.Redo();
+        session.Redo();
+        session.DuplicateSelectedAnnotation();
+        Assert.Equal(
+            new[] { StudioCalloutShape.Oval, StudioCalloutShape.Oval },
+            Preview.LastProject!.Overlays.Annotations.Select(a => a.CalloutShape).ToArray());
+    }
+
+    [Fact]
     public async Task AnEditThatChangesNothing_ShowsNoPanel()
     {
         var session = await OpenAsync(CreateProject());

@@ -20,6 +20,7 @@ internal sealed partial class WindowChecks
         CheckTrimPreviewFollows("Single recording", null);
         CheckTrimPreviewFollows("Timeline of one clip", StudioTimelineEditing.ToTimelineProject);
         CheckTrimPreviewFollows("Two-clip timeline", TwoClips);
+        CheckTrimBackwardDrag();
     }
 
     private static StudioProject TwoClips(StudioProject project)
@@ -220,6 +221,131 @@ internal sealed partial class WindowChecks
         {
             CloseQuietly(editor);
         }
+    }
+
+    // A video decoder only runs forward: a step back decodes again from the keyframe before it,
+    // so on a recording with a long GOP a handle dragged back through it used to draw a picture
+    // every few hundred milliseconds while the same drag forward drew one per pointer sample.
+    // The clip here has a keyframe every 250 frames (8.3 s). Each handle is dragged over 8 s,
+    // across a keyframe, forward and then back, 100 pointer samples 16 ms apart, and the pictures
+    // are timed inside the preview: from the sample to the picture drawn.
+    private void CheckTrimBackwardDrag()
+    {
+        const string label = "Long-GOP recording";
+        const int Steps = 100;
+        TestMedia.EnsureClip(_media, TestMedia.ScreenLongGop, _report);
+        if (OpenReady(NewScreenProject("Backward drag", StudioTimelineEditing.ToTimelineProject, screen: TestMedia.ScreenLongGop), label) is not { } editor) return;
+        try
+        {
+            var vm = OnUi(() => editor.Window.ViewModel);
+            var timeline = OnUi(() => vm.Preview switch
+            {
+                StudioTimelinePreview own => own,
+                WatchedPreview watched => watched.Inner as StudioTimelinePreview,
+                _ => null,
+            });
+            if (timeline is null)
+            {
+                _report.Check($"{label}: a handle dragged backward is as quick as one dragged forward", false, "the editor has no timeline preview");
+                return;
+            }
+
+            var clipId = OnUi(() => vm.SelectedClipId);
+            void Place(bool isStart, double value) => OnUi(() =>
+            {
+                vm.BeginGesture();
+                if (isStart) vm.SetTrimStart(value);
+                else vm.SetTrimEnd(value);
+                vm.EndGesture();
+            });
+
+            var runs = new List<(string Handle, bool Backward, string Name, double[] Lags, long Requests, long Drawn, long Approximate, double Seconds, double RestMs, bool Rested, int Held, bool Landed)>();
+            Place(true, 3);
+            Drag("StudioTrimStart", true, 3, 11);
+            Drag("StudioTrimStart", true, 11, 3);
+            Place(true, 0);
+            Place(false, 19);
+            Drag("StudioTrimEnd", false, 19, 11);
+            Drag("StudioTrimEnd", false, 11, 19);
+
+            foreach (var handle in new[] { "StudioTrimStart", "StudioTrimEnd" })
+            {
+                var forward = runs.FirstOrDefault(run => run.Handle == handle && !run.Backward);
+                var backward = runs.FirstOrDefault(run => run.Handle == handle && run.Backward);
+                if (forward.Lags is null || backward.Lags is null)
+                {
+                    _report.Check($"{handle}: a handle dragged backward is as quick as one dragged forward", false, "a drag did not run");
+                    continue;
+                }
+
+                var (forwardMedian, forwardP95, forwardMax) = Percentiles(forward.Lags);
+                var (backwardMedian, backwardP95, backwardMax) = Percentiles(backward.Lags);
+                var forwardRate = forward.Drawn / forward.Seconds;
+                var backwardRate = backward.Drawn / backward.Seconds;
+                _report.Check($"{handle}: dragged back through a long-GOP recording, the picture follows as it does forward",
+                    backwardP95 <= Math.Max(2 * forwardP95, forwardP95 + 30) && backwardRate >= Math.Min(20, forwardRate / 2),
+                    $"{label}; forward: {forward.Drawn} of {forward.Requests} samples drawn ({forwardRate:F0}/s, {forward.Requests - forward.Drawn} coalesced), lag p50 {forwardMedian:F1} / p95 {forwardP95:F1} / max {forwardMax:F1} ms; "
+                    + $"backward: {backward.Drawn} of {backward.Requests} drawn ({backwardRate:F0}/s, {backward.Requests - backward.Drawn} coalesced, {backward.Approximate} from kept frames, at most {backward.Held} kept), lag p50 {backwardMedian:F1} / p95 {backwardP95:F1} / max {backwardMax:F1} ms");
+            }
+
+            _report.Check("a backward drag shows the exact frame once the handle rests, and the frames kept for it are freed on release",
+                runs.Count == 4 && runs.All(run => run.Rested && run.Landed) && runs.Where(run => run.Backward).All(run => run.Held > 0),
+                string.Join("; ", runs.Select(run => $"{run.Name}: exact after {run.RestMs:F0} ms, {run.Held} frames kept at most, released {(run.Landed ? "on the frame as one undo step" : "WRONG")}")));
+
+            void Drag(string handle, bool isStart, double from, double to)
+            {
+                var backward = to < from;
+                var name = $"{(isStart ? "start" : "end")}, {(backward ? "backward" : "forward")}";
+                Thread.Sleep(500);
+                timeline.TakeDraftStats();
+                OnUi(vm.BeginGesture);
+                var held = 0;
+                var pace = Stopwatch.StartNew();
+                for (var i = 0; i < Steps; i++)
+                {
+                    var value = from + (to - from) * (i + 1) / Steps;
+                    OnUi(() =>
+                    {
+                        if (isStart) vm.SetTrimStart(value);
+                        else vm.SetTrimEnd(value);
+                    });
+                    var wait = TimeSpan.FromMilliseconds(16 * (i + 1)) - pace.Elapsed;
+                    if (wait > TimeSpan.Zero) Thread.Sleep(wait);
+                    held = Math.Max(held, timeline.DraftFramesHeld);
+                }
+
+                var seconds = pace.Elapsed.TotalSeconds;
+                var during = timeline.TakeDraftStats();
+                Until(() => timeline.LastDraftDrawn is { } drawn && drawn.ClipId == clipId ? drawn.SourceTime : double.NaN, at => Math.Abs(at - to) <= 0.1, 3, 2);
+                var resting = Stopwatch.StartNew();
+                var rested = Until(() => !timeline.DraftIsApproximate, exact => exact, 3, 5);
+                var restMs = resting.Elapsed.TotalMilliseconds;
+                var after = timeline.TakeDraftStats();
+                OnUi(vm.EndGesture);
+                var playhead = OnUi(() => vm.Playhead);
+                var expected = OnUi(() => vm.ProjectPlayhead);
+                var position = Until(() => OnUi(() => vm.Preview!.Position), at => Math.Abs(at - expected) <= 2.0 / Fps, 2);
+                var freed = Until(() => timeline.DraftFramesHeld, count => count == 0, 2, 10) == 0;
+                var edge = () => OnUi(() => isStart ? vm.TrimStart : vm.TrimEnd);
+                var landed = Math.Abs(playhead - to) <= 1.0 / Fps && Math.Abs(position - expected) <= 2.0 / Fps && Same(edge(), to, 1e-6) && freed;
+                OnUi(vm.Undo);
+                landed &= Same(edge(), from, 1e-6);
+                OnUi(vm.Redo);
+                landed &= Same(edge(), to, 1e-6);
+                runs.Add((handle, backward, name, [.. during.LatenciesMilliseconds, .. after.LatenciesMilliseconds], during.Requests + after.Requests, during.Drawn + after.Drawn, during.Approximate + after.Approximate, seconds, restMs, rested, held, landed));
+            }
+        }
+        finally
+        {
+            CloseQuietly(editor);
+        }
+    }
+
+    private static (double Median, double P95, double Max) Percentiles(double[] values)
+    {
+        if (values.Length == 0) return (9999, 9999, 9999);
+        var sorted = values.Order().ToArray();
+        return (sorted[sorted.Length / 2], sorted[Math.Min(sorted.Length - 1, (int)(sorted.Length * 0.95))], sorted[^1]);
     }
 
     private void Trimming()

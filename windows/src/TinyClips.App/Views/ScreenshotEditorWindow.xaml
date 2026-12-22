@@ -54,12 +54,12 @@
                     </ResourceDictionary>
                 </CommandBar.Resources>
                 <CommandBar.Content>
-                    <StackPanel Margin="4,0,0,0" Orientation="Horizontal" Spacing="4">
-                        <editor:EditorLooksPicker x:Name="LooksPicker" />
+                    <StackPanel MinHeight="{StaticResource EditorCommandRowHeight}" Margin="2,0,0,0" Orientation="Horizontal">
                         <Button
                             x:Name="OutputScaleButton"
-                            Margin="0,4"
-                            Padding="8"
+                            Margin="{StaticResource EditorCommandMargin}"
+                            MinHeight="{StaticResource EditorCommandHeight}"
+                            Padding="8,0"
                             AutomationProperties.AutomationId="EditorOutputScaleButton"
                             AutomationProperties.Name="Output resolution"
                             Background="Transparent"
@@ -110,13 +110,14 @@
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Style="{StaticResource CaptionTextBlockStyle}" />
                         </Button>
+                        <editor:EditorLooksPicker x:Name="LooksPicker" />
                     </StackPanel>
                 </CommandBar.Content>
                 <AppBarButton
                     x:Name="UndoButton"
                     AutomationProperties.AutomationId="EditorUndoButton"
                     Click="OnUndo"
-                    DynamicOverflowOrder="4"
+                    DynamicOverflowOrder="5"
                     IsEnabled="False"
                     Label="Undo"
                     ToolTipService.ToolTip="Undo (Ctrl+Z)">
@@ -128,7 +129,7 @@
                     x:Name="RedoButton"
                     AutomationProperties.AutomationId="EditorRedoButton"
                     Click="OnRedo"
-                    DynamicOverflowOrder="3"
+                    DynamicOverflowOrder="4"
                     IsEnabled="False"
                     Label="Redo"
                     ToolTipService.ToolTip="Redo (Ctrl+Y or Ctrl+Shift+Z)">
@@ -140,7 +141,7 @@
                     x:Name="DeleteButton"
                     AutomationProperties.AutomationId="EditorDeleteButton"
                     Click="OnDeleteSelected"
-                    DynamicOverflowOrder="1"
+                    DynamicOverflowOrder="2"
                     Icon="Delete"
                     IsEnabled="False"
                     Label="Delete"
@@ -149,7 +150,7 @@
                     x:Name="ResetButton"
                     AutomationProperties.AutomationId="EditorResetButton"
                     Click="OnReset"
-                    DynamicOverflowOrder="2"
+                    DynamicOverflowOrder="3"
                     Icon="Refresh"
                     IsEnabled="False"
                     Label="Reset"
@@ -158,7 +159,7 @@
                     x:Name="CopyButton"
                     AutomationProperties.AutomationId="EditorCopyButton"
                     Click="OnCopy"
-                    DynamicOverflowOrder="5"
+                    DynamicOverflowOrder="6"
                     Icon="Copy"
                     Label="Copy"
                     ToolTipService.ToolTip="Copy to clipboard (Ctrl+C)" />
@@ -185,38 +186,39 @@
                         </DropDownButton.Flyout>
                     </DropDownButton>
                 </AppBarElementContainer>
-                <AppBarElementContainer DynamicOverflowOrder="6">
-                    <DropDownButton
-                        x:Name="MoreButton"
-                        AutomationProperties.AutomationId="EditorMoreButton"
-                        AutomationProperties.Name="More"
-                        Style="{StaticResource EditorCommandDropDownButtonStyle}"
-                        ToolTipService.ToolTip="More screenshot actions">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                            <FontIcon FontSize="16" Glyph="&#xE712;" />
-                            <TextBlock VerticalAlignment="Center" Text="More" />
-                        </StackPanel>
-                        <DropDownButton.Flyout>
-                            <MenuFlyout Placement="BottomEdgeAlignedRight">
-                                <MenuFlyoutItem x:Name="OpenSaveFolderButton" Text="Open Folder" Icon="Folder"
-                                                AutomationProperties.AutomationId="EditorOpenFolderButton" Click="OnOpenSaveFolder" />
-                                <MenuFlyoutItem x:Name="PinButton" Text="Pin to screen" Icon="Pin" IsEnabled="False"
-                                                AutomationProperties.AutomationId="EditorPinButton" Click="OnPin" />
-                                <MenuFlyoutSubItem x:Name="ReplaceImageButton" Text="Replace image" Icon="Pictures"
-                                                   AutomationProperties.AutomationId="EditorReplaceImageButton">
-                                    <MenuFlyoutItem Text="Choose file…" Click="OnChooseReplacement"
-                                                    AutomationProperties.AutomationId="EditorReplaceFromFile" />
-                                    <MenuFlyoutItem x:Name="CaptureReplacementItem" Text="Capture replacement…" Click="OnCaptureReplacement"
-                                                    AutomationProperties.AutomationId="EditorCaptureReplacement" />
-                                </MenuFlyoutSubItem>
-                                <MenuFlyoutSeparator />
-                                <MenuFlyoutItem x:Name="DeleteScreenshotButton" Text="Delete screenshot…" Icon="Delete"
-                                                AutomationProperties.AutomationId="EditorDeleteScreenshotButton"
-                                                AutomationProperties.Name="Delete original screenshot" Click="OnDeleteScreenshot" />
-                            </MenuFlyout>
-                        </DropDownButton.Flyout>
-                    </DropDownButton>
-                </AppBarElementContainer>
+                <!-- Icon-only: AppBarButton's default 68 px width suits a label, so shrink it to a 40 px hover rect like the bar's own "…" button. -->
+                <AppBarButton
+                    x:Name="MoreButton"
+                    AutomationProperties.AutomationId="EditorMoreButton"
+                    AutomationProperties.Name="More"
+                    DynamicOverflowOrder="1"
+                    Label="More"
+                    LabelPosition="Collapsed"
+                    Width="44"
+                    ToolTipService.ToolTip="More screenshot actions">
+                    <AppBarButton.Icon>
+                        <FontIcon Glyph="&#xE712;" />
+                    </AppBarButton.Icon>
+                    <AppBarButton.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedRight">
+                            <MenuFlyoutItem x:Name="OpenSaveFolderButton" Text="Open Folder" Icon="Folder"
+                                            AutomationProperties.AutomationId="EditorOpenFolderButton" Click="OnOpenSaveFolder" />
+                            <MenuFlyoutItem x:Name="PinButton" Text="Pin to screen" Icon="Pin" IsEnabled="False"
+                                            AutomationProperties.AutomationId="EditorPinButton" Click="OnPin" />
+                            <MenuFlyoutSubItem x:Name="ReplaceImageButton" Text="Replace image" Icon="Pictures"
+                                               AutomationProperties.AutomationId="EditorReplaceImageButton">
+                                <MenuFlyoutItem Text="Choose file…" Click="OnChooseReplacement"
+                                                AutomationProperties.AutomationId="EditorReplaceFromFile" />
+                                <MenuFlyoutItem x:Name="CaptureReplacementItem" Text="Capture replacement…" Click="OnCaptureReplacement"
+                                                AutomationProperties.AutomationId="EditorCaptureReplacement" />
+                            </MenuFlyoutSubItem>
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem x:Name="DeleteScreenshotButton" Text="Delete screenshot…" Icon="Delete"
+                                            AutomationProperties.AutomationId="EditorDeleteScreenshotButton"
+                                            AutomationProperties.Name="Delete original screenshot" Click="OnDeleteScreenshot" />
+                        </MenuFlyout>
+                    </AppBarButton.Flyout>
+                </AppBarButton>
             </CommandBar>
         </Border>
 

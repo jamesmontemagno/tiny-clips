@@ -1897,8 +1897,27 @@ struct StudioEditorModel: Equatable, Sendable {
         mutate { $0.overlays.clicks[keyPath: key] = StudioCanvasMath.clamped(value, range.lowerBound, range.upperBound) }
     }
 
+    mutating func setClickStyle(_ style: StudioClickStyle) {
+        mutate { $0.overlays.clicks.style = style }
+    }
+
     mutating func setCursorClickBounce(_ enabled: Bool) {
         mutate { $0.overlays.cursor.clickBounce = enabled }
+    }
+
+    mutating func setCursorClickBounceStyle(_ style: StudioClickBounceStyle) {
+        mutate { $0.overlays.cursor.clickBounceStyle = style }
+    }
+
+    mutating func setCursorClickBounceAmount(_ amount: Double) {
+        guard amount.isFinite else { return }
+        mutate {
+            $0.overlays.cursor.clickBounceAmount = StudioCanvasMath.clamped(
+                amount,
+                StudioPointer.smallestBounceAmount,
+                StudioPointer.largestBounceAmount
+            )
+        }
     }
 
     mutating func setCursorOverlayEnabled(_ isEnabled: Bool) {
@@ -2299,6 +2318,25 @@ struct StudioEditorModel: Equatable, Sendable {
         case .none: return "Keep"
         case .blur: return "Blur"
         case .remove: return "Remove"
+        }
+    }
+
+    static func clickStyleName(_ style: StudioClickStyle) -> String {
+        switch style {
+        case .ring: return "Ring"
+        case .ripple: return "Ripple"
+        case .pulse: return "Pulse"
+        case .target: return "Target"
+        case .burst: return "Burst"
+        case .confetti: return "Confetti"
+        }
+    }
+
+    static func clickBounceStyleName(_ style: StudioClickBounceStyle) -> String {
+        switch style {
+        case .pop: return "Pop"
+        case .press: return "Press"
+        case .spring: return "Spring"
         }
     }
 

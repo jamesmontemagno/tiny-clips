@@ -1,0 +1,27 @@
+{
+  "description": "The pulse style in a frame (section 6.7). A 3840x2160 screen recorded at scale 1.5 and drawn full-frame, so k = 1.5 * canvas.width / 3840, with a 40 point, 3 point, 0.85 opacity highlight that lasts 0.5 s (the project leaves the style out when it is ring). Clicks: 1.0 at (0.25, 0.5), 3.456 at (0.5, 0.2) and 5.0 at (1.1, 0.5), which is off the screen and never drawn. primitives: what the clicks draw at that time, in the order of the clicks and as in effects.json, in canvas pixels; empty when nothing is drawn. Compare numbers with a tolerance of 1e-9.",
+  "project": {"schemaVersion":1,"id":"00000000-0000-4000-8000-000000000931","sources":{"screen":{"file":"screen.mp4","width":3840,"height":2160,"frameRate":30,"duration":6}},"canvas":{"aspect":"auto","padding":0},"scenes":[{"start":0,"layout":"screen"}],"overlays":{"clicks":{"enabled":true,"style":"pulse","color":"#0A84FF","size":40,"strokeWidth":3,"opacity":0.85,"duration":0.5}}},
+  "events": {"schemaVersion":1,"capture":{"width":3840,"height":2160,"scale":1.5,"kind":"display"},"cursor":[],"clicks":[{"t":1,"x":0.25,"y":0.5},{"t":3.456,"x":0.5,"y":0.2},{"t":5,"x":1.1,"y":0.5}]},
+  "cases": [
+    {"time":0.99,"canvas":{"width":1920,"height":1080},"primitives":[]},
+    {"time":1,"canvas":{"width":1920,"height":1080},"primitives":[{"kind":"disc","x":480,"y":540,"radius":6,"alpha":0.4675}]},
+    {"time":1.1,"canvas":{"width":1920,"height":1080},"primitives":[{"kind":"disc","x":480,"y":540,"radius":11.856000000000005,"alpha":0.37399999999999994}]},
+    {"time":1.25,"canvas":{"width":1920,"height":1080},"primitives":[{"kind":"disc","x":480,"y":540,"radius":16.5,"alpha":0.23375}]},
+    {"time":1.5,"canvas":{"width":1920,"height":1080},"primitives":[]},
+    {"time":1.51,"canvas":{"width":1920,"height":1080},"primitives":[]},
+    {"time":3.456,"canvas":{"width":1920,"height":1080},"primitives":[{"kind":"disc","x":960,"y":216,"radius":6,"alpha":0.4675}]},
+    {"time":3.6,"canvas":{"width":1920,"height":1080},"primitives":[{"kind":"disc","x":960,"y":216,"radius":13.668670464000005,"alpha":0.3328599999999999}]},
+    {"time":3.9,"canvas":{"width":1920,"height":1080},"primitives":[{"kind":"disc","x":960,"y":216,"radius":17.983140864000003,"alpha":0.052360000000000045}]},
+    {"time":5.1,"canvas":{"width":1920,"height":1080},"primitives":[]},
+    {"time":0.99,"canvas":{"width":960,"height":540},"primitives":[]},
+    {"time":1,"canvas":{"width":960,"height":540},"primitives":[{"kind":"disc","x":240,"y":270,"radius":3,"alpha":0.4675}]},
+    {"time":1.1,"canvas":{"width":960,"height":540},"primitives":[{"kind":"disc","x":240,"y":270,"radius":5.928000000000003,"alpha":0.37399999999999994}]},
+    {"time":1.25,"canvas":{"width":960,"height":540},"primitives":[{"kind":"disc","x":240,"y":270,"radius":8.25,"alpha":0.23375}]},
+    {"time":1.5,"canvas":{"width":960,"height":540},"primitives":[]},
+    {"time":1.51,"canvas":{"width":960,"height":540},"primitives":[]},
+    {"time":3.456,"canvas":{"width":960,"height":540},"primitives":[{"kind":"disc","x":480,"y":108,"radius":3,"alpha":0.4675}]},
+    {"time":3.6,"canvas":{"width":960,"height":540},"primitives":[{"kind":"disc","x":480,"y":108,"radius":6.834335232000003,"alpha":0.3328599999999999}]},
+    {"time":3.9,"canvas":{"width":960,"height":540},"primitives":[{"kind":"disc","x":480,"y":108,"radius":8.991570432000001,"alpha":0.052360000000000045}]},
+    {"time":5.1,"canvas":{"width":960,"height":540},"primitives":[]}
+  ]
+}

@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 // MARK: - Model
@@ -99,6 +100,49 @@ enum StudioAnnotationKind {
     static func isFillable(_ kind: String) -> Bool { shapeKind(kind)?.isClosed ?? false }
 }
 
+/// The choices of the inspector's "Callout style", as the screenshot editor lists them: a text box
+/// with no pointer, or a callout of one of its shapes.
+enum StudioCalloutStyle: CaseIterable, Identifiable, Equatable, Sendable {
+    case plain
+    case rectangle
+    case oval
+    case thought
+
+    var id: Self { self }
+
+    init(kind: String, shape: CalloutShape) {
+        guard kind == StudioAnnotationKind.callout else {
+            self = .plain
+            return
+        }
+        switch shape {
+        case .rectangle: self = .rectangle
+        case .oval: self = .oval
+        case .thought: self = .thought
+        }
+    }
+
+    /// The kind of annotation the choice makes: a text box for none, and a callout for the others.
+    var kind: String { self == .plain ? StudioAnnotationKind.text : StudioAnnotationKind.callout }
+
+    var shape: CalloutShape {
+        switch self {
+        case .plain, .rectangle: return .rectangle
+        case .oval: return .oval
+        case .thought: return .thought
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .plain: return "None"
+        case .rectangle: return "Rectangle"
+        case .oval: return "Oval"
+        case .thought: return "Thought"
+        }
+    }
+}
+
 /// Timed markup or a magnifying lens over a clip's picture.
 struct StudioAnnotation: Codable, Equatable, Sendable {
     var id: String
@@ -150,6 +194,9 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
     var polygonSides: Double?
     /// How a pointer looks. Anything but hand or text reads as an arrow, which is not written.
     var pointerStyle: PointerAnnotationStyle
+    /// A callout's outline. Anything but oval or thought reads as a rectangle, which is not written,
+    /// and only a callout has one.
+    var calloutShape: CalloutShape
     var extra: [String: StudioJSONValue]
 
     var lens: MagnifyLens {
@@ -168,15 +215,22 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
     static let defaultHeight = 0.15
     static let defaultShapeFillOpacity = 0.35
 
-    /// Gives a new annotation the colors `canvas.markDefaults` sets for its kind. Redactions, emoji
-    /// and lenses have none, and what is not set stays as the annotation was made.
+    /// Gives a new annotation the colors `canvas.markDefaults` sets for its kind, and a callout its
+    /// shape. Redactions, emoji and lenses have none, and what is not set stays as the annotation
+    /// was made. A line with no color of its own takes the arrow's.
     mutating func applyMarkDefaults(_ defaults: StudioMarkDefaults) {
         switch kind {
-        case StudioAnnotationKind.arrow, StudioAnnotationKind.line:
+        case StudioAnnotationKind.arrow:
             if let color = defaults.arrow.fill { fill = color }
+        case StudioAnnotationKind.line:
+            if let color = defaults.line.fill ?? defaults.arrow.fill { fill = color }
+        case StudioAnnotationKind.pointer:
+            if let color = defaults.pointer.fill { fill = color }
+            if let opacity = defaults.pointer.fillOpacity { fillOpacity = opacity }
         case StudioAnnotationKind.callout:
             if let color = defaults.callout.fill { fill = color }
             if let color = defaults.callout.textColor { textColor = color }
+            if let shape = defaults.callout.calloutShape { calloutShape = shape }
         case StudioAnnotationKind.text:
             if let color = defaults.text.fill { fill = color }
             if let color = defaults.text.textColor { textColor = color }
@@ -236,6 +290,7 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         starInnerRatio: Double? = nil,
         polygonSides: Double? = nil,
         pointerStyle: PointerAnnotationStyle = .arrow,
+        calloutShape: CalloutShape = .rectangle,
         extra: [String: StudioJSONValue] = [:]
     ) {
         self.id = id
@@ -274,6 +329,7 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         self.starInnerRatio = starInnerRatio
         self.polygonSides = polygonSides
         self.pointerStyle = pointerStyle
+        self.calloutShape = calloutShape
         self.extra = extra
     }
 
@@ -318,9 +374,11 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         polygonSides = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("polygonSides"))
         let styleName = try? container.decodeIfPresent(String.self, forKey: StudioJSONKey("pointerStyle"))
         pointerStyle = kind == StudioAnnotationKind.pointer ? (styleName.flatMap { PointerAnnotationStyle(rawValue: $0) } ?? .arrow) : .arrow
+        let shapeName = try? container.decodeIfPresent(String.self, forKey: StudioJSONKey("calloutShape"))
+        calloutShape = kind == StudioAnnotationKind.callout ? (shapeName.flatMap { CalloutShape(rawValue: $0) } ?? .rectangle) : .rectangle
         extra = try StudioJSON.decodeExtra(from: container, excluding: [
             "zoom", "diameter", "glassOptics", "mediaSourceId", "mediaOpacity", "mediaStart", "mediaLoop", "starPoints", "starInnerRatio", "polygonSides", "fillOpacity",
-            "pointerStyle",
+            "pointerStyle", "calloutShape",
             "id", "kind", "attach", "start", "end", "x", "y", "offsetX", "offsetY", "text", "style", "size", "fill", "textColor", "scale",
             "width", "height", "cornerRadius", "shapeFill", "shapeFillOpacity", "redactStyle", "redactLevel", "shadow", "rotation",
         ])
@@ -366,6 +424,9 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         try container.encodeIfPresent(polygonSides, forKey: StudioJSONKey("polygonSides"))
         try container.encodeIfPresent(fillOpacity, forKey: StudioJSONKey("fillOpacity"))
         if pointerStyle != .arrow { try container.encode(pointerStyle.rawValue, forKey: StudioJSONKey("pointerStyle")) }
+        if kind == StudioAnnotationKind.callout, calloutShape != .rectangle {
+            try container.encode(calloutShape.rawValue, forKey: StudioJSONKey("calloutShape"))
+        }
     }
 }
 
@@ -421,6 +482,8 @@ struct StudioResolvedAnnotation: Equatable, Sendable {
     /// A pointer's look and the side of the square its art is drawn in, in canvas pixels. 0 for other kinds.
     var pointerStyle: PointerAnnotationStyle = .arrow
     var pointerSide: Double = 0
+    /// The outline of a callout. A rectangle for every other kind.
+    var calloutShape: CalloutShape = .rectangle
 
     var isArrow: Bool { kind == StudioAnnotationKind.arrow }
     var isLine: Bool { kind == StudioAnnotationKind.line }
@@ -1051,7 +1114,12 @@ enum StudioAnnotationGeometry {
             ? StudioAnnotationPoint(x: anchor.x + offsetX, y: anchor.y + offsetY)
             : anchor
         resolved.font = font
-        resolved.maxTextWidth = max(font, canvasWidth * maxBoxWidthInCanvases - 2 * font * padXInFonts)
+        if kind == StudioAnnotationKind.callout {
+            resolved.calloutShape = annotation.calloutShape
+        }
+        // A curved body is wider than its text, so the cap on the body's width gives the text less.
+        let textShare = Double(resolved.calloutShape.textFraction)
+        resolved.maxTextWidth = max(font, canvasWidth * maxBoxWidthInCanvases * textShare - 2 * font * padXInFonts)
         resolved.radius = font * radiusInFonts
         resolved.text = annotation.text
         resolved.fillOpacity = annotation.resolvedFillOpacity
@@ -1215,7 +1283,10 @@ enum StudioAnnotationGeometry {
 
     static let emojiShadowOpacity = 0.45
 
-    /// The box of a callout or a text whose text measures `textWidth` by `textHeight`.
+    /// The box of a callout or a text whose text measures `textWidth` by `textHeight`. The box of an
+    /// oval or a thought callout is the bounds of its outline, larger than the padded text by what
+    /// the shape takes from its corners, with the text centered in it. Only a rectangle has a
+    /// `pointer` here: the others carry their tail, or their trailing circles, in the outline.
     static func layoutBox(
         _ resolved: StudioResolvedAnnotation,
         textWidth: Double,
@@ -1225,17 +1296,25 @@ enum StudioAnnotationGeometry {
     ) -> StudioAnnotationBox {
         let padX = resolved.font * padXInFonts
         let padY = resolved.font * padYInFonts
-        let width = textWidth + 2 * padX
-        let height = textHeight + 2 * padY
+        let textShare = Double(resolved.calloutShape.textFraction)
+        let paddedWidth = textWidth + 2 * padX
+        let paddedHeight = textHeight + 2 * padY
+        let width = paddedWidth / textShare
+        let height = paddedHeight / textShare
 
         // The lower bound last: a box larger than the canvas keeps its top and left in view.
         let x = max(0, min(resolved.boxCenter.x - width / 2, canvasWidth - width))
         let y = max(0, min(resolved.boxCenter.y - height / 2, canvasHeight - height))
         let box = StudioRect(x: x, y: y, width: width, height: height)
-        let textRect = StudioRect(x: x + padX, y: y + padY, width: textWidth, height: textHeight)
+        let textRect = StudioRect(
+            x: x + padX + (width - paddedWidth) / 2,
+            y: y + padY + (height - paddedHeight) / 2,
+            width: textWidth,
+            height: textHeight
+        )
         let anchor = resolved.anchor
         let isInside = anchor.x >= x && anchor.x <= x + width && anchor.y >= y && anchor.y <= y + height
-        guard resolved.kind == StudioAnnotationKind.callout, !isInside else {
+        guard resolved.kind == StudioAnnotationKind.callout, resolved.calloutShape == .rectangle, !isInside else {
             return StudioAnnotationBox(box: box, textRect: textRect, pointer: nil)
         }
 
@@ -1259,6 +1338,20 @@ enum StudioAnnotationGeometry {
             StudioAnnotationPoint(x: edge, y: along - half),
             StudioAnnotationPoint(x: edge, y: along + half)
         ))
+    }
+
+    /// The outline of an oval or a thought callout whose box is `box`, on the canvas with y down: the
+    /// screenshot editor's own, with its tail or its trailing circles reaching to the anchor. Nil for
+    /// a rectangle, and for what is not a callout, which draw their box and pointer.
+    static func calloutOutline(_ resolved: StudioResolvedAnnotation, box: StudioRect) -> CGPath? {
+        guard resolved.kind == StudioAnnotationKind.callout, resolved.calloutShape != .rectangle else { return nil }
+        return CalloutGeometry.path(
+            body: CGRect(x: box.x, y: box.y, width: box.width, height: box.height),
+            tip: CGPoint(x: resolved.anchor.x, y: resolved.anchor.y),
+            cornerRadius: 0,
+            pointerWidth: CGFloat(2 * resolved.font * pointerHalfBaseInFonts),
+            shape: resolved.calloutShape
+        )
     }
 
     /// True when `text` has nothing to show, by the list in section 6.10. Not Foundation's
@@ -1466,6 +1559,11 @@ struct StudioAnnotationTransfer: Codable, Equatable, Sendable {
         }
         if let pointerStyle = annotation["pointerStyle"] {
             guard case .string(let name) = pointerStyle, PointerAnnotationStyle(rawValue: name) != nil else {
+                throw StudioAnnotationTransferError.invalid
+            }
+        }
+        if let calloutShape = annotation["calloutShape"] {
+            guard case .string(let name) = calloutShape, CalloutShape(rawValue: name) != nil else {
                 throw StudioAnnotationTransferError.invalid
             }
         }
@@ -1960,6 +2058,22 @@ extension StudioEditorModel {
         let frame = StudioLayoutResolver.resolve(project: project, time: sourceTime, canvasWidth: canvas.width, canvasHeight: canvas.height, events: events)
         return editAnnotation(at: index) {
             $0 = StudioAnnotationGeometry.kindChanged($0, to: kind, frame: frame, canvasWidth: canvas.width, canvasHeight: canvas.height)
+        }
+    }
+
+    /// The look of a text box or a callout, as the screenshot editor offers it: none, which is a text
+    /// box, or a callout of one of its shapes. Between a text box and a callout its text, colors and
+    /// turn stay and the box stays where it is in the picture at `sourceTime`; between shapes its
+    /// box, point and offset stay too. It is one undo step. Other kinds are left as they are.
+    mutating func setAnnotationCalloutStyle(at index: Int, to style: StudioCalloutStyle, time sourceTime: Double, events: StudioEvents?) -> StudioAnnotationEditResult {
+        guard hasAnnotation(index) else { return annotationUnchanged(index) }
+        let current = project.overlays.annotations[index].kind
+        guard current == StudioAnnotationKind.text || current == StudioAnnotationKind.callout else { return annotationUnchanged(index) }
+        let canvas = StudioCanvasMath.naturalCanvas(project: project)
+        let frame = StudioLayoutResolver.resolve(project: project, time: sourceTime, canvasWidth: canvas.width, canvasHeight: canvas.height, events: events)
+        return editAnnotation(at: index) {
+            $0 = StudioAnnotationGeometry.kindChanged($0, to: style.kind, frame: frame, canvasWidth: canvas.width, canvasHeight: canvas.height)
+            $0.calloutShape = style.shape
         }
     }
 

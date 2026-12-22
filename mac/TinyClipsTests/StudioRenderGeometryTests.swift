@@ -175,6 +175,545 @@ final class StudioRenderGeometryTests: XCTestCase {
         XCTAssertEqual(gradient.end.y, -25, accuracy: 1e-6)
     }
 
+    // MARK: - Click Highlight Styles
+
+    // The style tests use one highlight: a click at (100, 50) whose highlight is 40 px across
+    // with a 4 px stroke at 0.8 opacity, clicked at 1.234 seconds, so the confetti seed is 1234.
+    // The numbers are worked out by hand from section 6.7.
+    private func highlight(
+        _ style: StudioClickStyle,
+        at progress: Double,
+        clickTime: Double = 1.234
+    ) -> [StudioRenderClickPrimitive] {
+        StudioRenderGeometry.clickPrimitives(
+            style: style,
+            center: CGPoint(x: 100, y: 50),
+            progress: progress,
+            size: 40,
+            strokeWidth: 4,
+            opacity: 0.8,
+            clickTime: clickTime
+        )
+    }
+
+    private func assertRing(
+        _ shape: StudioRenderClickPrimitive,
+        radius: Double,
+        stroke: Double,
+        opacity: Double,
+        line: UInt = #line
+    ) {
+        guard case .ring(let center, let actualRadius, let actualStroke, let actualOpacity) = shape else {
+            XCTFail("Expected a ring but found \(shape)", line: line)
+            return
+        }
+        XCTAssertEqual(Double(center.x), 100, accuracy: 1e-5, line: line)
+        XCTAssertEqual(Double(center.y), 50, accuracy: 1e-5, line: line)
+        XCTAssertEqual(actualRadius, radius, accuracy: 1e-5, line: line)
+        XCTAssertEqual(actualStroke, stroke, accuracy: 1e-5, line: line)
+        XCTAssertEqual(actualOpacity, opacity, accuracy: 1e-5, line: line)
+    }
+
+    private func assertDisc(
+        _ shape: StudioRenderClickPrimitive,
+        radius: Double,
+        opacity: Double,
+        line: UInt = #line
+    ) {
+        guard case .disc(let center, let actualRadius, let actualOpacity) = shape else {
+            XCTFail("Expected a disc but found \(shape)", line: line)
+            return
+        }
+        XCTAssertEqual(Double(center.x), 100, accuracy: 1e-5, line: line)
+        XCTAssertEqual(Double(center.y), 50, accuracy: 1e-5, line: line)
+        XCTAssertEqual(actualRadius, radius, accuracy: 1e-5, line: line)
+        XCTAssertEqual(actualOpacity, opacity, accuracy: 1e-5, line: line)
+    }
+
+    private func assertLine(
+        _ shape: StudioRenderClickPrimitive,
+        from: (Double, Double),
+        to: (Double, Double),
+        stroke: Double,
+        opacity: Double,
+        line: UInt = #line
+    ) {
+        guard case .line(let actualFrom, let actualTo, let actualStroke, let actualOpacity) = shape else {
+            XCTFail("Expected a line but found \(shape)", line: line)
+            return
+        }
+        XCTAssertEqual(Double(actualFrom.x), from.0, accuracy: 1e-5, line: line)
+        XCTAssertEqual(Double(actualFrom.y), from.1, accuracy: 1e-5, line: line)
+        XCTAssertEqual(Double(actualTo.x), to.0, accuracy: 1e-5, line: line)
+        XCTAssertEqual(Double(actualTo.y), to.1, accuracy: 1e-5, line: line)
+        XCTAssertEqual(actualStroke, stroke, accuracy: 1e-5, line: line)
+        XCTAssertEqual(actualOpacity, opacity, accuracy: 1e-5, line: line)
+    }
+
+    private func assertChip(
+        _ shape: StudioRenderClickPrimitive,
+        at point: (Double, Double),
+        width: Double,
+        rotation: Double,
+        opacity: Double,
+        hue: Double,
+        line: UInt = #line
+    ) {
+        guard case .chip(let center, let actualWidth, let actualHeight, let actualRotation, let actualOpacity, let actualHue) = shape else {
+            XCTFail("Expected a chip but found \(shape)", line: line)
+            return
+        }
+        XCTAssertEqual(Double(center.x), point.0, accuracy: 1e-5, line: line)
+        XCTAssertEqual(Double(center.y), point.1, accuracy: 1e-5, line: line)
+        XCTAssertEqual(actualWidth, width, accuracy: 1e-5, line: line)
+        XCTAssertEqual(actualHeight, width / 2, accuracy: 1e-5, line: line)
+        XCTAssertEqual(actualRotation, rotation, accuracy: 1e-5, line: line)
+        XCTAssertEqual(actualOpacity, opacity, accuracy: 1e-5, line: line)
+        XCTAssertEqual(actualHue, hue, accuracy: 1e-9, line: line)
+    }
+
+    func testTheRingStyleIsTheOldRingAtEveryMoment() {
+        let start = highlight(.ring, at: 0)
+        XCTAssertEqual(start.count, 1)
+        assertRing(start[0], radius: 20, stroke: 4, opacity: 0.8)
+
+        let quarter = highlight(.ring, at: 0.25)
+        XCTAssertEqual(quarter.count, 1)
+        assertRing(quarter[0], radius: 25.8, stroke: 4, opacity: 0.6)
+
+        let half = highlight(.ring, at: 0.5)
+        XCTAssertEqual(half.count, 1)
+        assertRing(half[0], radius: 31.6, stroke: 4, opacity: 0.4)
+
+        XCTAssertTrue(highlight(.ring, at: 1).isEmpty)
+    }
+
+    func testTheRippleStyleSendsThreeRingsOneAfterAnother() {
+        let start = highlight(.ripple, at: 0)
+        XCTAssertEqual(start.count, 1)
+        assertRing(start[0], radius: 6, stroke: 4, opacity: 0.8)
+
+        let quarter = highlight(.ripple, at: 0.25)
+        XCTAssertEqual(quarter.count, 2)
+        assertRing(quarter[0], radius: 28.44213, stroke: 3.166667, opacity: 0.466667)
+        assertRing(quarter[1], radius: 12.43287, stroke: 3.833333, opacity: 0.55)
+
+        let half = highlight(.ripple, at: 0.5)
+        XCTAssertEqual(half.count, 3)
+        assertRing(half[0], radius: 33.87037, stroke: 2.333333, opacity: 0.133333)
+        assertRing(half[1], radius: 30.5, stroke: 3, opacity: 0.3)
+        assertRing(half[2], radius: 17.796296, stroke: 3.666667, opacity: 0.333333)
+
+        XCTAssertTrue(highlight(.ripple, at: 1).isEmpty)
+    }
+
+    func testThePulseStyleIsOneFadingDisc() {
+        let start = highlight(.pulse, at: 0)
+        XCTAssertEqual(start.count, 1)
+        assertDisc(start[0], radius: 8, opacity: 0.44)
+
+        let quarter = highlight(.pulse, at: 0.25)
+        XCTAssertEqual(quarter.count, 1)
+        assertDisc(quarter[0], radius: 17.25, opacity: 0.33)
+
+        let half = highlight(.pulse, at: 0.5)
+        XCTAssertEqual(half.count, 1)
+        assertDisc(half[0], radius: 22, opacity: 0.22)
+
+        XCTAssertTrue(highlight(.pulse, at: 1).isEmpty)
+    }
+
+    func testTheTargetStyleClosesInWithFourTicksAndAGrowingDot() {
+        // The dot has no opacity at the start, so the start is the ring and the four ticks.
+        let start = highlight(.target, at: 0)
+        XCTAssertEqual(start.count, 5)
+        assertRing(start[0], radius: 30, stroke: 4, opacity: 0.8)
+        assertLine(start[1], from: (134, 50), to: (140.4, 50), stroke: 4, opacity: 0.8)
+        assertLine(start[2], from: (100, 84), to: (100, 90.4), stroke: 4, opacity: 0.8)
+        assertLine(start[3], from: (66, 50), to: (59.6, 50), stroke: 4, opacity: 0.8)
+        assertLine(start[4], from: (100, 16), to: (100, 9.6), stroke: 4, opacity: 0.8)
+
+        let quarter = highlight(.target, at: 0.25)
+        XCTAssertEqual(quarter.count, 6)
+        assertRing(quarter[0], radius: 19.59375, stroke: 4, opacity: 0.75)
+        assertLine(quarter[1], from: (123.59375, 50), to: (129.99375, 50), stroke: 4, opacity: 0.75)
+        assertLine(quarter[2], from: (100, 73.59375), to: (100, 79.99375), stroke: 4, opacity: 0.75)
+        assertLine(quarter[3], from: (76.40625, 50), to: (70.00625, 50), stroke: 4, opacity: 0.75)
+        assertLine(quarter[4], from: (100, 26.40625), to: (100, 20.00625), stroke: 4, opacity: 0.75)
+        assertDisc(quarter[5], radius: 5, opacity: 0.6)
+
+        let half = highlight(.target, at: 0.5)
+        XCTAssertEqual(half.count, 6)
+        assertRing(half[0], radius: 14.25, stroke: 4, opacity: 0.6)
+        assertLine(half[1], from: (118.25, 50), to: (124.65, 50), stroke: 4, opacity: 0.6)
+        assertLine(half[2], from: (100, 68.25), to: (100, 74.65), stroke: 4, opacity: 0.6)
+        assertLine(half[3], from: (81.75, 50), to: (75.35, 50), stroke: 4, opacity: 0.6)
+        assertLine(half[4], from: (100, 31.75), to: (100, 25.35), stroke: 4, opacity: 0.6)
+        assertDisc(half[5], radius: 5, opacity: 0.4)
+
+        XCTAssertTrue(highlight(.target, at: 1).isEmpty)
+    }
+
+    func testTheBurstStyleThrowsEightSpokes() {
+        let start = highlight(.burst, at: 0)
+        XCTAssertEqual(start.count, 8)
+        assertLine(start[0], from: (106, 50), to: (117.2, 50), stroke: 4, opacity: 0.8)
+
+        let quarter = highlight(.burst, at: 0.25)
+        XCTAssertEqual(quarter.count, 8)
+        assertLine(quarter[0], from: (116.40625, 50), to: (124.80625, 50), stroke: 4, opacity: 0.6)
+        assertLine(quarter[1], from: (111.600971, 61.600971), to: (117.540668, 67.540668), stroke: 4, opacity: 0.6)
+        assertLine(quarter[2], from: (100, 66.40625), to: (100, 74.80625), stroke: 4, opacity: 0.6)
+
+        let half = highlight(.burst, at: 0.5)
+        XCTAssertEqual(half.count, 8)
+        assertLine(half[0], from: (121.75, 50), to: (127.35, 50), stroke: 4, opacity: 0.4)
+        assertLine(half[1], from: (115.379572, 65.379572), to: (119.33937, 69.33937), stroke: 4, opacity: 0.4)
+
+        XCTAssertTrue(highlight(.burst, at: 1).isEmpty)
+    }
+
+    func testTheConfettiStyleThrowsFourteenChipsFromTheClickTime() {
+        XCTAssertEqual(highlight(.confetti, at: 0).count, 14)
+        XCTAssertEqual(highlight(.confetti, at: 0.25).count, 14)
+        XCTAssertEqual(highlight(.confetti, at: 0.5).count, 14)
+        XCTAssertTrue(highlight(.confetti, at: 1).isEmpty)
+
+        // At the start every chip is on the click, with the whole opacity.
+        let start = highlight(.confetti, at: 0)
+        assertChip(start[0], at: (100, 50), width: 5.507085, rotation: 5.235645, opacity: 0.8, hue: 0)
+        assertChip(start[13], at: (100, 50), width: 8.591955, rotation: 2.907789, opacity: 0.8, hue: 60)
+
+        let quarter = highlight(.confetti, at: 0.25)
+        assertChip(quarter[0], at: (118.209998, 53.406018), width: 5.507085, rotation: 4.243117, opacity: 0.75, hue: 0)
+        assertChip(quarter[13], at: (119.441218, 46.276222), width: 8.591955, rotation: 2.163074, opacity: 0.75, hue: 60)
+
+        let half = highlight(.confetti, at: 0.5)
+        assertChip(half[0], at: (127.561079, 60.128027), width: 5.507085, rotation: 3.250589, opacity: 0.6, hue: 0)
+        assertChip(half[1], at: (126.240259, 74.022625), width: 8.710068, rotation: -0.483029, opacity: 0.6, hue: 60)
+        assertChip(half[13], at: (129.424546, 49.336984), width: 8.591955, rotation: 1.418358, opacity: 0.6, hue: 60)
+        let hues = half.map { primitive -> Double in
+            guard case .chip(_, _, _, _, _, let hue) = primitive else { return -1 }
+            return hue
+        }
+        XCTAssertEqual(Array(hues.prefix(7)), [0, 60, 120, 180, 240, 300, 0])
+
+        // The same click time throws the same confetti, and another one throws other confetti.
+        XCTAssertEqual(highlight(.confetti, at: 0.5), half)
+        XCTAssertNotEqual(highlight(.confetti, at: 0.5, clickTime: 1.235), half)
+        // Time zero is its own seed: its first chip is not where the 1.234 one is.
+        let zero = highlight(.confetti, at: 0.5, clickTime: 0)
+        assertChip(zero[0], at: (118.111675, 58.063119), width: 4.226088, rotation: -2.143144, opacity: 0.6, hue: 0)
+    }
+
+    func testTheConfettiHashAndNumbersAreTheSameOnEveryPlatform() {
+        // lowbias32 on 32 bits with wrapping arithmetic.
+        XCTAssertEqual(StudioRenderGeometry.lowbias32(0), 0)
+        XCTAssertEqual(StudioRenderGeometry.lowbias32(1234), 1_074_557_550)
+        XCTAssertEqual(StudioRenderGeometry.lowbias32(4_294_967_295), 1_734_902_346)
+
+        let cases: [(seed: UInt32, piece: Int, slot: Int, value: Double)] = [
+            (0, 0, 0, 0.007765133399516344),
+            (0, 1, 3, 0.20281160436570644),
+            (0, 13, 4, 0.8027966725639999),
+            (1234, 0, 0, 0.17169924033805728),
+            (1234, 1, 3, 0.10523015749640763),
+            (1234, 13, 4, 0.35105694457888603),
+            (4_294_967_295, 0, 0, 0.21047804527916014),
+            (4_294_967_295, 1, 3, 0.9885497856885195),
+            (4_294_967_295, 13, 4, 0.9034073848742992),
+        ]
+        for item in cases {
+            let value = StudioRenderGeometry.confettiRandom(seed: item.seed, piece: item.piece, slot: item.slot)
+            XCTAssertEqual(value, item.value, accuracy: 1e-12, "seed \(item.seed) piece \(item.piece) slot \(item.slot)")
+            XCTAssertTrue(value >= 0 && value < 1)
+        }
+
+        // All five numbers of the first piece of each seed.
+        let firstPieces: [(UInt32, [Double])] = [
+            (0, [0.007765133399516344, 0.01942173345014453, 0.06073175300844014, 0.42049606679938734, 0.021480081835761666]),
+            (1234, [0.17169924033805728, 0.32200351217761636, 0.3148978161625564, 0.8332787903491408, 0.3014943765010685]),
+            (4_294_967_295, [0.21047804527916014, 0.7220623700413853, 0.5596051311586052, 0.9624322692397982, 0.5630379838403314]),
+        ]
+        for (seed, expected) in firstPieces {
+            for slot in 0..<5 {
+                XCTAssertEqual(
+                    StudioRenderGeometry.confettiRandom(seed: seed, piece: 0, slot: slot),
+                    expected[slot],
+                    accuracy: 1e-12,
+                    "seed \(seed) slot \(slot)"
+                )
+            }
+        }
+    }
+
+    func testTheConfettiSeedIsTheClickTimeInMillisecondsRoundedAndHeldToUnsigned32Bits() {
+        XCTAssertEqual(StudioRenderGeometry.confettiSeed(clickTime: 1.234), 1234)
+        XCTAssertEqual(StudioRenderGeometry.confettiSeed(clickTime: 0), 0)
+        XCTAssertEqual(StudioRenderGeometry.confettiSeed(clickTime: 0.5), 500)
+        XCTAssertEqual(StudioRenderGeometry.confettiSeed(clickTime: 0.0004), 0)
+        XCTAssertEqual(StudioRenderGeometry.confettiSeed(clickTime: 0.0005), 1)
+        XCTAssertEqual(StudioRenderGeometry.confettiSeed(clickTime: -5), 0)
+        XCTAssertEqual(StudioRenderGeometry.confettiSeed(clickTime: 4_294_967.295), 4_294_967_295)
+        XCTAssertEqual(StudioRenderGeometry.confettiSeed(clickTime: 1e12), UInt32.max)
+        XCTAssertEqual(StudioRenderGeometry.confettiSeed(clickTime: .nan), 0)
+    }
+
+    func testAShapeThatShowsNothingOrIsNotANumberIsLeftOut() {
+        XCTAssertTrue(StudioRenderGeometry.clickPrimitives(
+            style: .pulse, center: CGPoint(x: 1, y: 1), progress: 0.5, size: 40, strokeWidth: 4, opacity: 0, clickTime: 0
+        ).isEmpty)
+        XCTAssertTrue(StudioRenderGeometry.clickPrimitives(
+            style: .burst, center: CGPoint(x: CGFloat.nan, y: 1), progress: 0.5, size: 40, strokeWidth: 4, opacity: 1, clickTime: 0
+        ).isEmpty)
+        XCTAssertTrue(StudioRenderGeometry.clickPrimitives(
+            style: .ring, center: CGPoint(x: 1, y: 1), progress: 0.5, size: .infinity, strokeWidth: 4, opacity: 1, clickTime: 0
+        ).isEmpty)
+        XCTAssertTrue(StudioRenderGeometry.clickPrimitives(
+            style: .burst, center: CGPoint(x: 1, y: 1), progress: 0.5, size: 40, strokeWidth: 0, opacity: 1, clickTime: 0
+        ).isEmpty)
+        let dotOnly = StudioRenderGeometry.clickPrimitives(
+            style: .target, center: CGPoint(x: 1, y: 1), progress: 0.5, size: 40, strokeWidth: 0, opacity: 1, clickTime: 0
+        )
+        XCTAssertEqual(dotOnly.count, 1, "the ring and the ticks need a stroke, the dot does not")
+    }
+
+    func testTheHueOfAChipTurnsWhileSaturationAndValueStay() {
+        let green = StudioRenderGeometry.hueRotated(red: 1, green: 0, blue: 0, byDegrees: 120)
+        XCTAssertEqual(green.red, 0, accuracy: 1e-9)
+        XCTAssertEqual(green.green, 1, accuracy: 1e-9)
+        XCTAssertEqual(green.blue, 0, accuracy: 1e-9)
+
+        let yellow = StudioRenderGeometry.hueRotated(red: 1, green: 0, blue: 0, byDegrees: 60)
+        XCTAssertEqual(yellow.red, 1, accuracy: 1e-9)
+        XCTAssertEqual(yellow.green, 1, accuracy: 1e-9)
+        XCTAssertEqual(yellow.blue, 0, accuracy: 1e-9)
+
+        let red = StudioRenderGeometry.hueRotated(red: 0, green: 0, blue: 1, byDegrees: 120)
+        XCTAssertEqual(red.red, 1, accuracy: 1e-9)
+        XCTAssertEqual(red.green, 0, accuracy: 1e-9)
+        XCTAssertEqual(red.blue, 0, accuracy: 1e-9)
+
+        let magenta = StudioRenderGeometry.hueRotated(red: 1, green: 0, blue: 0, byDegrees: -60)
+        XCTAssertEqual(magenta.red, 1, accuracy: 1e-9)
+        XCTAssertEqual(magenta.green, 0, accuracy: 1e-9)
+        XCTAssertEqual(magenta.blue, 1, accuracy: 1e-9)
+
+        let dim = StudioRenderGeometry.hueRotated(red: 0.5, green: 0.25, blue: 0.25, byDegrees: 120)
+        XCTAssertEqual(dim.red, 0.25, accuracy: 1e-9)
+        XCTAssertEqual(dim.green, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(dim.blue, 0.25, accuracy: 1e-9)
+
+        let grey = StudioRenderGeometry.hueRotated(red: 0.5, green: 0.5, blue: 0.5, byDegrees: 240)
+        XCTAssertEqual(grey.red, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(grey.green, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(grey.blue, 0.5, accuracy: 1e-9)
+    }
+
+    func testEveryStyleOnShowKeepsTheClickWindowAndScalesWithTheScreen() throws {
+        let screen = StudioResolvedScreen(
+            rect: StudioRect(x: 100, y: 50, width: 800, height: 400),
+            source: StudioRect(x: 0.25, y: 0.25, width: 0.5, height: 0.5),
+            cornerRadius: 10,
+            shadow: StudioResolvedShadow(blur: 0, offsetY: 0, opacity: 0)
+        )
+        let capture = StudioCaptureInfo(width: 2000, height: 1000, scale: 2)
+        let event = StudioClickEvent(t: 1, x: 0.5, y: 0.5)
+
+        for style in StudioClickStyle.allCases {
+            let overlay = StudioClickOverlay(size: 40, strokeWidth: 4, opacity: 0.8, duration: 0.5, style: style)
+            let effect = try XCTUnwrap(
+                StudioRenderGeometry.clickEffect(for: event, at: 1.25, screen: screen, overlay: overlay, capture: capture),
+                "\(style)"
+            )
+            XCTAssertEqual(effect.style, style)
+            XCTAssertFalse(effect.primitives.isEmpty, "\(style)")
+            XCTAssertNotNil(effect.reach, "\(style)")
+
+            XCTAssertNil(StudioRenderGeometry.clickEffect(for: event, at: 0.9, screen: screen, overlay: overlay, capture: capture), "\(style) before the click")
+            XCTAssertNil(StudioRenderGeometry.clickEffect(for: event, at: 1.6, screen: screen, overlay: overlay, capture: capture), "\(style) after the click")
+            XCTAssertNil(
+                StudioRenderGeometry.clickEffect(for: StudioClickEvent(t: 1, x: 0.1, y: 0.5), at: 1.1, screen: screen, overlay: overlay, capture: capture),
+                "\(style) outside the visible source"
+            )
+        }
+
+        // k is 1.6 here, so the 40 pt highlight is 64 px and the 4 pt stroke is 6.4 px.
+        let ringOverlay = StudioClickOverlay(size: 40, strokeWidth: 4, opacity: 0.8, duration: 0.5)
+        let ring = try XCTUnwrap(StudioRenderGeometry.clickRing(for: event, at: 1.25, screen: screen, overlay: ringOverlay, capture: capture))
+        let ringEffect = try XCTUnwrap(StudioRenderGeometry.clickEffect(for: event, at: 1.25, screen: screen, overlay: ringOverlay, capture: capture))
+        XCTAssertEqual(ringEffect.primitives.count, 1)
+        guard case .ring(let center, let radius, let stroke, let opacity) = ringEffect.primitives[0] else {
+            XCTFail("The ring style draws a ring")
+            return
+        }
+        XCTAssertEqual(Double(center.x), Double(ring.center.x), accuracy: 1e-9)
+        XCTAssertEqual(Double(center.y), Double(ring.center.y), accuracy: 1e-9)
+        XCTAssertEqual(radius, ring.radius, accuracy: 1e-9)
+        XCTAssertEqual(stroke, ring.strokeWidth, accuracy: 1e-9)
+        XCTAssertEqual(opacity, ring.opacity, accuracy: 1e-9)
+        // The reach of the ring is its outer edge and a pixel more.
+        let reach = try XCTUnwrap(ringEffect.reach)
+        XCTAssertEqual(Double(reach.minX), 500 - 50.56 - 3.2 - 1, accuracy: 1e-6)
+        XCTAssertEqual(Double(reach.width), 2 * (50.56 + 3.2 + 1), accuracy: 1e-6)
+
+        var pulseOverlay = ringOverlay
+        pulseOverlay.style = .pulse
+        let pulse = try XCTUnwrap(StudioRenderGeometry.clickEffect(for: event, at: 1.25, screen: screen, overlay: pulseOverlay, capture: capture))
+        XCTAssertEqual(pulse.primitives.count, 1)
+        guard case .disc(_, let discRadius, let discOpacity) = pulse.primitives[0] else {
+            XCTFail("The pulse style draws a disc")
+            return
+        }
+        XCTAssertEqual(discRadius, 35.2, accuracy: 1e-9)
+        XCTAssertEqual(discOpacity, 0.22, accuracy: 1e-9)
+
+        XCTAssertNil(StudioRenderClickEffect(style: .burst, primitives: []).reach)
+    }
+
+    func testActiveClickEffectsListsTheClicksOnShowInTheChosenStyle() {
+        let frame = StudioResolvedFrame(
+            sceneIndex: 0,
+            layout: .screen,
+            screen: StudioResolvedScreen(
+                rect: StudioRect(x: 0, y: 0, width: 100, height: 100),
+                source: StudioRect(x: 0, y: 0, width: 1, height: 1),
+                cornerRadius: 0,
+                shadow: StudioResolvedShadow(blur: 0, offsetY: 0, opacity: 0)
+            ),
+            camera: nil
+        )
+        let events = StudioEvents(
+            capture: StudioCaptureInfo(width: 100, height: 100, scale: 1),
+            clicks: [
+                StudioClickEvent(t: 0.8, x: 0.5, y: 0.5),
+                StudioClickEvent(t: 0.1, x: 0.5, y: 0.5)
+            ]
+        )
+
+        let burst = StudioClickOverlay(style: .burst)
+        let effects = StudioRenderGeometry.activeClickEffects(at: 1, events: events, frame: frame, overlay: burst)
+        XCTAssertEqual(effects.count, 1)
+        XCTAssertEqual(effects.first?.style, .burst)
+        XCTAssertEqual(effects.first?.primitives.count, 8)
+
+        let off = StudioClickOverlay(enabled: false, style: .burst)
+        XCTAssertTrue(StudioRenderGeometry.activeClickEffects(at: 1, events: events, frame: frame, overlay: off).isEmpty)
+        // A click that has just run out has nothing left to draw.
+        XCTAssertTrue(StudioRenderGeometry.activeClickEffects(at: 1.25, events: events, frame: frame, overlay: burst).isEmpty)
+    }
+
+    // MARK: - Pointer Bounce Styles
+
+    private func pointerTrack(clicksAt times: [Double]) throws -> StudioPointerTrack {
+        let capture = StudioCaptureInfo(width: 100, height: 100, scale: 1, kind: .display, cursorInVideo: false)
+        let track = StudioPointerTrack.make(
+            capture: capture,
+            cursor: [StudioCursorSample(t: 0, x: 0.5, y: 0.5)],
+            clicks: times.map { StudioClickEvent(t: $0, x: 0.5, y: 0.5) },
+            shapes: []
+        )
+        return try XCTUnwrap(track)
+    }
+
+    func testThePopBounceGrowsByTheAmountAndTheDefaultIsTheOldBounce() throws {
+        let track = try pointerTrack(clicksAt: [1])
+        // Section 6.8: the pulse is d / 0.1 up to 0.1 seconds, then (0.3 - d) / 0.2, and it is eased.
+        XCTAssertEqual(track.bounce(at: 0.9), 1, accuracy: 1e-9)
+        XCTAssertEqual(track.bounce(at: 1.05), 1.175, accuracy: 1e-9)
+        XCTAssertEqual(track.bounce(at: 1.1), 1.35, accuracy: 1e-9)
+        XCTAssertEqual(track.bounce(at: 1.2), 1.175, accuracy: 1e-9)
+        XCTAssertEqual(track.bounce(at: 1.5), 1, accuracy: 1e-9)
+        XCTAssertEqual(track.bounce(at: 1.1, style: .pop, amount: 0.35), track.bounce(at: 1.1), accuracy: 0)
+
+        XCTAssertEqual(track.bounce(at: 1.1, style: .pop, amount: 0.8), 1.8, accuracy: 1e-9)
+        XCTAssertEqual(track.bounce(at: 1.05, style: .pop, amount: 0.5), 1.25, accuracy: 1e-9)
+    }
+
+    func testThePressBounceShrinksByTheAmount() throws {
+        let track = try pointerTrack(clicksAt: [1])
+        XCTAssertEqual(track.bounce(at: 0.9, style: .press, amount: 0.5), 1, accuracy: 1e-9)
+        XCTAssertEqual(track.bounce(at: 1.05, style: .press, amount: 0.5), 0.75, accuracy: 1e-9)
+        XCTAssertEqual(track.bounce(at: 1.1, style: .press, amount: 0.5), 0.5, accuracy: 1e-9)
+        XCTAssertEqual(track.bounce(at: 1.2, style: .press, amount: 0.5), 0.75, accuracy: 1e-9)
+        XCTAssertEqual(track.bounce(at: 1.5, style: .press, amount: 0.5), 1, accuracy: 1e-9)
+        XCTAssertEqual(track.bounce(at: 1.1, style: .press), 0.65, accuracy: 1e-9)
+    }
+
+    func testTheSpringBounceOvershootsThenSwingsAboutRestAndDiesAway() throws {
+        let track = try pointerTrack(clicksAt: [1])
+        // m(d) = ease(d / 0.08) up to 0.08 seconds, then exp(-7 (d - 0.08)) cos(2 pi 2.5 (d - 0.08)).
+        XCTAssertEqual(track.bounce(at: 0.9, style: .spring), 1, accuracy: 1e-9)
+        XCTAssertEqual(track.bounce(at: 1.04, style: .spring), 1.175, accuracy: 1e-9)
+        XCTAssertEqual(track.bounce(at: 1.08, style: .spring), 1.35, accuracy: 1e-6)
+        XCTAssertEqual(track.bounce(at: 1.18, style: .spring), 1, accuracy: 1e-6)
+        XCTAssertEqual(track.bounce(at: 1.28, style: .spring), 0.9136910626, accuracy: 1e-6)
+        XCTAssertEqual(track.bounce(at: 1.7, style: .spring), 1, accuracy: 1e-9)
+        XCTAssertEqual(track.bounce(at: 1.08, style: .spring, amount: 0.8), 1.8, accuracy: 1e-6)
+    }
+
+    func testOverlappingClicksNeverCompoundTheBounce() throws {
+        let pop = try pointerTrack(clicksAt: [1, 1.05])
+        // The first click is at its peak while the second is half way up.
+        XCTAssertEqual(pop.bounce(at: 1.1), 1.35, accuracy: 1e-9)
+
+        // The click that moves the pointer most wins: at 1.28 the second one is further from rest.
+        let spring = try pointerTrack(clicksAt: [1, 1.04])
+        XCTAssertEqual(spring.bounce(at: 1.08, style: .spring), 1.35, accuracy: 1e-6)
+        XCTAssertEqual(spring.bounce(at: 1.28, style: .spring), 0.9076119354, accuracy: 1e-6)
+    }
+
+    func testTheBounceAmountIsHeldBetweenATenthAndFourFifths() throws {
+        let track = try pointerTrack(clicksAt: [1])
+        XCTAssertEqual(track.bounce(at: 1.1, style: .pop, amount: 5), 1.8, accuracy: 1e-9)
+        XCTAssertEqual(track.bounce(at: 1.1, style: .pop, amount: 0), 1.1, accuracy: 1e-9)
+        XCTAssertEqual(track.bounce(at: 1.1, style: .pop, amount: -1), 1.1, accuracy: 1e-9)
+        XCTAssertEqual(track.bounce(at: 1.1, style: .press, amount: 5), 0.2, accuracy: 1e-9)
+        XCTAssertEqual(track.bounce(at: 1.1, style: .pop, amount: .nan), 1.35, accuracy: 1e-9)
+        XCTAssertEqual(StudioPointer.clampedBounceAmount(0.05), 0.1)
+        XCTAssertEqual(StudioPointer.clampedBounceAmount(0.9), 0.8)
+        XCTAssertEqual(StudioPointer.clampedBounceAmount(0.5), 0.5)
+    }
+
+    func testThePointerIsDrawnWithTheChosenBounceStyleAndAmount() throws {
+        let capture = StudioCaptureInfo(width: 100, height: 100, scale: 1, kind: .display, cursorInVideo: false)
+        let events = StudioEvents(
+            capture: capture,
+            clicks: [StudioClickEvent(t: 1, x: 0.5, y: 0.5)],
+            cursor: [StudioCursorSample(t: 0, x: 0.5, y: 0.5, shape: "1")],
+            cursorShapes: [StudioCursorShape(id: "1", image: "AAAA", width: 20, height: 20, hotX: 0, hotY: 0)]
+        )
+        let frame = StudioResolvedFrame(
+            sceneIndex: 0,
+            layout: .screen,
+            screen: StudioResolvedScreen(
+                rect: StudioRect(x: 0, y: 0, width: 100, height: 100),
+                source: StudioRect(x: 0, y: 0, width: 1, height: 1),
+                cornerRadius: 0,
+                shadow: StudioResolvedShadow(blur: 0, offsetY: 0, opacity: 0)
+            ),
+            camera: nil
+        )
+        var project = StudioProject(
+            id: "3f0013cf-ba10-4453-af91-792b7882dae6",
+            sources: StudioSources(screen: StudioScreenSource(width: 100, height: 100, duration: 5))
+        )
+        project.overlays.cursor = StudioCursorOverlay(clickBounce: true, smoothing: 0)
+
+        let plain = try XCTUnwrap(StudioPointer.drawing(at: 0.5, project: project, events: events, frame: frame))
+        let popped = try XCTUnwrap(StudioPointer.drawing(at: 1.1, project: project, events: events, frame: frame))
+        XCTAssertEqual(popped.rect.width / plain.rect.width, 1.35, accuracy: 1e-6)
+
+        project.overlays.cursor.clickBounceStyle = .press
+        project.overlays.cursor.clickBounceAmount = 0.5
+        let pressed = try XCTUnwrap(StudioPointer.drawing(at: 1.1, project: project, events: events, frame: frame))
+        XCTAssertEqual(pressed.rect.width / plain.rect.width, 0.5, accuracy: 1e-6)
+
+        project.overlays.cursor.clickBounce = false
+        let still = try XCTUnwrap(StudioPointer.drawing(at: 1.1, project: project, events: events, frame: frame))
+        XCTAssertEqual(still.rect.width / plain.rect.width, 1, accuracy: 1e-6)
+    }
+
     // MARK: - Dividing a Piece at the Edges of a Track
 
     private func time(_ seconds: Double, _ timescale: CMTimeScale = 600) -> CMTime {

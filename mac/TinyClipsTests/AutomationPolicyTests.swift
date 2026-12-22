@@ -267,6 +267,35 @@ final class AutomationPolicyTests: XCTestCase {
     }
 
     @MainActor
+    func testClickStylesAndBounceSettingsAreCheckedLikeTheOtherPointerEffects() throws {
+        func patch(_ name: String, _ key: String, _ value: Any) -> [String: Any] {
+            ["overlays": [name: [key: value]]]
+        }
+        for style in ["ring", "ripple", "pulse", "target", "burst", "confetti"] {
+            XCTAssertNoThrow(try AutomationCommandRouter.validatePointerEffects(in: patch("clicks", "style", style)), style)
+        }
+        for style in ["pop", "press", "spring"] {
+            XCTAssertNoThrow(try AutomationCommandRouter.validatePointerEffects(in: patch("cursor", "clickBounceStyle", style)), style)
+        }
+        for amount in [0.1, 0.35, 0.8] {
+            XCTAssertNoThrow(try AutomationCommandRouter.validatePointerEffects(in: patch("cursor", "clickBounceAmount", amount)))
+        }
+
+        XCTAssertThrowsError(try AutomationCommandRouter.validatePointerEffects(in: patch("clicks", "style", "sparkle"))) { error in
+            XCTAssertTrue(error.localizedDescription.contains("overlays.clicks.style"))
+        }
+        XCTAssertThrowsError(try AutomationCommandRouter.validatePointerEffects(in: patch("clicks", "style", 3)))
+        XCTAssertThrowsError(try AutomationCommandRouter.validatePointerEffects(in: patch("cursor", "clickBounceStyle", "bounce"))) { error in
+            XCTAssertTrue(error.localizedDescription.contains("overlays.cursor.clickBounceStyle"))
+        }
+        XCTAssertThrowsError(try AutomationCommandRouter.validatePointerEffects(in: patch("cursor", "clickBounceStyle", true)))
+        for amount in [0.05, 0.9, -1.0] {
+            XCTAssertThrowsError(try AutomationCommandRouter.validatePointerEffects(in: patch("cursor", "clickBounceAmount", amount)))
+        }
+        XCTAssertThrowsError(try AutomationCommandRouter.validatePointerEffects(in: patch("cursor", "clickBounceAmount", "big")))
+    }
+
+    @MainActor
     func testNativeRecordingSourceEditsKeepTheV4ManifestAndItsRevision() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

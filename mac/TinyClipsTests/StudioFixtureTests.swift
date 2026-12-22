@@ -81,6 +81,92 @@ final class StudioFixtureTests: XCTestCase {
         }
     }
 
+    func testSharedClickEffectFixtures() throws {
+        let file = try XCTUnwrap(fixtureFiles(in: "clicks").first { $0.lastPathComponent == "effects.json" })
+        let fixture = try StudioJSON.makeDecoder().decode(ClickEffectsFixture.self, from: Data(contentsOf: file))
+        XCTAssertFalse(fixture.cases.isEmpty)
+
+        for index in fixture.cases.indices {
+            let testCase = fixture.cases[index]
+            let style = try XCTUnwrap(StudioClickStyle(rawValue: testCase.style), message(file, index, "style"))
+            let actual = StudioRenderGeometry.clickPrimitives(
+                style: style,
+                center: CGPoint(x: testCase.center.x, y: testCase.center.y),
+                progress: testCase.progress,
+                size: testCase.diameter,
+                strokeWidth: testCase.strokeWidth,
+                opacity: testCase.opacity,
+                clickTime: testCase.clickTime
+            )
+            assertClickPrimitives(actual, testCase.primitives, tolerance: fixture.tolerance, label: message(file, index, testCase.style))
+        }
+    }
+
+    func testSharedClickFrameFixtures() throws {
+        let files = try fixtureFiles(in: "clicks").filter { $0.lastPathComponent.hasPrefix("in-a-frame-") }
+        XCTAssertEqual(files.count, StudioClickStyle.allCases.count, "Expected a frame fixture for every click style")
+
+        for file in files {
+            let fixture = try StudioJSON.makeDecoder().decode(ClickFrameFixture.self, from: Data(contentsOf: file))
+            for index in fixture.cases.indices {
+                let testCase = fixture.cases[index]
+                let frame = StudioLayoutResolver.resolve(
+                    project: fixture.project,
+                    time: testCase.time,
+                    canvasWidth: testCase.canvas.width,
+                    canvasHeight: testCase.canvas.height,
+                    events: fixture.events
+                )
+                let effects = StudioRenderGeometry.activeClickEffects(
+                    at: testCase.time,
+                    events: fixture.events,
+                    frame: frame,
+                    overlay: fixture.project.overlays.clicks,
+                    screenSourceWidth: fixture.project.sources.screen.width
+                )
+                let actual = effects.flatMap { $0.primitives }
+                assertClickPrimitives(actual, testCase.primitives, tolerance: 1e-9, label: message(file, index, "primitives"))
+            }
+        }
+    }
+
+    func testSharedConfettiFixture() throws {
+        let file = try XCTUnwrap(fixtureFiles(in: "clicks").first { $0.lastPathComponent == "confetti-random.json" })
+        let fixture = try StudioJSON.makeDecoder().decode(ConfettiFixture.self, from: Data(contentsOf: file))
+
+        for entry in fixture.hashes {
+            XCTAssertEqual(StudioRenderGeometry.lowbias32(entry.input), entry.hash, "hash of \(entry.input)")
+        }
+        for entry in fixture.seedOfTime {
+            XCTAssertEqual(StudioRenderGeometry.confettiSeed(clickTime: entry.clickTime), entry.seed, "seed of \(entry.clickTime)")
+        }
+        for entry in fixture.random {
+            XCTAssertEqual(entry.values.count, 5)
+            for slot in entry.values.indices {
+                let actual = StudioRenderGeometry.confettiRandom(seed: entry.seed, piece: entry.piece, slot: slot)
+                XCTAssertEqual(actual, entry.values[slot], accuracy: 1e-12, "seed \(entry.seed) piece \(entry.piece) slot \(slot)")
+            }
+        }
+        for entry in fixture.hues {
+            XCTAssertEqual(entry.color.count, 3)
+            XCTAssertEqual(entry.rgb.count, 3)
+            let turned = StudioRenderGeometry.hueRotated(
+                red: Double(entry.color[0]) / 255,
+                green: Double(entry.color[1]) / 255,
+                blue: Double(entry.color[2]) / 255,
+                byDegrees: entry.degrees
+            )
+            let bytes = [turned.red, turned.green, turned.blue].map { Int(($0 * 255).rounded()) }
+            for channel in 0..<3 {
+                XCTAssertLessThanOrEqual(
+                    abs(bytes[channel] - entry.rgb[channel]),
+                    1,
+                    "\(entry.color) turned \(entry.degrees) degrees, channel \(channel)"
+                )
+            }
+        }
+    }
+
     func testSharedAutoZoomFixtures() throws {
         let files = try fixtureFiles(in: "autozoom")
         XCTAssertFalse(files.isEmpty, "Expected shared Studio auto-zoom fixtures")
@@ -244,6 +330,71 @@ final class StudioFixtureTests: XCTestCase {
         return "\(file.lastPathComponent) \(field)"
     }
 
+    private func assertClose(_ actual: Double, _ expected: Double?, tolerance: Double, _ label: String) {
+        guard let expected else {
+            XCTFail("\(label): the fixture has no such number")
+            return
+        }
+        XCTAssertEqual(actual, expected, accuracy: tolerance * max(1, abs(expected)), label)
+    }
+
+    private func assertClickPrimitives(
+        _ actual: [StudioRenderClickPrimitive],
+        _ expected: [ClickPrimitiveFixture],
+        tolerance: Double,
+        label: String
+    ) {
+        XCTAssertEqual(actual.count, expected.count, "\(label) primitive count")
+        for index in 0..<min(actual.count, expected.count) {
+            let want = expected[index]
+            let name = "\(label) primitive \(index) (\(want.kind))"
+            switch actual[index] {
+            case .ring(let center, let radius, let strokeWidth, let opacity):
+                guard want.kind == "ring" else {
+                    XCTFail("\(name): drawn as a ring")
+                    continue
+                }
+                assertClose(Double(center.x), want.x, tolerance: tolerance, "\(name) x")
+                assertClose(Double(center.y), want.y, tolerance: tolerance, "\(name) y")
+                assertClose(radius, want.radius, tolerance: tolerance, "\(name) radius")
+                assertClose(strokeWidth, want.stroke, tolerance: tolerance, "\(name) stroke")
+                assertClose(opacity, want.alpha, tolerance: tolerance, "\(name) alpha")
+            case .disc(let center, let radius, let opacity):
+                guard want.kind == "disc" else {
+                    XCTFail("\(name): drawn as a disc")
+                    continue
+                }
+                assertClose(Double(center.x), want.x, tolerance: tolerance, "\(name) x")
+                assertClose(Double(center.y), want.y, tolerance: tolerance, "\(name) y")
+                assertClose(radius, want.radius, tolerance: tolerance, "\(name) radius")
+                assertClose(opacity, want.alpha, tolerance: tolerance, "\(name) alpha")
+            case .line(let from, let to, let strokeWidth, let opacity):
+                guard want.kind == "line" else {
+                    XCTFail("\(name): drawn as a line")
+                    continue
+                }
+                assertClose(Double(from.x), want.x1, tolerance: tolerance, "\(name) x1")
+                assertClose(Double(from.y), want.y1, tolerance: tolerance, "\(name) y1")
+                assertClose(Double(to.x), want.x2, tolerance: tolerance, "\(name) x2")
+                assertClose(Double(to.y), want.y2, tolerance: tolerance, "\(name) y2")
+                assertClose(strokeWidth, want.stroke, tolerance: tolerance, "\(name) stroke")
+                assertClose(opacity, want.alpha, tolerance: tolerance, "\(name) alpha")
+            case .chip(let center, let width, let height, let rotation, let opacity, let hue):
+                guard want.kind == "chip" else {
+                    XCTFail("\(name): drawn as a chip")
+                    continue
+                }
+                assertClose(Double(center.x), want.x, tolerance: tolerance, "\(name) x")
+                assertClose(Double(center.y), want.y, tolerance: tolerance, "\(name) y")
+                assertClose(width, want.width, tolerance: tolerance, "\(name) width")
+                assertClose(height, want.height, tolerance: tolerance, "\(name) height")
+                assertClose(rotation, want.rotation, tolerance: tolerance, "\(name) rotation")
+                assertClose(opacity, want.alpha, tolerance: tolerance, "\(name) alpha")
+                assertClose(hue, want.hue, tolerance: tolerance, "\(name) hue")
+            }
+        }
+    }
+
     // MARK: - Fixtures
 
     private func fixtureFiles(in folder: String) throws -> [URL] {
@@ -297,6 +448,90 @@ final class StudioFixtureTests: XCTestCase {
         var project: StudioProject
         var events: StudioEvents
         var cases: [Case]
+    }
+
+    private struct ClickPrimitiveFixture: Decodable {
+        var kind: String
+        var x: Double?
+        var y: Double?
+        var x1: Double?
+        var y1: Double?
+        var x2: Double?
+        var y2: Double?
+        var radius: Double?
+        var stroke: Double?
+        var width: Double?
+        var height: Double?
+        var rotation: Double?
+        var alpha: Double
+        var hue: Double?
+    }
+
+    private struct ClickEffectsFixture: Decodable {
+        struct Point: Decodable {
+            var x: Double
+            var y: Double
+        }
+
+        struct Case: Decodable {
+            var style: String
+            var clickTime: Double
+            var center: Point
+            var diameter: Double
+            var strokeWidth: Double
+            var opacity: Double
+            var progress: Double
+            var primitives: [ClickPrimitiveFixture]
+        }
+
+        var tolerance: Double
+        var cases: [Case]
+    }
+
+    private struct ClickFrameFixture: Decodable {
+        struct Canvas: Decodable {
+            var width: Double
+            var height: Double
+        }
+
+        struct Case: Decodable {
+            var time: Double
+            var canvas: Canvas
+            var primitives: [ClickPrimitiveFixture]
+        }
+
+        var project: StudioProject
+        var events: StudioEvents
+        var cases: [Case]
+    }
+
+    private struct ConfettiFixture: Decodable {
+        struct Hash: Decodable {
+            var input: UInt32
+            var hash: UInt32
+        }
+
+        struct Seed: Decodable {
+            var clickTime: Double
+            var seed: UInt32
+        }
+
+        struct Random: Decodable {
+            var seed: UInt32
+            var piece: Int
+            var values: [Double]
+        }
+
+        struct Hue: Decodable {
+            var color: [Int]
+            var degrees: Double
+            var rgb: [Int]
+        }
+
+        var hashes: [Hash]
+        var seedOfTime: [Seed]
+        var random: [Random]
+        var hues: [Hue]
     }
 
     private struct LayoutFixture: Decodable {

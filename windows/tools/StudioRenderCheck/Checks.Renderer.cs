@@ -61,6 +61,7 @@ internal static partial class RendererChecks
                 await Check("annotation: arrow", context => AnnotationArrow(context, bench)).ConfigureAwait(false);
                 await Check("annotation: follows a zoom", context => AnnotationFollowsZoom(context, bench)).ConfigureAwait(false);
                 await Check("annotation: callout and text boxes", context => AnnotationBoxes(context, bench)).ConfigureAwait(false);
+                await Check("annotation: callout shapes", context => AnnotationCalloutShapes(context, bench)).ConfigureAwait(false);
                 await Check("annotation: fades with the screen", context => AnnotationFades(context, bench)).ConfigureAwait(false);
                 await Check("annotation: rectangles and redactions", context => AnnotationAreas(context, bench)).ConfigureAwait(false);
                 await Check("annotation: rotation and stationary redaction pixels", context => AnnotationRotation(context, bench)).ConfigureAwait(false);

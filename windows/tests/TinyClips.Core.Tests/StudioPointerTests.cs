@@ -442,6 +442,148 @@ public sealed class StudioPointerTests
         Compare("size 0.1", "width", 20 * StudioPointer.SmallestSize, DrawnPointer(1920, 1080, 1, size: 0.1, shapeSide: 20).Rect.Width);
     }
 
+    // ---- The click bounce: styles and amount
+
+    [Fact]
+    public void ClickBounceStyleAndAmount_AreNotWrittenWhenDefault_AndRoundTripWhenSet()
+    {
+        var defaults = StudioProjectJson.ReadProject(ProjectWithCursor("""{ "clickBounce": true, "clickBounceStyle": "pop", "clickBounceAmount": 0.35 }"""));
+        Assert.Equal(StudioClickBounceStyle.Pop, defaults.Overlays.Cursor.ClickBounceStyle);
+        Assert.Null(defaults.Overlays.Cursor.ClickBounceAmount);
+        var written = WrittenCursor(defaults);
+        Assert.True(written.GetProperty("clickBounce").GetBoolean());
+        Assert.False(written.TryGetProperty("clickBounceStyle", out _));
+        Assert.False(written.TryGetProperty("clickBounceAmount", out _));
+
+        var custom = StudioProjectJson.ReadProject(ProjectWithCursor("""{ "clickBounce": true, "clickBounceStyle": "spring", "clickBounceAmount": 0.5, "future": 1 }"""));
+        Assert.Equal(StudioClickBounceStyle.Spring, custom.Overlays.Cursor.ClickBounceStyle);
+        Assert.Equal(0.5, custom.Overlays.Cursor.ResolvedClickBounceAmount);
+        written = WrittenCursor(custom);
+        Assert.Equal("spring", written.GetProperty("clickBounceStyle").GetString());
+        Assert.Equal(0.5, written.GetProperty("clickBounceAmount").GetDouble());
+        Assert.Equal(1, written.GetProperty("future").GetInt32());
+
+        var press = StudioProjectJson.ReadProject(ProjectWithCursor("""{ "clickBounceStyle": "press" }"""));
+        Assert.Equal("press", WrittenCursor(press).GetProperty("clickBounceStyle").GetString());
+    }
+
+    [Theory]
+    [InlineData("""{ "clickBounceStyle": "swirl", "clickBounceAmount": "big" }""")]
+    [InlineData("""{ "clickBounceStyle": 3, "clickBounceAmount": null }""")]
+    [InlineData("""{ "clickBounceStyle": null, "clickBounceAmount": true }""")]
+    [InlineData("""{ "clickBounceStyle": "", "clickBounceAmount": [] }""")]
+    public void ClickBounceStyleAndAmount_ReadAsTheDefaultWhenUnknownOrNotTheRightType(string cursorJson)
+    {
+        var cursor = StudioProjectJson.ReadProject(ProjectWithCursor(cursorJson)).Overlays.Cursor;
+
+        Assert.Equal(StudioClickBounceStyle.Pop, cursor.ClickBounceStyle);
+        Assert.Null(cursor.ClickBounceAmount);
+        Assert.Equal(StudioCursorOverlay.DefaultClickBounceAmount, cursor.ResolvedClickBounceAmount);
+        var written = WrittenCursor(StudioProjectJson.ReadProject(ProjectWithCursor(cursorJson)));
+        Assert.False(written.TryGetProperty("clickBounceStyle", out _));
+        Assert.False(written.TryGetProperty("clickBounceAmount", out _));
+    }
+
+    [Theory]
+    [InlineData(0.05, 0.1)]
+    [InlineData(0.1, 0.1)]
+    [InlineData(0.8, 0.8)]
+    [InlineData(5, 0.8)]
+    [InlineData(-2, 0.1)]
+    public void ClickBounceAmount_IsKeptAsStored_AndLimitedWhenUsed(double stored, double used)
+    {
+        var cursor = StudioProjectJson.ReadProject(ProjectWithCursor($$"""{ "clickBounceAmount": {{stored.ToString(System.Globalization.CultureInfo.InvariantCulture)}} }""")).Overlays.Cursor;
+
+        Assert.Equal(stored, cursor.ClickBounceAmount);
+        Assert.Equal(used, cursor.ResolvedClickBounceAmount);
+    }
+
+    [Theory]
+    [InlineData(StudioClickBounceStyle.Pop, null, 0.1, 1.35)]
+    [InlineData(StudioClickBounceStyle.Pop, 0.8, 0.1, 1.8)]
+    [InlineData(StudioClickBounceStyle.Pop, 0.8, 0.2, 1.4)]
+    [InlineData(StudioClickBounceStyle.Pop, 0.05, 0.1, 1.1)]
+    [InlineData(StudioClickBounceStyle.Pop, 5.0, 0.1, 1.8)]
+    [InlineData(StudioClickBounceStyle.Press, null, 0.1, 0.65)]
+    [InlineData(StudioClickBounceStyle.Press, 0.8, 0.1, 0.2)]
+    [InlineData(StudioClickBounceStyle.Press, 0.05, 0.1, 0.9)]
+    [InlineData(StudioClickBounceStyle.Spring, null, 0.08, 1.35)]
+    [InlineData(StudioClickBounceStyle.Spring, null, 0.28, 0.913691)]
+    [InlineData(StudioClickBounceStyle.Spring, 0.8, 0.08, 1.8)]
+    public void ClickBounce_FollowsItsStyleAndAmount(StudioClickBounceStyle style, double? amount, double afterClick, double expected) =>
+        Compare($"{style} {amount}", $"bounce {afterClick} s after a click", expected, BounceAt(style, amount, 5 + afterClick, 5));
+
+    [Fact]
+    public void ClickBounce_IsOneBeforeAfterAndWhenSwitchedOff()
+    {
+        foreach (var style in Enum.GetValues<StudioClickBounceStyle>())
+        {
+            Assert.Equal(1, BounceAt(style, null, 4.99, 5));
+            Assert.Equal(1, BounceAt(style, null, 5, 5), 12);
+            Assert.Equal(1, BounceAt(style, null, style == StudioClickBounceStyle.Spring ? 5.61 : 5.31, 5));
+            Assert.Equal(1, BounceAt(style, null, 9, 5));
+            Assert.Equal(1, BounceOf(false, style, null, 5.1, [5]));
+        }
+    }
+
+    [Fact]
+    public void ClickBounce_PressOnlyShrinks_AndSpringOvershootsThenDipsBelowOneAndSettles()
+    {
+        double least = double.MaxValue, most = double.MinValue;
+        for (var d = 0.0; d < 0.3; d += 0.005)
+        {
+            Assert.InRange(BounceAt(StudioClickBounceStyle.Press, null, 5 + d, 5), 0.65 - 1e-9, 1 + 1e-9);
+        }
+
+        for (var d = 0.0; d < 0.6; d += 0.005)
+        {
+            var bounce = BounceAt(StudioClickBounceStyle.Spring, null, 5 + d, 5);
+            least = Math.Min(least, bounce);
+            most = Math.Max(most, bounce);
+        }
+
+        Assert.True(most > 1.34 && most <= 1.35 + 1e-9, $"The spring peaks at {most}.");
+        Assert.True(least < 0.95 && least > 0.85, $"The spring dips to {least}.");
+        Assert.InRange(BounceAt(StudioClickBounceStyle.Spring, null, 5.59, 5), 0.98, 1.02);
+    }
+
+    [Fact]
+    public void ClickBounce_OfOverlappingClicksUsesTheStrongestOne_AndSpringTheLargestSwing()
+    {
+        // The pop of the second click (0.1 s after it) is at its largest and the first one's (0.2 s after it) is half of that.
+        Compare("pop", "overlap", 1.35, BounceAt(StudioClickBounceStyle.Pop, null, 5.1, 4.9, 5));
+        // The spring of the first click has all but died away at 0.38 s, so the second one rules.
+        Compare("spring", "overlap", BounceAt(StudioClickBounceStyle.Spring, null, 5.08, 5), BounceAt(StudioClickBounceStyle.Spring, null, 5.08, 4.7, 5));
+        // A dip is a larger swing than the start of a click that has only just happened.
+        Compare("spring", "dip", BounceAt(StudioClickBounceStyle.Spring, null, 5.28, 5), BounceAt(StudioClickBounceStyle.Spring, null, 5.28, 5, 5.27));
+    }
+
+    private static System.Text.Json.JsonElement WrittenCursor(StudioProject project) =>
+        System.Text.Json.JsonDocument.Parse(StudioProjectJson.WriteProject(project)).RootElement.GetProperty("overlays").GetProperty("cursor");
+
+    private static double BounceAt(StudioClickBounceStyle style, double? amount, double time, params double[] clicks) =>
+        BounceOf(true, style, amount, time, clicks);
+
+    private static double BounceOf(bool clickBounce, StudioClickBounceStyle style, double? amount, double time, double[] clicks)
+    {
+        var project = new StudioProject
+        {
+            Overlays = new StudioOverlays
+            {
+                Cursor = new StudioCursorOverlay { ClickBounce = clickBounce, ClickBounceStyle = style, ClickBounceAmount = amount, Smoothing = 0 },
+            },
+        };
+        var events = new StudioEvents
+        {
+            Capture = new StudioCaptureInfo { Width = 100, Height = 100, CursorInVideo = false },
+            Cursor = [new StudioCursorSample { T = 0, X = 0.5, Y = 0.5, Shape = "1" }],
+            Clicks = clicks.Select(t => new StudioClickEvent { T = t, X = 0.5, Y = 0.5 }).ToArray(),
+            CursorShapes = [new StudioCursorShape { Id = "1", Width = 10, Height = 10 }],
+        };
+        Assert.True(StudioPointer.TryGetState(project, events, time, out var state));
+        return state.BounceScale;
+    }
+
     // ---- The size slider
 
     [Fact]

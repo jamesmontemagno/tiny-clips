@@ -68,6 +68,7 @@ public sealed record StudioStyle
                 StrokeWidth = clicks.StrokeWidth,
                 Opacity = clicks.Opacity,
                 Duration = clicks.Duration,
+                Style = clicks.Style,
             },
             Captions = new StudioStyleCaptions
             {
@@ -126,6 +127,7 @@ public sealed record StudioStyleClicks
     public double StrokeWidth { get; init; } = StudioStyleDefaults.Clicks.StrokeWidth;
     public double Opacity { get; init; } = StudioStyleDefaults.Clicks.Opacity;
     public double Duration { get; init; } = StudioStyleDefaults.Clicks.Duration;
+    public StudioClickStyle Style { get; init; } = StudioStyleDefaults.Clicks.Style;
 }
 
 public sealed record StudioStyleCaptions
@@ -317,6 +319,7 @@ public static class StudioStyleApplier
                             StrokeWidth = style.Clicks.StrokeWidth,
                             Opacity = style.Clicks.Opacity,
                             Duration = style.Clicks.Duration,
+                            Style = style.Clicks.Style,
                         },
                     };
                     break;
@@ -349,4 +352,5 @@ internal static class StudioStyleEnums
     public static readonly StudioCaptionSizeJsonConverter CaptionSize = new();
     public static readonly StudioCaptionPositionJsonConverter CaptionPosition = new();
     public static readonly StudioCaptionAppearanceJsonConverter CaptionAppearance = new();
+    public static readonly StudioClickStyleJsonConverter ClickStyle = new();
 }

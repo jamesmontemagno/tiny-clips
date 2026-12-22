@@ -23,7 +23,7 @@ namespace TinyClips.Tools.StudioWindowCheck.Checks;
 /// </summary>
 internal sealed partial class WindowChecks
 {
-    public static readonly string[] Groups = ["open", "transport", "inspector", "trim", "trim-drag", "export", "close", "windows", "accessibility", "themes", "zoom", "zoom-drag", "crop", "scene", "cut", "speed", "project", "annotation", "annotation-drag", "captions", "workspace", "audio", "window-memory", "screenshot-looks"];
+    public static readonly string[] Groups = ["open", "transport", "inspector", "trim", "trim-drag", "export", "close", "windows", "accessibility", "themes", "zoom", "zoom-drag", "crop", "scene", "cut", "speed", "project", "annotation", "annotation-drag", "captions", "workspace", "audio", "window-memory", "screenshot-looks", "screenshot-command-bar", "click-effects"];
 
     private const int Fps = TestMedia.Fps;
 
@@ -139,6 +139,8 @@ internal sealed partial class WindowChecks
             Group("audio", "Narration and original sound", NarrationLanes);
             Group("window-memory", "Closed screenshot editor, region selector and Library windows", AppWindowsMemoryProbe);
             Group("screenshot-looks", "Screenshot Styles, markup and editable crop", ScreenshotLooks);
+            Group("screenshot-command-bar", "Screenshot editor command bar alignment", ScreenshotCommandBar);
+            Group("click-effects", "Click highlight styles and the pointer's bounce", ClickEffects);
 
             // Last of all: after this the window service opens nothing.
             Group("windows", "7, at the end. The app exits while editors are open", ExitingWithWindowsOpen);
@@ -465,12 +467,12 @@ internal sealed partial class WindowChecks
             return edit is null ? p : edit(p);
         });
 
-    private TestFolder NewScreenProject(string name, Func<StudioProject, StudioProject>? edit = null, bool writeScreen = true) =>
+    private TestFolder NewScreenProject(string name, Func<StudioProject, StudioProject>? edit = null, bool writeScreen = true, ClipSpec? screen = null) =>
         TestFolder.Create(_media, camera: null, edit: p =>
         {
             p = p with { Name = name };
             return edit is null ? p : edit(p);
-        }, writeScreen: writeScreen);
+        }, writeScreen: writeScreen, screen: screen);
 
     /// <summary>Opens the project through the window service, as the app does for a finished recording.</summary>
     private Editor Open(TestFolder folder, string label)

@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using TinyClips.App.Controls.Studio;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Rendering;
 using Windows.Foundation;
@@ -18,7 +19,7 @@ namespace TinyClips.App.Settings.Sections;
 
 /// <summary>
 /// An illustration of a Studio style: a backdrop, a screen card with a sample window, a placeholder
-/// camera, sample marks, a click ring and a caption. Where everything goes comes from
+/// camera, sample marks, a click highlight and a caption. Where everything goes comes from
 /// <see cref="StudioStyleSampleLayout"/>, so it follows the same layout code as the video. It is
 /// drawn with Win2D here, as the screenshot style sample is, not by the video renderer.
 /// </summary>
@@ -107,7 +108,7 @@ public sealed partial class StudioStyleSample : UserControl
             StudioBackgroundStyle.Gradient => "gradient",
             _ => "solid color",
         };
-        return $"Style sample, an illustration with sample content: {background} background, screen card, camera bubble, sample arrow, callout, text and shape, a click ring, and a {style.Captions.Position.ToString().ToLowerInvariant()} caption.";
+        return $"Style sample, an illustration with sample content: {background} background, screen card, camera bubble, sample arrow, line, pointer, callout, text and shape, a {style.Clicks.Style.ToString().ToLowerInvariant()} click highlight, and a {style.Captions.Position.ToString().ToLowerInvariant()} caption.";
     }
 
     private void OnDraw(CanvasControl sender, CanvasDrawEventArgs args)
@@ -153,14 +154,14 @@ public sealed partial class StudioStyleSample : UserControl
                 DrawCamera(session, camera, geometry.CameraBorderColor);
             }
 
-            if (geometry.ClickRing is { } ring)
+            if (geometry.ClickPrimitives.Count > 0 && geometry.Screen is { } clickScreen)
             {
-                var color = StudioStyleVisuals.ParseColor(geometry.ClickColor, Black);
-                session.DrawCircle(
-                    new Vector2((float)ring.CenterX, (float)ring.CenterY),
-                    (float)ring.Radius,
-                    Color.FromArgb((byte)Math.Round(Math.Clamp(ring.Alpha, 0, 1) * 255), color.R, color.G, color.B),
-                    (float)ring.StrokeWidth);
+                var card = ToRect(clickScreen.Rect);
+                using var cardClip = CanvasGeometry.CreateRoundedRectangle(session, card, (float)clickScreen.CornerRadius, (float)clickScreen.CornerRadius);
+                using (session.CreateLayer(1f, cardClip))
+                {
+                    StudioClickPrimitiveDrawing.Draw(session, geometry.ClickPrimitives, StudioStyleVisuals.ParseColor(geometry.ClickColor, Black));
+                }
             }
 
             if (geometry.Shape is { } shape)
@@ -171,6 +172,16 @@ public sealed partial class StudioStyleSample : UserControl
             if (geometry.Arrow is { } arrow)
             {
                 DrawArrow(session, arrow.Resolved);
+            }
+
+            if (geometry.Line is { } line)
+            {
+                DrawLine(session, line.Resolved);
+            }
+
+            if (geometry.Pointer is { } pointer)
+            {
+                DrawPointer(session, pointer.Resolved);
             }
 
             if (geometry.Callout is { Box: { } callout } calloutMark)
@@ -285,9 +296,12 @@ public sealed partial class StudioStyleSample : UserControl
         }
     }
 
-    private static void DrawShadow(CanvasDrawingSession session, CanvasGeometry geometry, StudioResolvedShadow shadow)
+    private static void DrawShadow(CanvasDrawingSession session, CanvasGeometry geometry, StudioResolvedShadow shadow) =>
+        DrawShadow(session, geometry, (float)shadow.Blur, shadow.Opacity, new Vector2(0, (float)shadow.OffsetY));
+
+    private static void DrawShadow(CanvasDrawingSession session, CanvasGeometry geometry, float blur, double opacity, Vector2 offset)
     {
-        if (!(shadow.Blur > 0) || !(shadow.Opacity > 0))
+        if (!(blur > 0) || !(opacity > 0))
         {
             return;
         }
@@ -301,10 +315,10 @@ public sealed partial class StudioStyleSample : UserControl
         using var effect = new ShadowEffect
         {
             Source = list,
-            BlurAmount = (float)shadow.Blur,
-            ShadowColor = Color.FromArgb((byte)Math.Round(Math.Clamp(shadow.Opacity, 0, 1) * 255), 0, 0, 0),
+            BlurAmount = blur,
+            ShadowColor = Color.FromArgb((byte)Math.Round(Math.Clamp(opacity, 0, 1) * 255), 0, 0, 0),
         };
-        session.DrawImage(effect, new Vector2(0, (float)shadow.OffsetY));
+        session.DrawImage(effect, offset);
     }
 
     private static void DrawArrow(CanvasDrawingSession session, StudioResolvedAnnotation arrow)
@@ -349,16 +363,48 @@ public sealed partial class StudioStyleSample : UserControl
     {
         var fill = WithOpacity(StudioStyleVisuals.ParseColor(mark.Fill, Black), mark.FillOpacity * mark.Opacity);
         var rect = ToRect(box.Box);
-        session.FillRoundedRectangle(rect, (float)mark.Radius, (float)mark.Radius, fill);
-        if (box.HasPointer)
+        if (box.Shape != StudioCalloutShape.Rectangle)
         {
-            using var builder = new CanvasPathBuilder(session);
-            builder.BeginFigure(ToVector(box.PointerA));
-            builder.AddLine(ToVector(mark.Anchor));
-            builder.AddLine(ToVector(box.PointerB));
-            builder.EndFigure(CanvasFigureLoop.Closed);
-            using var pointer = CanvasGeometry.CreatePath(builder);
-            session.FillGeometry(pointer, fill);
+            using var bubble = new CanvasPathBuilder(session);
+            bubble.SetFilledRegionDetermination(CanvasFilledRegionDetermination.Winding);
+            foreach (var contour in StudioAnnotationGeometry.GetCalloutContours(mark, box))
+            {
+                bubble.BeginFigure(ToVector(contour.Start));
+                foreach (var segment in contour.Segments)
+                {
+                    if (segment.Arc is { } arc)
+                    {
+                        bubble.AddArc(ToVector(segment.End), (float)arc.RadiusX, (float)arc.RadiusY, 0, CanvasSweepDirection.Clockwise, CanvasArcSize.Small);
+                    }
+                    else if (segment.Control is { } control)
+                    {
+                        bubble.AddQuadraticBezier(ToVector(control), ToVector(segment.End));
+                    }
+                    else
+                    {
+                        bubble.AddLine(ToVector(segment.End));
+                    }
+                }
+
+                bubble.EndFigure(CanvasFigureLoop.Closed);
+            }
+
+            using var outline = CanvasGeometry.CreatePath(bubble);
+            session.FillGeometry(outline, fill);
+        }
+        else
+        {
+            session.FillRoundedRectangle(rect, (float)mark.Radius, (float)mark.Radius, fill);
+            if (box.HasPointer)
+            {
+                using var builder = new CanvasPathBuilder(session);
+                builder.BeginFigure(ToVector(box.PointerA));
+                builder.AddLine(ToVector(mark.Anchor));
+                builder.AddLine(ToVector(box.PointerB));
+                builder.EndFigure(CanvasFigureLoop.Closed);
+                using var pointer = CanvasGeometry.CreatePath(builder);
+                session.FillGeometry(pointer, fill);
+            }
         }
 
         using var format = new CanvasTextFormat
@@ -368,6 +414,40 @@ public sealed partial class StudioStyleSample : UserControl
             WordWrapping = CanvasWordWrapping.NoWrap,
         };
         session.DrawText(mark.Text, ToRect(box.TextRect), WithOpacity(StudioStyleVisuals.ParseColor(mark.TextColor, Black), mark.Opacity), format);
+    }
+
+    private static void DrawLine(CanvasDrawingSession session, StudioResolvedAnnotation line)
+    {
+        var color = WithOpacity(StudioStyleVisuals.ParseColor(line.Fill, Black), line.Opacity * line.FillOpacity);
+        session.DrawLine(ToVector(line.Anchor), ToVector(line.Tail), color, (float)line.Stroke, new CanvasStrokeStyle { StartCap = CanvasCapStyle.Round, EndCap = CanvasCapStyle.Round });
+    }
+
+    private static void DrawPointer(CanvasDrawingSession session, StudioResolvedAnnotation pointer)
+    {
+        using var builder = new CanvasPathBuilder(session);
+        var points = StudioAnnotationGeometry.GetPointerOutline(pointer.Anchor, pointer.PointerStyle, pointer.PointerSide);
+        builder.BeginFigure(ToVector(points[0]));
+        for (var i = 1; i < points.Length; i++)
+        {
+            builder.AddLine(ToVector(points[i]));
+        }
+
+        builder.EndFigure(CanvasFigureLoop.Closed);
+        using var outline = CanvasGeometry.CreatePath(builder);
+        using (session.CreateLayer((float)Math.Clamp(pointer.Opacity * pointer.FillOpacity, 0, 1)))
+        {
+            if (pointer.HasShadow)
+            {
+                var offset = new Vector2((float)pointer.Stroke);
+                DrawShadow(session, outline, (float)pointer.Stroke, StudioAnnotationGeometry.PointerShadowOpacity, offset);
+            }
+
+            session.FillGeometry(outline, StudioStyleVisuals.ParseColor(pointer.Fill, Black));
+            if (pointer.Stroke > 0)
+            {
+                session.DrawGeometry(outline, StudioStyleVisuals.ParseColor(pointer.TextColor, Black), (float)pointer.Stroke, new CanvasStrokeStyle { LineJoin = CanvasLineJoin.Round });
+            }
+        }
     }
 
     // The way the Captions page draws a look: the panel, the shadow, the outline, and the letters.
@@ -444,4 +524,6 @@ public sealed partial class StudioStyleSample : UserControl
     private static Rect ToRect(StudioFrameRect rect) => new(rect.X, rect.Y, rect.Width, rect.Height);
 
     private static Vector2 ToVector(StudioPoint point) => new((float)point.X, (float)point.Y);
+
+    private static Vector2 ToVector(TinyClips.Core.Editing.PointD point) => new((float)point.X, (float)point.Y);
 }

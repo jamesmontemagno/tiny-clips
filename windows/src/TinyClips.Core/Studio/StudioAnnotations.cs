@@ -126,6 +126,9 @@ public readonly record struct StudioResolvedAnnotation(
     public bool HasShadow { get; init; }
     public double Rotation { get; init; }
     public string? MediaSourceId { get; init; }
+
+    /// <summary>The outline of a callout's bubble. Always the rectangle for any other kind.</summary>
+    public StudioCalloutShape CalloutShape { get; init; }
 }
 
 /// <summary>What a pointer can take hold of on an annotation in the preview.</summary>
@@ -191,15 +194,25 @@ public readonly record struct StudioAnnotationHandle(
     double Radius)
 {
     public double Rotation { get; init; }
+
+    /// <summary>The outline of a callout's box, which an oval or a thought bubble fills as an ellipse or a cloud does.</summary>
+    public StudioCalloutShape CalloutShape { get; init; }
 }
 
 /// <summary>Where a box goes once its text has been measured. The pointer is the two points of its base, when it has one.</summary>
+/// <remarks>
+/// An oval or a thought bubble has no base points: its <see cref="Box"/> is the bubble's body, and
+/// <see cref="StudioAnnotationGeometry.GetCalloutContours"/> has what is drawn.
+/// </remarks>
 public readonly record struct StudioAnnotationBox(
     StudioFrameRect Box,
     StudioFrameRect TextRect,
     bool HasPointer,
     StudioPoint PointerA,
-    StudioPoint PointerB);
+    StudioPoint PointerB)
+{
+    public StudioCalloutShape Shape { get; init; }
+}
 
 /// <summary>
 /// The rules of section 6.10 of the project format, which the fixtures in
@@ -425,11 +438,15 @@ public static class StudioAnnotationGeometry
         }
 
         var center = kind == StudioAnnotationKinds.Callout ? new StudioPoint(anchor.X + offset.X, anchor.Y + offset.Y) : anchor;
-        var maxTextWidth = Math.Max(font, (canvasWidth * MaxBoxWidthInCanvases) - (2 * font * PadXInFonts));
+        var shape = kind == StudioAnnotationKinds.Callout && Enum.IsDefined(annotation.CalloutShape) ? annotation.CalloutShape : StudioCalloutShape.Rectangle;
+
+        // The text of an oval or a thought bubble gets a smaller share of the bubble, which is no wider than a box.
+        var maxTextWidth = Math.Max(font, (canvasWidth * MaxBoxWidthInCanvases * GetTextFactor(shape)) - (2 * font * PadXInFonts));
         resolved = new StudioResolvedAnnotation(
             index, kind, opacity, fill, textColor, anchor, 0, default, default, 0, false, center, font, maxTextWidth, font * RadiusInFonts, annotation.Text)
         {
             FillOpacity = annotation.ResolvedFillOpacity,
+            CalloutShape = shape,
         };
         return true;
     }
@@ -767,13 +784,25 @@ public static class StudioAnnotationGeometry
     {
         var padX = resolved.Font * PadXInFonts;
         var padY = resolved.Font * PadYInFonts;
-        var width = textWidth + (2 * padX);
-        var height = textHeight + (2 * padY);
+        var shape = resolved.Kind == StudioAnnotationKinds.Callout ? resolved.CalloutShape : StudioCalloutShape.Rectangle;
+
+        // An oval or a thought bubble is the box that holds its text in the middle, as in the screenshot editor.
+        var factor = GetTextFactor(shape);
+        var width = (textWidth + (2 * padX)) / factor;
+        var height = (textHeight + (2 * padY)) / factor;
 
         // The lower bound last: a box larger than the canvas keeps its top and left in view.
         var x = Math.Max(0, Math.Min(resolved.BoxCenter.X - (width / 2), canvasWidth - width));
         var y = Math.Max(0, Math.Min(resolved.BoxCenter.Y - (height / 2), canvasHeight - height));
         var box = new StudioFrameRect(x, y, width, height);
+        if (shape != StudioCalloutShape.Rectangle)
+        {
+            var inside = new StudioFrameRect(x + ((width - textWidth) / 2), y + ((height - textHeight) / 2), textWidth, textHeight);
+            var hasTail = TinyClips.Core.Editing.CalloutGeometry.HasPointer(
+                ToRect(box), ToPoint(resolved.Anchor), resolved.Radius, GetCalloutPointerWidth(resolved.Font), ToEditingShape(shape));
+            return new StudioAnnotationBox(box, inside, hasTail, default, default) { Shape = shape };
+        }
+
         var textRect = new StudioFrameRect(x + padX, y + padY, textWidth, textHeight);
         if (resolved.Kind != StudioAnnotationKinds.Callout || Contains(box, resolved.Anchor))
         {
@@ -800,6 +829,33 @@ public static class StudioAnnotationGeometry
             return new StudioAnnotationBox(box, textRect, true, new StudioPoint(edge, along - half), new StudioPoint(edge, along + half));
         }
     }
+
+    /// <summary>How much of an oval or a thought bubble's width its text takes at most (<c>CalloutGeometry.TextFactor</c>), and all of a rectangle's.</summary>
+    public static double GetTextFactor(StudioCalloutShape shape) => TinyClips.Core.Editing.CalloutGeometry.TextFactor(ToEditingShape(shape));
+
+    /// <summary>How wide the tail of an oval is where it leaves the bubble, and how wide the biggest of a thought bubble's dots is at most.</summary>
+    public static double GetCalloutPointerWidth(double font) => 2 * font * PointerHalfBaseInFonts;
+
+    /// <summary>
+    /// The filled outlines of an oval or a thought bubble in canvas pixels (<c>CalloutGeometry.Contours</c>): the
+    /// oval with its tail in one, and the thought bubble's cloud and then its dots. Empty for a rectangle.
+    /// </summary>
+    public static IReadOnlyList<TinyClips.Core.Editing.CalloutPath> GetCalloutContours(in StudioResolvedAnnotation resolved, in StudioAnnotationBox placed) =>
+        placed.Shape == StudioCalloutShape.Rectangle
+            ? []
+            : TinyClips.Core.Editing.CalloutGeometry.Contours(
+                ToRect(placed.Box), ToPoint(resolved.Anchor), resolved.Radius, GetCalloutPointerWidth(resolved.Font), ToEditingShape(placed.Shape));
+
+    private static TinyClips.Core.Editing.CalloutShape ToEditingShape(StudioCalloutShape shape) => shape switch
+    {
+        StudioCalloutShape.Oval => TinyClips.Core.Editing.CalloutShape.Oval,
+        StudioCalloutShape.Thought => TinyClips.Core.Editing.CalloutShape.Thought,
+        _ => TinyClips.Core.Editing.CalloutShape.Rectangle,
+    };
+
+    private static TinyClips.Core.Editing.RectD ToRect(in StudioFrameRect rect) => new(rect.X, rect.Y, rect.Width, rect.Height);
+
+    private static TinyClips.Core.Editing.PointD ToPoint(StudioPoint point) => new(point.X, point.Y);
 
     /// <summary>Where an emoji whose text measures <paramref name="textWidth"/> by <paramref name="textHeight"/> goes: centered on its anchor and pushed inside the canvas.</summary>
     public static StudioFrameRect LayoutEmoji(in StudioResolvedAnnotation resolved, double textWidth, double textHeight, double canvasWidth, double canvasHeight) =>
@@ -890,15 +946,22 @@ public static class StudioAnnotationGeometry
     /// the middle of the box stays where it was and so does its turn. A text box is held by its
     /// middle and a callout by the point of its tail, which is its offset away, so the anchor moves
     /// by that. Only the kind changes where the annotation is not in the picture, or is neither.
+    /// A callout has <paramref name="shape"/>, or keeps the one it has when that is null, and anything else has none.
+    /// A callout that only changes its shape stays where it is.
     /// </summary>
-    public static StudioAnnotation GetKindChanged(StudioAnnotation annotation, string kind, in StudioResolvedFrame frame, double canvasWidth, double canvasHeight)
+    public static StudioAnnotation GetKindChanged(StudioAnnotation annotation, string kind, in StudioResolvedFrame frame, double canvasWidth, double canvasHeight, StudioCalloutShape? shape = null)
     {
         ArgumentNullException.ThrowIfNull(annotation);
         ArgumentNullException.ThrowIfNull(kind);
         var isChange = kind != annotation.Kind
             && kind is StudioAnnotationKinds.Text or StudioAnnotationKinds.Callout
             && annotation.Kind is StudioAnnotationKinds.Text or StudioAnnotationKinds.Callout;
-        var changed = annotation with { Kind = kind };
+        var changed = annotation with
+        {
+            Kind = kind,
+            CalloutShape = kind != StudioAnnotationKinds.Callout ? StudioCalloutShape.Rectangle
+                : shape is { } chosen && Enum.IsDefined(chosen) ? chosen : annotation.CalloutShape,
+        };
         if (!isChange || !(canvasWidth > 0) || !(canvasHeight > 0)
             || !TryAnchor(annotation, frame, canvasWidth, canvasHeight, out var anchor, out _))
         {

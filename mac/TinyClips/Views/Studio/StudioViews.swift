@@ -1461,25 +1461,40 @@ private struct StudioInspectorView: View {
         VStack(alignment: .leading, spacing: 8) {
             Toggle("Click highlights", isOn: clickRingsBinding)
                 .toggleStyle(.checkbox)
-                .help("Draws a ring where each mouse click happened")
+                .help("Draws a highlight where each mouse click happened")
             if !viewModel.hasClicks {
                 Text("This clip has no recorded clicks.").settingsDescription()
             }
             if clicks.enabled {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Style")
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    StudioChoiceGrid(
+                        title: "Click highlight style",
+                        choices: StudioClickStyle.allCases,
+                        selection: clicks.style,
+                        name: { StudioEditorModel.clickStyleName($0) },
+                        help: { "Highlight clicks with a \(StudioEditorModel.clickStyleName($0).lowercased())" },
+                        onSelect: { viewModel.setClickStyle($0) }
+                    ) { style, _ in
+                        StudioClickStyleGlyph(style: style, color: clicks.color)
+                    }
+                }
                 Button {
                     draftRingColor = color(fromHex: clicks.color)
                     choosingRingColor = true
                 } label: {
                     HStack {
                         Circle().stroke(color(fromHex: clicks.color), lineWidth: 3).frame(width: 12, height: 12)
-                        Text("Ring color…")
+                        Text("Highlight color…")
                     }
                 }
-                .accessibilityLabel("Choose click ring color")
+                .accessibilityLabel("Choose click highlight color")
                 .accessibilityValue(clicks.color)
                 .popover(isPresented: $choosingRingColor) {
                     VStack(alignment: .leading, spacing: 10) {
-                        ColorPicker("Ring color", selection: $draftRingColor, supportsOpacity: false)
+                        ColorPicker("Highlight color", selection: $draftRingColor, supportsOpacity: false)
                         HStack {
                             Button("Cancel") { choosingRingColor = false }
                             Button("Apply color") {
@@ -1490,7 +1505,9 @@ private struct StudioInspectorView: View {
                     }.padding()
                 }
                 ringNumber("Size (pt)", \.size, range: StudioStyle.clickSizeRange, step: 5)
-                ringNumber("Stroke (pt)", \.strokeWidth, range: StudioStyle.clickStrokeWidthRange, step: 0.5)
+                if clicks.style.usesStrokeWidth {
+                    ringNumber("Stroke (pt)", \.strokeWidth, range: StudioStyle.clickStrokeWidthRange, step: 0.5)
+                }
                 ringNumber("Opacity (%)", \.opacity, range: StudioStyle.clickOpacityRange, step: 0.05, scale: 100)
                 ringNumber("Duration (s)", \.duration, range: StudioStyle.clickDurationRange, step: 0.05)
             }
@@ -1511,10 +1528,10 @@ private struct StudioInspectorView: View {
                 .labelsHidden()
                 .multilineTextAlignment(.trailing)
                 .frame(width: 64)
-                .accessibilityLabel("Ring \(label)")
+                .accessibilityLabel("Click highlight \(label)")
             Stepper(label, value: value, in: (range.lowerBound * scale)...(range.upperBound * scale), step: step * scale)
                 .labelsHidden()
-                .accessibilityLabel("Ring \(label)")
+                .accessibilityLabel("Click highlight \(label)")
         }
     }
 
@@ -1560,7 +1577,21 @@ private struct StudioInspectorView: View {
                     set: { viewModel.setCursorClickBounce($0) }
                 ))
                 .toggleStyle(.checkbox)
-                .help("Briefly enlarge the pointer with each recorded click")
+                .help("Briefly changes the pointer's size with each recorded click")
+                if cursor.clickBounce {
+                    pointerBouncePicker(cursor.clickBounceStyle)
+                    StudioSliderRow(
+                        title: "Bounce amount",
+                        accessibilityTitle: "Pointer bounce amount",
+                        value: StudioPointer.clampedBounceAmount(cursor.clickBounceAmount),
+                        range: StudioPointer.smallestBounceAmount...StudioPointer.largestBounceAmount,
+                        step: 0.05,
+                        valueText: percentText(StudioPointer.clampedBounceAmount(cursor.clickBounceAmount)),
+                        onChange: { viewModel.setCursorClickBounceAmount($0) },
+                        onEditingChanged: { gestureChanged($0) }
+                    )
+                    .help("How far the pointer grows or shrinks, from 10% to 80%")
+                }
                 Toggle("Hide when idle", isOn: Binding(
                     get: { cursor.hideWhenIdle },
                     set: { viewModel.setCursorOverlayHideWhenIdle($0) }
@@ -1581,6 +1612,21 @@ private struct StudioInspectorView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Pointer")
+    }
+
+    /// How the pointer reacts to a click: it grows (Pop), shrinks (Press) or springs back.
+    private func pointerBouncePicker(_ style: StudioClickBounceStyle) -> some View {
+        Picker("Bounce style", selection: Binding(
+            get: { style },
+            set: { viewModel.setCursorClickBounceStyle($0) }
+        )) {
+            ForEach(StudioClickBounceStyle.allCases, id: \.self) { choice in
+                Text(StudioEditorModel.clickBounceStyleName(choice)).tag(choice)
+            }
+        }
+        .pickerStyle(.menu)
+        .accessibilityLabel("Pointer bounce style")
+        .help("Pop grows the pointer, Press shrinks it, and Spring overshoots and settles")
     }
 
     /// A menu of preset values. A stored value that matches none shows as Custom rather than
@@ -1797,6 +1843,46 @@ struct StudioCameraShapeGlyph: View {
         case .rectangle:
             Rectangle().fill(color.opacity(0.25)).overlay(Rectangle().strokeBorder(color, lineWidth: 1.5))
         }
+    }
+}
+
+/// A click highlight in one style, drawn from the shapes the video draws at a fixed moment of
+/// its life, in the project's click color.
+struct StudioClickStyleGlyph: View {
+    let style: StudioClickStyle
+    let color: String
+
+    private static let thumbnailSize: CGFloat = 11
+    private static let thumbnailStroke: CGFloat = 1.5
+
+    /// How far into its time each style reads best at this size.
+    private var progress: Double {
+        switch style {
+        case .ring: return 0.3
+        case .ripple: return 0.5
+        case .pulse: return 0.3
+        case .target: return 0.3
+        case .burst: return 0.3
+        case .confetti: return 0.3
+        }
+    }
+
+    var body: some View {
+        Canvas { context, size in
+            let primitives = StudioRenderGeometry.clickPrimitives(
+                style: style,
+                center: CGPoint(x: size.width / 2, y: size.height / 2),
+                progress: progress,
+                size: Self.thumbnailSize,
+                strokeWidth: Self.thumbnailStroke,
+                opacity: 1,
+                clickTime: 1.234
+            )
+            let effect = StudioRenderClickEffect(style: style, primitives: primitives)
+            StudioStyleSample.drawClickEffect(effect, color: color, in: &context)
+        }
+        .frame(width: 40, height: 24)
+        .accessibilityHidden(true)
     }
 }
 

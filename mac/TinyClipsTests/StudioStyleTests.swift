@@ -244,8 +244,10 @@ final class StudioStyleTests: XCTestCase {
         style.canvas.background = .init(style: .solid, primary: "#102030", secondary: nil, gradientDirectionDegrees: 120)
         style.canvas.markDefaults = StudioMarkDefaults(
             arrow: .init(fill: "#111111"),
+            line: .init(fill: "#121212"),
+            pointer: .init(fill: "#131313", fillOpacity: 0.6),
             shape: .init(fill: "#222222", shapeFill: "#333333", shapeFillOpacity: 0.4),
-            callout: .init(fill: "#444444", textColor: "#555555"),
+            callout: .init(fill: "#444444", textColor: "#555555", calloutShape: .thought),
             text: .init(fill: "#666666", textColor: "#777777", fillOpacity: 0.8)
         )
         style.screen = .init(cornerRadius: 0.07, shadow: 0.2)
@@ -256,6 +258,51 @@ final class StudioStyleTests: XCTestCase {
 
         let file = StudioStyleFile(name: "All", description: "Everything", style: style)
         XCTAssertEqual(try StudioStyleFile.read(file.write()), file)
+    }
+
+    func testTheClickStyleIsWrittenOnlyWhenItIsNotTheRingAndAnUnknownOneReadsAsTheRing() throws {
+        func writtenClicks(of choice: StudioClickStyle) throws -> [String: Any] {
+            var look = StudioStyle.builtIn
+            look.clicks.style = choice
+            let text = try StudioStyleFile(name: "Clicks", style: look).write()
+            let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+            return try XCTUnwrap(object["clicks"] as? [String: Any])
+        }
+        XCTAssertNil(try writtenClicks(of: .ring)["style"])
+        for choice in StudioClickStyle.allCases where choice != .ring {
+            XCTAssertEqual(try writtenClicks(of: choice)["style"] as? String, choice.rawValue)
+            var look = StudioStyle.builtIn
+            look.clicks.style = choice
+            let file = StudioStyleFile(name: "Clicks", style: look)
+            XCTAssertEqual(try StudioStyleFile.read(file.write()), file)
+            XCTAssertEqual(try StudioStyleFile.read(file.write()).style.clicks.style, choice)
+        }
+
+        XCTAssertEqual(try style(body: ["clicks": ["style": "sparkle"]]).clicks.style, .ring)
+        XCTAssertEqual(try style(body: ["clicks": ["size": 50]]).clicks.style, .ring)
+        XCTAssertEqual(try style(body: [:]).clicks.style, .ring)
+        XCTAssertThrowsError(try style(body: ["clicks": ["style": 5]])) { error in
+            XCTAssertTrue((error as? StudioStyleInvalid)?.message.contains("clicks.style") == true)
+        }
+    }
+
+    func testApplyingAndCapturingAStyleCarriesTheClickStyleButNotThePointerBounce() {
+        var editor = StudioEditorModel(project: makeProject())
+        editor.setCursorClickBounceStyle(.spring)
+        editor.setCursorClickBounceAmount(0.6)
+
+        var look = StudioStyle.builtIn
+        look.clicks.style = .burst
+        editor.applyStyle(look, sections: StudioStyleSection.allSections)
+        XCTAssertEqual(editor.project.overlays.clicks.style, .burst)
+        XCTAssertEqual(editor.currentStyle.clicks.style, .burst)
+        XCTAssertEqual(editor.project.overlays.cursor.clickBounceStyle, .spring)
+        XCTAssertEqual(editor.project.overlays.cursor.clickBounceAmount, 0.6)
+
+        look.clicks.style = .ring
+        editor.applyStyle(look, sections: StudioStyleSection.allSections)
+        XCTAssertEqual(editor.project.overlays.clicks.style, .ring)
+        XCTAssertEqual(editor.project.overlays.cursor.clickBounceStyle, .spring)
     }
 
     // MARK: - Apply
@@ -482,6 +529,96 @@ final class StudioStyleTests: XCTestCase {
         XCTAssertEqual(try decodeProject(written), project)
     }
 
+    func testLinePointerAndCalloutShapeDefaultsAreReadNormalizedAndWritten() throws {
+        var json = try projectJSON(makeProject())
+        var canvas = try XCTUnwrap(json["canvas"] as? [String: Any])
+        canvas["markDefaults"] = [
+            "line": ["fill": "#12abef", "future": 1],
+            "pointer": ["fill": "#ffffff", "fillOpacity": 0.5, "future": 2],
+            "callout": ["fill": "#444444", "calloutShape": "thought"],
+        ] as [String: Any]
+        json["canvas"] = canvas
+
+        let project = try decodeProject(json)
+        let defaults = project.canvas.markDefaults
+        XCTAssertEqual(defaults.line.fill, "#12ABEF")
+        XCTAssertEqual(defaults.line.extra["future"], .number(1))
+        XCTAssertEqual(defaults.pointer.fill, "#FFFFFF")
+        XCTAssertEqual(defaults.pointer.fillOpacity, 0.5)
+        XCTAssertEqual(defaults.pointer.extra["future"], .number(2))
+        XCTAssertEqual(defaults.callout.calloutShape, .thought)
+
+        let written = try projectJSON(project)
+        XCTAssertEqual(value(at: "canvas.markDefaults.line.fill", in: written) as? String, "#12ABEF")
+        XCTAssertEqual(value(at: "canvas.markDefaults.line.future", in: written) as? Int, 1)
+        XCTAssertEqual(value(at: "canvas.markDefaults.pointer.fill", in: written) as? String, "#FFFFFF")
+        XCTAssertEqual(value(at: "canvas.markDefaults.pointer.fillOpacity", in: written) as? Double, 0.5)
+        XCTAssertEqual(value(at: "canvas.markDefaults.pointer.future", in: written) as? Int, 2)
+        XCTAssertEqual(value(at: "canvas.markDefaults.callout.calloutShape", in: written) as? String, "thought")
+        XCTAssertEqual(try decodeProject(written), project)
+
+        canvas["markDefaults"] = [
+            "line": ["fill": "red"],
+            "pointer": ["fillOpacity": 7],
+            "callout": ["calloutShape": "hexagon"],
+        ] as [String: Any]
+        json["canvas"] = canvas
+        let lenient = try decodeProject(json).canvas.markDefaults
+        XCTAssertNil(lenient.line.fill, "a color that is not #RRGGBB reads as unset")
+        XCTAssertEqual(lenient.pointer.fillOpacity, 1, "an opacity is clamped")
+        XCTAssertNil(lenient.callout.calloutShape, "a shape that is not known reads as unset")
+        XCTAssertTrue(lenient.callout.isEmpty)
+        canvas["markDefaults"] = ["callout": ["calloutShape": 3]] as [String: Any]
+        json["canvas"] = canvas
+        XCTAssertTrue(try decodeProject(json).canvas.markDefaults.isEmpty, "a shape that is not a string reads as unset")
+    }
+
+    func testANewLineTakesItsOwnColorOrTheArrowsAndANewPointerAndCalloutTakeTheirs() throws {
+        var project = makeProject()
+        project.canvas.markDefaults = StudioMarkDefaults(
+            arrow: .init(fill: "#111111"),
+            pointer: .init(fill: "#131313", fillOpacity: 0.6),
+            callout: .init(calloutShape: .oval)
+        )
+        var editor = StudioEditorModel(project: project)
+        func added(_ kind: String) throws -> StudioAnnotation {
+            let index = try XCTUnwrap(editor.addAnnotation(kind: kind, at: 1, events: nil).index)
+            return editor.project.overlays.annotations[index]
+        }
+        XCTAssertEqual(try added(StudioAnnotationKind.line).fill, "#111111", "with no color of its own a line takes the arrow's")
+        let pointer = try added(StudioAnnotationKind.pointer)
+        XCTAssertEqual(pointer.fill, "#131313")
+        XCTAssertEqual(pointer.fillOpacity, 0.6)
+        XCTAssertEqual(try added(StudioAnnotationKind.callout).calloutShape, .oval)
+        XCTAssertEqual(try added(StudioAnnotationKind.text).calloutShape, .rectangle, "only a callout has a shape")
+        XCTAssertNil(try added(StudioAnnotationKind.arrow).fillOpacity)
+
+        project.canvas.markDefaults.line = .init(fill: "#121212")
+        var own = StudioEditorModel(project: project)
+        let index = try XCTUnwrap(own.addAnnotation(kind: StudioAnnotationKind.line, at: 1, events: nil).index)
+        XCTAssertEqual(own.project.overlays.annotations[index].fill, "#121212")
+    }
+
+    func testASnapshotAndTheStyleFileKeepTheLinePointerAndCalloutShapeDefaults() throws {
+        var project = makeProject()
+        project.canvas.markDefaults = StudioMarkDefaults(
+            line: .init(fill: "#121212", extra: ["future": .bool(true)]),
+            pointer: .init(fill: "#131313", fillOpacity: 0.6),
+            callout: .init(calloutShape: .oval)
+        )
+        let style = StudioStyle.snapshot(of: project)
+        XCTAssertEqual(style.canvas.markDefaults.line, .init(fill: "#121212"))
+        XCTAssertEqual(style.canvas.markDefaults.pointer, .init(fill: "#131313", fillOpacity: 0.6))
+        XCTAssertEqual(style.canvas.markDefaults.callout, .init(calloutShape: .oval))
+
+        let text = try StudioStyleFile(name: "Marks", description: "Lines and pointers", style: style).write()
+        let written = try JSONSerialization.jsonObject(with: Data(text.utf8))
+        XCTAssertEqual(value(at: "canvas.markDefaults.line.fill", in: written) as? String, "#121212")
+        XCTAssertEqual(value(at: "canvas.markDefaults.pointer.fillOpacity", in: written) as? Double, 0.6)
+        XCTAssertEqual(value(at: "canvas.markDefaults.callout.calloutShape", in: written) as? String, "oval")
+        XCTAssertNil(value(at: "canvas.markDefaults.arrow", in: written))
+    }
+
     func testEmptyMarkDefaultsAreOmitted() throws {
         var json = try projectJSON(makeProject())
         var canvas = try XCTUnwrap(json["canvas"] as? [String: Any])
@@ -611,6 +748,11 @@ final class StudioStyleTests: XCTestCase {
             if let object = json["shape"] as? [String: Any], let ink = argb(object["ink"]), let fill = argb(object["fill"]) {
                 shape = Input.Shape(ink: ink, fill: fill)
             }
+            var pointer: Input.Pointer?
+            if let object = json["pointer"] as? [String: Any], let fill = argb(object["fill"]),
+               let opacity = (object["opacity"] as? NSNumber)?.doubleValue {
+                pointer = Input.Pointer(fill: fill, opacity: opacity)
+            }
             let input = Input(
                 backdrop: try XCTUnwrap(Input.Backdrop(rawValue: try XCTUnwrap(json["backdrop"] as? String))),
                 primary: argb(json["primary"]),
@@ -621,6 +763,8 @@ final class StudioStyleTests: XCTestCase {
                 shadow: try XCTUnwrap(json["shadow"] as? Double),
                 frame: try XCTUnwrap(Input.Frame(rawValue: try XCTUnwrap(json["frame"] as? String))),
                 arrow: argb(json["arrow"]),
+                line: argb(json["line"]),
+                pointer: pointer,
                 shape: shape,
                 callout: label("callout"),
                 text: label("text")
@@ -635,7 +779,7 @@ final class StudioStyleTests: XCTestCase {
             XCTAssertEqual(result.report.approximate.map(\.rawValue), expected["approximate"] as? [String], name)
             XCTAssertEqual(result.report.skipped.map(\.rawValue), expected["skipped"] as? [String], name)
             XCTAssertEqual(result.report.notBroughtOver.map(\.rawValue), [
-                "strokeWidths", "outlines", "fonts", "counters", "pointers", "lines", "pens", "lens", "emoji", "redaction",
+                "strokeWidths", "outlines", "fonts", "counters", "pointers", "pens", "lens", "emoji", "redaction",
             ], name)
         }
     }
@@ -645,7 +789,7 @@ final class StudioStyleTests: XCTestCase {
         var screenshot = ScreenshotStyleDraft.starter
         let result = StudioStyleFromScreenshot.map(screenshot)
 
-        XCTAssertEqual(result.report.exact, [.background, .aspect, .arrow, .shape, .callout])
+        XCTAssertEqual(result.report.exact, [.background, .aspect, .arrow, .line, .pointer, .shape, .callout])
         XCTAssertEqual(result.report.skipped, [.textNoBox], "plain text has no box unless the style gives it one")
         let style = result.style
         XCTAssertEqual(style.canvas.background.style, .gradient)
@@ -654,6 +798,8 @@ final class StudioStyleTests: XCTestCase {
         XCTAssertEqual(style.canvas.background.gradientDirectionDegrees, 35)
         XCTAssertEqual(style.canvas.aspect, .auto)
         XCTAssertEqual(style.canvas.markDefaults.arrow.fill, "#1F51C6")
+        XCTAssertEqual(style.canvas.markDefaults.line, .init(fill: "#1F51C6"))
+        XCTAssertEqual(style.canvas.markDefaults.pointer, .init(fill: "#FFFFFF", fillOpacity: 1))
         XCTAssertEqual(style.canvas.markDefaults.shape, .init(fill: "#1F51C6", shapeFill: "#1F51C6", shapeFillOpacity: 0.13))
         XCTAssertEqual(style.canvas.markDefaults.callout, .init(fill: "#1F51C6", textColor: "#FFFFFF"),
                        "the automatic solid box and its contrast text")

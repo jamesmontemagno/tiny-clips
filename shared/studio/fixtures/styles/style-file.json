@@ -71,6 +71,13 @@
             "arrow": {
               "fill": "#f97316"
             },
+            "line": {
+              "fill": "#22c55e"
+            },
+            "pointer": {
+              "fill": "#ffd500",
+              "fillOpacity": 0.85
+            },
             "shape": {
               "fill": "#F97316",
               "shapeFill": "#FFD500",
@@ -78,7 +85,8 @@
             },
             "callout": {
               "fill": "#0B1F3A",
-              "textColor": "#FFFFFF"
+              "textColor": "#FFFFFF",
+              "calloutShape": "oval"
             },
             "text": {
               "fill": "#0B1F3A",
@@ -123,9 +131,13 @@
           "canvas.background.primary": "#0B1F3A",
           "canvas.background.gradientDirectionDegrees": 60,
           "canvas.markDefaults.arrow.fill": "#F97316",
+          "canvas.markDefaults.line.fill": "#22C55E",
+          "canvas.markDefaults.pointer.fill": "#FFD500",
+          "canvas.markDefaults.pointer.fillOpacity": 0.85,
           "canvas.markDefaults.shape.shapeFill": "#FFD500",
           "canvas.markDefaults.shape.shapeFillOpacity": 0.38,
           "canvas.markDefaults.callout.textColor": "#FFFFFF",
+          "canvas.markDefaults.callout.calloutShape": "oval",
           "canvas.markDefaults.text.fillOpacity": 0.9,
           "screen.cornerRadius": 0.03,
           "camera.shape": "roundedRectangle",
@@ -206,6 +218,17 @@
             "arrow": {
               "fill": "red"
             },
+            "line": {
+              "fill": "#12345678"
+            },
+            "pointer": {
+              "fill": "#ffffff",
+              "fillOpacity": -1
+            },
+            "callout": {
+              "fill": "#101010",
+              "calloutShape": "hexagon"
+            },
             "text": {
               "fill": "#abcdef",
               "textColor": "#12345678",
@@ -217,11 +240,16 @@
       "expected": {
         "valid": true,
         "written": {
+          "canvas.markDefaults.pointer.fill": "#FFFFFF",
+          "canvas.markDefaults.pointer.fillOpacity": 0,
+          "canvas.markDefaults.callout.fill": "#101010",
           "canvas.markDefaults.text.fill": "#ABCDEF",
           "canvas.markDefaults.text.fillOpacity": 1
         },
         "absent": [
           "canvas.markDefaults.arrow",
+          "canvas.markDefaults.line",
+          "canvas.markDefaults.callout.calloutShape",
           "canvas.markDefaults.text.textColor"
         ]
       }
@@ -541,6 +569,61 @@
           "clicks.opacity": 0.1,
           "clicks.duration": 0.1
         }
+      }
+    },
+    {
+      "name": "click-style-is-written-unless-it-is-ring",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Click styles",
+        "clicks": { "style": "confetti", "size": 50 }
+      },
+      "expected": {
+        "valid": true,
+        "written": { "clicks.style": "confetti", "clicks.size": 50 },
+        "absent": []
+      }
+    },
+    {
+      "name": "click-style-ring-is-the-default-and-is-left-out",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Ring",
+        "clicks": { "style": "ring", "size": 50 }
+      },
+      "expected": {
+        "valid": true,
+        "written": { "clicks.size": 50 },
+        "absent": ["clicks.style"]
+      }
+    },
+    {
+      "name": "unknown-click-style-reads-as-ring",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Odd click styles",
+        "clicks": { "style": "sparkle", "size": 50 }
+      },
+      "expected": {
+        "valid": true,
+        "written": { "clicks.size": 50 },
+        "absent": ["clicks.style"]
+      }
+    },
+    {
+      "name": "click-style-wrong-type",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Typed",
+        "clicks": { "style": 3 }
+      },
+      "expected": {
+        "valid": false,
+        "error": "clicks.style"
       }
     }
   ]

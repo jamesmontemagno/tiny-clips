@@ -857,6 +857,13 @@ public sealed partial class StudioViewModel : ObservableObject
                 OnPropertyChanged(nameof(CanResetPointerSize));
             }
 
+            if (e.Includes(StudioEditorChanges.PointerBounceAmount))
+            {
+                OnPropertyChanged(nameof(PointerBounceAmountPosition));
+                OnPropertyChanged(nameof(PointerBounceAmountText));
+                OnPropertyChanged(nameof(CanResetPointerBounceAmount));
+            }
+
             if (e.Includes(StudioEditorChanges.ZoomFocus))
             {
                 OnPropertyChanged(nameof(ZoomPad));

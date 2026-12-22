@@ -109,7 +109,7 @@ The reported ready time includes project loading, not just XAML construction. Ch
 combination with `accessibility`, `themes`, `inspector` and `window-memory` before considering it
 for the app. A successful experiment does not enable these flags in the shipping entry point.
 
-Groups: `open transport inspector trim trim-drag export close windows accessibility themes zoom zoom-drag crop scene cut speed project annotation annotation-drag captions workspace audio window-memory screenshot-looks`.
+Groups: `open transport inspector trim trim-drag export close windows accessibility themes zoom zoom-drag crop scene cut speed project annotation annotation-drag captions workspace audio window-memory click-effects screenshot-looks screenshot-command-bar`.
 
 `--only trim-drag` drives each trim handle through 60 view-model samples in a single recording
 and a two-clip timeline. It verifies live handle and playhead movement, zero full binding
@@ -132,6 +132,13 @@ solid redaction under a lens. It also checks image replacement, including previe
 and privacy review. Synthetic phrase matches exercise stale crop rejection, batch undo/redo
 and masked Copy and Save without running OCR. The region-selector stand-ins reject live
 capture helpers; the tool uses synthetic backdrops.
+
+`--only screenshot-command-bar` opens the shipping screenshot editor in light and dark at 1100 and
+760 DIPs, and with the bar squeezed so commands overflow. It measures the drawn rectangles of the
+output size, Styles, Undo, Redo, Delete, Reset, Copy, Save and More (the AppBarButton hover border,
+not the 48 px row slot) and asserts one vertical centre and one height (±0.5 px), the order (size,
+Styles, commands, Save, More) and that More is a bare ellipsis with a name and tooltip. It opens
+the More menu through UI Automation from the bar and from the overflow. Pictures are saved.
 
 The probe checks **Manage styles…** requests, not app-shell navigation. In the running app:
 
@@ -194,6 +201,13 @@ the bound Outline width, shape and text Fill opacity, Padding and Gradient direc
 in single recordings and two-clip timelines, measuring layout and checking for full binding
 refreshes during a gesture.
 It does not use the clipboard.
+
+`--only click-effects` opens a project with clicks on the test pattern and drives the Pointer
+panel: the six click highlight styles and the bounce styles are picked from the picker tiles
+(names, selection, focus, undo, saved value), the stroke box is hidden for pulse and confetti,
+each style must change the preview at the click and stay inside the screen's card, and the bounce
+styles and amount must change the size of the pointer. It keeps `click-style-*.png`,
+`click-style-picker.png` and `bounce-controls.png` for a person to look at.
 
 `--only audio` checks the full strip of a narrated single clip at both window sizes, then splits
 from the Clip menu and undoes it. It simulates 200% text in the test window's toolbar to check

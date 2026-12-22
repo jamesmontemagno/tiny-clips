@@ -111,6 +111,14 @@ final class AutomationStyleCommandTests: XCTestCase {
         XCTAssertNotNil(ok["revision"] as? String)
         await assertError(.invalidParams) { _ = try await edit(["arrow": ["fill": "red"]]) }
         await assertError(.invalidParams) { _ = try await edit(["shape": ["shapeFillOpacity": 2]]) }
+        let more = try await edit([
+            "line": ["fill": "#00FF00"],
+            "pointer": ["fill": "#FFFFFF", "fillOpacity": 0.5],
+            "callout": ["calloutShape": "oval"]])
+        XCTAssertNotNil(more["revision"] as? String)
+        await assertError(.invalidParams) { _ = try await edit(["line": ["fill": "green"]]) }
+        await assertError(.invalidParams) { _ = try await edit(["pointer": ["fillOpacity": 2]]) }
+        await assertError(.invalidParams) { _ = try await edit(["callout": ["calloutShape": "hexagon"]]) }
     }
 
     func testScreenshotStyleExpansionCustomizedAndConflictGuard() async throws {

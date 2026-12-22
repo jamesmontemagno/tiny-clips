@@ -499,6 +499,61 @@ final class StudioAnnotationTests: XCTestCase {
                 near(pointer.a, points[0], "\(name) pointer a")
                 near(pointer.b, points[1], "\(name) pointer b")
             }
+            XCTAssertEqual(item.calloutShape.rawValue, expected.calloutShape ?? "rectangle", "\(name) calloutShape")
+            let outline = StudioAnnotationGeometry.calloutOutline(item, box: placed.box)
+            XCTAssertEqual(outline != nil, expected.calloutShape != nil, "\(name) outline")
+            if let outline {
+                verifyOutline(outline, shape: item.calloutShape, tip: CGPoint(x: item.anchor.x, y: item.anchor.y), expected: expected, name: name)
+            }
+        }
+    }
+
+    /// The tail of an oval is the two points on its ellipse where the tail starts, and the trailing
+    /// circles of a thought bubble are the last three small circles of its outline.
+    private func verifyOutline(_ outline: CGPath, shape: CalloutShape, tip: CGPoint, expected: Fixture.Expected, name: String) {
+        var subpaths: [[CGPoint]] = []
+        outline.applyWithBlock { element in
+            let points = element.pointee.points
+            switch element.pointee.type {
+            case .moveToPoint:
+                subpaths.append([points[0]])
+            case .addLineToPoint:
+                subpaths[subpaths.count - 1].append(points[0])
+            case .addQuadCurveToPoint:
+                subpaths[subpaths.count - 1].append(points[1])
+            case .addCurveToPoint:
+                subpaths[subpaths.count - 1].append(points[2])
+            default:
+                break
+            }
+        }
+
+        switch shape {
+        case .oval:
+            let ends = subpaths.first ?? []
+            let tipped = ends.count > 2 && hypot(ends[ends.count - 1].x - tip.x, ends[ends.count - 1].y - tip.y) < 1e-9
+            XCTAssertEqual(tipped, expected.tailBase != nil, "\(name) tail")
+            XCTAssertNil(expected.dots, "\(name) dots")
+            guard tipped, let wanted = expected.tailBase, wanted.count == 2 else { return }
+            near(Double(ends[0].x), wanted[0].x, "\(name) tailBase 0 x")
+            near(Double(ends[0].y), wanted[0].y, "\(name) tailBase 0 y")
+            near(Double(ends[ends.count - 2].x), wanted[1].x, "\(name) tailBase 1 x")
+            near(Double(ends[ends.count - 2].y), wanted[1].y, "\(name) tailBase 1 y")
+        case .thought:
+            let hasDots = subpaths.count == 4
+            XCTAssertEqual(hasDots, expected.dots != nil, "\(name) dots")
+            XCTAssertNil(expected.tailBase, "\(name) tailBase")
+            guard hasDots, let wanted = expected.dots, wanted.count == 3 else { return }
+            for (offset, dot) in subpaths.suffix(3).enumerated() {
+                let xs = dot.map { Double($0.x) }
+                let ys = dot.map { Double($0.y) }
+                guard let left = xs.min(), let right = xs.max(), let top = ys.min(), let bottom = ys.max() else { continue }
+                near((left + right) / 2, wanted[offset].x, "\(name) dot \(offset) x")
+                near((top + bottom) / 2, wanted[offset].y, "\(name) dot \(offset) y")
+                near((right - left) / 2, wanted[offset].r, "\(name) dot \(offset) r")
+            }
+        case .rectangle:
+            break
         }
     }
 
@@ -606,6 +661,147 @@ final class StudioAnnotationTests: XCTestCase {
         XCTAssertTrue(model.setAnnotationKind(at: 0, to: StudioAnnotationKind.text, time: 10, events: nil).changed)
         XCTAssertEqual(model.project.overlays.annotations[0].kind, StudioAnnotationKind.text)
         XCTAssertFalse(model.setAnnotationKind(at: 0, to: StudioAnnotationKind.arrow, time: 10, events: nil).changed)
+    }
+
+    func testAnnotationKeepsItsCalloutShapeOnlyOnACalloutAndWhenNotARectangle() throws {
+        let project = try project(overlays: #"""
+        { "annotations": [
+          { "id": "a", "kind": "callout", "calloutShape": "oval" },
+          { "id": "b", "kind": "callout", "calloutShape": "thought" },
+          { "id": "c", "kind": "callout", "calloutShape": "banana" },
+          { "id": "d", "kind": "callout", "calloutShape": 4 },
+          { "id": "e", "kind": "text", "calloutShape": "oval" },
+          { "id": "f", "kind": "callout", "calloutShape": "rectangle" },
+          { "id": "g", "kind": "callout-3d", "calloutShape": "oval" }
+        ] }
+        """#)
+        let annotations = project.overlays.annotations
+        XCTAssertEqual(annotations.map(\.calloutShape), [.oval, .thought, .rectangle, .rectangle, .rectangle, .rectangle, .rectangle])
+        XCTAssertEqual(annotations[6].kind, "callout-3d")
+        XCTAssertNil(annotations[6].extra["calloutShape"])
+
+        let encoded = try XCTUnwrap(String(data: StudioJSON.makeEncoder().encode(project), encoding: .utf8))
+        XCTAssertEqual(encoded.components(separatedBy: "\"calloutShape\"").count - 1, 2, "Only the oval and the thought are written")
+        let again = try StudioJSON.makeDecoder().decode(StudioProject.self, from: Data(encoded.utf8))
+        XCTAssertEqual(again.overlays.annotations, annotations)
+    }
+
+    func testTheClipboardKeepsACalloutShapeAndRejectsOneItDoesNotKnow() throws {
+        var annotation = StudioAnnotation(kind: StudioAnnotationKind.callout, end: 5)
+        annotation.calloutShape = .thought
+        let valid = try StudioAnnotationTransfer(annotation: annotation, outputDurationSeconds: 3).encoded()
+        XCTAssertEqual(try StudioAnnotationTransfer.decode(valid).annotation.calloutShape, .thought)
+
+        let input = try StudioJSON.makeDecoder().decode([String: StudioJSONValue].self, from: valid)
+        for value in [StudioJSONValue.string("banana"), .number(1)] {
+            var fields = input
+            guard case .object(var inner) = fields["annotation"] else { return XCTFail("Missing annotation") }
+            inner["calloutShape"] = value
+            fields["annotation"] = .object(inner)
+            XCTAssertThrowsError(try StudioAnnotationTransfer.decode(StudioJSON.makeEncoder().encode(fields)))
+        }
+    }
+
+    func testChoosingACalloutShapeIsOneUndoableEditThatKeepsTheContentAndPlace() {
+        let plain = StudioAnnotation(
+            id: "a", kind: StudioAnnotationKind.text, attach: .frame, end: 20, x: 0.5, y: 0.5, offsetX: 0.1, offsetY: -0.2,
+            text: "Hello", style: .blue, fill: "#112233", textColor: "#445566"
+        )
+        var model = self.model([plain])
+
+        XCTAssertTrue(model.setAnnotationCalloutStyle(at: 0, to: .oval, time: 10, events: nil).changed)
+        let oval = model.project.overlays.annotations[0]
+        XCTAssertEqual(oval.kind, StudioAnnotationKind.callout)
+        XCTAssertEqual(oval.calloutShape, .oval)
+        XCTAssertEqual(StudioCalloutStyle(kind: oval.kind, shape: oval.calloutShape), .oval)
+        XCTAssertEqual(oval.text, "Hello")
+        XCTAssertEqual(oval.style, .blue)
+        XCTAssertEqual(oval.fill, "#112233")
+        XCTAssertEqual(oval.textColor, "#445566")
+
+        // From one shape to another, the box, the point and the offset stay.
+        XCTAssertTrue(model.setAnnotationCalloutStyle(at: 0, to: .thought, time: 10, events: nil).changed)
+        let thought = model.project.overlays.annotations[0]
+        XCTAssertEqual(thought.kind, StudioAnnotationKind.callout)
+        XCTAssertEqual(thought.calloutShape, .thought)
+        XCTAssertEqual([thought.x, thought.y, thought.offsetX, thought.offsetY], [oval.x, oval.y, oval.offsetX, oval.offsetY])
+
+        // None is a text box again, and it keeps no shape.
+        XCTAssertTrue(model.setAnnotationCalloutStyle(at: 0, to: .plain, time: 10, events: nil).changed)
+        let none = model.project.overlays.annotations[0]
+        XCTAssertEqual(none.kind, StudioAnnotationKind.text)
+        XCTAssertEqual(none.calloutShape, .rectangle)
+        XCTAssertEqual(none.text, "Hello")
+        XCTAssertEqual(StudioCalloutStyle(kind: none.kind, shape: none.calloutShape), .plain)
+        XCTAssertFalse(model.setAnnotationCalloutStyle(at: 0, to: .plain, time: 10, events: nil).changed)
+
+        model.undo()
+        XCTAssertEqual(model.project.overlays.annotations[0], thought)
+        model.undo()
+        XCTAssertEqual(model.project.overlays.annotations[0], oval)
+        model.undo()
+        XCTAssertEqual(model.project.overlays.annotations[0], plain)
+    }
+
+    func testAnOvalOrThoughtCalloutIsLargerThanItsTextWhichStaysCenteredInIt() throws {
+        let project = try project(overlays: #"""
+        { "annotations": [
+          { "id": "a", "kind": "callout", "attach": "frame", "x": 0.5, "y": 0.5, "offsetX": 0, "offsetY": -0.3, "text": "Hi", "end": 5 },
+          { "id": "b", "kind": "callout", "attach": "frame", "x": 0.5, "y": 0.5, "offsetX": 0, "offsetY": -0.3, "text": "Hi", "calloutShape": "oval", "end": 5 },
+          { "id": "c", "kind": "callout", "attach": "frame", "x": 0.5, "y": 0.5, "offsetX": 0, "offsetY": -0.3, "text": "Hi", "calloutShape": "thought", "end": 5 },
+          { "id": "d", "kind": "text", "attach": "frame", "x": 0.5, "y": 0.2, "text": "Hi", "calloutShape": "oval", "end": 5 }
+        ] }
+        """#)
+        // A 1000 by 500 canvas, so a medium font is 500 * 0.036 = 18 and the padding 12.6 across, 8.1 down.
+        let frame = StudioLayoutResolver.resolve(project: project, time: 1, canvasWidth: 1000, canvasHeight: 500, events: nil)
+        let resolved = StudioAnnotationGeometry.resolveAll(project: project, frame: frame, time: 1, canvasWidth: 1000, canvasHeight: 500)
+        XCTAssertEqual(resolved.map(\.calloutShape), [.rectangle, .oval, .thought, .rectangle])
+        for item in resolved { near(item.font, 18, "font") }
+
+        // The text may be as wide as 0.7 of the canvas less its padding, times what the shape leaves it:
+        // 700 - 25.2, 700 / sqrt 2 - 25.2 and 700 * 0.56 - 25.2.
+        near(resolved[0].maxTextWidth, 674.8, "rectangle maxTextWidth")
+        XCTAssertEqual(resolved[1].maxTextWidth, 469.7747, accuracy: 1e-4)
+        near(resolved[2].maxTextWidth, 366.8, "thought maxTextWidth")
+        near(resolved[3].maxTextWidth, 674.8, "text maxTextWidth")
+
+        // A text measuring 100 by 30 is 125.2 by 46.2 with its padding, and the shape's body is that over
+        // its share: 1, 1 / sqrt 2 and 0.56. Every box is centered on (500, 100), and so is the text.
+        func place(_ item: StudioResolvedAnnotation) -> StudioAnnotationBox {
+            StudioAnnotationGeometry.layoutBox(item, textWidth: 100, textHeight: 30, canvasWidth: 1000, canvasHeight: 500)
+        }
+        func roughly(_ actual: StudioRect, _ expected: StudioRect, _ message: String) {
+            XCTAssertEqual(actual.x, expected.x, accuracy: 1e-3, message + ".x")
+            XCTAssertEqual(actual.y, expected.y, accuracy: 1e-3, message + ".y")
+            XCTAssertEqual(actual.width, expected.width, accuracy: 1e-3, message + ".width")
+            XCTAssertEqual(actual.height, expected.height, accuracy: 1e-3, message + ".height")
+        }
+        let textRect = StudioRect(x: 450, y: 85, width: 100, height: 30)
+        let rectangle = place(resolved[0])
+        roughly(rectangle.box, StudioRect(x: 437.4, y: 76.9, width: 125.2, height: 46.2), "rectangle box")
+        roughly(rectangle.textRect, textRect, "rectangle textRect")
+        XCTAssertNotNil(rectangle.pointer)
+        let oval = place(resolved[1])
+        roughly(oval.box, StudioRect(x: 411.4702, y: 67.3317, width: 177.0595, height: 65.3367), "oval box")
+        roughly(oval.textRect, textRect, "oval textRect")
+        XCTAssertNil(oval.pointer, "The tail of an oval is in its outline")
+        let thought = place(resolved[2])
+        roughly(thought.box, StudioRect(x: 388.2143, y: 58.75, width: 223.5714, height: 82.5), "thought box")
+        roughly(thought.textRect, textRect, "thought textRect")
+        XCTAssertNil(thought.pointer)
+        roughly(place(resolved[3]).box, rectangle.box, "A text box is always a rectangle")
+
+        // The point is at (500, 250), below each body, so the outline reaches down to it.
+        XCTAssertNil(StudioAnnotationGeometry.calloutOutline(resolved[0], box: rectangle.box))
+        XCTAssertNil(StudioAnnotationGeometry.calloutOutline(resolved[3], box: rectangle.box))
+        for (item, placed) in [(resolved[1], oval), (resolved[2], thought)] {
+            let outline = try XCTUnwrap(StudioAnnotationGeometry.calloutOutline(item, box: placed.box))
+            let bounds = outline.boundingBox
+            XCTAssertEqual(Double(bounds.maxY), 250, accuracy: 0.01, "\(item.calloutShape) reaches its point")
+            XCTAssertGreaterThanOrEqual(Double(bounds.minX), placed.box.x - 0.5)
+            XCTAssertLessThanOrEqual(Double(bounds.maxX), placed.box.maxX + 0.5)
+            XCTAssertGreaterThanOrEqual(Double(bounds.minY), placed.box.y - 0.5)
+        }
     }
 
     func testAProjectWithoutAnnotationsReadsAnEmptyList() throws {
@@ -1652,6 +1848,12 @@ final class StudioAnnotationTests: XCTestCase {
             var expected: [Expected]
         }
 
+        struct Dot: Decodable {
+            var x: Double
+            var y: Double
+            var r: Double
+        }
+
         struct Expected: Decodable {
             var index: Int
             var kind: String
@@ -1670,6 +1872,9 @@ final class StudioAnnotationTests: XCTestCase {
             var box: StudioRect?
             var textRect: StudioRect?
             var pointer: [StudioAnnotationPoint]?
+            var calloutShape: String?
+            var tailBase: [StudioAnnotationPoint]?
+            var dots: [Dot]?
             var rect: StudioRect?
             var shapeFill: String?
             var shapeFillOpacity: Double?

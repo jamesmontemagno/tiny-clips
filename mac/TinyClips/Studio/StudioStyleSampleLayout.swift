@@ -2,7 +2,7 @@ import Foundation
 
 /// Where everything in a style's sample goes. Every number comes from the code that lays out a real
 /// video: the layout resolver for the canvas, screen and camera, the annotation geometry for the
-/// marks, and the click ring and caption rules. The view only fills and strokes what is here.
+/// marks, and the click highlight and caption rules. The view only fills and strokes what is here.
 struct StudioStyleSampleLayout: Equatable {
     struct Mark: Equatable {
         var resolved: StudioResolvedAnnotation
@@ -31,10 +31,12 @@ struct StudioStyleSampleLayout: Equatable {
     var canvas: StudioRect
     var frame: StudioResolvedFrame
     var arrow: Mark?
+    var line: Mark?
+    var pointer: Mark?
     var callout: Mark?
     var text: Mark?
     var shape: Mark?
-    var clickRing: StudioRenderClickRing?
+    var clickEffect: StudioRenderClickEffect?
     var caption: Caption
 
     var screen: StudioResolvedScreen? { frame.screen }
@@ -71,10 +73,11 @@ struct StudioStyleSampleLayout: Equatable {
         callout = mark(1)
         text = mark(2)
         shape = mark(3)
-
+        line = mark(4)
+        pointer = mark(5)
         if let screen = frame.screen {
             let clicks = project.overlays.clicks
-            clickRing = StudioRenderGeometry.clickRing(
+            clickEffect = StudioRenderGeometry.clickEffect(
                 for: StudioClickEvent(t: 0, x: Self.clickX, y: Self.clickY),
                 at: clicks.duration * Self.clickProgress,
                 screen: screen,
@@ -92,12 +95,12 @@ struct StudioStyleSampleLayout: Equatable {
         )
     }
 
-    /// Where the click ring is, in the screen's own 0 to 1 space, and how far into its life it is drawn.
+    /// Where the click highlight is, in the screen's own 0 to 1 space, and how far into its life it is drawn.
     static let clickX = 0.34
     static let clickY = 0.62
     static let clickProgress = 0.35
 
-    /// A project with no media: a 1920 by 1080 screen and a camera, the style's look, and four
+    /// A project with no media: a 1920 by 1080 screen and a camera, the style's look, and six
     /// marks. Marks start from the style's colors the way a new mark does.
     static func project(for style: StudioStyle) -> StudioProject {
         let style = style.normalized()
@@ -135,6 +138,7 @@ struct StudioStyleSampleLayout: Equatable {
         project.overlays.clicks.strokeWidth = style.clicks.strokeWidth
         project.overlays.clicks.opacity = style.clicks.opacity
         project.overlays.clicks.duration = style.clicks.duration
+        project.overlays.clicks.style = style.clicks.style
         project.overlays.captions = StudioCaptionOverlay(
             enabled: true,
             size: style.captions.size,
@@ -150,11 +154,15 @@ struct StudioStyleSampleLayout: Equatable {
         var shape = StudioAnnotation(kind: StudioAnnotationKind.rectangle, end: sampleDuration, x: 0.62, y: 0.6, style: .red)
         shape.width = 0.22
         shape.height = 0.14
+        var line = StudioAnnotation(kind: StudioAnnotationKind.line, end: sampleDuration, x: 0.1, y: 0.2, offsetX: 0.22, offsetY: -0.04, style: .red)
+        var pointer = StudioAnnotation(kind: StudioAnnotationKind.pointer, end: sampleDuration, x: 0.86, y: 0.52, style: .red, shadow: true)
         arrow.applyMarkDefaults(style.canvas.markDefaults)
         callout.applyMarkDefaults(style.canvas.markDefaults)
         text.applyMarkDefaults(style.canvas.markDefaults)
         shape.applyMarkDefaults(style.canvas.markDefaults)
-        project.overlays.annotations = [arrow, callout, text, shape]
+        line.applyMarkDefaults(style.canvas.markDefaults)
+        pointer.applyMarkDefaults(style.canvas.markDefaults)
+        project.overlays.annotations = [arrow, callout, text, shape, line, pointer]
         return project
     }
 }

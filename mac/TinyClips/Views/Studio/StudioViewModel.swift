@@ -2863,8 +2863,20 @@ final class StudioViewModel: ObservableObject {
         edit { $0.setClickRing(key, to: value) }
     }
 
+    func setClickStyle(_ style: StudioClickStyle) {
+        edit { $0.setClickStyle(style) }
+    }
+
     func setCursorClickBounce(_ enabled: Bool) {
         edit { $0.setCursorClickBounce(enabled) }
+    }
+
+    func setCursorClickBounceStyle(_ style: StudioClickBounceStyle) {
+        edit { $0.setCursorClickBounceStyle(style) }
+    }
+
+    func setCursorClickBounceAmount(_ value: Double) {
+        editCanvasGesture(\.project.overlays.cursor.clickBounceAmount) { $0.setCursorClickBounceAmount(value) }
     }
 
     /// Whether the selected clip was recorded without the pointer, so Studio draws it and the
@@ -3897,6 +3909,15 @@ final class StudioViewModel: ObservableObject {
         editAnnotation(at: index) { $0.setAnnotationKind(at: index, to: kind, time: time, events: recordedEvents) }
     }
 
+    /// Gives the selected text box or callout the look chosen in "Callout style": none, a text box,
+    /// or a callout of a shape, keeping its text, colors and where it is.
+    func setSelectedAnnotationCalloutStyle(_ style: StudioCalloutStyle) {
+        guard let index = selectedAnnotationIndex else { return }
+        let time = playhead
+        let recordedEvents = events
+        editAnnotation(at: index) { $0.setAnnotationCalloutStyle(at: index, to: style, time: time, events: recordedEvents) }
+    }
+
     func setSelectedAnnotationStarPoints(_ points: Double) {
         guard let index = selectedAnnotationIndex else { return }
         editAnnotationGesture(at: index) { $0.setAnnotationStarPoints(at: index, to: points) }
@@ -4075,7 +4096,7 @@ final class StudioViewModel: ObservableObject {
                 return StudioAnnotationHandle(index: resolved.index, kind: resolved.kind, tip: resolved.anchor, box: placed, radius: 0, rotation: resolved.rotation)
             }
             let layout = StudioCompositor.annotationBoxLayout(resolved, canvasWidth: width, canvasHeight: height)
-            return StudioAnnotationHandle(index: resolved.index, kind: resolved.kind, tip: resolved.anchor, box: layout.box, radius: resolved.radius, rotation: resolved.rotation)
+            return StudioAnnotationHandle(index: resolved.index, kind: resolved.kind, tip: resolved.anchor, box: layout.box, radius: resolved.radius, rotation: resolved.rotation, calloutShape: resolved.calloutShape)
         }
     }
 
