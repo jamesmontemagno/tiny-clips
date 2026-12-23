@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using TinyClips.App.Controls;
 using TinyClips.App.Controls.Studio;
 using TinyClips.App.ViewModels;
 using TinyClips.Core.Capture;
@@ -41,6 +42,7 @@ public sealed partial class GifTrimmerWindow : Window
     private CancellationTokenSource? _preview;
     private CancellationTokenSource? _frameCopy;
     private bool _closeAfterCopy;
+    private bool _annotating;
     private CapturedFrame? _frame;
     private long _time;
     private enum JoinPreview { None, Tail, Head }
@@ -59,6 +61,7 @@ public sealed partial class GifTrimmerWindow : Window
     public event EventHandler? Discarded;
 
     internal bool IsVideoSelection => _selection is not null;
+    private bool IsFromStudio => _selection?.Origin == GifSelectionOrigin.Studio;
     internal bool IsClosed => _closed;
     internal bool HasCopiedFrame { get; private set; }
     internal Task InputReleased => _inputReleased.Task;
@@ -81,8 +84,13 @@ public sealed partial class GifTrimmerWindow : Window
         WindowCaptureVisibility.Register(this);
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
-        AppTitleBar.Subtitle = path is null ? "Video selection" : Path.GetFileName(path);
+        AppTitleBar.Subtitle = path is null ? IsFromStudio ? "Studio selection" : "Video selection" : Path.GetFileName(path);
         AutomationProperties.SetHelpText(AppTitleBar, AppTitleBar.Subtitle);
+        if (IsFromStudio)
+        {
+            AutomationProperties.SetName(CancelButton, "Cancel and return to Studio");
+            ToolTipService.SetToolTip(CancelButton, "Return to Studio without saving a GIF");
+        }
         AppWindowPlacement.CenterInCurrentWorkAreaAtDipSize(
             AppWindow, WinRT.Interop.WindowNative.GetWindowHandle(this), 960, 760);
         _chromeController = new WindowChromeController(this, RootGrid, 600, 500);
@@ -254,7 +262,7 @@ public sealed partial class GifTrimmerWindow : Window
             SetStatus(winner is not null && !session.CanSave && !session.ShowingFit ? "Preview Fitted to save." : string.Empty);
         else if (fitting) SetStatus("Measurement canceled.");
         else if (session is not null) SetStatus(IsVideoSelection
-            ? "Saves a GIF and returns to the video."
+            ? IsFromStudio ? "Saves a GIF and returns to Studio." : "Saves a GIF and returns to the video."
             : "Saves a new GIF. The original is kept.");
     }
 
@@ -732,13 +740,68 @@ public sealed partial class GifTrimmerWindow : Window
     }
 
     private CapturedFrame? FrameForOutput =>
-        _closed || _committing || _confirming || _cropping || _frameCopy is not null ? null : _frame;
+        _closed || _committing || _confirming || _cropping || _frameCopy is not null || _annotating ? null : _frame;
 
     private void RefreshFrameActions()
     {
-        ExportFrameButton.IsEnabled = FrameForOutput is not null;
+        FrameMenuButton.IsEnabled = _session is not null && !_closed && !_committing && !_confirming && !_cropping;
+        AnnotateFrameButton.IsEnabled = ExportFrameButton.IsEnabled = FrameForOutput is not null;
         // A measurement can replace the displayed preview without any further user input.
         CopyFrameButton.IsEnabled = ExportFrameButton.IsEnabled && _session is { IsMeasuring: false };
+    }
+
+    private void OnCopyFrameShortcut(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        // Ctrl+C copies straight away instead of opening the Frame menu.
+        args.Handled = true;
+        OnCopyFrame(sender, new RoutedEventArgs());
+    }
+
+    private async void OnAnnotateFrame(object sender, RoutedEventArgs e)
+    {
+        if (FrameForOutput is not { } frame || Application.Current is not App app) return;
+        StopPlayback();
+        ClearFailure();
+        _annotating = true;
+        RefreshActions();
+        SetStatus("Preparing frame…");
+        var opened = false;
+        string? error = null;
+        try
+        {
+            using var image = await VideoEditorInput.PrepareAnnotationAsync(frame,
+                App.Services.GetRequiredService<ScreenshotTemporaryFileStore>(), _closing.Token);
+            _closing.Token.ThrowIfCancellationRequested();
+            // The editor has its own copy of the frame, so this GIF stays free to edit meanwhile.
+            var shown = app.AnnotateFrameAsync(image, "GIF frame", _ =>
+            {
+                opened = true;
+                _annotating = false;
+                RefreshActions();
+            });
+            if (!await shown) error = "Couldn't load the frame. Try Annotate this frame again.";
+        }
+        catch (OperationCanceledException) when (_closing.IsCancellationRequested) { }
+        catch (Exception ex)
+        {
+            CrashDiagnostics.Log("GifFrameAnnotation", ex, handled: true);
+            error = "Couldn't open the frame in the screenshot editor. Try again.";
+        }
+        finally
+        {
+            _annotating = false;
+            if (!_closed)
+            {
+                RefreshActions();
+                if (opened || error is not null)
+                {
+                    Activate();
+                    FrameMenuButton.Focus(FocusState.Programmatic);
+                }
+                if (error is not null) SetStatus(error);
+                else if (opened) SetStatus("Back to the GIF.");
+            }
+        }
     }
 
     private static async Task WriteFramePngAsync(CapturedFrame frame, IRandomAccessStream stream, CancellationToken token)
@@ -769,6 +832,8 @@ public sealed partial class GifTrimmerWindow : Window
             copy.Token.ThrowIfCancellationRequested();
             HasCopiedFrame = true;
             SetStatus("Frame copied to clipboard.");
+            // The status line is announced already.
+            CopyToast.Show("Frame copied", announce: false);
         }
         catch (OperationCanceledException) when (copy.IsCancellationRequested) { return; }
         catch (Exception ex)

@@ -49,7 +49,7 @@ internal sealed class StudioTimelineAutomation(
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (command is "studio.timeline.get" or "studio.plan.get" or "studio.plan.next")
+            if (command is "studio.timeline.get" or "studio.plan.get" or "studio.plan.next" or AutomationStudioHighlights.ListCommand)
             {
                 checkAccess(request);
                 var project = ReadProject(id, store, editorFor(id));
@@ -57,6 +57,7 @@ internal sealed class StudioTimelineAutomation(
                 {
                     "studio.plan.get" => AutomationStudioPlan.Describe(project),
                     "studio.plan.next" => AutomationStudioPlan.DescribeNext(project),
+                    AutomationStudioHighlights.ListCommand => AutomationStudioHighlights.Describe(project),
                     _ => AutomationStudioTimeline.Describe(project, store.GetPaths(project)),
                 };
             }
@@ -86,8 +87,21 @@ internal sealed class StudioTimelineAutomation(
             }
             string[] addedSegmentIds = [], removedSourceIds = [];
             AutomationStyleApplyOutcome? styleOutcome = null;
+            string? highlightId = null, highlightSegmentId = null;
             StudioProject Edit(StudioProject project)
             {
+                if (command == AutomationStudioHighlights.SetCommand)
+                {
+                    var set = AutomationStudioHighlights.Set(project, parameters, out var setId, out highlightSegmentId);
+                    highlightId = setId;
+                    return set;
+                }
+                if (command == AutomationStudioHighlights.DeleteCommand)
+                {
+                    var removed = AutomationStudioHighlights.Delete(project, parameters, out var removedId, out highlightSegmentId);
+                    highlightId = removedId;
+                    return removed;
+                }
                 if (command == "studio.project.edit")
                 {
                     return PatchProject(project, parameters["patch"]!.AsObject());
@@ -113,6 +127,10 @@ internal sealed class StudioTimelineAutomation(
             JsonObject Result(StudioProject saved)
             {
                 if (command == "studio.style.apply") return AutomationStudioStyles.ApplyResult(saved, styleOutcome!);
+                if (command == AutomationStudioHighlights.SetCommand)
+                    return AutomationStudioHighlights.SetResult(saved, highlightId!, highlightSegmentId);
+                if (command == AutomationStudioHighlights.DeleteCommand)
+                    return AutomationStudioHighlights.DeleteResult(saved, highlightId!, highlightSegmentId);
                 if (!isPlan) return ProjectResult(saved);
                 var plan = AutomationStudioPlan.Describe(saved);
                 if (command == "studio.plan.create") plan["created"] = false;
@@ -378,7 +396,11 @@ internal sealed class StudioTimelineAutomation(
     internal static JsonObject ProjectNode(StudioProject project)
     {
         if (project.SchemaVersion >= 2 && StudioTimelineProjection.SingleRecording(project) is { } recording)
-            project = recording with { SchemaVersion = project.SchemaVersion, MediaSources = project.MediaSources, Timeline = project.Timeline };
+            project = recording with
+            {
+                SchemaVersion = project.SchemaVersion, MediaSources = project.MediaSources, Timeline = project.Timeline,
+                Highlights = project.Highlights,
+            };
         return JsonNode.Parse(StudioProjectJson.WriteProject(project))!.AsObject();
     }
 

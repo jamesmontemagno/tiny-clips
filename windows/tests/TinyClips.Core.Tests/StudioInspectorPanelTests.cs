@@ -176,6 +176,7 @@ public sealed class StudioInspectorPanelTests
     [InlineData(nameof(StudioGlyphs.SaveProject), '\uE74E')]
     [InlineData(nameof(StudioGlyphs.DeleteProject), '\uE74D')]
     [InlineData(nameof(StudioGlyphs.Styles), '\uE790')]
+    [InlineData(nameof(StudioGlyphs.Highlight), '\uE7E6')]
     public void AButtonsGlyph_IsTheOneTheHandoffNames(string button, char glyph)
     {
         // The table of windows/docs/studio-button-icons.md, so that a glyph is not changed in passing.
@@ -193,7 +194,7 @@ public sealed class StudioInspectorPanelTests
             .ToDictionary(property => property.Name, property => (string)property.GetValue(null)!);
 
         // Named button glyphs follow the rail's glyphs.
-        Assert.Equal(34, named.Count);
+        Assert.Equal(35, named.Count);
         Assert.Equal(EveryPanel.Select(StudioInspectorPanels.GetGlyph), StudioGlyphs.All.Take(EveryPanel.Length));
         Assert.Equal(named.Values.Order(StringComparer.Ordinal), StudioGlyphs.All.Skip(EveryPanel.Length).Order(StringComparer.Ordinal));
 

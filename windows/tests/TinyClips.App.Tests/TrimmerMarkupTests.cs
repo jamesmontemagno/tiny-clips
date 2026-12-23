@@ -5,21 +5,25 @@ namespace TinyClips.App.Tests;
 public sealed class TrimmerMarkupTests
 {
     [Fact]
-    public void GifCopyShortcutTargetsAnAccessibleButtonSeparateFromPngExport()
+    public void GifFrameMenuMatchesTheVideoEditorAndKeepsCtrlCForCopy()
     {
         using var stream = typeof(TrimmerMarkupTests).Assembly.GetManifestResourceStream("GifEditor.Window.xaml");
         var markup = XDocument.Load(Assert.IsAssignableFrom<Stream>(stream));
+        var button = markup.Descendants().Single(item => item.Attr("AutomationProperties.AutomationId") == "GifFrameMenuButton");
+        Assert.Equal("DropDownButton", button.Name.LocalName);
+        Assert.Equal("Frame actions", button.Attr("AutomationProperties.Name"));
+        var items = button.Descendants().Single(item => item.Name.LocalName == "MenuFlyout").Elements()
+            .Where(item => item.Name.LocalName == "MenuFlyoutItem").ToArray();
+        Assert.Equal(["Annotate this frame", "Copy frame", "Save frame as PNG"], items.Select(item => item.Attr("Text")));
+        Assert.Equal(["OnAnnotateFrame", "OnCopyFrame", "OnExportFrame"], items.Select(item => item.Attr("Click")));
+
+        // The shortcut belongs to the menu button, so Ctrl+C copies without opening the menu.
         var shortcut = Assert.Single(markup.Descendants(), element =>
             element.Name.LocalName == "KeyboardAccelerator" && element.Attr("Key") == "C");
         Assert.Equal("Control", shortcut.Attr("Modifiers"));
-        var copy = Assert.Single(shortcut.Ancestors(), element => element.Name.LocalName == "Button");
-        Assert.Equal("GifCopyFrameButton", copy.Attr("AutomationProperties.AutomationId"));
-        Assert.Equal("Copy current frame to clipboard", copy.Attr("AutomationProperties.Name"));
-        Assert.NotEqual("False", copy.Attr("IsTabStop"));
-        Assert.Equal("OnCopyFrame", copy.Attr("Click"));
-        Assert.Contains(markup.Descendants(), element =>
-            element.Attr("AutomationProperties.AutomationId") == "GifExportFrameButton" &&
-            element.Attr("Click") == "OnExportFrame");
+        Assert.Equal("OnCopyFrameShortcut", shortcut.Attr("Invoked"));
+        Assert.Same(button, shortcut.Ancestors().First(element => element.Name.LocalName == "DropDownButton"));
+        Assert.Equal("Ctrl+C", items[1].Attr("AutomationProperties.AcceleratorKey"));
     }
 
     [Fact]

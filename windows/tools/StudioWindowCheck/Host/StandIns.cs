@@ -1,5 +1,6 @@
 using Microsoft.UI.Windowing;
 using TinyClips.Core.Capture;
+using TinyClips.Core.Editing;
 using TinyClips.Core.Models;
 using TinyClips.Core.Services;
 using TinyClips.Core.Studio;
@@ -31,7 +32,16 @@ namespace TinyClips.App
         public static void ShowMessageNotification(string message) => throw new InvalidOperationException(message);
         public static void ShowImageLoadFailureNotification(string name) => throw new InvalidOperationException($"Image load failed: {name}");
         public static void ShowSaveNotification(string path) => throw new NotSupportedException("No save notifications in this tool.");
+        public static void ShowSaveFailureNotification(string name) => throw new NotSupportedException($"No save notifications in this tool: {name}");
         public static void ShowClipboardFailureNotification(string name) => throw new InvalidOperationException($"Clipboard requested: {name}");
+
+        // Studio's frame and GIF handoffs open the app's other editors, which this tool leaves out.
+        internal static bool OpenGifSelection(GifEditorSource source,
+            [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out GifTrimmerWindow? editor) =>
+            throw new NotSupportedException("StudioWindowCheck does not open the GIF editor.");
+        internal Task<bool> AnnotateFrameAsync(ScreenshotTemporaryFileLease image, string frameName,
+            Action<ScreenshotEditorWindow> opened) =>
+            throw new NotSupportedException("StudioWindowCheck does not hand frames to the screenshot editor.");
     }
 
     internal static class ClipboardService
@@ -116,6 +126,28 @@ namespace TinyClips.App.Services.ClipsLibrary
             throw new NotSupportedException("StudioWindowCheck does not drag files.");
         public static void Share(nint hwnd, IReadOnlyList<string> paths, string title) =>
             throw new NotSupportedException("StudioWindowCheck does not share files.");
+    }
+}
+
+namespace TinyClips.App.Services.Files
+{
+    // Nothing the tool makes goes to the user's Recycle Bin.
+    internal sealed class WindowRecycleBin(Func<nint> owner) : IRecycleBin
+    {
+        public bool TryMove(string path) =>
+            throw new NotSupportedException($"StudioWindowCheck does not recycle files ({owner()}).");
+    }
+}
+
+namespace TinyClips.App
+{
+    /// <summary>Stands in for the GIF editor, which Studio's Make GIF opens and waits for.</summary>
+    internal sealed class GifTrimmerWindow : Microsoft.UI.Xaml.Window
+    {
+        private GifTrimmerWindow() => throw new NotSupportedException("StudioWindowCheck does not open the GIF editor.");
+
+        internal bool IsClosed => true;
+        internal Task InputReleased => Task.CompletedTask;
     }
 }
 

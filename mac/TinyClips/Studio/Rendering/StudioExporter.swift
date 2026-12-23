@@ -4,6 +4,22 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
+extension StudioAudioExportFormat {
+    var fileType: AVFileType {
+        switch self {
+        case .m4a: return .m4a
+        case .wav: return .wav
+        }
+    }
+
+    var contentType: UTType {
+        switch self {
+        case .m4a: return .mpeg4Audio
+        case .wav: return .wav
+        }
+    }
+}
+
 // MARK: - Exporter
 
 enum StudioExporter {
@@ -19,6 +35,10 @@ enum StudioExporter {
         case outputNameTaken(String)
         case sizeNotEncodable(width: Int, height: Int)
         case sizeNeedsHEVC(width: Int, height: Int)
+        case noSound
+        case wavTooLarge
+        case audioWriterSetupFailed
+        case incompleteAudio
 
         var errorDescription: String? {
             switch self {
@@ -39,11 +59,19 @@ enum StudioExporter {
             case .posterWriteFailed:
                 return "Could not write the Studio poster image."
             case .outputNameTaken(let name):
-                return "Another file was saved as \(name) in the meantime. Export again to give the video another name."
+                return "Another file was saved as \(name) in the meantime. Export again and choose another name."
             case .sizeNotEncodable(let width, let height):
                 return "This Mac can't encode a \(width) × \(height) video. Choose 4K or a smaller resolution and export again."
             case .sizeNeedsHEVC(let width, let height):
                 return "This Mac can't encode a \(width) × \(height) video as H.264. Choose 4K or a smaller resolution, or set the video codec to H.265 / HEVC in Settings, and export again."
+            case .noSound:
+                return "This project has no sound to export. Unmute a clip or add narration first."
+            case .wavTooLarge:
+                return "This video is too long for a WAV file, which can't pass 4 GB. Export the audio as M4A instead."
+            case .audioWriterSetupFailed:
+                return "Could not create the exported audio file in this format."
+            case .incompleteAudio:
+                return "The exported audio could not be finished."
             }
         }
     }
@@ -179,6 +207,98 @@ enum StudioExporter {
         let error = error as NSError
         return (error.domain == AVFoundationErrorDomain && error.code == AVError.Code.fileAlreadyExists.rawValue)
             || (error.domain == NSCocoaErrorDomain && error.code == CocoaError.Code.fileWriteFileExists.rawValue)
+    }
+
+    // MARK: Audio
+
+    /// A finished audio export: where it was saved, and how many seconds it plays.
+    struct AudioOutput {
+        let url: URL
+        let format: StudioAudioExportFormat
+        let duration: Double
+    }
+
+    /// Writes only the sound of a full export: the same mix and length, with the original audio,
+    /// narration, volumes, mutes, silences, voice cleanup, cuts, speed changes and transitions.
+    /// Finished captions are not part of the sound, so they never stop it. Nothing is added to
+    /// the project. With `destination`, the file is written beside it first and moved into place
+    /// only once complete.
+    @discardableResult
+    static func exportAudio(
+        project: StudioProject,
+        events: StudioEvents,
+        paths: StudioProjectPaths,
+        outputURL: URL,
+        format: StudioAudioExportFormat,
+        quality: StudioExportQuality,
+        onProgress: (@Sendable (Double) -> Void)? = nil,
+        destination: StudioExportDestination? = nil
+    ) async throws -> AudioOutput {
+        guard !project.isPlanOnly else { throw Error.planOnly }
+        guard StudioAudioExportPresets.hasSound(project) else { throw Error.noSound }
+        let replacementDirectory: URL?
+        if destination != nil {
+            replacementDirectory = try FileManager.default.url(
+                for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: outputURL, create: true)
+        } else {
+            replacementDirectory = nil
+        }
+        let renderURL = replacementDirectory?.appendingPathComponent("export.\(format.fileExtension)") ?? outputURL
+        defer {
+            if let replacementDirectory {
+                do { try FileManager.default.removeItem(at: replacementDirectory) }
+                catch { NSLog("Studio could not remove audio export staging folder: %@", error.localizedDescription) }
+            }
+        }
+        // Only the sound is read, so the picture the composition describes is never drawn. It is
+        // built small.
+        let pictureSize = StudioExportPresets.size(project: project, resolution: .p480)
+        let build = try await StudioCompositionBuilder.build(
+            project: project,
+            events: events,
+            paths: paths,
+            renderSize: CGSize(width: pictureSize.width, height: pictureSize.height)
+        )
+        guard build.duration > .zero else {
+            throw Error.nothingToExport
+        }
+        guard !build.composition.tracks(withMediaType: .audio).isEmpty else {
+            throw Error.noSound
+        }
+        if format == .wav, StudioAudioExportPresets.wavIsTooLarge(duration: build.duration.seconds) {
+            throw Error.wavTooLarge
+        }
+        guard !FileManager.default.fileExists(atPath: renderURL.path) else {
+            throw Error.outputNameTaken(outputURL.lastPathComponent)
+        }
+
+        let job = try StudioAudioExportWriteJob(
+            build: build,
+            audioMix: build.exportAudioMix(for: project),
+            outputURL: renderURL,
+            format: format,
+            quality: quality,
+            onProgress: onProgress
+        )
+        do {
+            try await withTaskCancellationHandler {
+                try await job.run()
+                try Task.checkCancellation()
+                try destination?.commit(staged: renderURL)
+            } onCancel: {
+                job.cancel()
+            }
+            onProgress?(1)
+            return AudioOutput(url: outputURL, format: format, duration: build.duration.seconds)
+        } catch {
+            if !isBecauseTheFileExists(error) {
+                try? FileManager.default.removeItem(at: renderURL)
+            }
+            if Task.isCancelled {
+                throw CancellationError()
+            }
+            throw error
+        }
     }
 
     static func writePoster(

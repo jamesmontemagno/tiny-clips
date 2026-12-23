@@ -1,4 +1,5 @@
 using TinyClips.Core.Services;
+using TinyClips.Core.Services.ClipsLibrary;
 
 namespace TinyClips.App.ViewModels.ClipsLibrary;
 
@@ -9,6 +10,9 @@ namespace TinyClips.App.ViewModels.ClipsLibrary;
 public interface IClipsLibraryInteraction
 {
     Task<bool> ConfirmAsync(string title, string message, string primaryButtonText, bool destructive);
+
+    /// <summary>Asks before clips go to the Recycle Bin, offering "Don't ask again".</summary>
+    Task<ClipDeleteAnswer> ConfirmDeleteAsync(string title, string message);
 
     Task<string?> PromptTextAsync(string title, string label, string? initialValue, string primaryButtonText, string? placeholder = null);
 
@@ -30,4 +34,10 @@ public interface IClipsLibraryInteraction
     void SelectAllVisible();
 
     void ClearSelection();
+
+    /// <summary>Confirms a copy on the button that asked for it, or with a short note for a menu or shortcut.</summary>
+    void ShowCopied(string message);
+
+    /// <summary>A copy failed, so the button that asked for it must not confirm a later one.</summary>
+    void CopyFailed();
 }

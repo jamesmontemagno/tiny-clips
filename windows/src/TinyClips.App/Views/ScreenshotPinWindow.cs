@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using TinyClips.App.Controls;
 using TinyClips.Core.Capture;
 using TinyClips.Core.Editing;
 using TinyClips.Core.Services;
@@ -35,6 +36,7 @@ internal sealed class ScreenshotPinWindow : Window
     private readonly Grid _root;
     private readonly MenuFlyout _actions = new();
     private readonly MenuFlyoutItem _clickThroughAction = new();
+    private readonly CopiedToast _copied = new() { VerticalAlignment = VerticalAlignment.Center };
     private bool _nativeSize;
     private bool _clickThrough;
     private int _opacity = 100;
@@ -74,6 +76,8 @@ internal sealed class ScreenshotPinWindow : Window
         };
         _root = new Grid { ContextFlyout = _actions };
         _root.Children.Add(_viewport);
+        // A pin can be small, so its copy note sits in the middle rather than at the bottom.
+        _root.Children.Add(_copied);
         AutomationProperties.SetName(_viewport, $"Pinned screenshot: {title}");
         AutomationProperties.SetHelpText(_viewport, "Space opens pin actions. Escape closes the pin. Arrows move it. Shift plus arrows resize it.");
         _root.AddHandler(UIElement.KeyDownEvent, new KeyEventHandler(OnKeyDown), handledEventsToo: true);
@@ -228,6 +232,7 @@ internal sealed class ScreenshotPinWindow : Window
         {
             using var stream = new MemoryStream(_png, writable: false).AsRandomAccessStream();
             await ClipboardService.SetBitmapContentAsync(stream);
+            _copied.Show();
         }
         catch (Exception ex) when (ex is COMException or IOException or InvalidOperationException)
         {

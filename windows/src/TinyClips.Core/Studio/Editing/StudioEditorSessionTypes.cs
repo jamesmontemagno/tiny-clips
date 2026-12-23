@@ -220,6 +220,9 @@ public enum StudioEditorErrorKind
 
     /// <summary>Changing the plan: its segments, their takes, or a template. The plan keeps what it had.</summary>
     Plan,
+
+    /// <summary>Adding, changing or removing a highlight. The project keeps what it had.</summary>
+    Highlight,
 }
 
 public sealed class StudioEditorErrorEventArgs(StudioEditorErrorKind kind, string message) : EventArgs

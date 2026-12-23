@@ -48,7 +48,7 @@ Defaults apply when a property is missing. Clamps are applied when the value is 
 
 | Property | Type | Default | Notes |
 |---|---|---|---|
-| `schemaVersion` | int | 1 | Version 1 is the single-source format. Version 2 adds `mediaSources` and `timeline`; version 3 adds narration and original-audio silences (§18); version 4 adds optional finished captions (§19) and image and video annotations with `overlaySources` (§6.10), and is the starting format for new native Studio recordings. Marked moments (§9) are optional source metadata and do not require a version upgrade. Readers refuse versions above the highest one they support. |
+| `schemaVersion` | int | 1 | Version 1 is the single-source format. Version 2 adds `mediaSources` and `timeline`; version 3 adds narration and original-audio silences (§18); version 4 adds optional finished captions (§19) and image and video annotations with `overlaySources` (§6.10), and is the starting format for new native Studio recordings and new plans. Marked moments (§9) are optional source metadata and do not require a version upgrade. Readers refuse versions above the highest one they support. |
 | `id` | string | | Lowercase UUID |
 | `name` | string | `""` | Display name |
 | `createdAt`, `modifiedAt`, `lastOpenedAt` | timestamp | | |
@@ -65,6 +65,7 @@ Defaults apply when a property is missing. Clamps are applied when the value is 
 | `audio` | Audio | | |
 | `overlays` | Overlays | | |
 | `captions` | Captions | | See section 15 |
+| `highlights` | Highlight[] | `[]` | Named ranges of the finished video, v4 only (section 20). Writers omit an empty list. |
 | `exports` | Export[] | `[]` | |
 
 ### Sources
@@ -1117,7 +1118,7 @@ A recording without clicks gets no suggestions.
 
 Both recorders finish a native Studio capture as a **v4 timeline without finished captions**. Register the owned screen, optional camera and successfully saved events once as `nativeRecording` (`source-{projectId}`). The sole clip (`clip-{projectId}`) spans `[0, screen.duration)` with the recording's initial trim, scenes and other editable layers. The root keeps the same source metadata and initial defaults. This is the single-source mapping in section 16, not a second copy of the media. Events still use their own v1 format.
 
-Opening or saving an older project does not change its version. Edits that need a newer version upgrade it as part of that undoable edit: narration and silences (§18), finished captions (§19) and image annotations (§6.10). New plans start in v2; opening a flat video or continuing from the trimmer still creates a v1 draft. Recording another take creates a separate v4 draft, but importing its layers follows the destination's normal timeline rules, not the draft's version, except that image annotations it brings upgrade the destination to v4.
+Opening or saving an older project does not change its version. Edits that need a newer version upgrade it as part of that undoable edit: narration and silences (§18), finished captions (§19) and image annotations (§6.10). New plans start in v4, like new recordings; a plan saved in v2 by an earlier version stays v2 until an edit needs more. Opening a flat video or continuing from the trimmer still creates a v1 draft. Recording another take creates a separate v4 draft, but importing its layers follows the destination's normal timeline rules, not the draft's version, except that image annotations it brings upgrade the destination to v4.
 
 **Marked moments.** During interactive Studio recording, **Mark moment** (M in the recording controls) notes the screen clock after the first written frame, excluding pauses. Ignore attempts before that frame or while paused. Store the marks in `sources.screen.moments` with the source, including the registry copy in `mediaSources[].sources.screen.moments`. Omit the key for an unmarked recording. Sort nonnegative times, clamp late marks to `max(0, duration - 1/frameRate)` and coalesce marks within 0.01 s of the last retained mark. Marks are not `events.markers`, annotations or chapters and never appear in exported media. Marking is interactive only: neither app offers **Mark moment** for a recording an agent started. Agents can read the marks from the manifest that `studio.project.get` returns, but `studio.project.edit` cannot add, move or clear them because it never changes `sources`.
 
@@ -1168,7 +1169,7 @@ An ordinary video opens as a flat project: one picture layer, with `camera` and 
 
 ## 11. Export links
 
-Each export adds `{ path, exportedAt, bytes }` to `exports`, where `bytes` is the size of the video file at that moment and is left out when it cannot be read. The project store indexes the paths, compared case-insensitively, so the Clips Library can find the project for a video. That link goes by the path alone.
+Each export adds `{ path, exportedAt, bytes }` to `exports`, where `bytes` is the size of the video file at that moment and is left out when it cannot be read. The project store indexes the paths, compared case-insensitively, so the Clips Library can find the project for a video. That link goes by the path alone. **Export Audio** (and `studio.export.audio`) writes a sound-only M4A, WAV or, on Windows, MP3 file that is not an export in this sense: like a step export (section 17.7), it adds no entry and leaves a draft a draft.
 
 - Exporting to a path the project already lists replaces that entry instead of adding a second one.
 - A path belongs to one project. Recording an export removes the same path from every other project, because the file there has been overwritten.
@@ -1767,7 +1768,7 @@ The shared fixture [segment-export.json](../shared/studio/fixtures/plan/segment-
 
 ### 17.8 Saving highlights
 
-A recorded segment can have named Highlights. In the standalone step preview, mark In and Out, then replay or adjust the range and save it. The optional `plan.segments[].highlights` array is omitted when empty. An entry has this shape:
+A recorded segment can have named Highlights. They show on the editor's Highlights lane (section 20) with the other highlights, tagged with their step number, and are edited there; the step's **Export step…** picks the entire step or one of its highlights. The optional `plan.segments[].highlights` array is omitted when empty. An entry has this shape:
 
 ```json
 {
@@ -1779,9 +1780,9 @@ A recorded segment can have named Highlights. In the standalone step preview, ma
 }
 ```
 
-IDs must be distinct within a segment. IDs and names must be nonblank; source times are finite nonnegative seconds. A highlight stores neither absolute movie time nor raw media. Resolve its endpoints on the current standalone step's timeline, on the named clips and only when its take is active. In is inclusive; Out is exclusive. At a cut the In anchor belongs to the kept piece after the cut, and the Out anchor belongs to the piece before it.
+IDs must be distinct within a segment. IDs and names must be nonblank; source times are finite nonnegative seconds. A highlight stores neither absolute movie time nor raw media. Resolve its endpoints on the current standalone step's timeline, on the named clips and only when its take is active. In is inclusive; Out is exclusive. At a cut the In anchor belongs to the kept piece after the cut, and the Out anchor belongs to the piece before it. On the Highlights lane and in the Agent API a step highlight is shown in finished-video time: its step range plus the step's `O` (section 17.7).
 
-A different active take (even at the same length), a missing or cut-away anchor, or an empty or reversed resolved range needs review. Keep the saved highlight and ask for new bounds before using it. Switching back or undoing can restore a valid range. An edit to an earlier step does not shift the highlighted action. Creating, changing or removing a highlight does not edit the picture, audio, chapter list or full export. Highlights do not travel in plan templates. Saving and exporting highlights is interactive: agents can read them from the manifest that `studio.project.get` returns, but `studio.plan.get` does not list them, and no Agent command creates, changes or exports one.
+A different active take (even at the same length), a missing or cut-away anchor, or an empty or reversed resolved range needs review. Keep the saved highlight and ask for new bounds before using it. Switching back or undoing can restore a valid range. An edit to an earlier step does not shift the highlighted action. Creating, changing or removing a highlight does not edit the picture, audio, chapter list or full export. Highlights do not travel in plan templates. `studio.plan.get` does not list them; `studio.highlight.list`, `set`, `delete` and `export` (section 20) take a `segmentId` to address a step highlight.
 
 `shared/studio/fixtures/plan/highlights.json` covers valid and invalid entries and unknown-property preservation.
 
@@ -1793,7 +1794,7 @@ The excerpt uses the same composed picture and edited mix as the standalone prev
 
 - The finished MP4.
 - A reviewed subtitle file from the full edit.
-- A silent GIF from the standalone step or a saved Highlight, fitted to the chosen byte limit.
+- A silent GIF from the standalone step, a project highlight or a step highlight, fitted to the chosen byte limit.
 - A PNG of the selected frame from the full composition, including effects, annotations and redactions.
 - The reviewed public chapter text from section 17.6.
 
@@ -1857,3 +1858,34 @@ Hash the following byte stream with SHA-256, then prepend `mix1:` to the lowerca
 Without cleanup, item 4 is absent and the hash is unchanged, so turning every effect off, or back to the reviewed strengths, returns to the reviewed mix. The strength of an effect that is off and cleanup on a track the clip does not have do not count. [voice-cleanup.json](../shared/studio/fixtures/timeline/voice-cleanup.json) contains its expected `reviewedMix`.
 
 The registry IDs identify media independently of where a project was saved. An equal-length retake changes the hash. Unused takes, chapter text, selection, styling, color fades, narration beyond the picture, and image and video annotations, which are silent (section 6.10), do not. Shared vectors: [finished-captions.json](../shared/studio/fixtures/timeline/finished-captions.json) contains its expected `reviewedMix`; [narration.json](../shared/studio/fixtures/timeline/narration.json) gives `mix1:45c64658fff3417e9997152f42efa59ea923e52aa3fbec9e8fa8cc259d659dfd`.
+
+## 20. Project highlights (v4)
+
+A v4 project may name ranges of its finished video in a root `highlights` array: a moment to share as a GIF or a short video, or to put in a Demo Kit (section 17.9). They belong to the whole edit, not to a plan step or a take; a recorded step's own highlights stay in section 17.8. Writers omit an empty list. Any entry in a v1–v3 project makes it invalid, as finished captions do (section 19).
+
+```json
+"highlights": [
+  {
+    "id": "highlight-3f2c",
+    "name": "Open the new picker",
+    "in": { "clipId": "clip-a", "sourceTime": 1.5 },
+    "out": { "clipId": "clip-b", "sourceTime": 2.25 }
+  }
+]
+```
+
+- `id` and `name` are nonblank strings. IDs are distinct among the project's highlights; a step highlight may reuse one.
+- `in` and `out` are required anchors. `clipId` is a nonblank string and `sourceTime` finite nonnegative seconds of that clip's recording.
+- Unknown properties of a highlight and of its anchors survive a save. The array keeps the order the highlights were added in; the editor tags them A, B, C… in that order and step highlights with their step's number.
+
+**Resolving.** An anchor resolves on the full timeline (section 16) to finished-video time, by the rules of section 17.8: the clip must be on `timeline.clips` (a stashed clip does not count). In is inclusive: its source time must be in a kept piece `[start, end)` of the clip's time map (section 7). Out is exclusive: in `(start, end]`. The time is the clip's project start, plus the output length of the pieces before, plus `(sourceTime − piece start) / rate`, at most the clip's project end. A missing clip, an anchor in a cut or outside the clip's kept range, or an Out that is not after In **needs review**: the highlight is kept, and the editor and agents ask for new bounds before using it.
+
+**Marking.** A finished-video time `T` becomes an anchor on the clip that plays then. In takes the last clip whose project start is at most `T`, Out the last clip whose project start is before `T`, so in a dissolve both go to the incoming clip. Within the clip, In takes the first piece that ends after `T` and Out the first that ends at or after `T`, and the source time is the piece's start plus `(T − the piece's project start) × rate`, kept inside the piece. So at a cut In belongs to the piece after it and Out to the piece before it, as in section 17.8.
+
+**The default range.** A new highlight that is not given a range, and **Make GIF…** with no highlight selected, use the scene under the playhead, capped at 30 seconds of finished video. With the scene from `S` to `E` and the playhead at `P`, all in finished-video time, the range is `start = max(S, min(P, E − 30))` and `end = min(E, start + 30)`. A clip without camera scenes has one scene covering it. A range shorter than one frame uses the clip instead.
+
+**Upgrading.** Adding the first highlight to a v1–v3 project upgrades it to v4 in the same undoable edit. The editor first says once, “Adding a highlight upgrades this project to version 4. Older versions of Tiny Clips won’t open it.” A v1 project becomes a one-clip timeline first (section 16). `studio.highlight.set` upgrades without asking, as `studio.annotation.media.add` does, and returns the new `schemaVersion`.
+
+**Rendering.** A highlight renders the finished picture of `[start, end)`: cuts inside it are left out, speed applies, and joins, transitions, annotations and finished captions draw as in the full export. A GIF is silent and at most 30 seconds long, and goes through the GIF editor (or, for agents and the Demo Kit, the same byte-limit fitting). A video has no length limit. Creating, changing or removing a highlight does not edit the picture, sound, chapters or full export.
+
+Agents read and change highlights with `studio.highlight.list`, `studio.highlight.set`, `studio.highlight.delete` and `studio.highlight.export` ([agent integration](agent-integration.md#studio-highlights)), in finished-video seconds. [project-highlights.json](../shared/studio/fixtures/timeline/project-highlights.json) has valid and invalid entries, unknown properties to keep, the resolved range of each entry across a cut, a speed change and two clips, anchors marked at a cut and at a join, and default ranges.

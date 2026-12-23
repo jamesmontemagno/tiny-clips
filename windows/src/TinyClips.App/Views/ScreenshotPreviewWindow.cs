@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media.Imaging;
+using TinyClips.App.Controls;
 using TinyClips.Core.Capture;
 using TinyClips.Core.Models;
 using TinyClips.Core.Services;
@@ -23,6 +24,7 @@ public sealed partial class ScreenshotPreviewWindow : Window
 {
     internal const int WidthDip = 252;
     internal const int HeightDip = 184;
+    private static readonly TimeSpan CopiedHold = TimeSpan.FromMilliseconds(600);
     private readonly string _path;
     private readonly ScreenshotTemporaryFileLease? _lease;
     private readonly DispatcherQueueTimer _timer;
@@ -77,7 +79,10 @@ public sealed partial class ScreenshotPreviewWindow : Window
         {
             if (_lease is null) await ClipboardService.CopySavedClipAsync(_path, CaptureType.Screenshot);
             else await ClipboardService.CopyTemporaryScreenshotAsync(_path);
-            return true;
+            // Show the check mark before the preview leaves, so the copy is seen to work.
+            CopyFeedback.Show(CopyButton);
+            await Task.Delay(CopiedHold);
+            return !_closed;
         });
         if (annotate is not null)
             BindAction(AnnotateButton, "Annotate screenshot", async () => { await annotate(); return true; });

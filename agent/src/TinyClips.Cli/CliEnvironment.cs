@@ -30,11 +30,11 @@ internal sealed class CliEnvironment
         }
 
         // A first clip edit can also copy the legacy project's external original, and an overlay
-        // video can be up to 2 GB.
-        return command is "studio.export" or "studio.project.saveCopy" or "editor.trim" or "studio.captions.generate"
+        // video can be up to 2 GB. So can the first highlight of a single recording.
+        return command is "studio.export" or "studio.export.audio" or "studio.export.frame" or "studio.project.saveCopy" or "editor.trim" or "studio.captions.generate"
             or "studio.timeline.import" or "studio.timeline.insert" or "studio.timeline.split" or "studio.timeline.trim"
             or "studio.timeline.audio" or "studio.plan.create" or "studio.plan.segment.import"
-            or "studio.annotation.media.add"
+            or "studio.annotation.media.add" or "studio.highlight.set" or "studio.highlight.export"
             ? MediaRequestTimeout : RequestTimeout;
     }
 

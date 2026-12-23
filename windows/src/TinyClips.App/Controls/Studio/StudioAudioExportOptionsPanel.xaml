@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<UserControl
+    x:Class="TinyClips.App.Controls.Studio.StudioAudioExportOptionsPanel"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:CommunityToolkit.WinUI.Controls"
+    xmlns:local="using:TinyClips.App.Controls.Studio">
+
+    <UserControl.Resources>
+        <Style x:Key="QualityDetailsTextStyle" BasedOn="{StaticResource CaptionTextBlockStyle}" TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+            <Setter Property="HorizontalAlignment" Value="Right" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+    </UserControl.Resources>
+
+    <StackPanel Width="296" Spacing="12">
+        <StackPanel Spacing="2">
+            <TextBlock
+                AutomationProperties.AutomationId="StudioAudioExportOptionsHeading"
+                AutomationProperties.HeadingLevel="Level1"
+                Style="{StaticResource BodyStrongTextBlockStyle}"
+                Text="Export audio" />
+            <TextBlock
+                AutomationProperties.AutomationId="StudioAudioExportIncludesText"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Style="{StaticResource CaptionTextBlockStyle}"
+                Text="Includes narration and every edit. 48 kHz stereo."
+                TextWrapping="Wrap" />
+        </StackPanel>
+
+        <StackPanel Spacing="6">
+            <TextBlock Text="Format" />
+            <local:StudioSegmented
+                x:Name="FormatChoice"
+                HorizontalAlignment="Stretch"
+                local:StudioSegmentedChoice.KeepsLatestChoice="True"
+                AutomationProperties.AutomationId="StudioAudioExportFormatChoice"
+                AutomationProperties.Name="Format"
+                SelectionChanged="OnFormatChanged">
+                <controls:SegmentedItem
+                    AutomationProperties.AutomationId="StudioAudioExportFormatM4a"
+                    AutomationProperties.Name="M4A"
+                    Content="M4A"
+                    ToolTipService.ToolTip="M4A: AAC audio that is small and plays everywhere" />
+                <controls:SegmentedItem
+                    AutomationProperties.AutomationId="StudioAudioExportFormatMp3"
+                    AutomationProperties.Name="MP3"
+                    Content="MP3"
+                    ToolTipService.ToolTip="MP3: works with almost any player" />
+                <controls:SegmentedItem
+                    AutomationProperties.AutomationId="StudioAudioExportFormatWav"
+                    AutomationProperties.Name="WAV"
+                    Content="WAV"
+                    ToolTipService.ToolTip="WAV: lossless 16-bit sound for editing; large" />
+            </local:StudioSegmented>
+            <!--  What the chosen format is good for. It reads itself out when the format changes.  -->
+            <TextBlock
+                x:Name="FormatDescription"
+                AutomationProperties.AutomationId="StudioAudioExportFormatDescription"
+                AutomationProperties.LiveSetting="Polite"
+                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                Style="{StaticResource CaptionTextBlockStyle}"
+                TextWrapping="Wrap" />
+        </StackPanel>
+
+        <!--  Each bitrate with what it comes to, for M4A and MP3.  -->
+        <StackPanel x:Name="QualitySection" Spacing="2">
+            <TextBlock Text="Quality" />
+            <RadioButtons
+                x:Name="QualityChoice"
+                AutomationProperties.AutomationId="StudioAudioExportQualityChoice"
+                AutomationProperties.Name="Quality"
+                SelectionChanged="OnQualityChanged" />
+        </StackPanel>
+
+        <!--  WAV has no quality to choose: it is the sound as it is, and its size.  -->
+        <Border
+            x:Name="LosslessNote"
+            Padding="12,8"
+            Background="{ThemeResource LayerFillColorDefaultBrush}"
+            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+            BorderThickness="1"
+            CornerRadius="{ThemeResource ControlCornerRadius}"
+            Visibility="Collapsed">
+            <StackPanel Spacing="2">
+                <TextBlock
+                    x:Name="LosslessText"
+                    AutomationProperties.AutomationId="StudioAudioExportLosslessText"
+                    AutomationProperties.LiveSetting="Polite"
+                    Style="{StaticResource BodyStrongTextBlockStyle}" />
+                <TextBlock
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    Text="16-bit PCM, ready for an audio editor"
+                    TextWrapping="Wrap" />
+            </StackPanel>
+        </Border>
+
+        <Border
+            x:Name="TooLongWarning"
+            Padding="12,8"
+            Background="{ThemeResource SystemFillColorCautionBackgroundBrush}"
+            CornerRadius="{ThemeResource ControlCornerRadius}"
+            Visibility="Collapsed">
+            <TextBlock
+                x:Name="TooLongText"
+                AutomationProperties.AutomationId="StudioAudioExportTooLongText"
+                AutomationProperties.LiveSetting="Assertive"
+                TextWrapping="Wrap" />
+        </Border>
+
+        <StackPanel
+            HorizontalAlignment="Right"
+            Orientation="Horizontal"
+            Spacing="8">
+            <Button
+                x:Name="CancelButton"
+                AutomationProperties.AutomationId="StudioAudioExportOptionsCancelButton"
+                Click="OnCancelClick"
+                Content="Cancel" />
+            <Button
+                x:Name="ConfirmButton"
+                AutomationProperties.AutomationId="StudioAudioExportOptionsConfirmButton"
+                Click="OnConfirmClick"
+                Content="Export&#x2026;"
+                Style="{StaticResource AccentButtonStyle}" />
+        </StackPanel>
+    </StackPanel>
+</UserControl>

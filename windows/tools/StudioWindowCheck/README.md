@@ -346,7 +346,11 @@ Someone may be working on the machine while the tool runs, so:
 
 - `Host\StandIns.cs` has what the tool leaves out of the app:
   - `App`: supplies isolated services to the screenshot editor and Clips Library. The tool runs
-    `CheckApp` instead; app-shell navigation and notification requests throw.
+    `CheckApp` instead; app-shell navigation and notification requests throw, and so do
+    Studio's frame and GIF handoffs (`AnnotateFrameAsync`, `OpenGifSelection`).
+  - `GifTrimmerWindow`: the GIF editor, which Studio's **Make GIF…** opens and waits for. It
+    can't be made.
+  - `WindowRecycleBin`: the Clips Library's deletes throw rather than reach the Recycle Bin.
   - `ClipboardService`: file, text, and bitmap writes throw. Studio's native custom-annotation
     clipboard checks use the shipping retry publisher; diagnostics go to the tool's timeline.
   - `ShareService`: throws rather than contacting a service.

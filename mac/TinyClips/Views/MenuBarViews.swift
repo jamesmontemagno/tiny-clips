@@ -536,6 +536,8 @@ private struct RecentCapturesPopoverView: View {
 
     @State private var copiedEntryID: String?
     @State private var pendingDeleteEntry: RecentMenuEntry?
+    @State private var deletePromptSuppressed = false
+    @State private var deletePromptConfirmed = false
     @State private var hoveredEntryID: String?
     @FocusState private var focusedEntryID: String?
 
@@ -585,11 +587,28 @@ private struct RecentCapturesPopoverView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(.white.opacity(0.16))
         }
-        .alert(deleteTitle, isPresented: deleteAlertBinding) {
+        .alert("Move capture to Trash?", isPresented: captureDeleteAlertBinding) {
             Button("Cancel", role: .cancel) {
                 pendingDeleteEntry = nil
             }
-            Button(deleteActionTitle, role: .destructive) {
+            Button("Move to Trash", role: .destructive) {
+                deletePromptConfirmed = true
+                applyDeletePromptAnswer()
+                if let pendingDeleteEntry {
+                    performDelete(pendingDeleteEntry)
+                }
+                pendingDeleteEntry = nil
+            }
+        } message: {
+            Text(deleteMessage)
+        }
+        .dialogSuppressionToggle(Text("Don’t ask again"), isSuppressed: deletePromptSuppression)
+        // Applied outside the suppression toggle: deleting a Studio project always asks.
+        .alert("Delete Studio project?", isPresented: studioDeleteAlertBinding) {
+            Button("Cancel", role: .cancel) {
+                pendingDeleteEntry = nil
+            }
+            Button("Delete Project", role: .destructive) {
                 if let pendingDeleteEntry {
                     performDelete(pendingDeleteEntry)
                 }
@@ -820,10 +839,32 @@ private struct RecentCapturesPopoverView: View {
     }
 
     private func requestDelete(_ entry: RecentMenuEntry) {
-        if CaptureSettings.shared.clipsManagerConfirmDelete {
+        let isStudioProject: Bool
+        switch entry {
+        case .capture: isStudioProject = false
+        case .studioDraft: isStudioProject = true
+        }
+        if ClipDeletePrompt.shouldAsk(
+            confirmDelete: settings.clipsManagerConfirmDelete,
+            isStudioProject: isStudioProject
+        ) {
+            deletePromptSuppressed = false
+            deletePromptConfirmed = false
             pendingDeleteEntry = entry
         } else {
             performDelete(entry)
+        }
+    }
+
+    /// "Don't ask again" turns off "Always confirm delete" only together with Move to Trash.
+    /// SwiftUI may write the box before or after the button runs, so both paths call this.
+    private func applyDeletePromptAnswer() {
+        let outcome = ClipDeletePrompt.resolve(
+            confirmed: deletePromptConfirmed,
+            suppress: deletePromptSuppressed
+        )
+        if !outcome.confirmDelete, settings.clipsManagerConfirmDelete {
+            settings.clipsManagerConfirmDelete = false
         }
     }
 
@@ -854,27 +895,35 @@ private struct RecentCapturesPopoverView: View {
         dismiss()
     }
 
-    private var deleteAlertBinding: Binding<Bool> {
+    private var captureDeleteAlertBinding: Binding<Bool> {
         Binding(
-            get: { pendingDeleteEntry != nil },
+            get: {
+                if case .some(.capture) = pendingDeleteEntry { return true }
+                return false
+            },
             set: { if !$0 { pendingDeleteEntry = nil } }
         )
     }
 
-    private var deleteTitle: String {
-        guard let pendingDeleteEntry else { return "Delete item?" }
-        return switch pendingDeleteEntry {
-        case .capture: "Move capture to Trash?"
-        case .studioDraft: "Delete Studio project?"
-        }
+    private var studioDeleteAlertBinding: Binding<Bool> {
+        Binding(
+            get: {
+                if case .some(.studioDraft) = pendingDeleteEntry { return true }
+                return false
+            },
+            set: { if !$0 { pendingDeleteEntry = nil } }
+        )
     }
 
-    private var deleteActionTitle: String {
-        guard let pendingDeleteEntry else { return "Delete" }
-        return switch pendingDeleteEntry {
-        case .capture: "Move to Trash"
-        case .studioDraft: "Delete Project"
-        }
+    private var deletePromptSuppression: Binding<Bool> {
+        Binding(
+            get: { deletePromptSuppressed },
+            set: { isOn in
+                guard isOn != deletePromptSuppressed else { return }
+                deletePromptSuppressed = isOn
+                applyDeletePromptAnswer()
+            }
+        )
     }
 
     private var deleteMessage: String {

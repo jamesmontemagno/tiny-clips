@@ -703,6 +703,18 @@ enum ScreenshotEditorSaveDestination {
     }
 }
 
+private struct ScreenshotEditorCopyLabel: View {
+    @ObservedObject var feedback: CopyFeedback
+
+    var body: some View {
+        Label {
+            Text("Copy")
+        } icon: {
+            CopyFeedbackIcon(isCopied: feedback.isCopied())
+        }
+    }
+}
+
 private struct OutsideMarksMenu: View {
     @ObservedObject var editor: ScreenshotEditorViewModel
     let inPreview: Bool
@@ -1609,7 +1621,7 @@ extension ScreenshotEditorView {
                 Button {
                     viewModel.copyToClipboard()
                 } label: {
-                    Label("Copy", systemImage: "doc.on.doc")
+                    ScreenshotEditorCopyLabel(feedback: viewModel.copyFeedback)
                 }
                 .disabled(!viewModel.canPublishImage)
                 .help("Copy the edited image to the clipboard (⌘C).")

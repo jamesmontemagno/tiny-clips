@@ -107,6 +107,12 @@ because it is a button with a menu and holds a row like Export's, not a `StudioB
 **Choose folder…** in the Save project dialog has no glyph: it is none of the commands, and
 the answers of a dialog have none.
 
+`Highlight` (U+E7E6, a marker pen; the Mac's `highlighter`) marks highlights: the icon of
+**Export highlight video…** in the Export menu, the Highlights button of the collapsed timeline,
+the "+" of the Highlights lane and its **Highlight at playhead** items, a plan step's
+**New highlight**, and the tag of the
+highlight bar under the transport. Make GIF… keeps its own picture.
+
 **Where the glyphs are.** In one place, `StudioGlyphs` in
 `windows/src/TinyClips.Core/Studio/Editing/StudioGlyphs.cs`, beside the rail's
 (`StudioInspectorPanels.GetGlyph`). In Core and not in the app, because four of them are the

@@ -556,7 +556,8 @@ final class StudioProjectStore {
             var canvas = StudioCanvas()
             canvas.size = .fullHD
             var project = StudioProject(
-                schemaVersion: 2,
+                // Like a new recording, a new plan starts at v4, so captions or image annotations never upgrade it.
+                schemaVersion: 4,
                 id: UUID().uuidString.lowercased(),
                 name: trimmed.isEmpty ? (template?.name ?? Self.untitledPlanName) : trimmed,
                 createdAt: date,

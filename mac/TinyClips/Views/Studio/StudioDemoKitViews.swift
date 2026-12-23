@@ -305,7 +305,7 @@ struct StudioDemoKitSheet: View {
                 if let problem = loop.problem {
                     description(problem)
                 } else if let range = loop.range {
-                    if StudioFinishedCaptionTrack.wouldDrawStale(loop.step.project) {
+                    if StudioFinishedCaptionTrack.wouldDrawStale(loop.source) {
                         description("Finished captions are omitted from this silent loop because they have not been reviewed for the step.")
                     }
                     if let loopPlayback, loopReady == loopRequest {

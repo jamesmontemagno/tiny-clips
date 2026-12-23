@@ -79,6 +79,8 @@ public static class StudioProjectJson
         ArgumentNullException.ThrowIfNull(project);
         if (project.SchemaVersion == 4 && project.Timeline is null)
             throw new StudioProjectInvalidException("Studio project version 4 requires a timeline.");
+        if (project.Highlights is not null && project.SchemaVersion != 4)
+            throw new StudioProjectInvalidException("Project highlights require schema version 4.");
         // A single recording is not read back below, so check its image overlays here.
         ValidateOverlaySources(project);
         if (project.Plan is not null)
@@ -257,6 +259,8 @@ public static class StudioProjectJson
             ValidateRootSources(root);
         }
 
+        ValidateProjectHighlights(root, schemaVersion);
+
         if (schemaVersion >= 2)
         {
             ValidateV2Timeline(root, hasPlan);
@@ -275,6 +279,43 @@ public static class StudioProjectJson
         && timeline.TryGetProperty("clips", out var clips)
         && clips.ValueKind == JsonValueKind.Array
         && clips.EnumerateArray().Any(static clip => clip.ValueKind != JsonValueKind.Null);
+
+    // Section 20: named ranges of the finished video, which only a version 4 project may have.
+    private static void ValidateProjectHighlights(JsonElement root, int schemaVersion)
+    {
+        var highlights = OptionalArray(root, "highlights", "highlights");
+        if (highlights.Length == 0)
+        {
+            return;
+        }
+
+        if (schemaVersion != 4)
+        {
+            throw new StudioProjectInvalidException("Project highlights require schema version 4.");
+        }
+
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var highlight in highlights)
+        {
+            RequireString(highlight, "id", "highlights[].id");
+            RequireString(highlight, "name", "highlights[].name");
+            ValidateHighlightAnchors(highlight, "highlights[]");
+            if (!ids.Add(highlight.GetProperty("id").GetString()!))
+                throw new StudioProjectInvalidException("Highlight IDs must be unique in the project.");
+        }
+    }
+
+    private static void ValidateHighlightAnchors(JsonElement highlight, string path)
+    {
+        foreach (var boundary in new[] { "in", "out" })
+        {
+            var anchorPath = $"{path}.{boundary}";
+            if (!highlight.TryGetProperty(boundary, out var anchor) || anchor.ValueKind != JsonValueKind.Object)
+                throw new StudioProjectInvalidException($"Property {anchorPath} must be an object.");
+            RequireString(anchor, "clipId", $"{anchorPath}.clipId");
+            RequireNonNegativeFiniteNumber(anchor, "sourceTime", $"{anchorPath}.sourceTime");
+        }
+    }
 
     private static void ValidateRootSources(JsonElement root)
     {
@@ -499,14 +540,7 @@ public static class StudioProjectJson
                 RequireString(highlight, "id", "plan.segments[].highlights[].id");
                 RequireString(highlight, "name", "plan.segments[].highlights[].name");
                 RequireString(highlight, "takeId", "plan.segments[].highlights[].takeId");
-                foreach (var boundary in new[] { "in", "out" })
-                {
-                    var path = $"plan.segments[].highlights[].{boundary}";
-                    if (!highlight.TryGetProperty(boundary, out var anchor) || anchor.ValueKind != JsonValueKind.Object)
-                        throw new StudioProjectInvalidException($"Property {path} must be an object.");
-                    RequireString(anchor, "clipId", $"{path}.clipId");
-                    RequireNonNegativeFiniteNumber(anchor, "sourceTime", $"{path}.sourceTime");
-                }
+                ValidateHighlightAnchors(highlight, "plan.segments[].highlights[]");
                 if (!highlightIds.Add(highlight.GetProperty("id").GetString()!))
                     throw new StudioProjectInvalidException("Highlight IDs must be unique within their step.");
             }
@@ -754,6 +788,7 @@ public static class StudioProjectJson
             Audio = NormalizeAudio(project.Audio, root),
             Overlays = overlays,
             Captions = NormalizeCaptions(project.Captions),
+            Highlights = NonNullItems(project.Highlights),
             Exports = NormalizeExports(project.Exports, root),
         };
     }

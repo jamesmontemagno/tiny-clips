@@ -50,6 +50,11 @@ private final class GifVideoLease: @unchecked Sendable {
 }
 
 struct GifEditorSource: Sendable {
+    /// Where a video selection came from, for the editor's wording.
+    enum Origin: Sendable {
+        case video, studio
+    }
+
     let width: Int
     let height: Int
     let maxWidth: CGFloat
@@ -57,11 +62,14 @@ struct GifEditorSource: Sendable {
     let suggestedName: String
     let capture: GifCaptureData?
     let file: GifFile?
+    let origin: Origin
     private let lease: GifVideoLease?
 
     var canvas: CGRect { CGRect(x: 0, y: 0, width: width, height: height) }
     var count: Int { delays.count }
     var isVideo: Bool { lease != nil }
+    /// What a video selection returns to: "the video", or "Studio".
+    var returnDestination: String { origin == .studio ? "Studio" : "the video" }
 
     init(capture: GifCaptureData, suggestedName: String = "Capture.gif") {
         self.capture = capture
@@ -71,6 +79,7 @@ struct GifEditorSource: Sendable {
         delays = capture.timing.frameDelays
         self.suggestedName = suggestedName
         file = nil
+        origin = .video
         lease = nil
     }
 
@@ -85,6 +94,7 @@ struct GifEditorSource: Sendable {
         suggestedName = url.lastPathComponent
         capture = nil
         file = gif
+        origin = .video
         lease = nil
     }
 
@@ -92,6 +102,7 @@ struct GifEditorSource: Sendable {
     /// audio, source URL or video-trimmer completion crosses this boundary.
     static func video(
         width: Int, height: Int, starts: [TimeInterval], duration: TimeInterval, suggestedName: String,
+        origin: Origin = .video,
         readFrame: @escaping @Sendable (Int) throws -> CGImage, onClose: @escaping @Sendable () -> Void
     ) throws -> GifEditorSource {
         guard (1...65535).contains(width), (1...65535).contains(height),
@@ -105,16 +116,17 @@ struct GifEditorSource: Sendable {
             guard starts[index].isFinite, end > starts[index] else { throw GifEditorError.invalidVideo }
             return end - starts[index]
         }
-        return GifEditorSource(width: width, height: height, delays: delays, name: name,
+        return GifEditorSource(width: width, height: height, delays: delays, name: name, origin: origin,
                                lease: GifVideoLease(readFrame: readFrame, onClose: onClose))
     }
 
-    private init(width: Int, height: Int, delays: [Double], name: String, lease: GifVideoLease) {
+    private init(width: Int, height: Int, delays: [Double], name: String, origin: Origin, lease: GifVideoLease) {
         self.width = width
         self.height = height
         self.maxWidth = CGFloat(width)
         self.delays = delays
         self.suggestedName = name
+        self.origin = origin
         self.lease = lease
         capture = nil
         file = nil

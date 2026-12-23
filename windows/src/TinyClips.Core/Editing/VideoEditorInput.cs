@@ -68,8 +68,23 @@ public static class VideoEditorInput
     {
         var frame = await ReadFrameAsync(identity, position, token).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
+        return await PrepareAnnotationAsync(frame, files, token).ConfigureAwait(false);
+    }
+
+    /// <summary>A frame another editor already has, as an unsaved screenshot for the screenshot editor.</summary>
+    public static async Task<ScreenshotTemporaryFileLease> PrepareAnnotationAsync(CapturedFrame frame,
+        ScreenshotTemporaryFileStore files, CancellationToken token)
+    {
         var png = await ScreenshotService.EncodeAsync(frame, ImageFormat.Png, 100, 1).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
+        return await PrepareAnnotationAsync(png, files, token).ConfigureAwait(false);
+    }
+
+    /// <summary>A PNG another editor drew, as an unsaved screenshot for the screenshot editor.</summary>
+    public static async Task<ScreenshotTemporaryFileLease> PrepareAnnotationAsync(byte[] png,
+        ScreenshotTemporaryFileStore files, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(png);
         var lease = files.Reserve("png");
         try
         {

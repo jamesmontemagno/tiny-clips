@@ -11,6 +11,7 @@ struct CaptureBehaviorSettingsSection: View {
                 }
             }
             .help("Choose whether TinyClips asks for a display or captures one automatically when multiple monitors are connected.")
+            .settingsSearchAnchor("When capturing a display")
 
             SettingsToggleRow(
                 title: "Show region capture instructions",

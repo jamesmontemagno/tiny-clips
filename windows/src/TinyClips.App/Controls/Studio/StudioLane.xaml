@@ -34,6 +34,9 @@
         <!--  One block for each scene, zoom, cut or speed change, in time order.  -->
         <Canvas x:Name="Blocks" />
 
+        <!--  What a drag across the empty lane would make, drawn by the lane that makes something there.  -->
+        <Canvas x:Name="DraftLayer" IsHitTestVisible="False" />
+
         <Canvas IsHitTestVisible="False">
             <Rectangle
                 x:Name="PlayheadLine"

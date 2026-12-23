@@ -36,9 +36,12 @@ public sealed class StudioAnnotationClipboardViewModelTests : StudioViewModelTes
         Assert.Equal("Annotation pasted.", model.AnnotationClipboardStatus);
         Assert.Contains("Annotation pasted.", Announcements);
         Assert.True(model.CanCopyAnnotation);
+        var copied = 0;
+        model.AnnotationCopied += (_, _) => copied++;
         await model.CopyAnnotationAsync();
         Assert.NotNull(clipboard.Written);
         Assert.Equal("Annotation copied.", model.AnnotationClipboardStatus);
+        Assert.Equal(1, copied);
         var firstId = model.Annotations[0].Id;
         await model.PasteAnnotationAsync();
         Assert.Equal(2, model.Annotations.Count);
@@ -101,8 +104,11 @@ public sealed class StudioAnnotationClipboardViewModelTests : StudioViewModelTes
         Assert.Empty(model.Annotations);
         model.AddArrowAtPlayhead();
         clipboard.WriteFailure = new IOException("Clipboard is locked.");
+        var copied = false;
+        model.AnnotationCopied += (_, _) => copied = true;
         await model.CopyAnnotationAsync();
         Assert.Contains("Could not copy", model.ErrorMessage);
+        Assert.False(copied);
         Assert.DoesNotContain(Announcements, message => message is "Annotation copied." or "Annotation pasted.");
         await CloseAsync(model);
     }

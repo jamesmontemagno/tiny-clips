@@ -38,4 +38,13 @@ public sealed class StudioExportService : IStudioExportService
         ArgumentNullException.ThrowIfNull(paths);
         return _exporter.WritePosterAsync(project, events, paths, paths.PosterPath, StudioExportLimits.PosterLongSide, 0, cancellationToken);
     }
+
+    public Task<StudioAudioExportResult> ExportAudioAsync(
+        StudioProject project,
+        StudioProjectPaths paths,
+        string outputPath,
+        StudioExportQuality quality,
+        IProgress<double>? progress,
+        CancellationToken cancellationToken) =>
+        new StudioAudioExporter().ExportAsync(project, paths, outputPath, quality, progress, cancellationToken);
 }

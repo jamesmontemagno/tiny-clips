@@ -279,6 +279,23 @@ final class StudioViewModel: ObservableObject {
 
     /// Whether the Export popover is showing, asking for the resolution and quality.
     @Published private(set) var isChoosingExportOptions = false
+    /// Whether the Export Audio popover is showing, asking for the format and quality.
+    @Published private(set) var isChoosingAudioExportOptions = false
+    /// Whether the export running is of the sound alone.
+    @Published private(set) var isExportingAudio = false
+    /// Whether the frame at the playhead is being drawn for Annotate, Copy or Save Frame.
+    @Published private(set) var isPreparingFrame = false
+    /// Whether part of the video is being made into a GIF for the GIF editor.
+    @Published private(set) var isPreparingGif = false
+    private var frameTask: Task<Void, Never>?
+    private var gifTask: Task<Void, Never>?
+    private var gifRequestID: UUID?
+    /// GIF editors opened from this window, which bring it back when they close.
+    private var openGifRequests: Set<UUID> = []
+    /// Confirms Copy Frame and Save Frame as Image over the preview.
+    let frameCopyFeedback = CopyFeedback()
+    /// The frame open in the screenshot editor from Annotate This Frame.
+    let frameAnnotation = FrameAnnotationHandoff()
     /// The zoom the inspector shows, as its place in the project's zooms, or nil. It stays on its
     /// zoom while edits, undo, and redo change the list around it.
     @Published private(set) var selectedZoomIndex: Int?
@@ -296,6 +313,8 @@ final class StudioViewModel: ObservableObject {
     }
     @Published private(set) var annotationClipboardChangeCount = NSPasteboard.general.changeCount
     @Published private(set) var annotationClipboardNotice: String?
+    /// Flips the inspector's Copy button after an annotation copy from the button, menu or ⌘C.
+    let annotationCopyFeedback = CopyFeedback()
 
     /// The inspector panel on show. Taking hold of a zoom, a cut, a speed change, a scene, or the
     /// camera shows the panel that edits it.
@@ -397,6 +416,17 @@ final class StudioViewModel: ObservableObject {
     var isGeneratingCaptions: Bool { captionJob != nil }
     private var captionReplay: Range<Double>?
 
+    /// Every highlight of the project, project highlights first, in finished-video time.
+    @Published private(set) var highlightItems: [StudioHighlightItem] = []
+    /// The highlight the Highlights lane and the highlight bar show as selected.
+    @Published private(set) var selectedHighlightKey: StudioHighlightKey?
+    /// The selected highlight playing in the main transport, until it ends or is stopped.
+    @Published private(set) var highlightPlayback: StudioHighlightPlayback?
+    /// Asks the highlight bar to put the cursor in the selected highlight's name.
+    @Published private(set) var highlightRenameRequest = 0
+    /// While a highlight edge is dragged, the preview follows it one seek at a time.
+    private var highlightChase = StudioChaseSeek()
+
     /// Whether generating was asked to stop and has not yet. Speech recognition stops between
     /// stretches of work, so this can last for seconds.
     @Published private(set) var isStoppingCaptionGeneration = false
@@ -453,6 +483,9 @@ final class StudioViewModel: ObservableObject {
 
     /// Set by the window. Called to close it once an export started from the close prompt is done.
     var requestClose: (() -> Void)?
+
+    /// Set by the window. Brings it back to the front when an editor opened from it closes.
+    var presentWindow: (() -> Void)?
 
     /// Set by the window. Whether it is in front of someone, so that what they would otherwise
     /// miss can be sent as a notification instead.
@@ -627,6 +660,15 @@ final class StudioViewModel: ObservableObject {
         isPlanOnly
             ? (StudioExporter.Error.planOnly.errorDescription ?? "")
             : "Choose a resolution and quality, and export the video (Command-E)"
+    }
+    /// Whether an export would have anything to hear.
+    var hasSoundToExport: Bool { manifest.map(StudioAudioExportPresets.hasSound) ?? false }
+    var canExportAudio: Bool { canExport && hasSoundToExport }
+    var exportAudioHelp: String {
+        if isPlanOnly { return StudioExporter.Error.planOnly.errorDescription ?? "" }
+        if manifest != nil, !hasSoundToExport { return StudioExporter.Error.noSound.errorDescription ?? "" }
+        if isInGesture { return "Finish the edit in progress, then export the audio" }
+        return "Export only the sound, with narration and every edit, as M4A or WAV"
     }
     var hasCamera: Bool { editor?.hasCamera ?? false }
 
@@ -1366,6 +1408,8 @@ final class StudioViewModel: ObservableObject {
         return true
     }
 
+    static let chaptersCopiedMessage = "Chapters copied."
+
     func copyChapters(
         _ rows: [(chapter: StudioPlanChapter, title: String, included: Bool)],
         in review: StudioPlanChapters,
@@ -1383,7 +1427,7 @@ final class StudioViewModel: ObservableObject {
                 message = error
             } else {
                 let copied = copy?(preview.text) ?? SaveService.shared.copyTextToClipboard(preview.text)
-                message = copied ? "Chapters copied." : "Could not copy chapters. Your draft is still here."
+                message = copied ? Self.chaptersCopiedMessage : "Could not copy chapters. Your draft is still here."
             }
         }
         announce(message)
@@ -1412,6 +1456,7 @@ final class StudioViewModel: ObservableObject {
         // Reserve one row for the editing link when all narration falls past the video end.
         if narrationRows.isEmpty, !clips.isEmpty { narrationRows = [[]] }
         minimumTimelineDetailHeight = StudioTimelineLane.minimumStackHeight(in: manifest, narrationRows: narrationRows.count)
+        updateHighlights(map, for: manifest)
     }
 
     private func commitAssembly(_ updated: StudioProject, selecting id: String?) throws {
@@ -3069,7 +3114,7 @@ final class StudioViewModel: ObservableObject {
         } else {
             return false
         }
-        if perform, isEditable, !isInGesture, !isChoosingExportOptions {
+        if perform, isEditable, !isInGesture, !isChoosingExportOptions, !isChoosingAudioExportOptions {
             action()
         }
         return true
@@ -4124,7 +4169,8 @@ final class StudioViewModel: ObservableObject {
     var canDuplicateSelectedAnnotation: Bool { isEditable && selectedAnnotation != nil }
 
     private var canUseAnnotationClipboard: Bool {
-        isEditable && !isInGesture && !isChoosingExportOptions && NSEvent.pressedMouseButtons == 0
+        isEditable && !isInGesture && !isChoosingExportOptions && !isChoosingAudioExportOptions
+            && NSEvent.pressedMouseButtons == 0
     }
 
     var canCopySelectedAnnotation: Bool {
@@ -4162,6 +4208,7 @@ final class StudioViewModel: ObservableObject {
             annotationClipboardNotice = "Annotation copied."
             refreshAnnotationClipboard()
             announce("Annotation copied.")
+            annotationCopyFeedback.didCopy(announcement: nil)
         } catch {
             annotationClipboardNotice = error.localizedDescription
             SaveService.shared.showError(error.localizedDescription)
@@ -4562,6 +4609,7 @@ final class StudioViewModel: ObservableObject {
 
     func pause() {
         captionReplay = nil
+        highlightPlayback = nil
         player?.pause()
         isPlaying = false
         applySpeedAndSound(at: playhead)
@@ -4658,7 +4706,8 @@ final class StudioViewModel: ObservableObject {
     }
 
     private func requestExportOptions(closingAfterward: Bool) {
-        guard canExport, !isChoosingDestination, !isChoosingExportOptions else { return }
+        guard canExport, !isChoosingDestination, !isChoosingExportOptions, !isChoosingAudioExportOptions,
+              !isPreparingGif else { return }
         commitCaptionText()
         pause()
         closesAfterChoosingExportOptions = closingAfterward
@@ -4765,18 +4814,24 @@ final class StudioViewModel: ObservableObject {
     }
 
     private func exportDidNotFinish(message: String?) {
+        let wasAudio = isExportingAudio
         isExporting = false
+        isExportingAudio = false
         exportProgress = 0
         closesAfterExport = false
         if let message, !isTornDown {
-            SaveService.shared.showError("Studio export failed: \(message)")
+            SaveService.shared.showError("\(wasAudio ? "Studio audio export" : "Studio export") failed: \(message)")
         }
     }
 
-    /// The save panel for a movie, refusing a path that would overwrite project data or a source.
+    /// The save panel for a movie, or for its sound, refusing a path that would overwrite project
+    /// data or a source.
     private func chooseExportDestination(
         paths: StudioProjectPaths,
-        suggestedName: String
+        suggestedName: String,
+        title: String = "Export Video",
+        contentType: UTType = .mpeg4Movie,
+        fileExtension: String = "mp4"
     ) -> (url: URL, target: StudioExportDestination)? {
         isChoosingDestination = true
         defer { isChoosingDestination = false }
@@ -4788,12 +4843,12 @@ final class StudioViewModel: ObservableObject {
                 folder = SaveService.shared.outputDirectoryURL(for: .video)
             }
             let panel = NSSavePanel()
-            panel.title = "Export Video"
+            panel.title = title
             panel.prompt = "Export"
-            panel.allowedContentTypes = [.mpeg4Movie]
+            panel.allowedContentTypes = [contentType]
             panel.canCreateDirectories = true
             panel.directoryURL = folder
-            panel.nameFieldStringValue = StudioProjectStore.folderName(for: suggestedName) + ".mp4"
+            panel.nameFieldStringValue = StudioProjectStore.folderName(for: suggestedName) + "." + fileExtension
             guard let chosen = CloudFolderWarning.runPanel(panel, action: .export) else { return nil }
             let target = try StudioExportDestination(url: chosen)
             var protected = [paths.projectDirectory]
@@ -4827,6 +4882,113 @@ final class StudioViewModel: ObservableObject {
         }
     }
 
+    // MARK: - Audio export
+
+    /// Opens the Export Audio popover. Only the sound is written; it is not linked to the project
+    /// or added to the Library.
+    func exportAudio() {
+        guard canExportAudio, !isChoosingDestination, !isChoosingExportOptions,
+              !isChoosingAudioExportOptions, !isPreparingGif else { return }
+        commitCaptionText()
+        pause()
+        isChoosingAudioExportOptions = true
+    }
+
+    /// The Export Audio popover's content, starting from the choice last made there.
+    func makeAudioExportOptions() -> StudioAudioExportOptionsModel? {
+        guard let project = manifest else { return nil }
+        return StudioAudioExportOptionsModel(
+            project: project,
+            timelineMap: timelineMap,
+            saved: CaptureSettings.shared.studioAudioExportChoice
+        )
+    }
+
+    /// The popover answered: the choice is kept, and the save panel comes up once the popover has
+    /// gone.
+    func confirmAudioExportOptions(_ options: StudioAudioExportOptionsModel) {
+        guard isChoosingAudioExportOptions else { return }
+        guard !options.isTooLarge else {
+            SaveService.shared.showError(StudioExporter.Error.wavTooLarge.errorDescription ?? "")
+            return
+        }
+        CaptureSettings.shared.studioAudioExportChoice = options.choice
+        isChoosingAudioExportOptions = false
+        let choice = options.choice
+        DispatchQueue.main.async { [weak self] in
+            self?.startAudioExport(choice: choice)
+        }
+    }
+
+    func cancelAudioExportOptions() {
+        isChoosingAudioExportOptions = false
+    }
+
+    private func startAudioExport(choice: StudioAudioExportChoice) {
+        commitCaptionText()
+        guard !isTornDown, canExportAudio, !isChoosingDestination, let paths else { return }
+        pause()
+        let format = choice.format
+        guard let destination = chooseExportDestination(
+            paths: paths,
+            suggestedName: clipName,
+            title: "Export Audio",
+            contentType: format.contentType,
+            fileExtension: format.fileExtension
+        ) else { return }
+        // An audio export never replaces a file, such as the project's own movie.
+        guard !FileManager.default.fileExists(atPath: destination.url.path) else {
+            SaveService.shared.showError("Choose a new filename: an audio export can’t replace an existing file.")
+            return
+        }
+        guard StudioAudioExportFileKind(pathExtension: destination.url.pathExtension) == .format(format) else {
+            SaveService.shared.showError("Choose a filename ending in .\(format.fileExtension) for \(format.label) audio.")
+            return
+        }
+        // A modal save panel can run other main-actor work. Export what is there now.
+        commitCaptionText()
+        guard !isTornDown, canExportAudio, paths == self.paths, saveNow(), let project = editor?.manifest else { return }
+
+        isExporting = true
+        isExportingAudio = true
+        exportProgress = 0
+        let outputURL = destination.url
+        let target = destination.target
+        let projectEvents = events
+        let quality = choice.quality
+        let reportProgress: @Sendable (Double) -> Void = { [weak self] progress in
+            Task { @MainActor in self?.exportProgress = progress }
+        }
+        exportTask = Task { [weak self] in
+            let hasAccess = outputURL.startAccessingSecurityScopedResource()
+            defer { if hasAccess { outputURL.stopAccessingSecurityScopedResource() } }
+            do {
+                let output = try await StudioExporter.exportAudio(
+                    project: project,
+                    events: projectEvents,
+                    paths: paths,
+                    outputURL: outputURL,
+                    format: format,
+                    quality: quality,
+                    onProgress: reportProgress,
+                    destination: target
+                )
+                guard let self else { return }
+                self.isExporting = false
+                self.isExportingAudio = false
+                self.exportProgress = 1
+                SaveService.shared.showNotice(
+                    "Saved \(output.url.lastPathComponent) to \(output.url.deletingLastPathComponent().lastPathComponent).",
+                    title: "Audio Exported"
+                )
+            } catch is CancellationError {
+                self?.exportDidNotFinish(message: nil)
+            } catch {
+                self?.exportDidNotFinish(message: error.localizedDescription)
+            }
+        }
+    }
+
     // MARK: - Step export (section 17.7)
 
     /// The segment whose Export Step popover is open.
@@ -4851,6 +5013,27 @@ final class StudioViewModel: ObservableObject {
 
     func highlights(for segmentID: String) -> [StudioPlanHighlight] {
         planSegments.first { $0.id == segmentID }?.highlights ?? []
+    }
+
+    /// Adds a highlight to a recorded step, from its start and at most 30 seconds of it, and
+    /// selects it on the Highlights lane, where it is adjusted.
+    func addStepHighlight(_ segmentID: String) {
+        commitSegmentText()
+        commitCaptionText()
+        guard canEditPlan, canExportSegment(segmentID), let manifest,
+              let step = segmentStep(segmentID, narrationIDs: []), step.duration > 0 else {
+            SaveService.shared.showError("Include and record this step before marking a highlight in it.")
+            return
+        }
+        let id = UUID().uuidString
+        let name = StudioHighlights.nextName(existing: StudioHighlights.names(in: manifest))
+        let length = min(step.duration, StudioHighlights.defaultMaximumLength)
+        guard saveHighlight(for: step, narrationIDs: [], id: id, name: name, range: 0..<length) else { return }
+        let key = StudioHighlightKey(segmentID: segmentID, id: id)
+        selectHighlight(key)
+        guard let item = highlightItems.first(where: { $0.key == key }), let range = item.range else { return }
+        scrubProject(to: range.lowerBound)
+        announce("\(item.name) added, \(StudioEditorModel.formattedTime(range.lowerBound)) to \(StudioEditorModel.formattedTime(range.upperBound)). Adjust it on the timeline.")
     }
 
     func saveHighlight(
@@ -5390,6 +5573,12 @@ final class StudioViewModel: ObservableObject {
         assemblyTask?.cancel()
         takeNoticeTask?.cancel()
         exportTask?.cancel()
+        frameTask?.cancel()
+        gifTask?.cancel()
+        gifRequestID = nil
+        openGifRequests.removeAll()
+        // An editor opened from here stays open, and brings nothing back when it closes.
+        frameAnnotation.detach()
         captionGenerationTask?.cancel()
         captionJob = nil
         captionResultAfterGesture = nil
@@ -6009,6 +6198,7 @@ final class StudioViewModel: ObservableObject {
     private func playerDidReach(_ seconds: Double) {
         guard isPlaying, seconds.isFinite, let editor else { return }
         if finishCaptionReplayIfNeeded(at: seconds, editor: editor) { return }
+        if finishHighlightPlaybackIfNeeded(at: seconds) { return }
         if let timelineMap {
             showProjectPosition(seconds)
             if seconds >= timelineMap.duration { pause() }
@@ -6048,7 +6238,9 @@ final class StudioViewModel: ObservableObject {
         // The player stopped by itself: the end of the recording, or an interruption.
         let seconds = player.currentTime().seconds
         if seconds.isFinite, let editor, finishCaptionReplayIfNeeded(at: seconds, editor: editor) { return }
+        if seconds.isFinite, restartHighlightLoopIfNeeded(at: seconds) { return }
         captionReplay = nil
+        highlightPlayback = nil
         isPlaying = false
         if seconds.isFinite, let editor {
             if timelineMap != nil { showProjectPosition(seconds) } else { playhead = editor.clampedSourceTime(seconds) }
@@ -6139,5 +6331,845 @@ extension StudioViewModel {
             projectFolders.append(linked.deletingLastPathComponent())
         }
         return try StudioDemoKitFiles.outputFolder(folder, outside: projectFolders)
+    }
+}
+
+// MARK: - Frame and GIF
+
+extension StudioViewModel {
+    private static let gifFailureMessage = "Couldn't make the GIF. Try again."
+
+    /// Whether Annotate, Copy and Save Frame, and Make GIF can start: something is recorded, the
+    /// preview can be drawn, and no other frame, GIF or export is being prepared.
+    var canUseFrame: Bool {
+        canExport && !isPreparingFrame && !isPreparingGif
+            && !isChoosingExportOptions && !isChoosingAudioExportOptions && !isChoosingDestination
+    }
+
+    var makeGifHelp: String {
+        if isPlanOnly { return StudioExporter.Error.planOnly.errorDescription ?? "" }
+        return "Make a silent GIF of up to 30 seconds of the finished video and edit it in the GIF editor"
+    }
+
+    /// Opens the finished frame at the playhead in the screenshot editor. Studio stays open and
+    /// comes back to the front when the editor closes. One frame is open at a time.
+    func annotateFrame() {
+        if frameAnnotation.isOpen {
+            frameAnnotation.focus()
+            return
+        }
+        renderFrame(failure: FrameAnnotationHandoff.failureMessage) { viewModel, image in
+            viewModel.frameAnnotation.open(image) { [weak viewModel] error in
+                guard let viewModel, !viewModel.isTornDown else { return }
+                if let error {
+                    SaveService.shared.showError(error)
+                    return
+                }
+                viewModel.presentWindow?()
+                viewModel.announce("Back to Studio.")
+            }
+        }
+    }
+
+    func copyFrame() {
+        let failure = "Could not copy the frame to the clipboard."
+        renderFrame(failure: failure) { viewModel, image in
+            guard SaveService.shared.copyImageToClipboard(NSImage(cgImage: image, size: .zero)) else {
+                SaveService.shared.showError(failure)
+                return
+            }
+            viewModel.frameCopyFeedback.showToast(String(localized: "Copied frame"))
+        }
+    }
+
+    /// Saves the frame at the playhead into the screenshot folder, as the video editor's Save
+    /// Frame as Image does.
+    func saveFrame() {
+        renderFrame(failure: "Could not save the frame. Try Save Frame as Image again.") { viewModel, image in
+            let outputURL = SaveService.shared.generateURL(for: .screenshot, stemSuffix: "Frame")
+            do {
+                _ = try ScreenshotCapture.saveImage(image, to: outputURL)
+            } catch {
+                SaveService.shared.showError("Could not save the frame: \(error.localizedDescription)")
+                return
+            }
+            SaveService.shared.handleSavedFile(url: outputURL, type: .screenshot)
+            viewModel.frameCopyFeedback.showToast("Frame saved as \(outputURL.lastPathComponent).")
+        }
+    }
+
+    /// Draws the finished frame at the playhead as export draws it, then hands it to `use`.
+    private func renderFrame(failure: String, _ use: @escaping (StudioViewModel, CGImage) -> Void) {
+        commitSegmentText()
+        commitCaptionText()
+        guard canUseFrame, let snapshot = demoKitSnapshot else { return }
+        pause()
+        guard !snapshot.wouldDrawStaleCaptions else {
+            SaveService.shared.showError(StudioFinishedCaptionTrack.reviewMessage)
+            return
+        }
+        let time = projectPlayhead
+        isPreparingFrame = true
+        frameTask = Task { [weak self] in
+            do {
+                let image = try await StudioFrameExport.frame(
+                    project: snapshot.project, events: snapshot.events, paths: snapshot.paths, at: time
+                )
+                guard let self, self.finishFrameTask() else { return }
+                use(self, image)
+            } catch {
+                guard let self, self.finishFrameTask(), !(error is CancellationError) else { return }
+                SaveService.shared.showError(StudioViewModel.frameErrorMessage(error, fallback: failure))
+            }
+        }
+    }
+
+    private func finishFrameTask() -> Bool {
+        guard !isTornDown else { return false }
+        frameTask = nil
+        isPreparingFrame = false
+        return true
+    }
+
+    private static func frameErrorMessage(_ error: Error, fallback: String) -> String {
+        if let exportError = error as? StudioExporter.Error, case .staleFinishedCaptions = exportError {
+            return StudioFinishedCaptionTrack.reviewMessage
+        }
+        return fallback
+    }
+
+    // MARK: Make GIF
+
+    /// What the GIF editor suggests saving the GIF as.
+    var gifSuggestedName: String {
+        let name = project?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return name.isEmpty ? "Studio selection.gif" : StudioProjectStore.folderName(for: name) + " GIF.gif"
+    }
+
+    /// Make GIF: the selected highlight goes straight to the GIF editor. With none selected, a
+    /// new highlight of the scene under the playhead is kept, selected, and used.
+    func makeGif() {
+        commitSegmentText()
+        commitCaptionText()
+        guard canUseFrame, demoKitSnapshot != nil else { return }
+        pause()
+        if let item = selectedHighlight {
+            makeGif(of: item)
+            return
+        }
+        addHighlightAtPlayhead { [weak self] item in
+            self?.makeGif(of: item)
+        }
+    }
+
+    /// Opens the GIF editor on a highlight's range of the finished video.
+    func makeGif(of item: StudioHighlightItem) {
+        guard let range = item.range else {
+            SaveService.shared.showError(StudioHighlightText.needsReviewMessage)
+            return
+        }
+        let gif = StudioGifRange(range).clamped(to: videoDuration)
+        guard gif.problem == nil else {
+            SaveService.shared.showError(gif.length > StudioGifRange.longest ? StudioHighlightText.tooLongForGif : StudioHighlightText.emptyMessage)
+            return
+        }
+        startGif(gif)
+    }
+
+    /// Esc while the GIF is being made. A GIF that is ready by then is let go.
+    func cancelGifPreparation() {
+        guard isPreparingGif else { return }
+        gifTask?.cancel()
+        gifTask = nil
+        gifRequestID = nil
+        isPreparingGif = false
+        announce("Preparation cancelled.")
+    }
+
+    /// Renders `range` of the finished video, silent at 1x, at the GIF frame rate and width the
+    /// video editor's Make GIF from Selection uses, and opens it in the GIF editor. Saving there
+    /// records the GIF like any other.
+    private func startGif(_ range: StudioGifRange) {
+        commitCaptionText()
+        guard canUseFrame, let snapshot = demoKitSnapshot else { return }
+        pause()
+        guard !snapshot.wouldDrawStaleCaptions else {
+            SaveService.shared.showError(StudioFinishedCaptionTrack.reviewMessage)
+            return
+        }
+        let settings = CaptureSettings.shared
+        let framesPerSecond = settings.gifFrameRate
+        let maxWidth = settings.gifMaxWidth
+        let name = gifSuggestedName
+        let id = UUID()
+        let afterClose: @Sendable () -> Void = { [weak self] in
+            // The GIF editor closes the source only after its reads have drained.
+            Task { @MainActor in
+                guard let self else { return }
+                self.gifEditorDidClose(id)
+            }
+        }
+        gifRequestID = id
+        isPreparingGif = true
+        announce("Preparing GIF… Esc to cancel.")
+        gifTask = Task { [weak self] in
+            do {
+                let source = try await StudioFrameExport.gifSource(
+                    project: snapshot.project, events: snapshot.events, paths: snapshot.paths,
+                    range: range, framesPerSecond: framesPerSecond, maxWidth: maxWidth,
+                    suggestedName: name, onClose: afterClose
+                )
+                guard let self, self.finishGifTask(id) else {
+                    source.close()
+                    return
+                }
+                self.openGifRequests.insert(id)
+                guard let manager = CaptureManager.current, manager.openGifSelection(source) else {
+                    self.openGifRequests.remove(id)
+                    source.close()
+                    SaveService.shared.showError(StudioViewModel.gifFailureMessage)
+                    return
+                }
+            } catch {
+                guard let self, self.finishGifTask(id), !(error is CancellationError) else { return }
+                SaveService.shared.showError(StudioViewModel.frameErrorMessage(error, fallback: StudioViewModel.gifFailureMessage))
+            }
+        }
+    }
+
+    private func finishGifTask(_ id: UUID) -> Bool {
+        guard gifRequestID == id, !isTornDown else { return false }
+        gifRequestID = nil
+        gifTask = nil
+        isPreparingGif = false
+        return true
+    }
+
+    private func gifEditorDidClose(_ id: UUID) {
+        guard openGifRequests.remove(id) != nil, !isTornDown else { return }
+        presentWindow?()
+        announce("Back to Studio.")
+    }
+}
+
+// MARK: - Highlights
+
+/// The selected highlight playing in the main transport: from In to Out once, or round and round
+/// until it is stopped or another highlight is selected.
+struct StudioHighlightPlayback: Equatable {
+    var key: StudioHighlightKey
+    var range: Range<Double>
+    var loops: Bool
+    /// A loop has been sent back to In and the player has not reported a time before Out yet.
+    var restarting = false
+}
+
+/// What a new highlight covers: a range of the finished video, or the scene at the playhead.
+enum StudioHighlightRequest {
+    case range(Range<Double>)
+    /// The scene under the playhead, at most 30 seconds. Set In at Playhead starts it at the playhead.
+    case scene(startingAtPlayhead: Bool)
+    /// Set Out at Playhead with nothing selected: ends at the playhead, from the scene's start at
+    /// most 30 seconds earlier.
+    case endingAtPlayhead
+}
+
+/// A highlight edge or body being dragged on the Highlights lane, or a new highlight being drawn
+/// across it. Times are finished-video seconds.
+struct StudioHighlightDrag: Equatable {
+    /// Nil while a new highlight is drawn.
+    var key: StudioHighlightKey?
+    var part: StudioLaneBlockPart
+    var start: Double
+    var end: Double
+    var bounds: Range<Double>
+}
+
+extension StudioViewModel {
+    var selectedHighlight: StudioHighlightItem? {
+        guard let key = selectedHighlightKey else { return nil }
+        return highlightItems.first { $0.key == key }
+    }
+
+    /// Whether highlights can be added or changed now: something is recorded and nothing else is
+    /// being changed.
+    var canEditHighlights: Bool { canAssemble && !isPlanOnly && editor != nil && videoDuration > 0 }
+
+    /// Whether a highlight can be changed: step highlights are part of the plan.
+    func canEdit(_ item: StudioHighlightItem) -> Bool { item.isStep ? canEditPlan : canEditHighlights }
+
+    var isLoopingHighlight: Bool { highlightPlayback?.loops == true }
+
+    /// One frame of the finished video: the shortest a highlight can be, and a handle's step.
+    var highlightFrame: Double { 1 / max(1, editor?.manifest.sources.screen.frameRate ?? 30) }
+
+    /// Where the selected clip plays in the finished video.
+    var selectedClipProjectRange: Range<Double>? {
+        if let map = timelineMap {
+            guard let id = selectedClipID, let clip = map.clips.first(where: { $0.id == id }),
+                  clip.projectEnd > clip.projectStart else { return nil }
+            return clip.projectStart..<clip.projectEnd
+        }
+        return highlightVideoBounds
+    }
+
+    fileprivate func updateHighlights(_ map: StudioTimelineMap?, for manifest: StudioProject) {
+        let items = StudioHighlights.items(in: manifest, map: map)
+        if items != highlightItems { highlightItems = items }
+        if let key = selectedHighlightKey, !items.contains(where: { $0.key == key }) { selectedHighlightKey = nil }
+        if let playing = highlightPlayback,
+           items.first(where: { $0.key == playing.key })?.range != playing.range || playing.key != selectedHighlightKey {
+            pause()
+        }
+    }
+
+    // MARK: Selection
+
+    /// Selects a highlight, or none. Revealing moves the playhead to its In.
+    func selectHighlight(_ key: StudioHighlightKey?, revealing: Bool = false) {
+        if key != selectedHighlightKey, highlightPlayback != nil { pause() }
+        selectedHighlightKey = key
+        guard revealing, let key, let item = highlightItems.first(where: { $0.key == key }) else { return }
+        if let range = item.range {
+            scrubProject(to: range.lowerBound)
+        }
+        announce(StudioHighlightText.accessibilityLabel(item))
+    }
+
+    /// Puts the cursor in the selected highlight's name in the highlight bar.
+    func renameHighlight(_ item: StudioHighlightItem) {
+        selectHighlight(item.key)
+        highlightRenameRequest += 1
+    }
+
+    func jumpToHighlight(_ item: StudioHighlightItem, out: Bool) {
+        guard let range = item.range else {
+            SaveService.shared.showError(StudioHighlightText.needsReviewMessage)
+            return
+        }
+        selectHighlight(item.key)
+        scrubProject(to: out ? max(range.lowerBound, range.upperBound - highlightFrame) : range.lowerBound)
+    }
+
+    // MARK: Lane
+
+    /// The selected clip's highlights as the lane draws them, in the clip's source time.
+    var highlightBands: [StudioHighlightBand] {
+        guard let map = timelineMap, let id = selectedClipID, let clip = map.clips.first(where: { $0.id == id }) else { return [] }
+        return highlightItems.compactMap { StudioHighlights.band(for: $0, on: clip) }
+    }
+
+    /// The finished time of a point on the lane, which is in the selected clip's source time.
+    func highlightProjectTime(forLaneTime sourceTime: Double) -> Double? {
+        guard sourceTime.isFinite else { return nil }
+        if let map = timelineMap, let id = selectedClipID { return map.projectTime(clipID: id, sourceTime: sourceTime) }
+        return editor?.outputTime(forSourceTime: sourceTime)
+    }
+
+    /// Where a finished time is on the lane, kept to the selected clip. In takes the first frame
+    /// after a cut, Out the end of what played before it.
+    func highlightLaneTime(forProjectTime time: Double, isStart: Bool) -> Double? {
+        guard time.isFinite else { return nil }
+        if let map = timelineMap, let id = selectedClipID, let clip = map.clips.first(where: { $0.id == id }) {
+            let local = min(max(0, time - clip.projectStart), clip.timeMap.outputDuration)
+            return StudioHighlightAnchors.sourceTime(atOutput: local, in: clip.timeMap, isStart: isStart)
+        }
+        return editor?.sourceTime(forOutputTime: time)
+    }
+
+    /// The finished video, where a highlight that is not a step's can go.
+    var highlightVideoBounds: Range<Double>? { videoDuration > 0 ? 0..<videoDuration : nil }
+
+    /// Where a dragged edge can snap to on the lane, in the selected clip's source time: the
+    /// playhead, the trim edges, cut edges, scene changes, marked moments, other highlights' edges
+    /// and chapter boundaries.
+    func highlightSnapTargets(excluding key: StudioHighlightKey?) -> [Double] {
+        guard let editor else { return [] }
+        var targets: [Double] = [playhead, editor.trimStart, editor.trimEnd]
+        for cut in cuts { targets += [cut.start, cut.end] }
+        targets += scenes.map(\.start)
+        let clipID = selectedClipID ?? StudioTimelineMap.singleRecordingClipID
+        targets += markedMoments.filter { $0.clipID == clipID }.map(\.sourceTime)
+        for band in highlightBands where band.item.key != key { targets += [band.sourceStart, band.sourceEnd] }
+        if let clip = selectedClipID.flatMap({ id in timelineMap?.clips.first { $0.id == id } }) {
+            for chapter in highlightChapters {
+                for time in [chapter.start, chapter.end] where time >= clip.projectStart && time <= clip.projectEnd {
+                    if let lane = highlightLaneTime(forProjectTime: time, isStart: true) { targets.append(lane) }
+                }
+            }
+        }
+        return targets
+    }
+
+    /// The plan's chapters, for "From Chapter".
+    var highlightChapters: [StudioPlanChapter] {
+        manifest.flatMap { StudioPlanChapters(manifest: $0, map: timelineMap)?.rows } ?? []
+    }
+
+    /// Starts dragging on the lane. Playback stops; nothing is edited until the drag ends.
+    func beginHighlightDraft() {
+        if isPlaying { pause() }
+        highlightChase.reset()
+    }
+
+    /// Where the dragged highlight goes with the dragged edge at lane time `laneTime` (for the
+    /// body, its In). Shows that edge in the preview, at most one seek at a time. Not an edit.
+    func draftHighlight(_ drag: StudioHighlightDrag, edgeLaneTime laneTime: Double) -> Range<Double>? {
+        guard let time = highlightProjectTime(forLaneTime: laneTime) else { return nil }
+        return draftHighlight(drag, time: time)
+    }
+
+    /// As above, with the dragged edge at finished time `time`.
+    func draftHighlight(_ drag: StudioHighlightDrag, time: Double) -> Range<Double>? {
+        guard canEditHighlights || (drag.key?.segmentID != nil && canEditPlan),
+              let timing = StudioEditorModel.highlightTiming(
+                start: drag.start, end: drag.end, part: drag.part, time: time,
+                bounds: drag.bounds, frame: highlightFrame
+              ), timing.end > timing.start else { return nil }
+        let range = timing.start..<timing.end
+        let edge = drag.part == .end && time >= drag.start ? max(range.lowerBound, range.upperBound - highlightFrame) : range.lowerBound
+        chaseHighlightPreview(drag.part == .end && time < drag.start ? range.lowerBound : edge)
+        return range
+    }
+
+    /// Ends a drag on the lane with one edit: the new highlight, or the moved one. The playhead
+    /// goes to the edge last shown.
+    func commitHighlightDraft(_ drag: StudioHighlightDrag, range: Range<Double>?) {
+        highlightChase.reset()
+        guard let range, range.upperBound > range.lowerBound else {
+            // Back to the playhead's frame.
+            scrubProject(to: projectPlayhead)
+            return
+        }
+        let edge = drag.part == .end ? max(range.lowerBound, range.upperBound - highlightFrame) : range.lowerBound
+        if let key = drag.key {
+            _ = setHighlightRange(key, range)
+        } else {
+            createHighlight(.range(range))
+        }
+        if timelineMap != nil { scrubProject(to: edge) }
+    }
+
+    private func chaseHighlightPreview(_ time: Double) {
+        guard player != nil, let editor else { return }
+        let playerTime = timelineMap == nil ? editor.sourceTime(forOutputTime: time) : time
+        guard let next = highlightChase.request(playerTime) else { return }
+        seekHighlightChasing(next)
+    }
+
+    private func seekHighlightChasing(_ seconds: Double) {
+        guard let player else {
+            highlightChase.reset()
+            return
+        }
+        let generation = highlightChase.generation
+        player.seek(
+            to: CMTime(seconds: seconds, preferredTimescale: 48_000),
+            toleranceBefore: .zero,
+            toleranceAfter: .zero
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, !self.isTornDown,
+                      let following = self.highlightChase.finish(generation: generation) else { return }
+                self.seekHighlightChasing(following)
+            }
+        }
+    }
+
+    // MARK: Adding
+
+    /// Adds a highlight of the scene under the playhead, selects it, then hands it to `then`.
+    func addHighlightAtPlayhead(then: ((StudioHighlightItem) -> Void)? = nil) {
+        createHighlight(.scene(startingAtPlayhead: false), then: then)
+    }
+
+    /// The selected clip as it plays, trim and all.
+    func addHighlightFromTrimRange() {
+        if let map = timelineMap, let id = selectedClipID, let clip = map.clips.first(where: { $0.id == id }) {
+            createHighlight(.range(clip.projectStart..<clip.projectEnd))
+        } else if videoDuration > 0 {
+            createHighlight(.range(0..<videoDuration))
+        }
+    }
+
+    func addHighlight(fromChapter chapter: StudioPlanChapter) {
+        guard chapter.end > chapter.start else { return }
+        createHighlight(.range(chapter.start..<chapter.end), name: StudioPlanChapters.publicTitle(chapter.workingTitle))
+    }
+
+    /// Five seconds around a marked moment, inside the video.
+    func addHighlight(around moment: StudioTimelineMap.Moment) {
+        let lower = max(0, moment.projectTime - 2.5)
+        let upper = min(videoDuration, moment.projectTime + 2.5)
+        guard upper > lower else { return }
+        createHighlight(.range(lower..<upper))
+    }
+
+    /// Adds a project highlight, selects it, and hands it to `then`. A project below version 4
+    /// asks first, and is upgraded in the same undo step; a single recording becomes a one-clip
+    /// timeline in that step too.
+    func createHighlight(_ request: StudioHighlightRequest, name: String? = nil, then: ((StudioHighlightItem) -> Void)? = nil) {
+        commitSegmentText()
+        commitCaptionText()
+        guard canEditHighlights, let manifest, let editor else { return }
+        if let message = StudioHighlightText.upgradeMessage(manifest), !confirmHighlightUpgrade(message, project: manifest) { return }
+        let id = UUID().uuidString
+        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let title = trimmed.isEmpty ? StudioHighlights.nextName(existing: StudioHighlights.names(in: manifest)) : trimmed
+        let frame = highlightFrame
+        let key = StudioHighlightKey(segmentID: nil, id: id)
+        let finish: () -> Void = { [weak self] in
+            guard let self, let item = self.highlightItems.first(where: { $0.key == key }) else { return }
+            self.selectHighlight(key)
+            if let range = item.range {
+                self.announce("\(item.name) added, \(StudioEditorModel.formattedTime(range.lowerBound)) to \(StudioEditorModel.formattedTime(range.upperBound)).")
+            } else {
+                self.announce("Added \(StudioHighlightText.accessibilityLabel(item)).")
+            }
+            guard let then else { return }
+            // An assembly is still finishing when it reports; what comes next starts after it.
+            DispatchQueue.main.async { then(item) }
+        }
+        guard let map = timelineMap else {
+            guard manifest.schemaVersion < 2, !manifest.isPlanOnly else { return }
+            let playheadTime = editor.outputTime(forSourceTime: playhead)
+            runAssembly(message: "Adding highlight…", didCommit: finish) { [self] destination in
+                let prepared = try await store.prepareTimelineBase(destination: destination)
+                guard let clipID = prepared.base.timeline?.clips.first?.id,
+                      let converted = try StudioTimelineMap(project: prepared.base) else {
+                    throw StudioEditorInputError("There is no video to add the highlight to.")
+                }
+                var model = StudioEditorModel(project: prepared.base)
+                model.selectClip(id: clipID)
+                guard let range = StudioViewModel.highlightRange(
+                        request, in: prepared.base, map: converted, playhead: playheadTime, frame: frame),
+                      model.setProjectHighlight(id: id, name: title, range: range) else {
+                    throw StudioEditorInputError("Couldn't add a highlight there.")
+                }
+                return (model.manifest, clipID, [prepared])
+            }
+            return
+        }
+        guard let range = Self.highlightRange(request, in: manifest, map: map, playhead: projectPlayhead, frame: frame) else {
+            SaveService.shared.showError("Couldn't add a highlight there.")
+            return
+        }
+        var added = false
+        edit { added = $0.setProjectHighlight(id: id, name: title, range: range) }
+        guard added else {
+            SaveService.shared.showError("Couldn't add a highlight there.")
+            return
+        }
+        finish()
+    }
+
+    private static func highlightRange(
+        _ request: StudioHighlightRequest, in project: StudioProject, map: StudioTimelineMap, playhead: Double, frame: Double
+    ) -> Range<Double>? {
+        switch request {
+        case .range(let range):
+            return range
+        case .scene(let startingAtPlayhead):
+            return StudioHighlights.defaultRange(in: project, map: map, playhead: playhead, frame: frame,
+                                                 startingAtPlayhead: startingAtPlayhead)
+        case .endingAtPlayhead:
+            return StudioHighlights.rangeEnding(in: project, map: map, playhead: playhead, frame: frame)
+        }
+    }
+
+    /// As finished captions confirm theirs: once, before the edit that upgrades the project.
+    private func confirmHighlightUpgrade(_ message: String, project: StudioProject) -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Upgrade this Studio project?"
+        alert.informativeText = message
+        alert.addButton(withTitle: "Cancel")
+        let copy = project.schemaVersion == 1 && project.sources.screen.external
+        alert.addButton(withTitle: copy ? "Copy and Add" : "Upgrade and Add")
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+
+    // MARK: Changing
+
+    /// Moves a highlight to finished-time `range`, as one edit. A step highlight stays in its step.
+    @discardableResult
+    func setHighlightRange(_ key: StudioHighlightKey, _ range: Range<Double>) -> Bool {
+        commitSegmentText()
+        commitCaptionText()
+        guard let item = highlightItems.first(where: { $0.key == key }) else { return false }
+        if let segmentID = key.segmentID {
+            guard canEditPlan, let step = segmentStep(segmentID, narrationIDs: []) else { return false }
+            let lower = min(max(0, range.lowerBound - step.origin), step.duration)
+            let upper = min(max(lower, range.upperBound - step.origin), step.duration)
+            guard upper > lower else { return false }
+            return saveHighlight(for: step, narrationIDs: [], id: key.id, name: item.name, range: lower..<upper)
+        }
+        guard canEditHighlights else { return false }
+        var changed = false
+        edit { changed = $0.setProjectHighlight(id: key.id, name: item.name, range: range) }
+        return changed || item.range == range
+    }
+
+    /// Set In at Playhead (Shift-I). With no highlight selected, starts a new one at the playhead
+    /// that ends with the scene, at most 30 seconds later.
+    func setHighlightInAtPlayhead() {
+        guard let item = selectedHighlight else {
+            createHighlight(.scene(startingAtPlayhead: true))
+            return
+        }
+        let bounds = item.bounds ?? highlightVideoBounds ?? 0..<0
+        let frame = highlightFrame
+        let start = min(max(projectPlayhead, bounds.lowerBound), bounds.upperBound - frame)
+        var end = item.range?.upperBound ?? min(bounds.upperBound, start + StudioHighlights.defaultMaximumLength)
+        if end - start < frame {
+            // In past Out keeps the highlight's length.
+            end = min(bounds.upperBound, start + max(frame, item.range.map { $0.upperBound - $0.lowerBound } ?? frame))
+        }
+        guard end > start else { return }
+        if setHighlightRange(item.key, start..<end) { announce("In set to \(StudioEditorModel.formattedTime(start)).") }
+    }
+
+    /// Set Out at Playhead (Shift-O). With no highlight selected, adds one that ends at the
+    /// playhead and starts with the scene, at most 30 seconds earlier. An Out before the In
+    /// keeps the highlight's length.
+    func setHighlightOutAtPlayhead() {
+        guard let item = selectedHighlight else {
+            createHighlight(.endingAtPlayhead)
+            return
+        }
+        let bounds = item.bounds ?? highlightVideoBounds ?? 0..<0
+        let frame = highlightFrame
+        let end = max(min(projectPlayhead, bounds.upperBound), bounds.lowerBound + frame)
+        var start = item.range?.lowerBound ?? max(bounds.lowerBound, end - StudioHighlights.defaultMaximumLength)
+        if end - start < frame {
+            start = max(bounds.lowerBound, end - max(frame, item.range.map { $0.upperBound - $0.lowerBound } ?? frame))
+        }
+        guard end > start else { return }
+        if setHighlightRange(item.key, start..<end) { announce("Out set to \(StudioEditorModel.formattedTime(end)).") }
+    }
+
+    func renameHighlight(_ key: StudioHighlightKey, to name: String) {
+        commitSegmentText()
+        commitCaptionText()
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let item = highlightItems.first(where: { $0.key == key }), item.name != trimmed else { return }
+        if let segmentID = key.segmentID {
+            guard canEditPlan, var updated = manifest,
+                  let segmentIndex = updated.plan?.segments.firstIndex(where: { $0.id == segmentID }),
+                  let index = updated.plan?.segments[segmentIndex].highlights.firstIndex(where: { $0.id == key.id }) else { return }
+            updated.plan?.segments[segmentIndex].highlights[index].name = trimmed
+            do { try commitAssembly(updated, selecting: selectedClipID) } catch { SaveService.shared.showError(error.localizedDescription) }
+            return
+        }
+        guard canEditHighlights else { return }
+        edit { _ = $0.renameProjectHighlight(id: key.id, to: trimmed) }
+    }
+
+    func removeHighlight(_ item: StudioHighlightItem) {
+        if let segmentID = item.key.segmentID {
+            if removeHighlight(item.key.id, from: segmentID), selectedHighlightKey == item.key { selectedHighlightKey = nil }
+            return
+        }
+        commitSegmentText()
+        commitCaptionText()
+        guard canEditHighlights else { return }
+        var removed = false
+        edit { removed = $0.removeProjectHighlight(id: item.key.id) }
+        guard removed else { return }
+        if selectedHighlightKey == item.key { selectedHighlightKey = nil }
+        announce("Removed \(item.name).")
+    }
+
+    func duplicateHighlight(_ item: StudioHighlightItem) {
+        commitSegmentText()
+        commitCaptionText()
+        guard let manifest else { return }
+        let newID = UUID().uuidString
+        if let segmentID = item.key.segmentID {
+            var updated = manifest
+            guard canEditPlan,
+                  let segmentIndex = updated.plan?.segments.firstIndex(where: { $0.id == segmentID }),
+                  let index = updated.plan?.segments[segmentIndex].highlights.firstIndex(where: { $0.id == item.key.id }),
+                  var copy = updated.plan?.segments[segmentIndex].highlights[index] else { return }
+            copy.id = newID
+            copy.name = StudioHighlights.nextName(existing: StudioHighlights.names(in: manifest))
+            updated.plan?.segments[segmentIndex].highlights.insert(copy, at: index + 1)
+            do {
+                try commitAssembly(updated, selecting: selectedClipID)
+                selectHighlight(StudioHighlightKey(segmentID: segmentID, id: newID))
+            } catch {
+                SaveService.shared.showError(error.localizedDescription)
+            }
+            return
+        }
+        guard canEditHighlights else { return }
+        var copied: String?
+        edit { copied = $0.duplicateProjectHighlight(id: item.key.id, newID: newID) }
+        if let copied { selectHighlight(StudioHighlightKey(segmentID: nil, id: copied)) }
+    }
+
+    /// Fix: keeps the end that still resolves and moves the other inside the clip or step, or
+    /// gives a step highlight from another take the same place in the current take. Then selects it.
+    func fixHighlight(_ item: StudioHighlightItem) {
+        guard item.needsReview, let manifest else { return }
+        let range: Range<Double>?
+        if let segmentID = item.key.segmentID {
+            guard let highlight = highlights(for: segmentID).first(where: { $0.id == item.key.id }),
+                  let step = segmentStep(segmentID, narrationIDs: []),
+                  let local = StudioHighlights.fixedStepRange(manifest, segmentID: segmentID, highlight: highlight) else {
+                SaveService.shared.showError("Couldn't find where this highlight belongs. Drag across the Highlights lane to mark it again.")
+                return
+            }
+            range = (local.lowerBound + step.origin)..<(local.upperBound + step.origin)
+        } else {
+            guard let map = timelineMap, let highlight = manifest.highlights.first(where: { $0.id == item.key.id }) else { return }
+            range = StudioHighlights.fixedProjectRange(highlight, in: map)
+        }
+        guard let range else {
+            SaveService.shared.showError("Couldn't find where this highlight belongs. Drag across the Highlights lane to mark it again.")
+            return
+        }
+        if setHighlightRange(item.key, range) {
+            selectHighlight(item.key, revealing: true)
+        }
+    }
+
+    // MARK: Playing
+
+    /// Plays a highlight from In to Out in the main transport, once or on a loop.
+    func playHighlight(_ item: StudioHighlightItem, loop: Bool) {
+        guard isEditable, !isPlanOnly, timelineMap != nil else { return }
+        guard let range = item.range else {
+            SaveService.shared.showError(StudioHighlightText.needsReviewMessage)
+            return
+        }
+        commitCaptionText()
+        selectHighlight(item.key)
+        pause()
+        seekProject(to: range.lowerBound)
+        togglePlayback()
+        if isPlaying {
+            highlightPlayback = StudioHighlightPlayback(key: item.key, range: range, loops: loop)
+        }
+    }
+
+    /// L: loops the selected highlight, or stops the loop.
+    func toggleHighlightLoop() {
+        if isLoopingHighlight {
+            pause()
+            return
+        }
+        guard let item = selectedHighlight else { return }
+        playHighlight(item, loop: true)
+    }
+
+    fileprivate func finishHighlightPlaybackIfNeeded(at seconds: Double) -> Bool {
+        guard let playing = highlightPlayback, timelineMap != nil else { return false }
+        guard seconds >= playing.range.upperBound - 0.000_001 else {
+            if playing.restarting { highlightPlayback?.restarting = false }
+            return false
+        }
+        if playing.loops {
+            if !playing.restarting {
+                highlightPlayback?.restarting = true
+                seekProject(to: playing.range.lowerBound)
+            }
+            return true
+        }
+        pause()
+        seekProject(to: playing.range.lowerBound)
+        return true
+    }
+
+    /// The player stopped by itself at the end of the video while a highlight that ends there loops.
+    fileprivate func restartHighlightLoopIfNeeded(at seconds: Double) -> Bool {
+        guard let playing = highlightPlayback, playing.loops, let player, timelineMap != nil,
+              seconds >= playing.range.upperBound - 0.05 else { return false }
+        highlightPlayback?.restarting = true
+        seekProject(to: playing.range.lowerBound)
+        play(player, from: playhead)
+        return true
+    }
+
+    // MARK: Exporting
+
+    /// Make GIF's help for the selected highlight: why it can't, or what it does.
+    var makeGifReason: String? {
+        guard let item = selectedHighlight else { return nil }
+        if item.needsReview { return StudioHighlightText.needsReviewMessage }
+        if item.duration > StudioGifRange.longest + 0.000_001 { return StudioHighlightText.tooLongForGif }
+        return nil
+    }
+
+    var canExportHighlightVideo: Bool { canExport && selectedHighlight?.range != nil }
+
+    /// Exports a highlight's range of the finished video as a new MP4, with the export choice
+    /// last used. The project's own export, poster and bookkeeping are left alone.
+    func exportHighlightVideo(_ chosen: StudioHighlightItem? = nil) {
+        commitSegmentText()
+        commitCaptionText()
+        guard let item = chosen ?? selectedHighlight, !isTornDown, canExport, !isChoosingDestination, let paths else { return }
+        guard let range = item.range else {
+            SaveService.shared.showError(StudioHighlightText.needsReviewMessage)
+            return
+        }
+        guard !activeCaptionsStale else {
+            reviewCaptionsBeforeExport()
+            return
+        }
+        pause()
+        let title = StudioPlanChapters.publicTitle(item.name) ?? clipName
+        guard let destination = chooseExportDestination(paths: paths, suggestedName: title, title: "Export Highlight Video") else { return }
+        guard !FileManager.default.fileExists(atPath: destination.url.path) else {
+            SaveService.shared.showError("Choose a new filename: a highlight export can’t replace an existing file.")
+            return
+        }
+        commitCaptionText()
+        guard !isTornDown, canExport, paths == self.paths, saveNow(), let editor,
+              highlightItems.first(where: { $0.key == item.key })?.range == range,
+              let movie = Self.movieProject(editor.manifest, omittingCaptions: false) else {
+            SaveService.shared.showError("The highlight changed. Export it again.")
+            return
+        }
+        let choice = CaptureSettings.shared.studioExportChoice
+        isExporting = true
+        exportProgress = 0
+        let outputURL = destination.url
+        let target = destination.target
+        let projectEvents = events
+        let exportedSize = StudioExportPresets.size(project: movie, resolution: choice.resolution)
+        let renderSize = CGSize(width: exportedSize.width, height: exportedSize.height)
+        let quality = choice.quality
+        let codec = CaptureSettings.shared.videoCodec
+        let reportProgress: @Sendable (Double) -> Void = { [weak self] progress in
+            Task { @MainActor in self?.exportProgress = progress }
+        }
+        exportTask = Task { [weak self] in
+            let hasAccess = outputURL.startAccessingSecurityScopedResource()
+            defer { if hasAccess { outputURL.stopAccessingSecurityScopedResource() } }
+            do {
+                let url = try await StudioExporter.export(
+                    project: movie,
+                    events: projectEvents,
+                    paths: paths,
+                    outputURL: outputURL,
+                    renderSize: renderSize,
+                    codec: codec,
+                    quality: quality,
+                    onProgress: reportProgress,
+                    destination: target,
+                    outputRange: range
+                ).url
+                guard let self else { return }
+                self.isExporting = false
+                self.exportProgress = 1
+                SaveService.shared.handleSavedFile(url: url, type: .video)
+                self.announce("Exported \(item.name).")
+            } catch is CancellationError {
+                self?.exportDidNotFinish(message: nil)
+            } catch {
+                self?.exportDidNotFinish(message: error.localizedDescription)
+            }
+        }
     }
 }

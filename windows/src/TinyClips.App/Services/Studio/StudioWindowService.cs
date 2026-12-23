@@ -49,6 +49,9 @@ public interface IStudioProjectHost
     /// <summary>Asks where to write captions. Null when nowhere was chosen.</summary>
     Task<string?> ChooseCaptionExportFileAsync(Window owner, string folder, string filename, StudioCaptionFormat format);
 
+    /// <summary>Asks where to write a project's sound, as a file of the given format. Null when nowhere was chosen.</summary>
+    Task<string?> ChooseAudioExportFileAsync(Window owner, string folder, string filename, StudioAudioExportFormat format);
+
     /// <summary>Asks for the MP4 or MOV videos to add to a timeline. Empty when none was chosen.</summary>
     Task<IReadOnlyList<string>> ChooseVideoFilesAsync(Window owner);
 
@@ -451,6 +454,23 @@ public sealed class StudioWindowService : IStudioProjectHost
 
     Task<string?> IStudioProjectHost.ChooseCaptionExportFileAsync(Window owner, string folder, string filename, StudioCaptionFormat format) =>
         PickCaptionExportFileAsync(owner, folder, filename, format);
+
+    Task<string?> IStudioProjectHost.ChooseAudioExportFileAsync(Window owner, string folder, string filename, StudioAudioExportFormat format) =>
+        PickAudioExportFileAsync(owner, folder, filename, format);
+
+    private static async Task<string?> PickAudioExportFileAsync(Window owner, string folder, string filename, StudioAudioExportFormat format)
+    {
+        var extension = StudioAudioExportPresets.Extension(format);
+        var picker = new Microsoft.Windows.Storage.Pickers.FileSavePicker(owner.AppWindow.Id)
+        {
+            SuggestedFolder = folder,
+            SuggestedFileName = filename,
+            DefaultFileExtension = extension,
+            CommitButtonText = "Export",
+        };
+        picker.FileTypeChoices.Add(StudioAudioExportPresets.FileTypeLabel(format), [extension]);
+        return (await picker.PickSaveFileAsync())?.Path;
+    }
 
     private static async Task<string?> PickCaptionFileAsync(Window owner)
     {

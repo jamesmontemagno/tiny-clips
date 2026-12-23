@@ -12,7 +12,10 @@ using Windows.System;
 
 namespace TinyClips.App.Controls.Studio;
 
-/// <summary>The transport and clip strip, scrollable narration and editing lanes, and pinned trim bar.</summary>
+/// <summary>
+/// The transport and clip strip, the selected highlight's bar, scrollable narration and editing
+/// lanes, and the pinned Highlights lane and trim bar.
+/// </summary>
 public sealed partial class StudioTimeline : UserControl
 {
     public StudioTimeline(StudioViewModel viewModel)
@@ -28,6 +31,7 @@ public sealed partial class StudioTimeline : UserControl
         PastEndNarration.Height = StudioTimelineLayout.RowHeight;
         AddTrackIcon(PastEndNarration, StudioGlyphs.AddNarration, "Narration");
         AddTrackIcon(TrimRow, "\uE78A", "Trim selected clip");
+        InitializeHighlights();
         ClipStrip = new StudioClipStripView(viewModel, CreateNavigation());
         LanesStack.PointerWheelChanged += OnTrackWheel;
         TrimBar.PointerWheelChanged += OnTrackWheel;
@@ -68,6 +72,11 @@ public sealed partial class StudioTimeline : UserControl
         if (held?.Parent is UIElement { Visibility: Visibility.Collapsed })
         {
             PlayPauseButton.Focus(FocusState.Keyboard);
+        }
+        else if (held is StudioHighlightLane { IsTabStop: false })
+        {
+            // The Highlights lane stays, but with nothing on it, it is no stop; its button to start one is.
+            FocusHighlightLane();
         }
     }
 
@@ -157,8 +166,10 @@ public sealed partial class StudioTimeline : UserControl
     private void OnTrackWheel(object sender, PointerRoutedEventArgs e)
     {
         var point = e.GetCurrentPoint(TrimBar);
+
+        // The pinned rows do not scroll up and down, so a plain wheel over them scrolls in time.
         e.Handled = HandleWheel(point.Position.X, point.Properties.MouseWheelDelta, point.Properties.IsHorizontalMouseWheel,
-            ReferenceEquals(sender, TrimBar), e.KeyModifiers);
+            ReferenceEquals(sender, TrimBar) || ReferenceEquals(sender, HighlightLane), e.KeyModifiers);
     }
 
     internal bool HandleWheel(double x, int wheelDelta, bool horizontal, bool overTrim, VirtualKeyModifiers modifiers)
@@ -183,7 +194,8 @@ public sealed partial class StudioTimeline : UserControl
         e.Handled = true;
     }
 
-    private IEnumerable<StudioLane> Lanes() => LanesStack.Children.OfType<Grid>().SelectMany(row => row.Children.OfType<StudioLane>());
+    private IEnumerable<StudioLane> Lanes() =>
+        LanesStack.Children.OfType<Grid>().SelectMany(row => row.Children.OfType<StudioLane>()).Append(HighlightLane);
 
     private void UpdateViewport(bool refresh)
     {
@@ -346,6 +358,7 @@ public sealed partial class StudioTimeline : UserControl
         var project = ViewModel.ClipStrip.Count > 1 ? ViewModel.Manifest : ViewModel.Project;
         LaneViewport.Height = project is null ? 0 : StudioTimelineLayout.ViewportHeight(project, pastEnd ? 1 : count);
         LaneViewport.Visibility = LaneViewport.Height > 0 ? Visibility.Visible : Visibility.Collapsed;
+        HighlightLane.IsTabStop = ViewModel.LaneHighlights.Count > 0;
         UpdateViewport(refresh: true);
         if (count > 0) _ = ViewModel.LoadNarrationPeaksAsync();
     }
@@ -375,4 +388,24 @@ public sealed partial class StudioTimeline : UserControl
     private void OnTrimEndRequested(object? sender, double sourceTime) => ViewModel.SetTrimEnd(sourceTime);
 
     private void OnScrubRequested(object? sender, double sourceTime) => ViewModel.Scrub(sourceTime);
+
+    /// <summary>Raised when a Frame menu item is chosen. The window hands the frame on.</summary>
+    internal event EventHandler<StudioFrameAction>? FrameActionRequested;
+
+    /// <summary>Puts keyboard focus back on the Frame menu, where a frame action came from.</summary>
+    internal bool FocusFrameMenu() => FrameMenuButton.Focus(FocusState.Programmatic);
+
+    private void OnAnnotateFrameClick(object sender, RoutedEventArgs e) => FrameActionRequested?.Invoke(this, StudioFrameAction.Annotate);
+
+    private void OnCopyFrameClick(object sender, RoutedEventArgs e) => FrameActionRequested?.Invoke(this, StudioFrameAction.Copy);
+
+    private void OnSaveFrameClick(object sender, RoutedEventArgs e) => FrameActionRequested?.Invoke(this, StudioFrameAction.Save);
+}
+
+/// <summary>What the Frame menu does with the finished frame at the playhead.</summary>
+internal enum StudioFrameAction
+{
+    Annotate,
+    Copy,
+    Save,
 }

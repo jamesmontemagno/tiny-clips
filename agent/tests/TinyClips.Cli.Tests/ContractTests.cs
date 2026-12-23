@@ -261,6 +261,18 @@ public class ContractTests
         Assert.Equal("read", contract.Find("studio.zoom.suggest")!.Scope);
         Assert.Equal("read", contract.Find("studio.export.options")!.Scope);
         Assert.Equal("export", contract.Find("studio.export")!.Scope);
+        var audioExport = contract.Find("studio.export.audio")!;
+        Assert.Equal("export", audioExport.Scope);
+        Assert.Contains(audioExport, contract.CommandsForPlatform("macos"));
+        Assert.Contains(audioExport, contract.CommandsForPlatform("windows"));
+        Assert.Equal(["outputPath", "projectId"], Contract.InputSchema(audioExport)["required"]!.AsArray()
+            .Select(parameter => parameter!.GetValue<string>()).Order());
+        var frameExport = contract.Find("studio.export.frame")!;
+        Assert.Equal("export", frameExport.Scope);
+        Assert.Contains(frameExport, contract.CommandsForPlatform("macos"));
+        Assert.Contains(frameExport, contract.CommandsForPlatform("windows"));
+        Assert.Equal(["outputPath", "projectId", "time"], Contract.InputSchema(frameExport)["required"]!.AsArray()
+            .Select(parameter => parameter!.GetValue<string>()).Order());
         Assert.Equal("read", contract.Find("studio.captions.check")!.Scope);
         Assert.Equal("edit", contract.Find("studio.captions.import")!.Scope);
         Assert.Equal("edit", contract.Find("studio.captions.fix")!.Scope);
@@ -648,6 +660,22 @@ public class ContractTests
     [InlineData("studio.export", "{\"projectId\":\"p\",\"outputPath\":\"a.mp4\",\"segmentId\":\"intro\",\"captions\":\"no\"}", "true or false")]
     [InlineData("studio.export", "{\"projectId\":\"p\",\"outputPath\":\"a.mp4\",\"segmentId\":2}", "string")]
     [InlineData("studio.export.options", "{\"projectId\":\"p\",\"resolution\":\"720p\"}", null)]
+    [InlineData("studio.export.audio", "{\"projectId\":\"p\",\"outputPath\":\"a.m4a\",\"quality\":\"best\"}", null)]
+    [InlineData("studio.export.audio", "{\"projectId\":\"p\",\"outputPath\":\"a.wav\"}", null)]
+    [InlineData("studio.export.audio", "{\"projectId\":\"p\",\"outputPath\":\"a.mp3\",\"quality\":\"loud\"}", "one of")]
+    [InlineData("studio.export.audio", "{\"projectId\":\"p\",\"outputPath\":\"a.m4a\",\"resolution\":\"1080p\"}", "Unknown parameter")]
+    [InlineData("studio.export.audio", "{\"projectId\":\"p\"}", "Missing required")]
+    [InlineData("studio.export.frame", "{\"projectId\":\"p\",\"outputPath\":\"f.png\",\"time\":1.5}", null)]
+    [InlineData("studio.export.frame", "{\"projectId\":\"p\",\"outputPath\":\"f.png\"}", "Missing required")]
+    [InlineData("studio.export.frame", "{\"projectId\":\"p\",\"outputPath\":\"f.png\",\"time\":-1}", "at least 0")]
+    [InlineData("studio.export.frame", "{\"projectId\":\"p\",\"outputPath\":\"f.png\",\"time\":\"1\"}", "must be number")]
+    [InlineData("studio.highlight.set", "{\"projectId\":\"p\",\"expectedModifiedAt\":\"m\",\"expectedRevision\":\"r\",\"start\":1,\"end\":2}", null)]
+    [InlineData("studio.highlight.set", "{\"projectId\":\"p\",\"expectedModifiedAt\":\"m\",\"expectedRevision\":\"r\",\"start\":-1}", "at least 0")]
+    [InlineData("studio.highlight.delete", "{\"projectId\":\"p\",\"expectedModifiedAt\":\"m\",\"expectedRevision\":\"r\"}", "Missing required")]
+    [InlineData("studio.highlight.export", "{\"projectId\":\"p\",\"id\":\"h\",\"outputPath\":\"a.gif\",\"maxBytes\":200000,\"priority\":\"smoothMotion\"}", null)]
+    [InlineData("studio.highlight.export", "{\"projectId\":\"p\",\"id\":\"h\",\"outputPath\":\"a.gif\",\"priority\":\"tiny\"}", "one of")]
+    [InlineData("studio.highlight.export", "{\"projectId\":\"p\",\"id\":\"h\",\"outputPath\":\"a.gif\",\"maxBytes\":1.5}", "integer")]
+    [InlineData("studio.highlight.export", "{\"projectId\":\"p\",\"id\":\"h\",\"outputPath\":\"a.gif\",\"maxBytes\":99999}", "at least")]
     [InlineData("editor.open", "{}", "Missing required")]
     [InlineData("app.status", "{\"extra\":1}", "Unknown parameter")]
     [InlineData("app.open", "{\"window\":\"guide\",\"guideTopic\":\"studio\"}", null)]

@@ -12,6 +12,7 @@ struct ScreenshotSettingsSection: View {
                 }
             }
             .help("Choose the default file format for screenshots.")
+            .settingsSearchAnchor("Default format")
 
             if settings.imageFormat == .jpeg || settings.imageFormat == .webp {
                 SettingsSliderRow(
@@ -31,6 +32,7 @@ struct ScreenshotSettingsSection: View {
                 Text("25%").tag(25)
             }
             .help("Resize the saved screenshot relative to captured pixels.")
+            .settingsSearchAnchor("Default scale")
         }
 
         SettingsFormSection("Before Capture", icon: "camera.aperture") {
@@ -100,6 +102,7 @@ struct ScreenshotSettingsSection: View {
                 }
             }
             .help("Choose the tool selected when the screenshot editor opens.")
+            .settingsSearchAnchor("Default editor tool")
 
             SettingsToggleRow(
                 title: "Copy to clipboard",

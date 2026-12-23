@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
+using TinyClips.App.Controls;
 using TinyClips.App.Controls.Studio;
 using TinyClips.App.Services.Studio;
 using TinyClips.Core.Editing;
@@ -1075,6 +1076,8 @@ public sealed partial class VideoTrimmerWindow : Window
             if (!_isClosed)
             {
                 SetStatus(copied ? "Frame copied to clipboard." : "Frame copy canceled.");
+                // The status line is announced already.
+                if (copied) CopyToast.Show("Frame copied", announce: false);
             }
         }
         catch (Exception ex)

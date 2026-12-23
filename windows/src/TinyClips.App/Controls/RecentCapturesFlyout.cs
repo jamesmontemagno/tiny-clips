@@ -470,21 +470,10 @@ internal sealed class RecentCaptureCard : UserControl
         AutomationProperties.SetAutomationId(button, $"{AutomationId(_entry)}{action}");
         AutomationProperties.SetName(button, label);
         ToolTipService.SetToolTip(button, label);
-        var feedbackVersion = 0;
         button.Click += async (_, _) =>
         {
             if (await Invoke(action) && action == RecentCaptureCardAction.Copy)
-            {
-                var version = ++feedbackVersion;
-                icon.Glyph = "\uE73E";
-                ToolTipService.SetToolTip(button, "Copied");
-                await Task.Delay(TimeSpan.FromSeconds(1.2));
-                if (version == feedbackVersion)
-                {
-                    icon.Glyph = glyph;
-                    ToolTipService.SetToolTip(button, label);
-                }
-            }
+                CopyFeedback.Show(button);
         };
         return button;
     }

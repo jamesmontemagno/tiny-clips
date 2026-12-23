@@ -691,6 +691,19 @@ private struct StudioPlanSegmentActions: View {
         Button("Export Step…") { viewModel.beginSegmentExport(segment.id) }
             .disabled(!viewModel.canExportSegment(segment.id))
             .help("Preview and export this step as its own video")
+        Menu("Highlights") {
+            Button("New Highlight") { viewModel.addStepHighlight(segment.id) }
+                .disabled(!viewModel.canEditPlan || !viewModel.canExportSegment(segment.id))
+                .help("Add a highlight at the start of this step, then adjust it on the timeline")
+            if !segment.highlights.isEmpty {
+                Divider()
+                ForEach(viewModel.highlightItems.filter { $0.key.segmentID == segment.id }) { item in
+                    Button(item.needsReview ? "\(item.name) — Needs review" : item.name) {
+                        viewModel.selectHighlight(item.key, revealing: true)
+                    }
+                }
+            }
+        }
         Divider()
         Group {
             switch segment.status {
@@ -764,25 +777,17 @@ private struct StudioSegmentExportPopover: View {
     @State private var previewGeneration = 0
     @State private var reviewNote: String?
     @State private var highlightID: String?
-    @State private var highlightName = ""
-    @State private var highlightIn: Double?
-    @State private var highlightOut: Double?
-    @State private var showsHighlights = false
 
     private var highlights: [StudioPlanHighlight] { viewModel.highlights(for: segmentID) }
     private var selectedHighlight: StudioPlanHighlight? { highlights.first { $0.id == highlightID } }
-    private var draftRange: Range<Double>? {
-        guard let highlightIn, let highlightOut, highlightIn < highlightOut else { return nil }
-        return highlightIn..<highlightOut
-    }
 
     private func savedRange(in step: StudioSegmentStep) -> Range<Double>? {
         selectedHighlight.flatMap { StudioSegmentExport.highlightRange(step, highlight: $0) }
     }
 
-    private func canExportHighlight(in step: StudioSegmentStep) -> Bool {
-        guard let selectedHighlight, let saved = savedRange(in: step) else { return false }
-        return saved == draftRange && selectedHighlight.name == highlightName
+    /// The whole step, or a highlight of it that still has a place in the current take.
+    private func canExportRange(in step: StudioSegmentStep) -> Bool {
+        highlightID == nil || savedRange(in: step) != nil
     }
 
     private var needsCaptionReview: Bool {
@@ -808,7 +813,10 @@ private struct StudioSegmentExportPopover: View {
         .frame(width: 432)
         .frame(maxHeight: 640)
         .onAppear {
-            showsHighlights = !highlights.isEmpty
+            if let preferred = viewModel.selectedHighlightKey, preferred.segmentID == segmentID,
+               highlights.contains(where: { $0.id == preferred.id }) {
+                highlightID = preferred.id
+            }
             rebuild()
         }
         .onDisappear {
@@ -824,18 +832,13 @@ private struct StudioSegmentExportPopover: View {
         }
         .onChange(of: viewModel.manifest) {
             reviewedMix = nil
-            let previous = step
             rebuild()
-            if previous?.project.timeline?.clips != step?.project.timeline?.clips || previous?.takeID != step?.takeID {
-                loadHighlight(step)
-            }
+            if highlightID != nil && selectedHighlight == nil { highlightID = nil }
         }
-        .onChange(of: highlightID) { loadHighlight(step) }
-        .onChange(of: highlights) { previous, current in
-            guard let highlightID,
-                  previous.first(where: { $0.id == highlightID }) != current.first(where: { $0.id == highlightID })
-            else { return }
-            loadHighlight(viewModel.segmentStep(segmentID, narrationIDs: narrationIDs))
+        .onChange(of: highlightID) {
+            reviewedMix = nil
+            reviewNote = nil
+            playback?.player.pause()
         }
     }
 
@@ -865,9 +868,25 @@ private struct StudioSegmentExportPopover: View {
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
 
-        DisclosureGroup("Highlights", isExpanded: $showsHighlights) {
-            highlightControls(step)
-                .padding(.top, 6)
+        Picker("Range", selection: $highlightID) {
+            Text("Entire Step").tag(String?.none)
+            if !highlights.isEmpty { Divider() }
+            ForEach(highlights) { highlight in
+                let needsReview = StudioSegmentExport.highlightRange(step, highlight: highlight) == nil
+                Text(needsReview ? "\(highlight.name) — Needs review" : highlight.name)
+                    .tag(Optional(highlight.id))
+            }
+        }
+        .help("Export the whole step, or one of its highlights. Mark highlights on the Highlights lane.")
+        if highlightID != nil && savedRange(in: step) == nil {
+            Label("This highlight needs review. Fix it on the Highlights lane before exporting it.",
+                  systemImage: "exclamationmark.triangle")
+                .font(.caption)
+                .fixedSize(horizontal: false, vertical: true)
+        } else if let range = savedRange(in: step) {
+            Text("\(StudioPlanChapters.formatTime(range.lowerBound)) – \(StudioPlanChapters.formatTime(range.upperBound)) of this step")
+                .font(.caption.monospacedDigit())
+                .foregroundStyle(.secondary)
         }
 
         if !step.overlappingNarration.isEmpty {
@@ -944,110 +963,14 @@ private struct StudioSegmentExportPopover: View {
                     export(omittingCaptions: true)
                 }
                 .accessibilityHint("Leaves captions out of this movie only")
-                .disabled(highlightID != nil && !canExportHighlight(in: step))
+                .disabled(!canExportRange(in: step))
             } else {
                 Button(highlightID == nil ? "Export Step…" : "Export Highlight…") { export(omittingCaptions: false) }
                     .keyboardShortcut(.defaultAction)
-                    .disabled(highlightID != nil && !canExportHighlight(in: step))
+                    .disabled(!canExportRange(in: step))
             }
         }
         .disabled(viewModel.isExporting)
-    }
-
-    private func highlightControls(_ step: StudioSegmentStep) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Picker("Highlight", selection: $highlightID) {
-                Text("Whole Step / New Highlight").tag(String?.none)
-                ForEach(highlights) { highlight in
-                    let needsReview = StudioSegmentExport.highlightRange(step, highlight: highlight) == nil
-                    Text(needsReview ? "\(highlight.name) — Needs review" : highlight.name)
-                        .tag(Optional(highlight.id))
-                }
-            }
-            if selectedHighlight != nil && savedRange(in: step) == nil {
-                Label("Needs review. This take or a boundary changed. Mark new bounds and save before exporting.",
-                      systemImage: "exclamationmark.triangle")
-                    .font(.caption)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Text("Pause or scrub the preview, then mark In and Out. Highlights do not trim the step.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            TextField("Highlight Name", text: $highlightName)
-            HStack {
-                Button("Mark In") { markBoundary(isStart: true, step: step) }
-                    .disabled(playback == nil)
-                Text(highlightIn.map(StudioPlanChapters.formatTime) ?? "Not set")
-                    .font(.caption.monospacedDigit())
-                    .accessibilityLabel("In: \(highlightIn.map(StudioPlanChapters.formatTime) ?? "Not set")")
-                Spacer(minLength: 4)
-                Button("Mark Out") { markBoundary(isStart: false, step: step) }
-                    .disabled(playback == nil)
-                Text(highlightOut.map(StudioPlanChapters.formatTime) ?? "Not set")
-                    .font(.caption.monospacedDigit())
-                    .accessibilityLabel("Out: \(highlightOut.map(StudioPlanChapters.formatTime) ?? "Not set")")
-            }
-            HStack {
-                Button("Play Range", systemImage: "play.fill") { playHighlight() }
-                    .disabled(draftRange == nil || playback == nil)
-                Spacer()
-                if let selectedHighlight {
-                    Button("Remove", role: .destructive) {
-                        if viewModel.removeHighlight(selectedHighlight.id, from: segmentID) {
-                            highlightID = nil
-                        }
-                    }
-                }
-                Button("Save Highlight") {
-                    guard let draftRange else { return }
-                    let id = highlightID ?? "highlight-" + UUID().uuidString.lowercased()
-                    if viewModel.saveHighlight(for: step, narrationIDs: narrationIDs,
-                                               id: id, name: highlightName, range: draftRange) {
-                        // Reselect even on a same-ID adjustment; load the resolved, saved anchors.
-                        highlightID = id
-                        loadHighlight(viewModel.segmentStep(segmentID, narrationIDs: narrationIDs))
-                    }
-                }
-                .disabled(draftRange == nil || highlightName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                          || canExportHighlight(in: step) || !viewModel.canEditPlan)
-            }
-        }
-    }
-
-    private func loadHighlight(_ step: StudioSegmentStep?) {
-        if highlightID != nil && selectedHighlight == nil { highlightID = nil }
-        let range = step.flatMap { savedRange(in: $0) }
-        highlightName = selectedHighlight?.name ?? ""
-        highlightIn = range?.lowerBound
-        highlightOut = range?.upperBound
-        reviewedMix = nil
-        reviewNote = nil
-        playback?.player.pause()
-        playback?.player.currentItem?.forwardPlaybackEndTime = .invalid
-    }
-
-    private func markBoundary(isStart: Bool, step: StudioSegmentStep) {
-        guard let player = playback?.player, player.currentTime().seconds.isFinite else { return }
-        player.pause()
-        player.currentItem?.forwardPlaybackEndTime = .invalid
-        let time = min(step.duration, max(0, player.currentTime().seconds))
-        if isStart { highlightIn = time } else { highlightOut = time }
-        reviewedMix = nil
-    }
-
-    private func playHighlight() {
-        guard let draftRange, let player = playback?.player else { return }
-        let start = CMTime(seconds: draftRange.lowerBound, preferredTimescale: 600_000)
-        let end = CMTime(seconds: draftRange.upperBound, preferredTimescale: 600_000)
-        player.pause()
-        player.currentItem?.forwardPlaybackEndTime = end
-        Task { @MainActor in
-            if await player.seek(to: start, toleranceBefore: .zero, toleranceAfter: .zero),
-               playback?.player === player, player.currentItem?.forwardPlaybackEndTime == end {
-                player.play()
-            }
-        }
     }
 
     private func rebuild() {
@@ -1149,6 +1072,7 @@ private struct StudioChapterReviewPopover: View {
     @State private var review: StudioPlanChapters?
     @State private var draft: [Draft] = []
     @State private var status: String?
+    @StateObject private var copyFeedback = CopyFeedback()
 
     var body: some View {
         let rows = draft.map { (chapter: $0.chapter, title: $0.title, included: $0.included) }
@@ -1200,8 +1124,15 @@ private struct StudioChapterReviewPopover: View {
                 Button("Close") { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("Copy chapters") {
-                    if let review { status = viewModel.copyChapters(rows, in: review) }
+                Button {
+                    guard let review else { return }
+                    let message = viewModel.copyChapters(rows, in: review)
+                    status = message
+                    if message == StudioViewModel.chaptersCopiedMessage {
+                        copyFeedback.didCopy(announcement: nil)
+                    }
+                } label: {
+                    CopyFeedbackText("Copy chapters", isCopied: copyFeedback.isCopied())
                 }
                 .disabled(preview.message != nil || !viewModel.isEditable || review != viewModel.chapterReview)
             }

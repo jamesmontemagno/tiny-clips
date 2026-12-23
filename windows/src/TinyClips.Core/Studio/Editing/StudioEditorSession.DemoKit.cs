@@ -68,6 +68,17 @@ public sealed class StudioKitSnapshot
         return await gif.SaveNewAsync(path, token, validateCommit);
     }
 
+    /// <summary>The project's own highlights, in finished-video time, for a GIF loop of one of them.</summary>
+    public IReadOnlyList<StudioHighlightItem> ProjectHighlights =>
+        [.. StudioProjectHighlights.List(Project).Where(item => item.SegmentId is null)];
+
+    /// <summary>
+    /// What a project highlight's GIF loop draws: the finished video, without its captions while
+    /// they would be drawn stale. A GIF has no sound, so there is no mix to review first.
+    /// </summary>
+    public StudioProject HighlightLoopProject =>
+        StudioFinishedCaptionTrack.WouldDrawStale(Project) ? StudioFinishedCaptionTrack.OmitForMovie(Project) : Project;
+
     public string Subtitles(StudioCaptionFormat format)
     {
         if (Project.Timeline?.FinishedCaptions is not { Active: true })

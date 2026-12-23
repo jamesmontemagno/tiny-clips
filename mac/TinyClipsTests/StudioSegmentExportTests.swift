@@ -178,7 +178,7 @@ final class StudioSegmentExportTests: XCTestCase {
                                       screenURL: root, cameraURL: nil, eventsURL: root, posterURL: root)
         let snapshot = StudioDemoKitSnapshot(project: project, events: StudioEvents(), paths: paths)
         let loop = try XCTUnwrap(snapshot.loops.first { $0.id.highlight == highlight.id })
-        XCTAssertTrue(StudioFinishedCaptionTrack.wouldDrawStale(loop.step.project))
+        XCTAssertTrue(StudioFinishedCaptionTrack.wouldDrawStale(loop.source))
         XCTAssertEqual(loop.movie().timeline?.finishedCaptions?.overlay.enabled, false)
 
         var saved = project

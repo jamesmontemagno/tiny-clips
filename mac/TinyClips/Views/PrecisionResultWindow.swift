@@ -47,6 +47,7 @@ private struct PrecisionResultView: View {
     @State private var confirmingLink = false
     @State private var copiedRow: String?
     @State private var copiedRowToken = 0
+    @StateObject private var copyFeedback = CopyFeedback()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -88,17 +89,27 @@ private struct PrecisionResultView: View {
     @ViewBuilder private var copyAction: some View {
         switch result {
         case .color(let sample):
-            Button("Copy All") {
+            copyButton("Copy All", key: "all") {
                 copy(PrecisionColorFormat.allCases.map { (selected ?? sample).formatted($0) }.joined(separator: "\n"))
             }
             .keyboardShortcut(.defaultAction)
         case .measurement(let measurement):
-            Button("Copy All") { copy(measurement.copyAll(), label: "All values") }
-            Button("Copy Size") { copy(measurement.size, label: "Size") }
+            copyButton("Copy All", key: "all") { copy(measurement.copyAll(), label: "All values") }
+            copyButton("Copy Size", key: "size") { copy(measurement.size, label: "Size") }
                 .keyboardShortcut(.defaultAction)
         case .codes(let values):
-            Button("Copy") { copy(values[index]) }
+            copyButton("Copy", key: "code") { copy(values[index]) }
                 .keyboardShortcut(.defaultAction)
+        }
+    }
+
+    /// A footer copy button that reads "Copied" after a copy. The status line already announces
+    /// the copy, so the button does not announce it again.
+    private func copyButton(_ title: LocalizedStringKey, key: String, perform: @escaping () -> Bool) -> some View {
+        Button {
+            if perform() { copyFeedback.didCopy(key, announcement: nil) }
+        } label: {
+            CopyFeedbackText(title, isCopied: copyFeedback.isCopied(key))
         }
     }
 
@@ -177,16 +188,23 @@ private struct PrecisionResultView: View {
             }
             ForEach(PrecisionColorFormat.allCases, id: \.self) { format in
                 let value = current.formatted(format)
+                let key = "format.\(format.rawValue)"
                 HStack(spacing: 12) {
                     Text(format.rawValue).font(.headline).frame(width: 44, alignment: .leading)
                     Text(value).monospacedDigit().textSelection(.enabled)
                     Spacer()
                     Button {
-                        copy(value, label: format.rawValue)
+                        if copy(value, label: format.rawValue) { copyFeedback.didCopy(key, announcement: nil) }
                     } label: {
-                        Label("Copy \(format.rawValue)", systemImage: "doc.on.doc").labelStyle(.iconOnly)
+                        Label {
+                            Text("Copy \(format.rawValue)")
+                        } icon: {
+                            CopyFeedbackIcon(isCopied: copyFeedback.isCopied(key))
+                        }
+                        .labelStyle(.iconOnly)
                     }
                     .help("Copy \(format.rawValue)")
+                    .accessibilityLabel("Copy \(format.rawValue)")
                 }
             }
         }

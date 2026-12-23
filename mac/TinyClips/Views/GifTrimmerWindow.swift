@@ -72,6 +72,7 @@ final class GifTrimmerWindow: NSWindow, NSWindowDelegate {
     private var onComplete: ((URL?) -> Void)?
     private(set) var didComplete = false
     private let menuActions = TrimmerMenuActions()
+    fileprivate let frameHandoff = FrameAnnotationHandoff()
     private var model: GifTrimmerViewModel?
     private var loadTask: Task<Void, Never>?
     private var discardsCaptureOnCancel = false
@@ -137,7 +138,8 @@ final class GifTrimmerWindow: NSWindow, NSWindowDelegate {
         title = "Edit GIF — \(source.suggestedName)"
         contentView = NSHostingView(rootView: GifTrimmerView(
             model: model, outputURL: outputURL, sourceURL: sourceURL,
-            discardsCaptureOnCancel: discardsCaptureOnCancel, menuActions: menuActions, window: self,
+            discardsCaptureOnCancel: discardsCaptureOnCancel, menuActions: menuActions,
+            frameHandoff: frameHandoff, window: self,
             onDone: { [weak self] result in self?.completeWith(result) }
         ))
     }
@@ -148,6 +150,7 @@ final class GifTrimmerWindow: NSWindow, NSWindowDelegate {
         onComplete = nil
         confirmDiscard = nil
         menuActions.clear()
+        frameHandoff.detach()
         loadTask?.cancel()
         model?.close()
         TinyClipsActivationPolicy.endPresentation(of: self)
@@ -189,6 +192,7 @@ final class GifTrimmerWindow: NSWindow, NSWindowDelegate {
         else { performClose(sender) }
     }
 
+    @objc func trimmerAnnotateFrame(_ sender: Any?) { menuActions.annotateFrame?() }
     @objc func trimmerSaveFrame(_ sender: Any?) { menuActions.saveFrame?() }
     @objc func trimmerCopyFrame(_ sender: Any?) { menuActions.copyFrame?() }
     @objc func trimmerSaveTrimmed(_ sender: Any?) { menuActions.saveTrimmed?() }
@@ -207,7 +211,8 @@ final class GifTrimmerWindow: NSWindow, NSWindowDelegate {
         if item.action == NSSelectorFromString("trimmerSaveTrimmed:") {
             return model.canSave && menuActions.saveTrimmed != nil
         }
-        if copy || item.action == NSSelectorFromString("trimmerCopyFrame:") || item.action == NSSelectorFromString("trimmerSaveFrame:") {
+        if copy || item.action == NSSelectorFromString("trimmerCopyFrame:") || item.action == NSSelectorFromString("trimmerSaveFrame:")
+            || item.action == NSSelectorFromString("trimmerAnnotateFrame:") {
             guard model.currentFrameCGImage != nil else { return false }
         }
         if item.action == NSSelectorFromString("trimmerPreviousFrame:"), model.previewIndex == 0 { return false }
@@ -224,6 +229,7 @@ private struct GifTrimmerView: View {
     let sourceURL: URL?
     let discardsCaptureOnCancel: Bool
     let menuActions: TrimmerMenuActions
+    @ObservedObject var frameHandoff: FrameAnnotationHandoff
     weak var window: GifTrimmerWindow?
     let onDone: (URL?) -> Void
 
@@ -246,6 +252,7 @@ private struct GifTrimmerView: View {
         VStack(spacing: 8) {
             toolbar
             GifEditorPreview(model: model, actualSize: actualSize)
+                .copyToast(model.copyFeedback)
             if !model.isCropping {
                 transport
                 Divider()
@@ -327,9 +334,16 @@ private struct GifTrimmerView: View {
 
     private var frameMenu: some View {
         Menu {
-            Button("Save Frame", systemImage: "square.and.arrow.down", action: saveCurrentFrame)
+            Button("Annotate This Frame", systemImage: "pencil.tip", action: annotateCurrentFrame)
+                .help(frameHandoff.isOpen ? "Bring the frame you are annotating to the front." :
+                        "Open the displayed frame in the screenshot editor.")
                 .disabled(model.currentFrameCGImage == nil)
+            Divider()
             Button("Copy Frame", systemImage: "doc.on.doc", action: copyCurrentFrame)
+                .help("Copy the displayed frame to the clipboard.")
+                .disabled(model.currentFrameCGImage == nil)
+            Button("Save Frame as Image", systemImage: "square.and.arrow.down", action: saveCurrentFrame)
+                .help("Save the displayed frame as an image. The GIF is not saved.")
                 .disabled(model.currentFrameCGImage == nil)
             if !model.source.isVideo {
                 Divider()
@@ -337,7 +351,7 @@ private struct GifTrimmerView: View {
                     .help("Save every source frame as a separate image, including frames outside the selection, without cropping or fitting.")
             }
         } label: { Label("Frame", systemImage: "photo") }
-        .fixedSize().accessibilityLabel("Frame actions").help("Save or copy the displayed frame")
+        .fixedSize().accessibilityLabel("Frame actions").help("Annotate, copy or save the displayed frame")
     }
 
     private var transport: some View {
@@ -518,7 +532,7 @@ private struct GifTrimmerView: View {
             Button(model.source.isVideo ? "Cancel" : discardsCaptureOnCancel ? "Discard…" : "Close") {
                 requestClose(escape: false)
             }
-            .help(model.source.isVideo ? "Return to the video without saving a GIF." :
+            .help(model.source.isVideo ? "Return to \(model.source.returnDestination) without saving a GIF." :
                     discardsCaptureOnCancel ? "Discard the unsaved GIF after confirmation." : "Close without saving edits. The original is kept.")
             Button(model.saveTitle, action: save)
                 .buttonStyle(.borderedProminent).keyboardShortcut("s", modifiers: .command)
@@ -529,6 +543,7 @@ private struct GifTrimmerView: View {
     private func configureMenuActions() {
         window?.confirmDiscard = { requestClose(escape: false) }
         menuActions.closeWithEscape = { requestClose(escape: true) }
+        menuActions.annotateFrame = annotateCurrentFrame
         menuActions.saveFrame = saveCurrentFrame
         menuActions.copyFrame = copyCurrentFrame
         menuActions.saveTrimmed = save
@@ -608,6 +623,27 @@ private struct GifTrimmerView: View {
         }
     }
 
+    /// Opens the displayed frame in the screenshot editor as an unsaved video frame, as the video
+    /// trimmer does. One frame at a time: while it is open, this brings it forward instead.
+    private func annotateCurrentFrame() {
+        guard !model.isSaving, !model.isCropping else { return }
+        if frameHandoff.isOpen {
+            frameHandoff.focus()
+            return
+        }
+        guard let frame = model.currentFrameCGImage else { return }
+        model.stopPlayback()
+        frameHandoff.open(frame) { [weak window = self.window] error in
+            guard let window, !window.didComplete else { return }
+            if let error {
+                SaveService.shared.showError(error)
+                return
+            }
+            WindowPresenter.shared.present(window)
+            AccessibilityAnnouncementService.shared.announce("Back to the GIF.", priority: .medium)
+        }
+    }
+
     private func saveCurrentFrame() {
         guard let frame = model.currentFrameCGImage else { return }
         let url = SaveService.shared.generateURL(for: .screenshot, stemSuffix: "Frame")
@@ -625,9 +661,11 @@ private struct GifTrimmerView: View {
 
     private func copyCurrentFrame() {
         guard let frame = model.currentFrameCGImage else { return }
-        if !SaveService.shared.copyImageToClipboard(NSImage(cgImage: frame, size: .zero)) {
+        guard SaveService.shared.copyImageToClipboard(NSImage(cgImage: frame, size: .zero)) else {
             SaveService.shared.showError("Could not copy the current frame to the clipboard.")
+            return
         }
+        model.copyFeedback.showToast(String(localized: "Copied frame"))
     }
 }
 

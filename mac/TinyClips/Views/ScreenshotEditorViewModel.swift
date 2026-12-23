@@ -68,6 +68,8 @@ private enum CanvasDrag {
 class ScreenshotEditorViewModel: ObservableObject {
     let sourceURL: URL
     let isStyleDraft: Bool
+    /// Flips the toolbar Copy button after a copy, whether it came from the button or ⌘C.
+    let copyFeedback = CopyFeedback()
     private var workingRecipe: ScreenshotLookStyle?
     private var projectedSlot: ScreenshotStyleSlot = .other
     private let toolPreferences: ScreenshotDefaultToolPreferences?
@@ -3249,16 +3251,20 @@ class ScreenshotEditorViewModel: ObservableObject {
         try replacementSaves.write(output.data, to: url, createNew: createNew)
     }
 
-    func copyToClipboard() {
-        guard canPublishImage else { return }
+    @discardableResult
+    func copyToClipboard() -> Bool {
+        guard canPublishImage else { return false }
         guard let output = buildOutputImage() else {
             SaveService.shared.showError("Could not render the edited image for the clipboard.")
-            return
+            return false
         }
 
-        if !SaveService.shared.copyImageToClipboard(output.image) {
+        guard SaveService.shared.copyImageToClipboard(output.image) else {
             SaveService.shared.showError("Could not copy the edited image to the clipboard.")
+            return false
         }
+        copyFeedback.didCopy()
+        return true
     }
 
     func save(to destinationURL: URL? = nil) -> URL? {

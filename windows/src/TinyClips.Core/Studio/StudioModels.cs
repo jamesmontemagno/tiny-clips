@@ -217,6 +217,17 @@ public sealed record StudioProject
     public StudioAudio Audio { get; init; } = new();
     public StudioOverlays Overlays { get; init; } = new();
     public StudioCaptions Captions { get; init; } = new();
+
+    /// <summary>Named ranges of the finished video (section 20). Version 4 only; null when there are none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioProjectHighlight[]? Highlights
+    {
+        get => _highlights;
+        init => _highlights = value is { Length: > 0 } ? value : null;
+    }
+
+    private readonly StudioProjectHighlight[]? _highlights;
+
     public StudioExport[] Exports { get; init; } = [];
 
     [JsonExtensionData]

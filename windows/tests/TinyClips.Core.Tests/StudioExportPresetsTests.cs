@@ -177,6 +177,101 @@ public sealed class StudioExportPresetsTests
 
     private static System.Text.Json.Nodes.JsonNode JsonValue(string value) => System.Text.Json.Nodes.JsonValue.Create(value);
 
+    [Fact]
+    public void Audio_QualitiesChooseTheBitrateOfLossyFormats_AndWavIsLossless()
+    {
+        var qualities = new[] { StudioExportQuality.Small, StudioExportQuality.Standard, StudioExportQuality.High, StudioExportQuality.Best };
+        Assert.Equal<int?>([96_000, 128_000, 160_000, 192_000], qualities.Select(quality => StudioAudioExportPresets.Bitrate(StudioAudioExportFormat.M4a, quality)));
+        Assert.Equal<int?>([128_000, 192_000, 256_000, 320_000], qualities.Select(quality => StudioAudioExportPresets.Bitrate(StudioAudioExportFormat.Mp3, quality)));
+        Assert.All(qualities, quality => Assert.Null(StudioAudioExportPresets.Bitrate(StudioAudioExportFormat.Wav, quality)));
+
+        Assert.Equal(160_000 * 60 / 8, StudioAudioExportPresets.EstimateBytes(StudioAudioExportFormat.M4a, StudioExportQuality.High, 60));
+        Assert.Equal(320_000 * 90 / 8, StudioAudioExportPresets.EstimateBytes(StudioAudioExportFormat.Mp3, StudioExportQuality.Best, 90));
+        Assert.Equal((48_000L * 2 * 2 * 60) + 44, StudioAudioExportPresets.EstimateBytes(StudioAudioExportFormat.Wav, StudioExportQuality.Small, 60));
+        Assert.Equal(44, StudioAudioExportPresets.EstimateBytes(StudioAudioExportFormat.Wav, StudioExportQuality.High, double.NaN));
+
+        var options = StudioAudioExportPresets.GetQualityOptions(StudioAudioExportFormat.Mp3, 10);
+        Assert.Equal(["best", "high", "standard", "small"], options.Select(option => option.Id));
+        Assert.Equal("320 kbps", options[0].BitrateText);
+        Assert.Equal(400_000, options[0].EstimatedBytes);
+        Assert.Empty(StudioAudioExportPresets.GetQualityOptions(StudioAudioExportFormat.Wav, 10));
+    }
+
+    [Theory]
+    [InlineData(@"C:\Videos\Demo.m4a", StudioAudioExportFormat.M4a)]
+    [InlineData(@"C:\Videos\Demo.MP3", StudioAudioExportFormat.Mp3)]
+    [InlineData(@"C:\Videos\Demo.mp4.Wav", StudioAudioExportFormat.Wav)]
+    public void Audio_TheExtensionNamesTheFormat(string path, StudioAudioExportFormat expected)
+    {
+        Assert.True(StudioAudioExportPresets.TryGetFormat(path, out var format));
+        Assert.Equal(expected, format);
+        Assert.Equal(StudioAudioExportPresets.Id(expected), Path.GetExtension(path)[1..].ToLowerInvariant());
+    }
+
+    [Theory]
+    [InlineData(@"C:\Videos\Demo.aac")]
+    [InlineData(@"C:\Videos\Demo.mp4")]
+    [InlineData(@"C:\Videos\Demo")]
+    [InlineData(@"C:\Videos\Demo.")]
+    [InlineData(null)]
+    public void Audio_OtherExtensionsNameNoFormat(string? path) =>
+        Assert.False(StudioAudioExportPresets.TryGetFormat(path, out _));
+
+    [Fact]
+    public void Audio_WavHoldsAtMost4GB()
+    {
+        var samples = StudioAudioExportPresets.MaxWavDataBytes / StudioAudioExportPresets.BlockAlign;
+        Assert.True(StudioAudioExportPresets.WavFits(samples));
+        Assert.False(StudioAudioExportPresets.WavFits(samples + 1));
+        Assert.True(StudioAudioExportPresets.MaxWavDataBytes + 36 <= uint.MaxValue);
+        Assert.InRange(samples / 48_000.0 / 3600, 6.2, 6.25);
+
+        var shortSound = new StudioAudioExportOptionsModel(60, StudioAudioExportFormat.Wav, StudioExportQuality.High);
+        Assert.True(shortSound.Fits);
+        Assert.False(shortSound.HasQuality);
+        Assert.Empty(shortSound.Qualities);
+        Assert.Equal("Lossless · about 11 MB", shortSound.LosslessText);
+        var longSound = new StudioAudioExportOptionsModel(7 * 3600, StudioAudioExportFormat.Wav, StudioExportQuality.High);
+        Assert.False(longSound.Fits);
+        longSound.Format = StudioAudioExportFormat.M4a;
+        Assert.True(longSound.Fits);
+        Assert.Equal("Small and plays everywhere", longSound.DescriptionText);
+    }
+
+    [Fact]
+    public void Audio_HasSoundUnlessEveryClipAndNarrationIsMuted()
+    {
+        var v1 = new StudioProject { Id = "a", Sources = new() { Screen = new() { File = "screen.mp4", Duration = 1 } } };
+        Assert.True(StudioAudioExportPresets.HasSound(v1));
+        Assert.False(StudioAudioExportPresets.HasSound(v1 with { Audio = new() { Muted = true } }));
+
+        var clip = new StudioTimelineClip { Id = "c", SourceId = "s", SourceStart = 0, SourceEnd = 1, Audio = new() { Muted = true } };
+        var narration = new StudioAudioClip { Id = "n", SourceId = "narration", ProjectStart = 0, SourceEnd = 1, Muted = true };
+        var v2 = v1 with { SchemaVersion = 2, Timeline = new() { Clips = [clip], AudioClips = [narration] } };
+        Assert.False(StudioAudioExportPresets.HasSound(v2));
+        Assert.True(StudioAudioExportPresets.HasSound(v2 with { Timeline = v2.Timeline with { AudioClips = [narration with { Muted = false }] } }));
+        Assert.True(StudioAudioExportPresets.HasSound(v2 with { Timeline = v2.Timeline with { Clips = [clip with { Audio = null }] } }));
+    }
+
+    [Fact]
+    public void Audio_SettingsRememberTheLastChoice_AndResetToM4aHigh()
+    {
+        var store = new MemorySettings();
+        var settings = new CaptureSettings(store);
+        Assert.Equal(StudioAudioExportFormat.M4a, settings.StudioAudioExportFormat);
+        Assert.Equal(StudioExportQuality.High, settings.StudioAudioExportQuality);
+
+        settings.StudioAudioExportFormat = StudioAudioExportFormat.Mp3;
+        settings.StudioAudioExportQuality = StudioExportQuality.Small;
+        var reopened = new CaptureSettings(store);
+        Assert.Equal(StudioAudioExportFormat.Mp3, reopened.StudioAudioExportFormat);
+        Assert.Equal(StudioExportQuality.Small, reopened.StudioAudioExportQuality);
+
+        reopened.ResetToDefaults();
+        Assert.Equal(StudioAudioExportFormat.M4a, reopened.StudioAudioExportFormat);
+        Assert.Equal(StudioExportQuality.High, reopened.StudioAudioExportQuality);
+    }
+
     private sealed class MemorySettings : ISettingsService
     {
         private readonly Dictionary<string, object?> _values = new(StringComparer.OrdinalIgnoreCase);

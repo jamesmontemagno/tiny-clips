@@ -20,10 +20,12 @@ final class AutomationCommandRouter {
         "editor.open", "editor.list", "editor.closeAll", "editor.annotate", "editor.trim", "editor.saveFrame", "library.reveal", "library.copy", "settings.set",
         "library.delete", "library.export", "studio.projects.list", "studio.project.open", "studio.project.get", "studio.project.saveCopy",
         "studio.project.openFolder", "studio.project.delete",
-        "studio.project.edit", "studio.zoom.suggest", "studio.export.options", "studio.export",
+        "studio.project.edit", "studio.zoom.suggest", "studio.export.options", "studio.export", "studio.export.audio",
+        "studio.export.frame",
         "studio.timeline.get", "studio.timeline.import", "studio.timeline.insert", "studio.timeline.move",
         "studio.timeline.split", "studio.timeline.trim", "studio.timeline.transition", "studio.timeline.remove", "studio.timeline.record", "studio.timeline.audio",
         "studio.annotation.media.add",
+        "studio.highlight.list", "studio.highlight.set", "studio.highlight.delete", "studio.highlight.export",
         "studio.captions.check", "studio.captions.import", "studio.captions.fix", "studio.captions.export",
     ]).union(planCommands)
         .union(styleCommands)
@@ -148,6 +150,8 @@ final class AutomationCommandRouter {
             return try await addStudioAnnotationMedia(params, locations: { [unowned self] in
                 (self.libraryDirectories(), RecentCaptureStore.shared.items.map(\.path))
             }, validateAccess: validateAccess)
+        case _ where Self.highlightCommands.contains(command):
+            return try await studioHighlight(command, params, validateAccess: validateAccess)
         case _ where Self.planCommands.contains(command):
             do {
                 return try await studioPlan(command, params, clientName: clientName, validateAccess: validateAccess)
@@ -171,6 +175,8 @@ final class AutomationCommandRouter {
         case "studio.zoom.suggest": return try suggestStudioZooms(params)
         case "studio.export.options": return try studioExportOptions(params)
         case "studio.export": return try await exportStudioProject(params)
+        case "studio.export.audio": return try await exportStudioAudio(params)
+        case "studio.export.frame": return try await exportStudioFrame(params)
         case "studio.captions.check": return try checkStudioCaptions(params)
         case "studio.captions.models": return try await listCaptionModels()
         case "studio.captions.generate": return try await generateStudioCaptions(params)
@@ -1352,6 +1358,214 @@ final class AutomationCommandRouter {
             return result
         } catch {
             throw AutomationError(.internal, "Studio export failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// The format the extension of an audio export's path asks for. MP3 is written only on
+    /// Windows: macOS has no MP3 encoder.
+    static func studioAudioExportFormat(outputURL: URL) throws -> StudioAudioExportFormat {
+        switch StudioAudioExportFileKind(pathExtension: outputURL.pathExtension) {
+        case .format(let format):
+            return format
+        case .mp3:
+            throw AutomationError(.notSupported, "MP3 export is available on Windows; use .m4a or .wav on a Mac.")
+        case .unsupported:
+            throw AutomationError(.invalidParams, "outputPath must be an M4A or WAV file directly inside the configured video folder.")
+        }
+    }
+
+    /// The bitrate preset asked for, or for none (left out or null) the one last chosen in
+    /// Export Audio.
+    static func studioAudioExportQuality(
+        _ params: [String: Any],
+        saved: StudioExportQuality = CaptureSettings.shared.studioAudioExportChoice.quality
+    ) throws -> StudioExportQuality {
+        guard let asked = params["quality"], !(asked is NSNull) else { return saved }
+        guard let id = asked as? String, let quality = StudioExportQuality(rawValue: id) else {
+            let ids = StudioExportQuality.allCases.map(\.rawValue).joined(separator: ", ")
+            throw AutomationError(.invalidParams, "quality must be one of: \(ids).")
+        }
+        return quality
+    }
+
+    /// `studio.export.audio`: the sound of a whole export, to a new M4A or WAV. The file is not
+    /// recorded as an export of the project and is not added to the Library.
+    private func exportStudioAudio(_ params: [String: Any]) async throws -> [String: Any] {
+        let id = try Self.requiredString(params, "projectId")
+        let planOnlyMessage = "This plan has nothing recorded yet. Record a segment of the plan before exporting."
+        let noSoundMessage = StudioExporter.Error.noSound.errorDescription ?? "This project has no sound to export."
+        if (try? currentStudioProject(id))?.isPlanOnly == true { throw AutomationError(.invalidParams, planOnlyMessage) }
+        let rawPath = try Self.requiredString(params, "outputPath")
+        let outputURL = URL(fileURLWithPath: (rawPath as NSString).expandingTildeInPath).standardizedFileURL
+        let format = try Self.studioAudioExportFormat(outputURL: outputURL)
+        let quality = try Self.studioAudioExportQuality(params)
+        let outputDirectory = SaveService.shared.outputDirectoryURL(for: .video).resolvingSymlinksInPath()
+        guard outputURL.deletingLastPathComponent().resolvingSymlinksInPath() == outputDirectory else {
+            throw AutomationError(.invalidParams, "outputPath must be an M4A or WAV file directly inside the configured video folder.")
+        }
+        guard FileManager.default.fileExists(atPath: outputDirectory.path) else {
+            throw AutomationError(.internal, "The configured video-save folder does not exist.")
+        }
+        guard !FileManager.default.fileExists(atPath: outputURL.path) else {
+            throw AutomationError(.invalidParams, "The export destination already exists; choose a new filename.")
+        }
+
+        let project: StudioProject
+        let events: StudioEvents
+        if let viewModel = StudioWindowRegistry.shared.automationViewModel(forProjectID: id) {
+            guard let prepared = viewModel.prepareAutomationExport() else {
+                throw AutomationError(.busy, "The Studio project is not ready to export.")
+            }
+            project = prepared.0
+            events = prepared.1
+        } else {
+            project = try studioProject(id)
+            events = try StudioProjectStore.shared.loadEvents(id: id)
+        }
+        guard !project.isPlanOnly else { throw AutomationError(.invalidParams, planOnlyMessage) }
+        guard StudioAudioExportPresets.hasSound(project) else { throw AutomationError(.invalidParams, noSoundMessage) }
+        let store = StudioProjectStore.shared
+        let paths = try store.paths(for: project)
+        let resolvedOutput = outputURL.resolvingSymlinksInPath()
+        let sourcePaths = [paths.screenURL.resolvingSymlinksInPath().path]
+            + [paths.cameraURL].compactMap { $0?.resolvingSymlinksInPath().path }
+        guard !sourcePaths.contains(resolvedOutput.path),
+              !resolvedOutput.path.hasPrefix(paths.projectDirectory.resolvingSymlinksInPath().path + "/")
+        else {
+            throw AutomationError(.invalidParams, "The export destination cannot be inside the Studio project or overwrite a source recording.")
+        }
+
+        do {
+            // Written beside the destination first and moved into place only when complete, and
+            // never over a file that appeared in the meantime.
+            let destination = try StudioExportDestination(url: outputURL)
+            let exported = try await StudioExporter.exportAudio(
+                project: project,
+                events: events,
+                paths: paths,
+                outputURL: outputURL,
+                format: format,
+                quality: quality,
+                destination: destination
+            )
+            let qualityID: String? = format.hasQuality ? quality.rawValue : nil
+            let bitrate: Int? = format.hasQuality ? StudioAudioExportPresets.bitrate(quality) : nil
+            return [
+                "projectId": id,
+                "path": outputURL.path,
+                "format": format.rawValue,
+                "quality": qualityID.map { $0 as Any } ?? NSNull(),
+                "bitrate": bitrate.map { $0 as Any } ?? NSNull(),
+                "durationSeconds": exported.duration,
+                "sampleRate": StudioAudioExportPresets.sampleRate,
+                "channels": StudioAudioExportPresets.channels,
+            ]
+        } catch StudioExporter.Error.noSound {
+            throw AutomationError(.invalidParams, noSoundMessage)
+        } catch StudioExporter.Error.wavTooLarge {
+            throw AutomationError(.invalidParams, StudioExporter.Error.wavTooLarge.errorDescription ?? "")
+        } catch {
+            throw AutomationError(.internal, "Studio audio export failed: \(error.localizedDescription)")
+        }
+    }
+
+    /// Where `studio.export.frame` writes its PNG: a .png directly inside the video folder that
+    /// does not exist yet.
+    static func studioFrameOutputURL(rawPath: String, videoFolder: URL) throws -> URL {
+        let outputURL = URL(fileURLWithPath: (rawPath as NSString).expandingTildeInPath).standardizedFileURL
+        guard outputURL.pathExtension.lowercased() == "png",
+              outputURL.deletingLastPathComponent().resolvingSymlinksInPath() == videoFolder.resolvingSymlinksInPath()
+        else {
+            throw AutomationError(.invalidParams, "outputPath must be a PNG directly inside the configured video folder.")
+        }
+        guard !FileManager.default.fileExists(atPath: outputURL.path) else {
+            throw AutomationError(.invalidParams, "The export destination already exists; choose a new filename.")
+        }
+        return outputURL
+    }
+
+    /// The `time` asked for `studio.export.frame`, seconds into a finished video of `duration`.
+    static func studioFrameTime(_ value: Any?, duration: Double) throws -> Double {
+        guard let time = AutomationValue.double(value), time.isFinite, time >= 0, time <= duration else {
+            let length = String(format: "%.1f", duration.isFinite ? max(0, duration) : 0)
+            throw AutomationError(.invalidParams, "time must be from 0 up to the video's length (\(length) s).")
+        }
+        return time
+    }
+
+    /// `studio.export.frame`: one finished frame, drawn as `studio.export` draws it, to a new PNG.
+    /// The file is not recorded as an export of the project and is not added to the Library.
+    private func exportStudioFrame(_ params: [String: Any]) async throws -> [String: Any] {
+        let id = try Self.requiredString(params, "projectId")
+        let planOnlyMessage = "This plan has nothing recorded yet. Record a segment of the plan before exporting."
+        if (try? currentStudioProject(id))?.isPlanOnly == true { throw AutomationError(.invalidParams, planOnlyMessage) }
+        let rawPath = try Self.requiredString(params, "outputPath")
+        let outputDirectory = SaveService.shared.outputDirectoryURL(for: .video).resolvingSymlinksInPath()
+        let outputURL = try Self.studioFrameOutputURL(rawPath: rawPath, videoFolder: outputDirectory)
+        guard FileManager.default.fileExists(atPath: outputDirectory.path) else {
+            throw AutomationError(.internal, "The configured video-save folder does not exist.")
+        }
+
+        let project: StudioProject
+        let events: StudioEvents
+        if let viewModel = StudioWindowRegistry.shared.automationViewModel(forProjectID: id) {
+            guard let prepared = viewModel.prepareAutomationExport() else {
+                throw AutomationError(.busy, "The Studio project is not ready to export.")
+            }
+            project = prepared.0
+            events = prepared.1
+        } else {
+            project = try studioProject(id)
+            events = try StudioProjectStore.shared.loadEvents(id: id)
+        }
+        guard !project.isPlanOnly else { throw AutomationError(.invalidParams, planOnlyMessage) }
+        let store = StudioProjectStore.shared
+        let paths = try store.paths(for: project)
+        let time = try Self.studioFrameTime(
+            params["time"], duration: StudioDemoKitSnapshot(project: project, events: events, paths: paths).duration
+        )
+        guard !StudioFinishedCaptionTrack.wouldDrawStale(project) else {
+            throw AutomationError(.conflict, StudioFinishedCaptionTrack.reviewMessage)
+        }
+        let resolvedOutput = outputURL.resolvingSymlinksInPath()
+        let sourcePaths = [paths.screenURL.resolvingSymlinksInPath().path]
+            + [paths.cameraURL].compactMap { $0?.resolvingSymlinksInPath().path }
+        guard !sourcePaths.contains(resolvedOutput.path),
+              !resolvedOutput.path.hasPrefix(paths.projectDirectory.resolvingSymlinksInPath().path + "/")
+        else {
+            throw AutomationError(.invalidParams, "The export destination cannot be inside the Studio project or overwrite a source recording.")
+        }
+
+        // Written beside the destination first and moved into place only when complete, and
+        // never over a file that appeared in the meantime.
+        let staged = outputURL.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: staged) }
+        do {
+            let destination = try StudioExportDestination(url: outputURL)
+            let image = try await StudioFrameExport.frame(project: project, events: events, paths: paths, at: time)
+            let data = try await StudioDemoKitFiles.png(image)
+            try data.write(to: staged, options: .withoutOverwriting)
+            do {
+                try destination.commit(staged: staged)
+            } catch {
+                guard FileManager.default.fileExists(atPath: outputURL.path) else { throw error }
+                throw AutomationError(.invalidParams, "The export destination already exists; choose a new filename.")
+            }
+            return [
+                "projectId": id,
+                "path": outputURL.path,
+                "time": time,
+                "width": image.width,
+                "height": image.height,
+            ]
+        } catch let error as AutomationError {
+            throw error
+        } catch StudioExporter.Error.staleFinishedCaptions {
+            throw AutomationError(.conflict, StudioFinishedCaptionTrack.reviewMessage)
+        } catch StudioExporter.Error.planOnly {
+            throw AutomationError(.invalidParams, planOnlyMessage)
+        } catch {
+            throw AutomationError(.internal, "Studio frame export failed: \(error.localizedDescription)")
         }
     }
 
@@ -3118,5 +3332,409 @@ enum AutomationLibrary {
             items.append(Item(path: path, kind: kind, createdAt: values.creationDate ?? .distantPast, sizeBytes: size))
         }
         return items.sorted { $0.createdAt > $1.createdAt }
+    }
+}
+
+// MARK: - Studio highlights
+
+extension AutomationCommandRouter {
+    static let highlightCommands: Set<String> = [
+        "studio.highlight.list", "studio.highlight.set", "studio.highlight.delete", "studio.highlight.export",
+    ]
+
+    /// studio.highlight.*: named ranges of the finished video (studio-project-format.md section 20).
+    func studioHighlight(
+        _ command: String, _ params: [String: Any],
+        validateAccess: @escaping @MainActor () throws -> Void
+    ) async throws -> [String: Any] {
+        guard let spec = AutomationContract.bundled?.command(named: command) else { throw AutomationError(.notSupported) }
+        if let unknown = params.keys.first(where: { spec.params[$0] == nil }) {
+            throw AutomationError(.invalidParams, "Unknown parameter \(unknown).")
+        }
+        do {
+            switch command {
+            case "studio.highlight.list": return try listStudioHighlights(params)
+            case "studio.highlight.set": return try await setStudioHighlight(params, validateAccess: validateAccess)
+            case "studio.highlight.delete": return try deleteStudioHighlight(params)
+            default: return try await exportStudioHighlight(params)
+            }
+        } catch StudioProjectError.invalidProject(let message) {
+            throw AutomationError(.invalidParams, message)
+        } catch StudioProjectFolderError.staleEdit {
+            throw AutomationError(.conflict, Self.staleProjectMessage)
+        } catch StudioProjectFolderError.missingFile(let name) {
+            throw AutomationError(.notFound, "Studio source file \(name) is missing.")
+        } catch StudioProjectFolderError.notAProjectFile {
+            throw AutomationError(.notFound, "The Studio project folder is unavailable.")
+        }
+    }
+
+    /// The finished video's length in seconds.
+    static func highlightVideoDuration(_ project: StudioProject) -> Double {
+        if project.isPlanOnly { return 0 }
+        if project.timeline == nil {
+            return StudioTimeMap(sourceDuration: project.sources.screen.duration, edits: project.edits).outputDuration
+        }
+        return ((try? StudioTimelineMap(project: project)) ?? nil)?.duration ?? 0
+    }
+
+    static func highlightObject(_ item: StudioHighlightItem) -> [String: Any] {
+        func value(_ number: Double?) -> Any { number.map { $0 as Any } ?? NSNull() }
+        return [
+            "id": item.key.id,
+            "name": item.name,
+            "tag": item.tag,
+            "segmentId": item.key.segmentID.map { $0 as Any } ?? NSNull(),
+            "takeId": item.takeID.map { $0 as Any } ?? NSNull(),
+            "start": value(item.range?.lowerBound),
+            "end": value(item.range?.upperBound),
+            "duration": value(item.range.map { $0.upperBound - $0.lowerBound }),
+            "needsReview": item.needsReview,
+        ]
+    }
+
+    /// A non-blank string parameter, or nil when it is left out or null.
+    private static func highlightString(_ params: [String: Any], _ key: String) throws -> String? {
+        guard let text = try optionalPlanString(params, key) else { return nil }
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw AutomationError(.invalidParams, "\(key) must not be blank.")
+        }
+        return text
+    }
+
+    /// Seconds of the finished video, or nil when left out or null.
+    static func highlightSeconds(_ params: [String: Any], _ key: String) throws -> Double? {
+        guard let raw = params[key], !(raw is NSNull) else { return nil }
+        guard let seconds = AutomationValue.double(raw), seconds.isFinite, seconds >= 0 else {
+            throw AutomationError(.invalidParams, "\(key) must be a number of seconds, 0 or more.")
+        }
+        return seconds
+    }
+
+    /// The range `studio.highlight.set` asks for, from what was given and what the highlight
+    /// already has. Neither start nor end, for a new highlight, is `fallback`.
+    static func highlightSetRange(
+        start: Double?, end: Double?, existing: StudioHighlightItem?, fallback: () -> Range<Double>?
+    ) throws -> Range<Double> {
+        let lower: Double
+        let upper: Double
+        if let existing {
+            guard let from = start ?? existing.range?.lowerBound, let to = end ?? existing.range?.upperBound else {
+                throw AutomationError(.invalidParams, "This highlight needs review. Give both start and end.")
+            }
+            lower = from
+            upper = to
+        } else if let start, let end {
+            lower = start
+            upper = end
+        } else if start == nil, end == nil {
+            guard let range = fallback() else {
+                throw AutomationError(.invalidParams, "There is no video to add a highlight to.")
+            }
+            return range
+        } else {
+            throw AutomationError(.invalidParams, "Give both start and end, or neither.")
+        }
+        guard upper > lower else { throw AutomationError(.invalidParams, "end must be after start.") }
+        return lower..<upper
+    }
+
+    private func highlightResult(_ saved: StudioProject, key: StudioHighlightKey, name: String,
+                                 range: Range<Double>) throws -> [String: Any] {
+        let item = StudioHighlights.items(in: saved).first { $0.key == key }
+        let shown = item?.range ?? range
+        return [
+            "projectId": saved.id,
+            "id": key.id,
+            "segmentId": key.segmentID.map { $0 as Any } ?? NSNull(),
+            "name": item?.name ?? name,
+            "start": shown.lowerBound,
+            "end": shown.upperBound,
+            "schemaVersion": saved.schemaVersion,
+            "modifiedAt": StudioJSON.timestampString(from: saved.modifiedAt),
+            "revision": try studioProjectRevision(saved),
+        ]
+    }
+
+    private func listStudioHighlights(_ params: [String: Any]) throws -> [String: Any] {
+        let id = try Self.requiredString(params, "projectId")
+        let project = try currentStudioProject(id)
+        return [
+            "schemaVersion": project.schemaVersion,
+            "duration": Self.highlightVideoDuration(project),
+            "highlights": StudioHighlights.items(in: project).map(Self.highlightObject),
+            "modifiedAt": StudioJSON.timestampString(from: project.modifiedAt),
+            "revision": try studioProjectRevision(project),
+        ]
+    }
+
+    private func setStudioHighlight(
+        _ params: [String: Any], validateAccess: @escaping @MainActor () throws -> Void
+    ) async throws -> [String: Any] {
+        let projectID = try Self.requiredString(params, "projectId")
+        let current = try checkedStudioProject(params, id: projectID)
+        let highlightID = try Self.highlightString(params, "id")
+        let segmentID = try Self.highlightString(params, "segmentId")
+        let askedName = try Self.highlightString(params, "name")?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let start = try Self.highlightSeconds(params, "start")
+        let end = try Self.highlightSeconds(params, "end")
+        guard !current.isPlanOnly else {
+            throw AutomationError(.invalidParams, "This plan has nothing recorded yet. Record a segment of the plan before adding a highlight.")
+        }
+        let key = StudioHighlightKey(segmentID: segmentID, id: highlightID ?? UUID().uuidString)
+        let items = StudioHighlights.items(in: current)
+        let existing = highlightID == nil ? nil : items.first { $0.key == key }
+        if highlightID != nil, existing == nil {
+            throw AutomationError(.notFound, segmentID == nil ? "No highlight with ID \(key.id)." : "No highlight with ID \(key.id) in that step.")
+        }
+        let name = askedName ?? existing?.name ?? StudioHighlights.nextName(existing: StudioHighlights.names(in: current))
+
+        if let segmentID {
+            guard current.plan?.segments.contains(where: { $0.id == segmentID }) == true else {
+                throw AutomationError(.notFound, "No plan step with ID \(segmentID).")
+            }
+            guard let step = StudioSegmentExport.find(current, segmentID: segmentID),
+                  let segmentIndex = current.plan?.segments.firstIndex(where: { $0.id == segmentID }) else {
+                throw AutomationError(.invalidParams, StudioSegmentExport.ineligibleMessage)
+            }
+            let range = try Self.highlightSetRange(start: start, end: end, existing: existing) {
+                let stepMap = (try? StudioTimelineMap(project: step.project)) ?? nil
+                return stepMap.flatMap {
+                    StudioHighlights.defaultRange(in: step.project, map: $0, playhead: 0, frame: 1.0 / 60)
+                }.map { ($0.lowerBound + step.origin)..<($0.upperBound + step.origin) }
+            }
+            let tolerance = 1e-6
+            guard range.lowerBound >= step.origin - tolerance,
+                  range.upperBound <= step.origin + step.duration + tolerance else {
+                throw AutomationError(.invalidParams, String(
+                    format: "start and end must be inside the step, from %.3f to %.3f seconds.",
+                    step.origin, step.origin + step.duration))
+            }
+            let local = max(0, range.lowerBound - step.origin)..<min(step.duration, range.upperBound - step.origin)
+            guard !local.isEmpty else { throw AutomationError(.invalidParams, "end must be after start.") }
+            let highlight: StudioPlanHighlight
+            do {
+                highlight = try StudioSegmentExport.makeHighlight(step, id: key.id, name: name, range: local)
+            } catch let error as AutomationError {
+                throw error
+            } catch {
+                throw AutomationError(.invalidParams, error.localizedDescription)
+            }
+            var updated = current
+            if let index = updated.plan?.segments[segmentIndex].highlights.firstIndex(where: { $0.id == key.id }) {
+                updated.plan?.segments[segmentIndex].highlights[index] = highlight
+            } else {
+                updated.plan?.segments[segmentIndex].highlights.append(highlight)
+            }
+            let saved = try saveStudioEdit(updated, replacing: current)
+            return try highlightResult(saved, key: key, name: highlight.name, range: range)
+        }
+
+        // A legacy recording becomes a one-clip timeline first, as the editor does it.
+        var prepared: StudioPreparedTimelineBase?
+        var base = current
+        if current.timeline == nil {
+            let made = try await studioStore.prepareTimelineBase(destination: current)
+            prepared = made
+            base = made.base
+        }
+        guard let map = (try? StudioTimelineMap(project: base)) ?? nil else {
+            throw AutomationError(.invalidParams, "There is no video to add a highlight to.")
+        }
+        let range = try Self.highlightSetRange(start: start, end: end, existing: existing) {
+            StudioHighlights.defaultRange(in: base, map: map, playhead: 0, frame: 1.0 / 60)
+        }
+        guard range.upperBound <= map.duration + 1e-6 else {
+            throw AutomationError(.invalidParams, String(format: "end must be at most the video's length (%.3f s).", map.duration))
+        }
+        let index = base.highlights.firstIndex { $0.id == key.id }
+        guard let highlight = StudioHighlights.makeProjectHighlight(
+            id: key.id, name: name, range: range.lowerBound..<min(range.upperBound, map.duration), in: map,
+            existing: index.map { base.highlights[$0] }
+        ) else {
+            throw AutomationError(.invalidParams, "Studio could not place a highlight from \(range.lowerBound) to \(range.upperBound) seconds.")
+        }
+        var updated = base
+        if let index { updated.highlights[index] = highlight } else { updated.highlights.append(highlight) }
+        if updated.schemaVersion < StudioProjectHighlight.minimumSchemaVersion {
+            updated.schemaVersion = StudioProjectHighlight.minimumSchemaVersion
+        }
+        if prepared != nil {
+            try validateAccess()
+            _ = try checkedStudioProject(params, id: projectID)
+        }
+        let saved = try saveStudioEdit(updated, replacing: current)
+        prepared?.finalize()
+        return try highlightResult(saved, key: key, name: highlight.name, range: range)
+    }
+
+    private func deleteStudioHighlight(_ params: [String: Any]) throws -> [String: Any] {
+        let projectID = try Self.requiredString(params, "projectId")
+        let current = try checkedStudioProject(params, id: projectID)
+        guard let highlightID = try Self.highlightString(params, "id") else {
+            throw AutomationError(.invalidParams, "id is required.")
+        }
+        let segmentID = try Self.highlightString(params, "segmentId")
+        var updated = current
+        if let segmentID {
+            guard let index = updated.plan?.segments.firstIndex(where: {
+                $0.id == segmentID && $0.highlights.contains { $0.id == highlightID }
+            }) else {
+                throw AutomationError(.notFound, "No highlight with ID \(highlightID) in that step.")
+            }
+            updated.plan?.segments[index].highlights.removeAll { $0.id == highlightID }
+        } else {
+            guard updated.highlights.contains(where: { $0.id == highlightID }) else {
+                throw AutomationError(.notFound, "No highlight with ID \(highlightID).")
+            }
+            updated.highlights.removeAll { $0.id == highlightID }
+        }
+        let saved = try saveStudioEdit(updated, replacing: current)
+        return [
+            "projectId": saved.id,
+            "id": highlightID,
+            "segmentId": segmentID.map { $0 as Any } ?? NSNull(),
+            "modifiedAt": StudioJSON.timestampString(from: saved.modifiedAt),
+            "revision": try studioProjectRevision(saved),
+        ]
+    }
+
+    /// The GIF limit `studio.highlight.export` asks for: maxBytes (default 10,000,000) and priority.
+    static func highlightGifLimit(_ params: [String: Any]) throws -> GifFitLimit {
+        var bytes = 10_000_000
+        if let raw = params["maxBytes"], !(raw is NSNull) {
+            guard let value = AutomationValue.int(raw), (100_000...100_000_000).contains(value) else {
+                throw AutomationError(.invalidParams, "maxBytes must be a whole number from 100000 to 100000000.")
+            }
+            bytes = value
+        }
+        var priority = GifFitPriority.sharpText
+        if let raw = params["priority"], !(raw is NSNull) {
+            switch raw as? String {
+            case "sharpText": priority = .sharpText
+            case "smoothMotion": priority = .smoothMotion
+            default: throw AutomationError(.invalidParams, "priority must be sharpText or smoothMotion.")
+            }
+        }
+        return GifFitLimit(bytes: bytes, priority: priority)
+    }
+
+    private func exportStudioHighlight(_ params: [String: Any]) async throws -> [String: Any] {
+        let id = try Self.requiredString(params, "projectId")
+        let planOnlyMessage = "This plan has nothing recorded yet. Record a segment of the plan before exporting."
+        guard let highlightID = try Self.highlightString(params, "id") else {
+            throw AutomationError(.invalidParams, "id is required.")
+        }
+        let segmentID = try Self.highlightString(params, "segmentId")
+        let rawPath = try Self.requiredString(params, "outputPath")
+        let outputURL = URL(fileURLWithPath: (rawPath as NSString).expandingTildeInPath).standardizedFileURL
+        let outputDirectory = SaveService.shared.outputDirectoryURL(for: .video).resolvingSymlinksInPath()
+        let format = outputURL.pathExtension.lowercased()
+        guard format == "mp4" || format == "gif",
+              outputURL.deletingLastPathComponent().resolvingSymlinksInPath() == outputDirectory else {
+            throw AutomationError(.invalidParams, "outputPath must be an MP4 or GIF directly inside the configured video folder.")
+        }
+        let isGif = format == "gif"
+        if isGif, params["resolution"] != nil || params["quality"] != nil {
+            throw AutomationError(.invalidParams, "resolution and quality are only for an MP4.")
+        }
+        if !isGif, params["maxBytes"] != nil || params["priority"] != nil {
+            throw AutomationError(.invalidParams, "maxBytes and priority are only for a GIF.")
+        }
+        let choice = try Self.studioExportChoice(params)
+        let limit = try Self.highlightGifLimit(params)
+        guard FileManager.default.fileExists(atPath: outputDirectory.path) else {
+            throw AutomationError(.internal, "The configured video-save folder does not exist.")
+        }
+        guard !FileManager.default.fileExists(atPath: outputURL.path) else {
+            throw AutomationError(.invalidParams, "The export destination already exists; choose a new filename.")
+        }
+        if (try? currentStudioProject(id))?.isPlanOnly == true { throw AutomationError(.invalidParams, planOnlyMessage) }
+
+        let project: StudioProject
+        let events: StudioEvents
+        if let viewModel = StudioWindowRegistry.shared.automationViewModel(forProjectID: id) {
+            guard let prepared = viewModel.prepareAutomationExport() else {
+                throw AutomationError(.busy, "The Studio project is not ready to export.")
+            }
+            project = prepared.0
+            events = prepared.1
+        } else {
+            project = try studioProject(id)
+            events = try StudioProjectStore.shared.loadEvents(id: id)
+        }
+        guard !project.isPlanOnly else { throw AutomationError(.invalidParams, planOnlyMessage) }
+        let key = StudioHighlightKey(segmentID: segmentID, id: highlightID)
+        guard let item = StudioHighlights.items(in: project).first(where: { $0.key == key }) else {
+            throw AutomationError(.notFound, segmentID == nil ? "No highlight with ID \(highlightID)." : "No highlight with ID \(highlightID) in that step.")
+        }
+        guard let range = item.range else { throw AutomationError(.conflict, StudioHighlightText.needsReviewMessage) }
+        guard !StudioFinishedCaptionTrack.wouldDrawStale(project) else {
+            throw AutomationError(.conflict, StudioFinishedCaptionTrack.reviewMessage)
+        }
+        let length = range.upperBound - range.lowerBound
+        if isGif, length > StudioHighlights.defaultMaximumLength + 1e-6 {
+            throw AutomationError(.invalidParams, StudioHighlightText.tooLongForGif)
+        }
+        let store = StudioProjectStore.shared
+        let paths = try store.paths(for: project)
+        let resolvedOutput = outputURL.resolvingSymlinksInPath()
+        let sourcePaths = [paths.screenURL.resolvingSymlinksInPath().path]
+            + [paths.cameraURL].compactMap { $0?.resolvingSymlinksInPath().path }
+        guard !sourcePaths.contains(resolvedOutput.path),
+              !resolvedOutput.path.hasPrefix(paths.projectDirectory.resolvingSymlinksInPath().path + "/")
+        else {
+            throw AutomationError(.invalidParams, "The export destination cannot be inside the Studio project or overwrite a source recording.")
+        }
+
+        do {
+            if isGif {
+                let gif = try await StudioDemoKitSnapshot.renderGif(
+                    movie: project, events: events, paths: paths, range: range, cutsRange: true, limit: limit,
+                    longSide: 640, framesPerSecond: 15
+                )
+                // Written beside the destination first and moved into place only when complete, and
+                // never over a file that appeared in the meantime.
+                let destination = try StudioExportDestination(url: outputURL)
+                let staged = outputURL.deletingLastPathComponent().appendingPathComponent(".\(UUID().uuidString).gif")
+                defer { try? FileManager.default.removeItem(at: staged) }
+                try gif.file.data.write(to: staged, options: .withoutOverwriting)
+                do {
+                    try destination.commit(staged: staged)
+                } catch {
+                    guard FileManager.default.fileExists(atPath: outputURL.path) else { throw error }
+                    throw AutomationError(.invalidParams, "The export destination already exists; choose a new filename.")
+                }
+                return [
+                    "projectId": id, "path": outputURL.path, "format": "gif", "start": range.lowerBound, "end": range.upperBound,
+                    "durationSeconds": length, "width": gif.file.width, "height": gif.file.height,
+                    "bytes": gif.file.data.count,
+                ]
+            }
+            let natural = StudioCanvasMath.naturalCanvas(project: project)
+            let size = StudioExportPresets.size(naturalWidth: natural.width, naturalHeight: natural.height, resolution: choice.resolution)
+            let destination = try StudioExportDestination(url: outputURL)
+            try await StudioExporter.export(
+                project: project, events: events, paths: paths, outputURL: outputURL,
+                renderSize: CGSize(width: size.width, height: size.height),
+                codec: CaptureSettings.shared.videoCodec, quality: choice.quality,
+                destination: destination, outputRange: range
+            )
+            let bytes = ((try? FileManager.default.attributesOfItem(atPath: outputURL.path))?[.size] as? NSNumber)?.intValue ?? 0
+            return [
+                "projectId": id, "path": outputURL.path, "format": "mp4", "start": range.lowerBound, "end": range.upperBound,
+                "durationSeconds": length, "width": Int(size.width), "height": Int(size.height), "bytes": bytes,
+            ]
+        } catch let error as AutomationError {
+            throw error
+        } catch StudioExporter.Error.staleFinishedCaptions {
+            throw AutomationError(.conflict, StudioFinishedCaptionTrack.reviewMessage)
+        } catch StudioExporter.Error.planOnly {
+            throw AutomationError(.invalidParams, planOnlyMessage)
+        } catch let error as StudioEditorInputError {
+            throw AutomationError(.invalidParams, error.localizedDescription)
+        } catch {
+            throw AutomationError(.internal, "Highlight export failed: \(error.localizedDescription)")
+        }
     }
 }

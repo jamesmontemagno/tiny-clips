@@ -28,7 +28,7 @@ public sealed partial class StudioPlanPane
     internal void ReviewKitLoop(string segmentId, StudioStepHighlight? highlight, FrameworkElement anchor, Action<ReviewedLoop?> finished) =>
         ShowStepExport(segmentId, highlight, anchor: anchor, finished: finished);
 
-    private void ShowStepExport(string segmentId, StudioStepHighlight? highlight = null, bool editHighlight = false,
+    private void ShowStepExport(string segmentId, StudioStepHighlight? highlight = null,
         FrameworkElement? anchor = null, Action<ReviewedLoop?>? finished = null)
     {
         if (_prompt is not null || !ViewModel.CanExportSegment(segmentId))
@@ -43,9 +43,10 @@ public sealed partial class StudioPlanPane
             finished?.Invoke(null);
             return;
         }
-        var initialStep = step;
         var isLoop = finished is not null;
-        var isHighlightMovie = highlight is not null && !editHighlight && !isLoop;
+
+        // What is exported: the whole step, or one of its highlights, which Range chooses.
+        var isHighlightMovie = highlight is not null && !isLoop;
         var useSelection = isLoop || isHighlightMovie;
         var selection = highlight is null ? new StudioHighlightRange(0, step.Duration) : ViewModel.HighlightRange(segmentId, highlight);
         if (useSelection && selection is null)
@@ -54,8 +55,6 @@ public sealed partial class StudioPlanPane
             return;
         }
         ReviewedLoop? reviewedLoop = null;
-        double? markIn = highlight is null && editHighlight ? null : selection?.Start;
-        double? markOut = highlight is null && editHighlight ? null : selection?.End;
         StudioHighlightRange? playingRange = null;
         var options = ViewModel.SegmentExportOptions(step);
         string? previewNarrationId = null;
@@ -98,11 +97,8 @@ public sealed partial class StudioPlanPane
             TextWrapping = TextWrapping.Wrap,
         };
         var content = new StackPanel { Width = StepPreviewWidth, Spacing = 12 };
-        content.Children.Add(new TextBlock
-        {
-            Text = isLoop ? "Review GIF loop" : editHighlight ? "Highlight" : isHighlightMovie ? "Export highlight" : "Export step",
-            Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"],
-        });
+        var title = new TextBlock { Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"] };
+        content.Children.Add(title);
         content.Children.Add(heading);
         content.Children.Add(surfaceHost);
         content.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { play, positionText } });
@@ -110,37 +106,29 @@ public sealed partial class StudioPlanPane
         var updatingPosition = false;
         var seek = new Slider { Header = "Step position", Minimum = 0, Maximum = step.Duration, StepFrequency = 0.001, SmallChange = 0.1, LargeChange = 1 };
         content.Children.Add(seek);
-        var nameBox = new TextBox { Header = "Highlight name", MaxLength = 160, Text = highlight?.Name ?? "" };
-        var markInButton = new Button { Content = "Mark In" };
-        var markOutButton = new Button { Content = "Mark Out" };
-        var playRange = new Button { Content = "Play highlight", IsEnabled = false };
-        var selectionText = new TextBlock { TextWrapping = TextWrapping.Wrap };
-        AutomationProperties.SetLiveSetting(selectionText, AutomationLiveSetting.Polite);
-        if (editHighlight)
+
+        // Range: the whole step or one of its highlights that still lands on this take. A
+        // highlight is marked and adjusted on the timeline's Highlights lane, not here.
+        var rangeText = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        var rangeChoices = new List<StudioStepHighlight?> { null };
+        var rangePicker = new ComboBox { Header = "Range", HorizontalAlignment = HorizontalAlignment.Stretch };
+        AutomationProperties.SetAutomationId(rangePicker, "StudioStepExportRange");
+        if (isLoop)
         {
-            if (highlight is not null && selection is null)
-                content.Children.Add(new InfoBar
-                {
-                    Severity = InfoBarSeverity.Warning, IsOpen = true, IsClosable = false, Title = "Needs review",
-                    Message = "The saved bounds no longer fit this take. Mark In and Out on the current take.",
-                });
-            content.Children.Add(nameBox);
-            content.Children.Add(new StackPanel
-            {
-                Orientation = Orientation.Horizontal, Spacing = 8, Children = { markInButton, markOutButton, playRange },
-            });
-            content.Children.Add(selectionText);
+            content.Children.Add(rangeText);
         }
-        else if (useSelection)
+        else
         {
-            seek.Minimum = selection!.Value.Start;
-            seek.Maximum = selection.Value.End;
-            content.Children.Add(new TextBlock
+            rangePicker.Items.Add("Entire step");
+            foreach (var item in ViewModel.StepHighlights(segmentId))
             {
-                Text = $"{highlight?.Name ?? "Whole step"} · {StudioPlanChapters.FormatTime(selection.Value.Duration)}"
-                    + (isLoop ? " · no audio in GIF" : ""),
-                TextWrapping = TextWrapping.Wrap,
-            });
+                if (ViewModel.HighlightRange(segmentId, item) is not { } range) continue;
+                rangeChoices.Add(item);
+                rangePicker.Items.Add($"{item.Name} · {StudioPlanChapters.FormatTime(range.Duration)}");
+            }
+
+            rangePicker.SelectedIndex = Math.Max(0, rangeChoices.FindIndex(item => item?.Id == highlight?.Id));
+            if (rangeChoices.Count > 1) content.Children.Add(rangePicker);
         }
         content.Children.Add(new TextBlock
         {
@@ -214,11 +202,11 @@ public sealed partial class StudioPlanPane
         foreach (var option in options.Qualities) quality.Items.Add(option.Label);
         quality.SelectedIndex = Math.Max(0, options.Qualities.ToList().FindIndex(option => option.Quality == options.Choice.Quality));
         var estimate = new TextBlock { TextWrapping = TextWrapping.Wrap, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] };
-        if (!isLoop && !editHighlight)
+        if (!isLoop)
         {
             content.Children.Add(resolution);
             content.Children.Add(quality);
-            if (!isHighlightMovie) content.Children.Add(estimate);
+            content.Children.Add(estimate);
         }
 
         var export = new Button { Content = "Export…", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
@@ -254,24 +242,24 @@ public sealed partial class StudioPlanPane
         void UpdateCaptions()
         {
             var needsReview = StudioViewModel.StepNeedsCaptionReview(step);
-            captionWarning.Visibility = needsReview && !editHighlight ? Visibility.Visible : Visibility.Collapsed;
+            captionWarning.Visibility = needsReview ? Visibility.Visible : Visibility.Collapsed;
             var withoutCaptions = needsReview && reviewedMix is null;
-            export.Content = editHighlight ? "Save highlight"
-                : isLoop ? withoutCaptions ? "Use without captions" : "Use reviewed loop"
+            export.Content = isLoop ? withoutCaptions ? "Use without captions" : "Use reviewed loop"
                 : withoutCaptions ? "Export without captions…" : "Export…";
-            AutomationProperties.SetHelpText(export, withoutCaptions && !editHighlight ? "Leaves captions out of this output only" : "");
+            AutomationProperties.SetHelpText(export, withoutCaptions ? "Leaves captions out of this output only" : "");
         }
 
-        StudioHighlightRange? MarkedRange() => markIn is { } start && markOut is { } end && end > start ? new(start, end) : null;
-
-        void UpdateMarks()
+        // The title, the slider's bounds and the size estimate follow what Range chose.
+        void ShowRange()
         {
-            if (!editHighlight) return;
-            string Time(double? value) => value is { } time ? StudioPlanChapters.FormatTime(time) : "Not marked";
-            SetStatus(selectionText, $"In: {Time(markIn)} · Out: {Time(markOut)}");
-            export.IsEnabled = MarkedRange() is not null && !string.IsNullOrWhiteSpace(nameBox.Text);
-            playRange.IsEnabled = MarkedRange() is not null && play.IsEnabled;
-            markInButton.IsEnabled = markOutButton.IsEnabled = play.IsEnabled;
+            title.Text = isLoop ? "Review GIF loop" : isHighlightMovie ? "Export highlight" : "Export step";
+            var (low, high) = useSelection ? (selection!.Value.Start, selection.Value.End) : (0d, step.Duration);
+            seek.Minimum = 0;
+            seek.Maximum = high;
+            seek.Minimum = low;
+            rangeText.Text = $"{highlight?.Name ?? "Whole step"} · {StudioPlanChapters.FormatTime(selection!.Value.Duration)}"
+                + (isLoop ? " · no audio in GIF" : "");
+            estimate.Visibility = isHighlightMovie ? Visibility.Collapsed : Visibility.Visible;
         }
 
         void UpdatePosition()
@@ -336,7 +324,6 @@ public sealed partial class StudioPlanPane
             playRequested = false;
             endedOnItsOwn = false;
             playingRange = null;
-            UpdateMarks();
             await ClosePreviewAsync();
             var shown = new HashSet<string>(narration, StringComparer.Ordinal);
             if (previewNarrationId is { } extra) shown.Add(extra);
@@ -358,7 +345,6 @@ public sealed partial class StudioPlanPane
                 SetStatus(previewStatus, "");
                 play.IsEnabled = true;
                 if (useSelection) export.IsEnabled = !isLoop || selection!.Value.Duration <= 30;
-                UpdateMarks();
                 if (startAt is { } time)
                 {
                     if (useSelection)
@@ -453,17 +439,29 @@ public sealed partial class StudioPlanPane
             shown.Seek(useSelection ? Math.Min(seek.Value, Math.BitDecrement(seek.Maximum)) : seek.Value);
             positionText.Text = $"{StudioPlanChapters.FormatTime(seek.Value)} / {StudioPlanChapters.FormatTime(step.Duration)}";
         };
-        nameBox.TextChanged += (_, _) => UpdateMarks();
-        markInButton.Click += (_, _) => { markIn = seek.Value; UpdateMarks(); };
-        markOutButton.Click += (_, _) => { markOut = seek.Value; UpdateMarks(); };
-        playRange.Click += (_, _) =>
+        rangePicker.SelectionChanged += (_, _) =>
         {
-            if (preview is not { } shown || MarkedRange() is not { } range) return;
-            playingRange = range;
-            shown.Seek(range.Start);
+            if (rangePicker.SelectedIndex < 0) return;
+            var chosen = rangeChoices[rangePicker.SelectedIndex];
+            if (chosen?.Id == highlight?.Id) return;
+            var range = chosen is null ? new StudioHighlightRange(0, step.Duration) : ViewModel.HighlightRange(segmentId, chosen);
+            if (range is null)
+            {
+                SetStatus(previewStatus, "That highlight no longer fits this take. Fix it on the timeline.");
+                return;
+            }
+
+            highlight = chosen;
+            selection = range;
+            isHighlightMovie = highlight is not null;
+            useSelection = isHighlightMovie;
+            preview?.Pause();
+            playRequested = false;
             endedOnItsOwn = false;
-            playRequested = true;
-            shown.Play();
+            playingRange = null;
+            ShowRange();
+            seek.Value = range.Value.Start;
+            export.IsEnabled = !useSelection || play.IsEnabled;
             UpdatePosition();
         };
         reviewBox.Checked += (_, _) =>
@@ -500,12 +498,6 @@ public sealed partial class StudioPlanPane
         cancel.Click += (_, _) => flyout.Hide();
         export.Click += (_, _) =>
         {
-            if (editHighlight)
-            {
-                if (MarkedRange() is { } range && ViewModel.SetHighlight(initialStep, highlight?.Id, nameBox.Text, range))
-                    flyout.Hide();
-                return;
-            }
             var chosen = narration.ToArray();
             var mix = reviewedMix;
             var omit = StudioViewModel.StepNeedsCaptionReview(step) && mix is null;
@@ -530,9 +522,9 @@ public sealed partial class StudioPlanPane
                 isHighlightMovie ? highlight : null, selection));
         };
 
+        ShowRange();
         UpdateEstimate();
         UpdateCaptions();
-        UpdateMarks();
         if (!ShowPrompt(flyout, anchor ?? SegmentMoreButton, cancel, () =>
             {
                 open = false;

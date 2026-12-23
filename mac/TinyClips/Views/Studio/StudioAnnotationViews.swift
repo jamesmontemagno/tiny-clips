@@ -409,6 +409,20 @@ struct StudioAnnotationOverlapList: View {
 
 // MARK: - Annotation Inspector
 
+/// The inspector's Copy button. It shows a checkmark after a copy from itself, the menu or ⌘C.
+private struct StudioAnnotationCopyButton: View {
+    @ObservedObject var feedback: CopyFeedback
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            CopyFeedbackLabel("Copy", isCopied: feedback.isCopied())
+        }
+        .accessibilityLabel("Copy annotation")
+        .help("Copy the selected annotation (⌘C)")
+    }
+}
+
 /// The Annotate panel of the inspector: the tools that add an annotation, the list they are drawn
 /// in, and the selected one's look. What is rarely changed is under Advanced.
 struct StudioAnnotationInspectorSection: View {
@@ -421,10 +435,10 @@ struct StudioAnnotationInspectorSection: View {
     var body: some View {
         toolGrid
         HStack(spacing: 8) {
-            Button("Copy", systemImage: "doc.on.doc") { viewModel.copySelectedAnnotation() }
-                .disabled(!viewModel.canCopySelectedAnnotation)
-                .accessibilityLabel("Copy annotation")
-                .help("Copy the selected annotation (⌘C)")
+            StudioAnnotationCopyButton(feedback: viewModel.annotationCopyFeedback) {
+                viewModel.copySelectedAnnotation()
+            }
+            .disabled(!viewModel.canCopySelectedAnnotation)
             Button("Paste", systemImage: "doc.on.clipboard") { viewModel.pasteAnnotation() }
                 .disabled(!viewModel.canPasteAnnotation)
                 .accessibilityLabel("Paste annotation")

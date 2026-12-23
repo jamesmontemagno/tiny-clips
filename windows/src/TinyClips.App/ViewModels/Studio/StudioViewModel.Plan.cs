@@ -106,8 +106,10 @@ public sealed partial class StudioViewModel
         {
             return "Could not copy chapters. Your draft is still here.";
         }
-        return "Chapters copied.";
+        return ChaptersCopied;
     }
+
+    internal const string ChaptersCopied = "Chapters copied.";
 
     /// <summary>Where plan templates are kept. Without it, the plan has no templates to offer.</summary>
     public StudioPlanTemplateStore? Templates { get; set; }

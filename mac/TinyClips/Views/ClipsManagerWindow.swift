@@ -21,6 +21,28 @@ func clipsManagerRootView() -> some View {
         .frame(minWidth: 760, minHeight: 480)
 }
 
+// MARK: - Delete Prompt
+
+/// When deleting asks first, and what its "Don't ask again" box changes.
+/// Clips follow "Always confirm delete"; Studio projects always ask and never offer the box.
+enum ClipDeletePrompt {
+    struct Outcome: Equatable {
+        let delete: Bool
+        /// The new value of "Always confirm delete".
+        let confirmDelete: Bool
+    }
+
+    static func shouldAsk(confirmDelete: Bool, isStudioProject: Bool = false) -> Bool {
+        isStudioProject || confirmDelete
+    }
+
+    /// Deletes only when confirmed. The box turns confirmation off only together with a
+    /// confirmed delete, so Cancel never changes the setting.
+    static func resolve(confirmed: Bool, suppress: Bool) -> Outcome {
+        Outcome(delete: confirmed, confirmDelete: !(confirmed && suppress))
+    }
+}
+
 // MARK: - Clip Item Model
 
 struct ClipItem: Identifiable {
@@ -353,6 +375,19 @@ final class StudioLibraryReveal: ObservableObject {
 
     func show(projectName: String) {
         pendingName = projectName
+        _ = AutomationWindowOpener.shared.open(id: "clips-manager", title: "Clips Library")
+    }
+}
+
+/// Asks the Clips Library to open its settings sheet, from a Settings search result.
+@MainActor
+final class ClipsLibrarySettingsReveal: ObservableObject {
+    static let shared = ClipsLibrarySettingsReveal()
+
+    @Published var isPending = false
+
+    func show() {
+        isPending = true
         _ = AutomationWindowOpener.shared.open(id: "clips-manager", title: "Clips Library")
     }
 }
@@ -839,46 +874,60 @@ private class ClipsViewModel: ObservableObject {
 
     // MARK: - Actions
 
-    func delete(_ item: ClipItem) {
-        do {
-            try FileManager.default.removeItem(at: item.url)
-            clips.removeAll { $0.id == item.id }
-            thumbnails.removeValue(forKey: item.id)
-            if inspectedClipID == item.id {
-                inspectedClipID = nil
+    /// Moves clips to the Trash. A clip that can't be moved stays in the library,
+    /// and one error is shown for the whole batch.
+    func delete(_ items: [ClipItem]) {
+        var failures: [Error] = []
+        for item in items {
+            do {
+                var trashedURL: NSURL?
+                try FileManager.default.trashItem(at: item.url, resultingItemURL: &trashedURL)
+                clips.removeAll { $0.id == item.id }
+                thumbnails.removeValue(forKey: item.id)
+                selectedClipIDs.remove(item.id)
+                if inspectedClipID == item.id {
+                    inspectedClipID = nil
+                }
+                metadataStore.remove(path: item.filePath)
+                metadataByPath.removeValue(forKey: item.filePath)
+            } catch {
+                failures.append(error)
             }
-            metadataStore.remove(path: item.filePath)
-            metadataByPath.removeValue(forKey: item.filePath)
-        } catch {
-            SaveService.shared.showError("Could not delete clip: \(error.localizedDescription)")
+        }
+        guard let firstFailure = failures.first else { return }
+        if failures.count == 1 {
+            SaveService.shared.showError("Could not move the clip to the Trash: \(firstFailure.localizedDescription)")
+        } else {
+            SaveService.shared.showError("Could not move \(failures.count) clips to the Trash: \(firstFailure.localizedDescription)")
         }
     }
 
-    func copyToClipboard(_ item: ClipItem) {
+    @discardableResult
+    func copyToClipboard(_ item: ClipItem) -> Bool {
         switch item.type {
         case .screenshot:
             guard let image = ImagePixelDensity.loadImage(contentsOf: item.url) else {
                 SaveService.shared.showError("Could not prepare the screenshot for the clipboard.")
-                return
+                return false
             }
-            if !SaveService.shared.copyImageToClipboard(image) {
+            guard SaveService.shared.copyImageToClipboard(image) else {
                 SaveService.shared.showError("Could not copy the screenshot to the clipboard.")
+                return false
             }
+            return true
         case .video, .gif:
             let pasteboard = NSPasteboard.general
             pasteboard.clearContents()
-            pasteboard.writeObjects([item.url as NSURL])
+            guard pasteboard.writeObjects([item.url as NSURL]) else {
+                SaveService.shared.showError("Could not copy the clip to the clipboard.")
+                return false
+            }
+            return true
         }
     }
 
     func revealInFinder(_ item: ClipItem) {
         NSWorkspace.shared.activateFileViewerSelecting([item.url])
-    }
-
-    private func copyTextToClipboard(_ text: String) {
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
     }
 
     func displayName(for item: ClipItem) -> String {
@@ -901,12 +950,17 @@ private class ClipsViewModel: ObservableObject {
         return link
     }
 
-    func copyUploadLink(_ item: ClipItem) {
+    @discardableResult
+    func copyUploadLink(_ item: ClipItem) -> Bool {
         guard let link = uploadLink(for: item) else {
             SaveService.shared.showError("This clip has no upload link.")
-            return
+            return false
         }
-        copyTextToClipboard(link)
+        guard SaveService.shared.copyTextToClipboard(link) else {
+            SaveService.shared.showError("Could not copy the upload link to the clipboard.")
+            return false
+        }
+        return true
     }
 
     func isFavorite(_ item: ClipItem) -> Bool {
@@ -1024,14 +1078,6 @@ private class ClipsViewModel: ObservableObject {
 
     var selectedItems: [ClipItem] {
         clips.filter { selectedClipIDs.contains($0.id) }
-    }
-
-    func deleteSelected() {
-        let items = selectedItems
-        for item in items {
-            delete(item)
-        }
-        clearSelection()
     }
 
     func favoriteSelected() {
@@ -1154,12 +1200,74 @@ private class ClipsViewModel: ObservableObject {
     }
 }
 
+// MARK: - Delete Key
+
+/// The Clips Library window, kept so delete prompts can open as a sheet on it.
+private final class ClipsLibraryWindowLink {
+    weak var window: NSWindow?
+}
+
+/// Handles ⌘⌫ in the Clips Library window. A local monitor sees the key before any key
+/// equivalent, so it can leave the key to a focused text field (search, tag, notes, rename),
+/// where ⌘⌫ deletes to the start of the line.
+private struct ClipsLibraryDeleteKeyMonitor: NSViewRepresentable {
+    let windowLink: ClipsLibraryWindowLink
+    /// Returns false when there is nothing to delete, so the key passes through.
+    let onCommandDelete: () -> Bool
+
+    final class Coordinator {
+        var monitor: Any?
+        var onCommandDelete: () -> Bool = { false }
+    }
+
+    final class WindowTrackingView: NSView {
+        var windowLink: ClipsLibraryWindowLink?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window {
+                windowLink?.window = window
+            }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> WindowTrackingView {
+        let view = WindowTrackingView()
+        view.windowLink = windowLink
+        let coordinator = context.coordinator
+        coordinator.onCommandDelete = onCommandDelete
+        coordinator.monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak view, weak coordinator] event in
+            guard let view, let coordinator, let window = view.window, event.window === window,
+                  window.attachedSheet == nil,
+                  event.keyCode == 51, // Delete (Backspace)
+                  event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command,
+                  !(window.firstResponder is NSText) else { return event }
+            if event.isARepeat { return nil }
+            return coordinator.onCommandDelete() ? nil : event
+        }
+        return view
+    }
+
+    func updateNSView(_ view: WindowTrackingView, context: Context) {
+        view.windowLink = windowLink
+        context.coordinator.onCommandDelete = onCommandDelete
+    }
+
+    static func dismantleNSView(_ view: WindowTrackingView, coordinator: Coordinator) {
+        if let monitor = coordinator.monitor { NSEvent.removeMonitor(monitor) }
+        coordinator.monitor = nil
+    }
+}
+
 // MARK: - Clips Library Content View
 
 private struct ClipsManagerContentView: View {
     @ObservedObject private var settings = CaptureSettings.shared
     @StateObject private var viewModel = ClipsViewModel()
     @StateObject private var studioLibrary = StudioLibraryProjects()
+    @StateObject private var copyFeedback = CopyFeedback()
     @State private var renameClip: ClipItem?
     @State private var tagEditorClip: ClipItem?
     @State private var notesClip: ClipItem?
@@ -1167,11 +1275,11 @@ private struct ClipsManagerContentView: View {
     @State private var batchTag = ""
     @State private var showLibrarySettings = false
     @State private var sidebarVisibility: NavigationSplitViewVisibility = .automatic
-    @State private var pendingDeleteClip: ClipItem?
-    @State private var showBatchDeleteConfirmation = false
+    @State private var windowLink = ClipsLibraryWindowLink()
     @State private var showStudio = false
     @State private var studioSearch = ""
     @ObservedObject private var studioReveal = StudioLibraryReveal.shared
+    @ObservedObject private var librarySettingsReveal = ClipsLibrarySettingsReveal.shared
 
     private enum SidebarSelection: Hashable {
         case collection(ClipsViewModel.SmartCollection)
@@ -1215,18 +1323,20 @@ private struct ClipsManagerContentView: View {
                     content
                 }
             }
+            .copyToast(copyFeedback)
             .inspector(isPresented: Binding(
                 get: { !showStudio && settings.clipsManagerShowInspector },
                 set: { if !showStudio { settings.clipsManagerShowInspector = $0 } }
             )) {
                 ClipInspectorView(
                     viewModel: viewModel,
+                    copyFeedback: copyFeedback,
                     item: viewModel.inspectedItem,
                     onEditMedia: { item in viewModel.editClip(item) },
                     onReveal: { item in viewModel.revealInFinder(item) },
-                    onCopy: { item in viewModel.copyToClipboard(item) },
-                    onDelete: { item in confirmDelete(item) },
-                    onCopyUploadLink: { item in viewModel.copyUploadLink(item) }
+                    onCopy: { item, source in copy(.clip, item, from: source) },
+                    onDelete: { item in requestDelete(item) },
+                    onCopyUploadLink: { item, source in copy(.link, item, from: source) }
                 )
                 .inspectorColumnWidth(min: 280, ideal: 320, max: 440)
             }
@@ -1339,6 +1449,11 @@ private struct ClipsManagerContentView: View {
             revealPendingStudioProject()
         }
         .onChange(of: studioReveal.pendingName) { _, _ in revealPendingStudioProject() }
+        .onChange(of: librarySettingsReveal.isPending, initial: true) { _, isPending in
+            guard isPending else { return }
+            librarySettingsReveal.isPending = false
+            showLibrarySettings = true
+        }
         .onReceive(NotificationCenter.default.publisher(for: .studioProjectsDidChange).receive(on: DispatchQueue.main)) { _ in
             if showStudio { studioLibrary.refresh() }
         }
@@ -1408,39 +1523,108 @@ private struct ClipsManagerContentView: View {
                 }
             )
         }
-        .alert("Delete clip?", isPresented: Binding(
-            get: { pendingDeleteClip != nil },
-            set: { if !$0 { pendingDeleteClip = nil } }
-        )) {
-            Button("Delete") {
-                if let pendingDeleteClip {
-                    viewModel.delete(pendingDeleteClip)
-                }
-                pendingDeleteClip = nil
-            }
-            Button("Cancel", role: .cancel) {
-                pendingDeleteClip = nil
-            }
-            .keyboardShortcut(.defaultAction)
-        } message: {
-            Text("This action cannot be undone.")
-        }
-        .alert("Delete selected clips?", isPresented: $showBatchDeleteConfirmation) {
-            Button("Delete") {
-                viewModel.deleteSelected()
-            }
-            Button("Cancel", role: .cancel) {}
-                .keyboardShortcut(.defaultAction)
-        } message: {
-            Text("This will permanently remove \(viewModel.selectedItems.count) clip(s).")
+        .background(ClipsLibraryDeleteKeyMonitor(windowLink: windowLink, onCommandDelete: { deleteFromKeyboard() }))
+    }
+
+    // MARK: - Copy
+
+    /// Copies a clip or its upload link, then confirms it: on the copy button that was clicked,
+    /// or with a toast for a menu item.
+    private func copy(_ kind: ClipCopyKind, _ item: ClipItem, from source: ClipCopySource) {
+        let copied = kind == .clip ? viewModel.copyToClipboard(item) : viewModel.copyUploadLink(item)
+        guard copied else { return }
+        switch source {
+        case .menu:
+            copyFeedback.showToast(kind == .clip ? String(localized: "Copied") : String(localized: "Copied link"))
+        case .row, .inspector:
+            copyFeedback.didCopy(CopyFeedback.clipKey(kind, item, from: source))
         }
     }
 
-    private func confirmDelete(_ item: ClipItem) {
-        if settings.clipsManagerConfirmDelete {
-            pendingDeleteClip = item
+    // MARK: - Delete
+
+    private func requestDelete(_ item: ClipItem) {
+        confirmAndDelete(
+            [item],
+            title: "Move “\(item.url.lastPathComponent)” to the Trash?",
+            message: "You can restore it from the Trash in Finder."
+        )
+    }
+
+    private func requestDeleteSelection() {
+        let items = viewModel.selectedItems
+        confirmAndDelete(
+            items,
+            title: items.count == 1 ? "Move 1 clip to the Trash?" : "Move \(items.count) clips to the Trash?",
+            message: items.count == 1
+                ? "You can restore it from the Trash in Finder."
+                : "You can restore them from the Trash in Finder."
+        )
+    }
+
+    /// ⌘⌫ moves the selected clips to the Trash in selection mode, otherwise the highlighted
+    /// clip shown in the details pane. Returns false when there is nothing to delete so the key passes through.
+    private func deleteFromKeyboard() -> Bool {
+        guard !showStudio else { return false }
+        if viewModel.selectionMode, !viewModel.selectedItems.isEmpty {
+            requestDeleteSelection()
+            return true
+        }
+        guard let item = viewModel.inspectedItem else { return false }
+        requestDelete(item)
+        return true
+    }
+
+    /// Asks first when "Always confirm delete" is on. The items are captured now because a
+    /// refresh can replace the selection while the prompt is open.
+    private func confirmAndDelete(_ items: [ClipItem], title: String, message: String) {
+        guard !items.isEmpty else { return }
+        guard ClipDeletePrompt.shouldAsk(confirmDelete: settings.clipsManagerConfirmDelete) else {
+            viewModel.delete(items)
+            return
+        }
+
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = title
+        alert.informativeText = message
+        // Cancel comes first so it is the default button: Return or Space never deletes.
+        let cancel = alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Move to Trash")
+        alert.showsSuppressionButton = true
+        alert.suppressionButton?.title = "Don’t ask again"
+        alert.layout()
+        alert.window.initialFirstResponder = cancel
+
+        let model = viewModel
+        let captureSettings = settings
+        if let window = windowLink.window, window.isVisible, window.attachedSheet == nil {
+            Task { @MainActor in
+                let response = await alert.beginSheetModal(for: window)
+                Self.finishDeletePrompt(alert, response: response, items: items, viewModel: model, settings: captureSettings)
+            }
         } else {
-            viewModel.delete(item)
+            Self.finishDeletePrompt(alert, response: alert.runModal(), items: items, viewModel: model, settings: captureSettings)
+        }
+    }
+
+    @MainActor
+    private static func finishDeletePrompt(
+        _ alert: NSAlert,
+        response: NSApplication.ModalResponse,
+        items: [ClipItem],
+        viewModel: ClipsViewModel,
+        settings: CaptureSettings
+    ) {
+        let outcome = ClipDeletePrompt.resolve(
+            confirmed: response == .alertSecondButtonReturn,
+            suppress: alert.suppressionButton?.state == .on
+        )
+        if !outcome.confirmDelete {
+            settings.clipsManagerConfirmDelete = false
+        }
+        if outcome.delete {
+            viewModel.delete(items)
         }
     }
 
@@ -1696,13 +1880,10 @@ private struct ClipsManagerContentView: View {
             Button("Favorite") { viewModel.favoriteSelected() }
                 .disabled(viewModel.selectedItems.isEmpty)
             Button("Delete", role: .destructive) {
-                if settings.clipsManagerConfirmDelete {
-                    showBatchDeleteConfirmation = true
-                } else {
-                    viewModel.deleteSelected()
-                }
+                requestDeleteSelection()
             }
                 .disabled(viewModel.selectedItems.isEmpty)
+                .help("Move selected clips to the Trash (⌘⌫)")
 
             TextField("Tag", text: $batchTag)
                 .textFieldStyle(.roundedBorder)
@@ -1794,9 +1975,10 @@ private struct ClipsManagerContentView: View {
                         isSelected: viewModel.isSelected(item),
                         isInspected: viewModel.isInspected(item),
                         rowTapSelectsInSelectionMode: settings.clipsManagerSelectionRowTapSelects,
+                        isCopied: copyFeedback.isCopied(.clip, item, from: .row),
                         thumbnail: viewModel.thumbnails[item.id],
-                        onDelete: { confirmDelete(item) },
-                        onCopy: { viewModel.copyToClipboard(item) },
+                        onDelete: { requestDelete(item) },
+                        onCopy: { source in copy(.clip, item, from: source) },
                         onReveal: { viewModel.revealInFinder(item) },
                         onToggleFavorite: { viewModel.toggleFavorite(item) },
                         onRename: { renameClip = item },
@@ -1806,7 +1988,7 @@ private struct ClipsManagerContentView: View {
                         onOpenDetails: { openDetails(for: item) },
                         onEditMedia: { viewModel.editClip(item) },
                         onOpenInStudio: openInStudioAction(for: item),
-                        onCopyUploadLink: { viewModel.copyUploadLink(item) },
+                        onCopyUploadLink: { source in copy(.link, item, from: source) },
                         onToggleSelection: { viewModel.toggleSelection(item) }
                     )
                 }
@@ -1835,9 +2017,11 @@ private struct ClipsManagerContentView: View {
                 isSelectionMode: viewModel.selectionMode,
                 isSelected: viewModel.isSelected(item),
                 isInspected: viewModel.isInspected(item),
+                isCopied: copyFeedback.isCopied(.clip, item, from: .row),
+                isLinkCopied: copyFeedback.isCopied(.link, item, from: .row),
                 thumbnail: viewModel.thumbnails[item.id],
-                onDelete: { confirmDelete(item) },
-                onCopy: { viewModel.copyToClipboard(item) },
+                onDelete: { requestDelete(item) },
+                onCopy: { source in copy(.clip, item, from: source) },
                 onReveal: { viewModel.revealInFinder(item) },
                 onToggleFavorite: { viewModel.toggleFavorite(item) },
                 onRename: { renameClip = item },
@@ -1847,11 +2031,35 @@ private struct ClipsManagerContentView: View {
                 onOpenDetails: { openDetails(for: item) },
                 onEditMedia: { viewModel.editClip(item) },
                 onOpenInStudio: openInStudioAction(for: item),
-                onCopyUploadLink: { viewModel.copyUploadLink(item) },
+                onCopyUploadLink: { source in copy(.link, item, from: source) },
                 onToggleSelection: { viewModel.toggleSelection(item) }
             )
         }
         .listStyle(.plain)
+    }
+}
+
+// MARK: - Copy Feedback
+
+/// Where a Library copy came from: a copy button flips, while a menu item shows a toast.
+private enum ClipCopySource: String {
+    case row
+    case inspector
+    case menu
+}
+
+private enum ClipCopyKind: String {
+    case clip
+    case link
+}
+
+private extension CopyFeedback {
+    nonisolated static func clipKey(_ kind: ClipCopyKind, _ item: ClipItem, from source: ClipCopySource) -> String {
+        "\(source.rawValue).\(kind.rawValue).\(item.id)"
+    }
+
+    func isCopied(_ kind: ClipCopyKind, _ item: ClipItem, from source: ClipCopySource) -> Bool {
+        isCopied(CopyFeedback.clipKey(kind, item, from: source))
     }
 }
 
@@ -1871,9 +2079,10 @@ private struct ClipGridCell: View {
     let isSelected: Bool
     let isInspected: Bool
     let rowTapSelectsInSelectionMode: Bool
+    let isCopied: Bool
     let thumbnail: NSImage?
     let onDelete: () -> Void
-    let onCopy: () -> Void
+    let onCopy: (ClipCopySource) -> Void
     let onReveal: () -> Void
     let onToggleFavorite: () -> Void
     let onRename: () -> Void
@@ -1883,7 +2092,7 @@ private struct ClipGridCell: View {
     let onOpenDetails: () -> Void
     let onEditMedia: () -> Void
     let onOpenInStudio: (() -> Void)?
-    let onCopyUploadLink: () -> Void
+    let onCopyUploadLink: (ClipCopySource) -> Void
     let onToggleSelection: () -> Void
 
     @State private var isHovered = false
@@ -1910,11 +2119,13 @@ private struct ClipGridCell: View {
                     RoundedRectangle(cornerRadius: 8)
                         .fill(.black.opacity(0.4))
                     HStack(spacing: 12) {
-                        cellButton(icon: "doc.on.doc", help: "Copy", action: onCopy)
+                        cellButton(help: "Copy", action: { onCopy(.row) }) {
+                            CopyFeedbackIcon(isCopied: isCopied)
+                        }
                         cellButton(icon: "folder", help: "Reveal in Finder", action: onReveal)
                         cellButton(icon: "pencil", help: item.type == .screenshot ? "Edit Screenshot" : "Trim Clip", action: onEditMedia)
                         Spacer(minLength: 0)
-                        cellButton(icon: "trash", help: "Delete", action: onDelete)
+                        cellButton(icon: "trash", help: "Move to Trash", accessibilityLabel: "Delete", action: onDelete)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, 10)
@@ -2036,23 +2247,35 @@ private struct ClipGridCell: View {
             }
             Divider()
             Button("Open in Finder") { onReveal() }
-            Button("Copy") { onCopy() }
+            Button("Copy") { onCopy(.menu) }
             Divider()
             ShareLink(item: item.url) {
                 Label("Share…", systemImage: "square.and.arrow.up")
             }
             if hasUploadLink {
                 Divider()
-                Button("Copy Upload Link") { onCopyUploadLink() }
+                Button("Copy Upload Link") { onCopyUploadLink(.menu) }
             }
             Divider()
             Button("Delete", role: .destructive) { onDelete() }
         }
     }
 
-    private func cellButton(icon: String, help: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
+    private func cellButton(icon: String, help: String, accessibilityLabel: String? = nil, action: @escaping () -> Void) -> some View {
+        cellButton(help: help, accessibilityLabel: accessibilityLabel, action: action) {
             Image(systemName: icon)
+        }
+    }
+
+    private func cellButton<Icon: View>(
+        help: String,
+        accessibilityLabel: String? = nil,
+        action: @escaping () -> Void,
+        @ViewBuilder label: () -> Icon
+    ) -> some View {
+        let icon = label()
+        return Button(action: action) {
+            icon
                 .font(.system(size: 16, weight: .semibold))
                 .foregroundStyle(.white)
                 .frame(width: 32, height: 32)
@@ -2060,7 +2283,7 @@ private struct ClipGridCell: View {
         }
         .buttonStyle(.plain)
         .help(help)
-        .accessibilityLabel(help)
+        .accessibilityLabel(accessibilityLabel ?? help)
     }
 }
 
@@ -2082,9 +2305,11 @@ private struct ClipListRow: View {
     let isSelectionMode: Bool
     let isSelected: Bool
     let isInspected: Bool
+    let isCopied: Bool
+    let isLinkCopied: Bool
     let thumbnail: NSImage?
     let onDelete: () -> Void
-    let onCopy: () -> Void
+    let onCopy: (ClipCopySource) -> Void
     let onReveal: () -> Void
     let onToggleFavorite: () -> Void
     let onRename: () -> Void
@@ -2094,7 +2319,7 @@ private struct ClipListRow: View {
     let onOpenDetails: () -> Void
     let onEditMedia: () -> Void
     let onOpenInStudio: (() -> Void)?
-    let onCopyUploadLink: () -> Void
+    let onCopyUploadLink: (ClipCopySource) -> Void
     let onToggleSelection: () -> Void
 
     private static let dateFormatter: DateFormatter = {
@@ -2212,8 +2437,8 @@ private struct ClipListRow: View {
                     .help("Details")
                     .accessibilityLabel("Show details")
 
-                    Button { onCopy() } label: {
-                        Image(systemName: "doc.on.doc")
+                    Button { onCopy(.row) } label: {
+                        CopyFeedbackIcon(isCopied: isCopied)
                     }
                     .buttonStyle(.borderless)
                     .help("Copy")
@@ -2234,8 +2459,8 @@ private struct ClipListRow: View {
                     .accessibilityLabel("Share clip")
 
                     if hasUploadLink {
-                        Button { onCopyUploadLink() } label: {
-                            Image(systemName: "link")
+                        Button { onCopyUploadLink(.row) } label: {
+                            CopyFeedbackIcon(systemImage: "link", isCopied: isLinkCopied)
                         }
                         .buttonStyle(.borderless)
                         .help("Copy Upload Link")
@@ -2247,7 +2472,7 @@ private struct ClipListRow: View {
                             .foregroundStyle(.red)
                     }
                     .buttonStyle(.borderless)
-                    .help("Delete")
+                    .help("Move to Trash")
                     .accessibilityLabel("Delete clip")
                 }
             }
@@ -2290,14 +2515,14 @@ private struct ClipListRow: View {
             }
             Divider()
             Button("Open in Finder") { onReveal() }
-            Button("Copy") { onCopy() }
+            Button("Copy") { onCopy(.menu) }
             Divider()
             ShareLink(item: item.url) {
                 Label("Share…", systemImage: "square.and.arrow.up")
             }
             if hasUploadLink {
                 Divider()
-                Button("Copy Upload Link") { onCopyUploadLink() }
+                Button("Copy Upload Link") { onCopyUploadLink(.menu) }
             }
             Divider()
             Button("Delete", role: .destructive) { onDelete() }
@@ -2453,12 +2678,13 @@ private struct ClipNotesPopover: View {
 /// clip selected in the grid or list. Mirrors the Windows Library's details pane.
 private struct ClipInspectorView: View {
     @ObservedObject var viewModel: ClipsViewModel
+    @ObservedObject var copyFeedback: CopyFeedback
     let item: ClipItem?
     let onEditMedia: (ClipItem) -> Void
     let onReveal: (ClipItem) -> Void
-    let onCopy: (ClipItem) -> Void
+    let onCopy: (ClipItem, ClipCopySource) -> Void
     let onDelete: (ClipItem) -> Void
-    let onCopyUploadLink: (ClipItem) -> Void
+    let onCopyUploadLink: (ClipItem, ClipCopySource) -> Void
 
     @State private var draftTitle = ""
     @State private var draftTagInput = ""
@@ -2589,7 +2815,11 @@ private struct ClipInspectorView: View {
                 systemImage: item.type == .screenshot ? "slider.horizontal.3" : "scissors",
                 prominent: true
             ) { onEditMedia(item) }
-            inspectorActionButton("Copy", systemImage: "doc.on.doc") { onCopy(item) }
+            inspectorActionButton(
+                "Copy",
+                systemImage: "doc.on.doc",
+                isCopied: copyFeedback.isCopied(.clip, item, from: .inspector)
+            ) { onCopy(item, .inspector) }
             ShareLink(item: item.url) {
                 VStack(spacing: 4) {
                     Image(systemName: "square.and.arrow.up")
@@ -2634,10 +2864,11 @@ private struct ClipInspectorView: View {
 
             Menu {
                 if viewModel.uploadLink(for: item) != nil {
-                    Button("Copy Upload Link") { onCopyUploadLink(item) }
+                    Button("Copy Upload Link") { onCopyUploadLink(item, .menu) }
                     Divider()
                 }
                 Button("Delete…", role: .destructive) { onDelete(item) }
+                    .help("Move to Trash (⌘⌫)")
             } label: {
                 Label("More", systemImage: "ellipsis.circle")
             }
@@ -2776,8 +3007,8 @@ private struct ClipInspectorView: View {
                     .truncationMode(.middle)
                     .textSelection(.enabled)
                 Spacer(minLength: 0)
-                Button { onCopyUploadLink(item) } label: {
-                    Image(systemName: "link")
+                Button { onCopyUploadLink(item, .inspector) } label: {
+                    CopyFeedbackIcon(systemImage: "link", isCopied: copyFeedback.isCopied(.link, item, from: .inspector))
                 }
                 .buttonStyle(.borderless)
                 .help("Copy link")
@@ -2834,15 +3065,28 @@ private struct ClipInspectorView: View {
         _ title: String,
         systemImage: String,
         prominent: Bool = false,
+        isCopied: Bool? = nil,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             VStack(spacing: 4) {
-                Image(systemName: systemImage)
-                    .font(.callout.weight(.semibold))
-                Text(title)
-                    .font(.caption2)
-                    .lineLimit(1)
+                Group {
+                    if let isCopied {
+                        CopyFeedbackIcon(systemImage: systemImage, isCopied: isCopied, tintsCheckmark: false)
+                    } else {
+                        Image(systemName: systemImage)
+                    }
+                }
+                .font(.callout.weight(.semibold))
+                Group {
+                    if let isCopied {
+                        CopyFeedbackText(verbatim: title, isCopied: isCopied)
+                    } else {
+                        Text(title)
+                    }
+                }
+                .font(.caption2)
+                .lineLimit(1)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)

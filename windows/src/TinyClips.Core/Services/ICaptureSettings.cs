@@ -56,6 +56,15 @@ public interface ICaptureSettings
 
     /// <summary>The quality Studio's Export popup offers first: the last one chosen there.</summary>
     StudioExportQuality StudioExportQuality { get; set; }
+
+    /// <summary>The format Studio's Export audio popup offers first: the last one chosen there.</summary>
+    StudioAudioExportFormat StudioAudioExportFormat { get; set; }
+
+    /// <summary>
+    /// The bitrate preset Studio's Export audio popup offers first, and what an agent's
+    /// <c>studio.export.audio</c> uses when it names none.
+    /// </summary>
+    StudioExportQuality StudioAudioExportQuality { get; set; }
     StudioDemoKitPreset DemoKitPreset { get => StudioDemoKitPreset.Default; set { } }
 
     /// <summary>

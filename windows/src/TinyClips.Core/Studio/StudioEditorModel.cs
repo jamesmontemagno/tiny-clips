@@ -31,6 +31,7 @@ public sealed class StudioEditableState
         Audio = project.Audio;
         Overlays = project.Overlays;
         Captions = project.Captions;
+        Highlights = project.Highlights;
     }
 
     public int SchemaVersion { get; }
@@ -72,6 +73,9 @@ public sealed class StudioEditableState
 
     public StudioCaptions Captions { get; }
 
+    /// <summary>The project's highlights (section 20), or null for none.</summary>
+    public StudioProjectHighlight[]? Highlights { get; }
+
     public static StudioEditableState From(StudioProject project)
     {
         ArgumentNullException.ThrowIfNull(project);
@@ -99,6 +103,7 @@ public sealed class StudioEditableState
             Audio = Audio,
             Overlays = Overlays,
             Captions = Captions,
+            Highlights = Highlights,
         };
     }
 
@@ -142,7 +147,8 @@ public sealed class StudioEditableState
             && Edits == other.Edits
             && Audio == other.Audio
             && Overlays == other.Overlays
-            && Captions == other.Captions)
+            && Captions == other.Captions
+            && ReferenceEquals(Highlights, other.Highlights))
         {
             return true;
         }
@@ -448,6 +454,7 @@ public sealed partial class StudioEditorModel
         MediaSources = null,
         Timeline = null,
         Plan = null,
+        Highlights = null,
         Scenes = [new StudioScene { Start = 0, Layout = StudioLayout.Screen }],
         Zooms = [],
         Edits = new StudioEdits(),
@@ -592,7 +599,8 @@ public sealed partial class StudioEditorModel
     /// </summary>
     public bool HasUnexportedChanges =>
         _exportedState is null
-        || !_exportedState.ContentEquals(StudioEditableState.From(Manifest with { Plan = _exportedState.Plan }));
+        || !_exportedState.ContentEquals(StudioEditableState.From(
+            Manifest with { Plan = _exportedState.Plan, Highlights = _exportedState.Highlights }));
 
     /// <summary>The scene the playhead is in.</summary>
     public StudioScene CurrentScene => Project.Scenes[CurrentSceneIndex];

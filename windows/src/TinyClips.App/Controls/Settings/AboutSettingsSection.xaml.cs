@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
+using TinyClips.App.Controls;
 using TinyClips.Core.Services;
 using Windows.ApplicationModel;
 using Windows.Management.Deployment;
@@ -393,6 +394,7 @@ public sealed partial class AboutSettingsSection : UserControl
         {
             await ClipboardService.CopyTextAsync(WingetUpgradeCommand);
             UpdateStatusText.Text = "Copied: winget upgrade command. Run it in Terminal to update.";
+            CopyFeedback.Show(CopyWingetCommandButton);
         }
         catch (Exception ex)
         {

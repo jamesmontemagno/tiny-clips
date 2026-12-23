@@ -227,6 +227,7 @@ public sealed partial class StudioInspector : UserControl
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
+        ViewModel.AnnotationCopied += OnAnnotationCopied;
         SyncSwatches();
         SyncBackgroundImagePreview();
         SyncGallerySelection();
@@ -251,8 +252,15 @@ public sealed partial class StudioInspector : UserControl
     // Native segmented choices can outlive the window. Their x:Bind callbacks cache the model.
     internal void Detach() => Bindings.StopTracking();
 
-    private void OnUnloaded(object sender, RoutedEventArgs e) =>
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
         ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        ViewModel.AnnotationCopied -= OnAnnotationCopied;
+    }
+
+    // Ctrl+C copies through the model too, so both show it on the Copy button. Its status is announced.
+    private void OnAnnotationCopied(object? sender, EventArgs e) =>
+        CopyFeedback.Show(CopyAnnotationButton, announce: false);
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {

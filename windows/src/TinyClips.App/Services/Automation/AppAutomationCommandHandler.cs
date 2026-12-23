@@ -85,6 +85,12 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
         "studio.zoom.suggest",
         "studio.export.options",
         "studio.export",
+        "studio.export.audio",
+        "studio.export.frame",
+        "studio.highlight.list",
+        "studio.highlight.set",
+        "studio.highlight.delete",
+        "studio.highlight.export",
         "studio.captions.check",
         "studio.captions.import",
         "studio.captions.fix",
@@ -149,6 +155,7 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
             "studio.timeline.get" or "studio.timeline.import" or "studio.timeline.insert" or "studio.timeline.move"
                 or "studio.timeline.split" or "studio.timeline.trim" or "studio.timeline.transition" or "studio.timeline.remove" or "studio.timeline.audio"
                 or "studio.annotation.media.add"
+                or "studio.highlight.list" or "studio.highlight.set" or "studio.highlight.delete"
                 or "studio.plan.get" or "studio.plan.next" or "studio.plan.create" or "studio.plan.edit"
                 or "studio.plan.take.select" or "studio.plan.take.delete" or "studio.plan.segment.import"
                 or "studio.plan.template.list" or "studio.plan.template.get" or "studio.plan.template.save"
@@ -158,7 +165,8 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
                 => await OnUiAsync(() => _app.ExecuteTimelineCommandAsync(context, cancellationToken), cancellationToken),
             "studio.projects.list" or "studio.project.open" or "studio.project.get" or "studio.project.saveCopy" or "studio.project.edit"
                 or "studio.project.openFolder" or "studio.project.delete" or "studio.style.apply"
-                or "studio.zoom.suggest" or "studio.export.options" or "studio.export"
+                or "studio.zoom.suggest" or "studio.export.options" or "studio.export" or "studio.export.audio" or "studio.export.frame"
+                or "studio.highlight.export"
                 or "studio.captions.check" or "studio.captions.import" or "studio.captions.fix" or "studio.captions.export"
                 or "studio.captions.models" or "studio.captions.generate"
                 => await OnUiAsync(() => _app.ExecuteStudioAutomationCommandAsync(context, cancellationToken), cancellationToken),

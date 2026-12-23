@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
@@ -96,6 +98,8 @@ public sealed partial class StudioWindow : Window
         InspectorHost.Child = _inspector;
         _timeline = new StudioTimelineControl(viewModel);
         TimelineHost.Child = _timeline;
+        _timeline.FrameActionRequested += OnFrameActionRequested;
+        _timeline.HighlightActionRequested += OnHighlightActionRequested;
         var overlay = new StudioPreviewOverlay(viewModel);
         overlay.CameraPressed += (_, _) => DeselectAnnotationFromPreview();
         CanvasHost.Children.Add(overlay);
@@ -138,9 +142,12 @@ public sealed partial class StudioWindow : Window
         ViewModel.ChooseCaptionFile = ChooseCaptionFileAsync;
         ViewModel.ChooseCaptionExportFile = ChooseCaptionExportFileAsync;
         ViewModel.ConfirmFinishedCaptionUpgrade = ConfirmFinishedCaptionUpgradeAsync;
+        ViewModel.ConfirmHighlightUpgrade = ConfirmHighlightUpgradeAsync;
         ViewModel.IsWindowInFront = () => _isActive && !_isClosed;
         ViewModel.ChooseExportOptions = options => ChooseExportOptionsAsync(options, omitCaptions: false);
         ViewModel.ChooseExportWithoutCaptionsOptions = options => ChooseExportOptionsAsync(options, omitCaptions: true);
+        ViewModel.ChooseAudioExportOptions = ChooseAudioExportOptionsAsync;
+        ViewModel.ChooseAudioExportFile = ChooseAudioExportFileAsync;
         ViewModel.DeleteProjectRequested += OnDeleteProjectRequested;
         ViewModel.ProjectSaved += OnProjectSaved;
         ViewModel.ShowInLibraryRequested += OnShowInLibraryRequested;
@@ -481,6 +488,29 @@ public sealed partial class StudioWindow : Window
 
     private void OnExportVideoMenuClick(object sender, RoutedEventArgs e) => _ = ViewModel.ExportAsync();
 
+    private void OnExportAudioMenuClick(object sender, RoutedEventArgs e) => _ = ViewModel.ExportAudioAsync();
+
+    private void OnShowAudioExportInFolder(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.AudioExportedPath is { } path)
+        {
+            _projects.Reveal(path);
+        }
+    }
+
+    private void OnOpenAudioExport(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.AudioExportedPath is not { } path) return;
+        try
+        {
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or FileNotFoundException)
+        {
+            ViewModel.ShowError($"The audio could not be opened: {ex.Message}");
+        }
+    }
+
     // Never fails: what came of it is shown under the button and read out.
     private void OnSaveScreenRecordingClick(object sender, RoutedEventArgs e) => _ = ViewModel.SaveScreenRecordingAsync();
 
@@ -658,6 +688,9 @@ public sealed partial class StudioWindow : Window
             // With the focus on the scene lane, Delete is about the scene the playhead is in.
             IsSceneFocused = focused is StudioSceneLane,
 
+            // With the focus on the Highlights lane, Delete removes the selected highlight.
+            IsHighlightFocused = focused is StudioHighlightLane && ViewModel.HasSelectedHighlight,
+
             // A drag keeps what it holds: Delete or a layout key in the middle of one would take
             // it away from under the pointer.
             IsDragging = ViewModel.IsInGesture,
@@ -755,6 +788,7 @@ public sealed partial class StudioWindow : Window
         VirtualKey.Z => StudioShortcutKey.Z,
         VirtualKey.Y => StudioShortcutKey.Y,
         VirtualKey.E => StudioShortcutKey.E,
+        VirtualKey.L => StudioShortcutKey.L,
         VirtualKey.Delete or VirtualKey.Back => StudioShortcutKey.Delete,
 
         VirtualKey.Add or (VirtualKey)187 => StudioShortcutKey.Plus,
@@ -804,6 +838,12 @@ public sealed partial class StudioWindow : Window
             return;
         }
 
+        if (FocusOpenGifEditor())
+        {
+            args.Cancel = true;
+            return;
+        }
+
         if (ViewModel.IsAddingNarration)
         {
             args.Cancel = true;
@@ -844,6 +884,11 @@ public sealed partial class StudioWindow : Window
         if (_isClosed || _isPromptOpen)
         {
             return false;
+        }
+
+        if (FocusOpenGifEditor())
+        {
+            return true;
         }
 
         var question = QuestionBeforeClosing(StudioCloseRequest.Escape);
@@ -1010,6 +1055,9 @@ public sealed partial class StudioWindow : Window
 
         _isClosed = true;
         _kitLifetime?.Cancel();
+        _handoff?.Cancel();
+        _timeline.FrameActionRequested -= OnFrameActionRequested;
+        _timeline.HighlightActionRequested -= OnHighlightActionRequested;
         ViewModel.DetachAnnotationClipboard();
         ViewModel.CanUseWindowClipboard = null;
         Closed -= OnClosed;
@@ -1032,9 +1080,12 @@ public sealed partial class StudioWindow : Window
         ViewModel.ChooseCaptionFile = null;
         ViewModel.ChooseCaptionExportFile = null;
         ViewModel.ConfirmFinishedCaptionUpgrade = null;
+        ViewModel.ConfirmHighlightUpgrade = null;
         ViewModel.IsWindowInFront = null;
         ViewModel.ChooseExportOptions = null;
         ViewModel.ChooseExportWithoutCaptionsOptions = null;
+        ViewModel.ChooseAudioExportOptions = null;
+        ViewModel.ChooseAudioExportFile = null;
         _exportOptionsFlyout?.Hide();
         _exportOptionsAnswer?.TrySetResult(false);
         ViewModel.AddNarrationRequested -= OnAddNarration;

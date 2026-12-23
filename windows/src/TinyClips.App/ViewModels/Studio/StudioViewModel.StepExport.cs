@@ -27,16 +27,6 @@ public sealed partial class StudioViewModel
         reviewedRange is not null && _session.GetSegment(segmentId)?.Highlights?.FirstOrDefault(item => item.Id == highlight.Id) == highlight
         && HighlightRange(segmentId, highlight) == reviewedRange;
 
-    public bool SetHighlight(StudioSegmentStep reviewed, string? id, string? name, StudioHighlightRange range)
-    {
-        if (name is not null && !IsCurrentStep(reviewed, []))
-        {
-            ShowError("The step changed. Reopen Highlights to mark the current take.");
-            return false;
-        }
-        return _session.SetHighlight(reviewed.SegmentId, id, name, range);
-    }
-
     public bool IsCurrentStep(StudioSegmentStep reviewed, IEnumerable<string> narrationIds) =>
         CanExportSegment(reviewed.SegmentId)
         && SegmentStep(reviewed.SegmentId, narrationIds) is { } current

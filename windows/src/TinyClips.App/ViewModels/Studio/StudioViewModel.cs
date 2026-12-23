@@ -144,6 +144,7 @@ public sealed partial class StudioViewModel : ObservableObject
         _session.CaptionTextCommitRequested += CommitCaptionText;
         _session.InspectorRequested += OnInspectorRequested;
         _session.Exported += OnSessionExported;
+        _session.AudioExported += OnSessionAudioExported;
         _session.ScreenRecordingSaved += OnSessionScreenRecordingSaved;
         _session.ErrorReported += OnSessionErrorReported;
         _settings.StudioExportResolutionChanged += OnExportResolutionChanged;
@@ -508,6 +509,18 @@ public sealed partial class StudioViewModel : ObservableObject
             case StudioShortcutAction.SetTrimEndAtPlayhead:
                 SetTrimEndAtPlayhead();
                 break;
+            case StudioShortcutAction.SetHighlightInAtPlayhead:
+                _ = SetHighlightInAtPlayheadAsync();
+                break;
+            case StudioShortcutAction.SetHighlightOutAtPlayhead:
+                _ = SetHighlightOutAtPlayheadAsync();
+                break;
+            case StudioShortcutAction.LoopHighlight:
+                LoopSelectedHighlight();
+                break;
+            case StudioShortcutAction.RemoveSelectedHighlight:
+                RemoveSelectedHighlight();
+                break;
             case StudioShortcutAction.ShowScreenLayout:
                 SetLayoutFromKey(StudioLayout.Screen);
                 break;
@@ -632,7 +645,7 @@ public sealed partial class StudioViewModel : ObservableObject
     public async Task<StudioExportOutcome> ExportAsync()
     {
         CommitCaptionText();
-        if (_isChoosingExport || !_session.CanExport) return StudioExportOutcome.NotStarted;
+        if (_isChoosingExport || _isChoosingAudioExport || !_session.CanExport) return StudioExportOutcome.NotStarted;
         StudioExportTarget target;
         StudioExportChoice choice;
         var finished = UsesFinishedCaptions;
@@ -895,6 +908,7 @@ public sealed partial class StudioViewModel : ObservableObject
             if (e.Includes(StudioEditorChanges.Playback))
             {
                 Raise(PlaybackPropertyNames);
+                RaiseHighlightPlayback();
                 RaiseZoomStateAtPlayhead();
                 RaiseCutStateAtPlayhead();
                 RaiseSpeedStateAtPlayhead();

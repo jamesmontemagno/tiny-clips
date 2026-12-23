@@ -41,6 +41,8 @@ public static class StudioTimelineProjection
             SchemaVersion = 1,
             Timeline = null,
             MediaSources = null,
+            // A range of the finished video belongs to the whole project, never to a clip's view of it.
+            Highlights = null,
             Sources = flat ? source.Sources with { Camera = null, Events = null } : source.Sources,
             Screen = clip.Screen ?? project.Screen,
             Camera = clip.Camera ?? project.Camera,

@@ -495,7 +495,7 @@ final class StudioWindowRegistry {
 /// responder chain and are disabled while another window is in front.
 ///
 /// Only Export has a key equivalent here. The other shortcuts are single keys (Space, arrows, I, O,
-/// S, X, R, Z, Delete, and 1 to 4), which as menu key equivalents would be taken from text fields in every
+/// S, X, R, Z, L, Shift-I, Shift-O, Delete, and 1 to 4), which as menu key equivalents would be taken from text fields in every
 /// window, so `StudioWindow` handles them itself. That also keeps them working while Tiny Clips
 /// runs without a Dock icon and its menu bar is not shown.
 @MainActor
@@ -527,6 +527,8 @@ enum StudioMenuCommands {
         exportItem.keyEquivalent = "e"
         exportItem.keyEquivalentModifierMask = [.command]
         menu.addItem(exportItem)
+        menu.addItem(menuItem("Make GIF…", action: "studioMakeGif:"))
+        menu.addItem(menuItem("Export Highlight Video…", action: "studioExportHighlightVideo:"))
         menu.addItem(menuItem("Delete Project…", action: "studioDeleteProject:"))
         menu.addItem(.separator())
         menu.addItem(menuItem("Undo", action: "studioUndo:"))
@@ -549,8 +551,18 @@ enum StudioMenuCommands {
         menu.addItem(menuItem("Go to Start", action: "studioGoToStart:"))
         menu.addItem(menuItem("Go to End", action: "studioGoToEnd:"))
         menu.addItem(.separator())
+        menu.addItem(menuItem("Annotate This Frame", action: "studioAnnotateFrame:"))
+        menu.addItem(menuItem("Copy Frame", action: "studioCopyFrame:"))
+        menu.addItem(menuItem("Save Frame as Image", action: "studioSaveFrame:"))
+        menu.addItem(.separator())
         menu.addItem(menuItem("Start Here", action: "studioMarkIn:"))
         menu.addItem(menuItem("End Here", action: "studioMarkOut:"))
+        menu.addItem(.separator())
+        menu.addItem(menuItem("Add Highlight at Playhead", action: "studioAddHighlight:"))
+        menu.addItem(menuItem("Set Highlight In", action: "studioHighlightIn:"))
+        menu.addItem(menuItem("Set Highlight Out", action: "studioHighlightOut:"))
+        menu.addItem(menuItem("Loop Highlight", action: "studioLoopHighlight:"))
+        menu.addItem(menuItem("Remove Highlight", action: "studioRemoveHighlight:"))
         menu.addItem(.separator())
         menu.addItem(menuItem("Add Zoom", action: "studioAddZoom:"))
         menu.addItem(menuItem("Delete Zoom", action: "studioDeleteZoom:"))
@@ -699,6 +711,10 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
         viewModel.requestClose = { [weak self] in
             self?.close()
         }
+        viewModel.presentWindow = { [weak self] in
+            guard let self else { return }
+            WindowPresenter.shared.present(self)
+        }
         viewModel.isWindowInFront = { [weak self] in
             guard let self else { return false }
             return NSApp.isActive && (isKeyWindow || isMainWindow)
@@ -721,6 +737,7 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         viewModel.requestClose = nil
+        viewModel.presentWindow = nil
         viewModel.isWindowInFront = nil
         viewModel.tearDown()
         // Cleared before it is called, so a second close cannot report twice.
@@ -746,6 +763,18 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
     @objc func studioDeleteProject(_ sender: Any?) { viewModel.deleteProject() }
 
     @objc func studioExport(_ sender: Any?) { viewModel.export() }
+    @objc func studioMakeGif(_ sender: Any?) { viewModel.makeGif() }
+    @objc func studioExportHighlightVideo(_ sender: Any?) { viewModel.exportHighlightVideo() }
+    @objc func studioAddHighlight(_ sender: Any?) { viewModel.addHighlightAtPlayhead() }
+    @objc func studioHighlightIn(_ sender: Any?) { viewModel.setHighlightInAtPlayhead() }
+    @objc func studioHighlightOut(_ sender: Any?) { viewModel.setHighlightOutAtPlayhead() }
+    @objc func studioLoopHighlight(_ sender: Any?) { viewModel.toggleHighlightLoop() }
+    @objc func studioRemoveHighlight(_ sender: Any?) {
+        if let item = viewModel.selectedHighlight { viewModel.removeHighlight(item) }
+    }
+    @objc func studioAnnotateFrame(_ sender: Any?) { viewModel.annotateFrame() }
+    @objc func studioCopyFrame(_ sender: Any?) { viewModel.copyFrame() }
+    @objc func studioSaveFrame(_ sender: Any?) { viewModel.saveFrame() }
     @objc func studioUndo(_ sender: Any?) { viewModel.undo() }
     @objc func studioRedo(_ sender: Any?) { viewModel.redo() }
     @objc func studioAddVideo(_ sender: Any?) { viewModel.addClip(.file, at: nil) }
@@ -834,6 +863,23 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
             return viewModel.canDeleteProject
         case #selector(studioExport(_:)):
             return viewModel.canExport
+        case #selector(studioExportHighlightVideo(_:)):
+            return viewModel.canExportHighlightVideo && attachedSheet == nil
+        case #selector(studioAddHighlight(_:)), #selector(studioHighlightIn(_:)), #selector(studioHighlightOut(_:)):
+            if let item = viewModel.selectedHighlight, menuItem.action != #selector(studioAddHighlight(_:)) {
+                return viewModel.canEdit(item)
+            }
+            return viewModel.canEditHighlights
+        case #selector(studioRemoveHighlight(_:)):
+            return viewModel.selectedHighlight.map { viewModel.canEdit($0) } ?? false
+        case #selector(studioLoopHighlight(_:)):
+            menuItem.title = viewModel.isLoopingHighlight ? "Stop Looping Highlight" : "Loop Highlight"
+            return viewModel.isLoopingHighlight || viewModel.selectedHighlight?.needsReview == false
+        case #selector(studioMakeGif(_:)),
+            #selector(studioAnnotateFrame(_:)),
+            #selector(studioCopyFrame(_:)),
+            #selector(studioSaveFrame(_:)):
+            return viewModel.canUseFrame && attachedSheet == nil
         case #selector(studioUndo(_:)):
             return viewModel.canUndo
         case #selector(studioRedo(_:)):
@@ -986,7 +1032,15 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
             viewModel.cancelExportOptions()
             return
         }
+        if viewModel.isChoosingAudioExportOptions {
+            viewModel.cancelAudioExportOptions()
+            return
+        }
         if let event = NSApp.currentEvent, event.type == .keyDown, event.isARepeat {
+            return
+        }
+        if viewModel.isPreparingGif {
+            viewModel.cancelGifPreparation()
             return
         }
         if viewModel.isExporting {
@@ -1085,7 +1139,9 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
     private func handleKey(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
         guard attachedSheet == nil else { return false }
-        guard viewModel.isReady, !viewModel.isExporting, !viewModel.isChoosingExportOptions else { return false }
+        guard viewModel.isReady, !viewModel.isExporting, !viewModel.isChoosingExportOptions,
+              !viewModel.isChoosingAudioExportOptions,
+              !viewModel.isPreparingGif else { return false }
         let keyCode = Int(event.keyCode)
 
         if viewModel.isBusy {
@@ -1104,6 +1160,17 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
                 return true
             case kVK_RightArrow:
                 viewModel.stepSeconds(by: 1)
+                return true
+            default:
+                break
+            }
+            // Shift-I and Shift-O set the selected highlight's In and Out; I and O stay the trim.
+            switch event.charactersIgnoringModifiers?.lowercased() {
+            case "i":
+                if !event.isARepeat, !isMouseButtonHeld { viewModel.setHighlightInAtPlayhead() }
+                return true
+            case "o":
+                if !event.isARepeat, !isMouseButtonHeld { viewModel.setHighlightOutAtPlayhead() }
                 return true
             default:
                 return false
@@ -1183,6 +1250,12 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
         case "o":
             if changesProject { viewModel.setTrimEndAtPlayhead() }
             return true
+        case "l":
+            if isFirstPress, viewModel.selectedHighlight != nil || viewModel.isLoopingHighlight {
+                viewModel.toggleHighlightLoop()
+                return true
+            }
+            return false
         case "s":
             if changesProject { viewModel.splitSceneAtPlayhead() }
             return true

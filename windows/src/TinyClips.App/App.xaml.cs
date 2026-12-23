@@ -16,6 +16,7 @@ using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.Windows.AppNotifications;
 using Microsoft.Windows.AppNotifications.Builder;
 using TinyClips.App.Controls;
+using TinyClips.App.Controls.ClipsLibrary;
 using TinyClips.App.Infrastructure;
 using TinyClips.App.Models.Studio;
 using TinyClips.App.Services.ClipsLibrary;
@@ -1462,15 +1463,14 @@ public partial class App : Application
             ? Path.GetFileName(capture.Path)
             : entry.StudioDraft!.LibraryName;
         var isStudio = entry.StudioDraft is not null;
-        if (Services.GetRequiredService<IClipsLibrarySettings>().ConfirmDelete)
+        if (isStudio)
         {
+            // A Studio project's recording and edits are deleted for good, so this always asks.
             var dialog = new ContentDialog
             {
-                Title = isStudio ? "Delete Studio project?" : "Move capture to Recycle Bin?",
-                Content = isStudio
-                    ? $"\"{title}\" and its managed recordings and edits will be removed. Exported videos and external originals are kept."
-                    : $"\"{title}\" will be moved to the Recycle Bin.",
-                PrimaryButtonText = isStudio ? "Delete project" : "Move to Recycle Bin",
+                Title = "Delete Studio project?",
+                Content = $"\"{title}\" and its managed recordings and edits will be removed. Exported videos and external originals are kept.",
+                PrimaryButtonText = "Delete project",
                 CloseButtonText = "Cancel",
                 DefaultButton = ContentDialogButton.Close,
                 XamlRoot = _trayLayout?.XamlRoot,
@@ -1480,10 +1480,19 @@ public partial class App : Application
                 return;
             }
         }
+        else if (!await ClipDeleteConfirmation.ApproveAsync(
+                     Services.GetRequiredService<IClipsLibrarySettings>(),
+                     async () => _trayLayout?.XamlRoot is { } xamlRoot
+                         ? await ClipDeleteDialog.ShowAsync(
+                             xamlRoot, ClipDeleteConfirmation.Title(title), ClipDeleteConfirmation.Message(1), "RecentDeleteDialog")
+                         : default))
+        {
+            return;
+        }
 
         if (entry.Capture is { } saved)
         {
-            if (!File.Exists(saved.Path) || !ShellRecycleBin.MoveFile(saved.Path))
+            if (!File.Exists(saved.Path) || !ShellRecycleBin.MoveFile(saved.Path, warnBeforePermanentDelete: true))
             {
                 ShowMessageNotification("The capture couldn't be moved to the Recycle Bin. It may have moved or be open in another app.");
                 return;
@@ -5087,15 +5096,32 @@ public partial class App : Application
         return true;
     }
 
-    internal ScreenshotEditorWindow? OpenFrameAnnotation(ScreenshotTemporaryFileLease image, Action closed)
+    internal ScreenshotEditorWindow? OpenFrameAnnotation(ScreenshotTemporaryFileLease image, Action closed,
+        string frameName = "Video frame")
     {
         if (_isExiting) return null;
         var lease = image.Retain();
         var editor = OpenScreenshotEditorCore(
-            () => new ScreenshotEditorWindow(lease.Path, lease) { IsVideoFrame = true },
+            () => new ScreenshotEditorWindow(lease.Path, lease) { IsVideoFrame = true, FrameName = frameName },
             fallbackPath: null, reopenPickerAfterClose: false, onClosed: _ => closed());
         if (editor is null) lease.Dispose();
         return editor;
+    }
+
+    /// <summary>
+    /// Opens a still from another editor in the screenshot editor, and ends when that editor
+    /// closes, with whether it could show the still.
+    /// </summary>
+    internal async Task<bool> AnnotateFrameAsync(ScreenshotTemporaryFileLease image, string frameName,
+        Action<ScreenshotEditorWindow> opened)
+    {
+        var dismissed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var editor = OpenFrameAnnotation(image, () => dismissed.TrySetResult(), frameName)
+            ?? throw new InvalidOperationException("The screenshot editor couldn't open.");
+        opened(editor);
+        await dismissed.Task;
+        await editor.DrainFrameReadsAsync();
+        return !editor.HasImageLoadFailure;
     }
 
     private void ShowGifEditor(GifTrimmerWindow window, Func<string?, Task> complete, Action? afterClose = null)

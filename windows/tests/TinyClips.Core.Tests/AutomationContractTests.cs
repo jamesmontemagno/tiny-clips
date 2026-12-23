@@ -160,6 +160,16 @@ public sealed class AutomationContractTests
         Assert.True(contract.TryGetCommand("studio.export", out var export));
         Assert.Equal("export", export.Scope);
         Assert.True(export.Parameters["outputPath"].Required);
+        Assert.True(contract.TryGetCommand("studio.export.audio", out var audioExport));
+        Assert.Equal("export", audioExport.Scope);
+        Assert.True(audioExport.Parameters["projectId"].Required);
+        Assert.True(audioExport.Parameters["outputPath"].Required);
+        Assert.False(audioExport.Parameters["quality"].Required);
+        Assert.True(contract.TryGetCommand("studio.export.frame", out var frameExport));
+        Assert.Equal("export", frameExport.Scope);
+        Assert.True(frameExport.Parameters["projectId"].Required);
+        Assert.True(frameExport.Parameters["outputPath"].Required);
+        Assert.True(frameExport.Parameters["time"].Required);
         Assert.True(contract.TryGetCommand("studio.captions.check", out var captionCheck));
         Assert.Equal("read", captionCheck.Scope);
         Assert.True(contract.TryGetCommand("studio.captions.import", out var captionImport));

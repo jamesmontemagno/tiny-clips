@@ -3,6 +3,7 @@
     x:Class="TinyClips.App.Views.ClipsLibrary.ClipsLibraryWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:app="using:TinyClips.App.Controls"
     xmlns:controls="using:TinyClips.App.Controls.ClipsLibrary"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:local="using:TinyClips.App.Views.ClipsLibrary"
@@ -356,6 +357,7 @@
                         Grid.Column="4"
                         AutomationProperties.AutomationId="BatchCopy"
                         AutomationProperties.Name="Copy selected"
+                        app:CopyFeedback.IsSource="True"
                         Command="{x:Bind ViewModel.CopyCommand}"
                         IsEnabled="{x:Bind ViewModel.HasSelection, Mode=OneWay}"
                         ToolTipService.ToolTip="Copy selected (Ctrl+C)">
@@ -376,7 +378,7 @@
                         AutomationProperties.Name="Delete selected"
                         Command="{x:Bind ViewModel.DeleteCommand}"
                         IsEnabled="{x:Bind ViewModel.HasSelection, Mode=OneWay}"
-                        ToolTipService.ToolTip="Delete selected (Delete)">
+                        ToolTipService.ToolTip="Move selected to the Recycle Bin (Delete)">
                         <FontIcon
                             FontSize="14"
                             Foreground="{ThemeResource SystemFillColorCriticalBrush}"
@@ -572,5 +574,8 @@
               </Grid>
             </Grid>
         </NavigationView>
+
+        <!--  Confirms a copy from a menu or Ctrl+C, where no copy button can show it.  -->
+        <app:CopiedToast x:Name="CopyToast" Grid.Row="1" />
     </Grid>
 </Window>

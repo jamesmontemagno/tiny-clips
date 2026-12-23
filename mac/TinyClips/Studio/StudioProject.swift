@@ -163,6 +163,8 @@ struct StudioProject: Codable, Equatable, Sendable {
     var overlays: StudioOverlays
     var captions: StudioCaptions
     var exports: [StudioExport]
+    /// Named ranges of the finished video (section 20). Version 4 only; never written when empty.
+    var highlights: [StudioProjectHighlight]
     var extra: [String: StudioJSONValue]
 
     init(
@@ -211,6 +213,7 @@ struct StudioProject: Codable, Equatable, Sendable {
         self.overlays = overlays
         self.captions = captions
         self.exports = exports
+        self.highlights = []
         self.extra = extra
     }
 
@@ -279,6 +282,7 @@ struct StudioProject: Codable, Equatable, Sendable {
         overlays = try container.decodeIfPresent(StudioOverlays.self, forKey: StudioJSONKey("overlays")) ?? StudioOverlays()
         captions = try container.decodeIfPresent(StudioCaptions.self, forKey: StudioJSONKey("captions")) ?? StudioCaptions()
         exports = try container.decodeCompactArray("exports", default: [])
+        highlights = try container.decodeIfPresent([StudioProjectHighlight].self, forKey: StudioJSONKey("highlights")) ?? []
         extra = try StudioJSON.decodeExtra(from: container, excluding: Self.knownKeys)
         try validateTimeline()
         if plan != nil {
@@ -318,6 +322,9 @@ struct StudioProject: Codable, Equatable, Sendable {
         try container.encode(value.overlays, forKey: StudioJSONKey("overlays"))
         try container.encode(value.captions, forKey: StudioJSONKey("captions"))
         try container.encode(value.exports, forKey: StudioJSONKey("exports"))
+        if !value.highlights.isEmpty {
+            try container.encode(value.highlights, forKey: StudioJSONKey("highlights"))
+        }
     }
 
     private func validateOverlaySources() throws {
@@ -356,6 +363,7 @@ struct StudioProject: Codable, Equatable, Sendable {
 
     private func validateTimeline() throws {
         try validateOverlaySources()
+        try StudioProjectHighlight.validate(self)
         try StudioTimelineSound.validate(self)
         try StudioFinishedCaptionTrack.validate(self)
         guard schemaVersion >= 2 else {
@@ -416,7 +424,7 @@ struct StudioProject: Codable, Equatable, Sendable {
     private static let knownKeys: Set<String> = [
         "schemaVersion", "id", "name", "createdAt", "modifiedAt", "lastOpenedAt", "app",
         "keepSources", "sources", "mediaSources", "overlaySources", "timeline", "plan", "canvas", "screen", "camera", "scenes", "zooms",
-        "edits", "audio", "overlays", "captions", "exports"
+        "edits", "audio", "overlays", "captions", "exports", "highlights"
     ]
 }
 

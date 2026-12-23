@@ -6,12 +6,23 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:local="using:TinyClips.App"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:settings="using:TinyClips.App.Settings"
     mc:Ignorable="d">
     <Window.SystemBackdrop>
         <MicaBackdrop />
     </Window.SystemBackdrop>
 
     <Grid x:Name="RootGrid">
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator
+                Key="F"
+                Invoked="OnFocusSettingsSearchInvoked"
+                Modifiers="Control" />
+            <KeyboardAccelerator
+                Key="E"
+                Invoked="OnFocusSettingsSearchInvoked"
+                Modifiers="Control" />
+        </Grid.KeyboardAccelerators>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -38,6 +49,37 @@
             IsSettingsVisible="False"
             OpenPaneLength="240"
             SelectionChanged="OnSettingsNavigationSelectionChanged">
+            <NavigationView.AutoSuggestBox>
+                <AutoSuggestBox
+                    x:Name="SettingsSearchBox"
+                    AutomationProperties.AutomationId="SettingsSearchBox"
+                    AutomationProperties.HelpText="Type a word to find a setting, then choose a result to go to it. Ctrl+F also moves here."
+                    AutomationProperties.Name="Search settings"
+                    PlaceholderText="Find a setting"
+                    QueryIcon="Find"
+                    QuerySubmitted="OnSettingsSearchQuerySubmitted"
+                    TextChanged="OnSettingsSearchTextChanged"
+                    ToolTipService.ToolTip="Find a setting (Ctrl+F)"
+                    UpdateTextOnSelect="False">
+                    <AutoSuggestBox.ItemTemplate>
+                        <DataTemplate x:DataType="settings:SettingsSearchSuggestion">
+                            <StackPanel Padding="0,6" Spacing="1">
+                                <TextBlock
+                                    Style="{StaticResource BodyTextBlockStyle}"
+                                    Text="{x:Bind Title}"
+                                    TextTrimming="CharacterEllipsis"
+                                    TextWrapping="NoWrap" />
+                                <TextBlock
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Text="{x:Bind Location}"
+                                    TextTrimming="CharacterEllipsis"
+                                    TextWrapping="NoWrap" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </AutoSuggestBox.ItemTemplate>
+                </AutoSuggestBox>
+            </NavigationView.AutoSuggestBox>
             <NavigationView.MenuItems>
                 <NavigationViewItem
                     x:Name="GeneralNavigationItem"
@@ -146,6 +188,7 @@
             </NavigationView.FooterMenuItems>
 
             <ScrollViewer
+                x:Name="SectionScrollViewer"
                 Padding="0,0,0,24"
                 HorizontalContentAlignment="Stretch"
                 HorizontalScrollBarVisibility="Disabled">

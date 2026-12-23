@@ -15,7 +15,8 @@ public sealed partial class StudioProjectStore
             var now = _timeProvider.GetUtcNow().ToUniversalTime();
             var project = new StudioProject
             {
-                SchemaVersion = 2,
+                // Like a new recording, a new plan starts at v4, so captions or image annotations never upgrade it.
+                SchemaVersion = 4,
                 Id = Guid.NewGuid().ToString("D"),
                 Name = string.IsNullOrWhiteSpace(name) ? template?.Name ?? UntitledPlanName : name.Trim(),
                 CreatedAt = now,

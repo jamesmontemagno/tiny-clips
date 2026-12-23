@@ -253,6 +253,22 @@ public sealed class CaptureSettings : ICaptureSettings
         set => _settings.Set("studioExportQuality", StudioExportPresets.Id(value));
     }
 
+    public StudioAudioExportFormat StudioAudioExportFormat
+    {
+        get => StudioAudioExportPresets.TryParseFormat(_settings.Get("studioAudioExportFormat", string.Empty), out var format)
+            ? format
+            : StudioAudioExportFormat.M4a;
+        set => _settings.Set("studioAudioExportFormat", StudioAudioExportPresets.Id(value));
+    }
+
+    public StudioExportQuality StudioAudioExportQuality
+    {
+        get => StudioExportPresets.TryParseQuality(_settings.Get("studioAudioExportQuality", string.Empty), out var quality)
+            ? quality
+            : StudioExportQuality.High;
+        set => _settings.Set("studioAudioExportQuality", StudioExportPresets.Id(value));
+    }
+
     public StudioDemoKitPreset DemoKitPreset
     {
         get => new StudioDemoKitPreset(
@@ -1133,6 +1149,8 @@ public sealed class CaptureSettings : ICaptureSettings
         VideoCodec = VideoCodec.H264;
         StudioExportResolution = StudioExportChoice.Default.Resolution;
         StudioExportQuality = StudioExportChoice.Default.Quality;
+        StudioAudioExportFormat = StudioAudioExportFormat.M4a;
+        StudioAudioExportQuality = StudioExportQuality.High;
         DemoKitPreset = StudioDemoKitPreset.Default;
         KeepDisplayAwakeWhileRecording = true;
         ShowMouseClickVisualsInVideo = false;

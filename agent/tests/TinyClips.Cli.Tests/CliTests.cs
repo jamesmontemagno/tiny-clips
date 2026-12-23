@@ -449,6 +449,11 @@ public class CliTests
         var defaults = new CliEnvironment { GetVariable = _ => null };
         Assert.Equal(TimeSpan.FromSeconds(150), defaults.RequestTimeoutFor("app.status"));
         Assert.Equal(TimeSpan.FromHours(2), defaults.RequestTimeoutFor("studio.export"));
+        Assert.Equal(TimeSpan.FromHours(2), defaults.RequestTimeoutFor("studio.export.audio"));
+        Assert.Equal(TimeSpan.FromHours(2), defaults.RequestTimeoutFor("studio.export.frame"));
+        Assert.Equal(TimeSpan.FromHours(2), defaults.RequestTimeoutFor("studio.highlight.export"));
+        Assert.Equal(TimeSpan.FromHours(2), defaults.RequestTimeoutFor("studio.highlight.set"));
+        Assert.Equal(TimeSpan.FromSeconds(150), defaults.RequestTimeoutFor("studio.highlight.list"));
         Assert.Equal(TimeSpan.FromHours(2), defaults.RequestTimeoutFor("studio.project.saveCopy"));
         Assert.Equal(TimeSpan.FromHours(2), defaults.RequestTimeoutFor("studio.timeline.import"));
         Assert.Equal(TimeSpan.FromHours(2), defaults.RequestTimeoutFor("studio.annotation.media.add"));

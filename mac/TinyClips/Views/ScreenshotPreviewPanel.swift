@@ -81,6 +81,8 @@ final class ScreenshotPreviewStack: ObservableObject {
 private final class ScreenshotPreviewPanel: NSPanel {
     static let width: CGFloat = 252
     static let height: CGFloat = 174
+    /// How long the preview stays after a copy, so its Copy button's checkmark is seen.
+    private static let copyConfirmationHold: Duration = .milliseconds(600)
 
     let previewID = UUID()
     private let timeout: TimeInterval
@@ -90,6 +92,7 @@ private final class ScreenshotPreviewPanel: NSPanel {
     private var isBusy = false
     private var isDraggingFile = false
     private var isLeaving = false
+    private var isConfirmingCopy = false
     private var keyboardMode = false
     private(set) var isPinned = false
     var isInteracting: Bool { isBusy || isDraggingFile || keyboardMode || isHovered }
@@ -127,20 +130,21 @@ private final class ScreenshotPreviewPanel: NSPanel {
         contentView = NSHostingView(rootView: ScreenshotPreviewCard(
             image: image, url: url, canAnnotate: canAnnotate, isTemporary: lease != nil,
             copy: { [weak self] in
-                guard let self, !self.isLeaving else { return }
+                guard let self, !self.isLeaving, !self.isConfirmingCopy else { return false }
                 guard SaveService.shared.copyScreenshotToClipboard(from: url) else {
                     SaveService.shared.showError("Could not copy the screenshot.")
-                    return
+                    return false
                 }
-                leavePreview()
+                leaveAfterCopyConfirmation()
+                return true
             },
             annotate: { [weak self] in
-                guard let self, !self.isLeaving else { return }
+                guard let self, !self.isLeaving, !self.isConfirmingCopy else { return }
                 annotate()
                 leavePreview()
             },
             saveOrShow: { [weak self] in
-                guard let self, !self.isLeaving else { return }
+                guard let self, !self.isLeaving, !self.isConfirmingCopy else { return }
                 isBusy = true
                 restartTimeout()
                 let completed = saveOrShow()
@@ -203,9 +207,20 @@ private final class ScreenshotPreviewPanel: NSPanel {
     func restartTimeout() {
         timer?.invalidate()
         timer = nil
-        guard onDismiss != nil, !isLeaving, !isPinned, !isInteracting else { return }
+        guard onDismiss != nil, !isLeaving, !isConfirmingCopy, !isPinned, !isInteracting else { return }
         timer = .scheduledTimer(withTimeInterval: timeout, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated { self?.leavePreview() }
+        }
+    }
+
+    /// Holds the preview briefly after a copy, then dismisses it as before.
+    private func leaveAfterCopyConfirmation() {
+        isConfirmingCopy = true
+        timer?.invalidate()
+        timer = nil
+        Task { [weak self] in
+            try? await Task.sleep(for: ScreenshotPreviewPanel.copyConfirmationHold)
+            self?.leavePreview()
         }
     }
 
@@ -243,7 +258,8 @@ private struct ScreenshotPreviewCard: View {
     let url: URL
     let canAnnotate: Bool
     let isTemporary: Bool
-    let copy: () -> Void
+    /// Returns whether the screenshot reached the clipboard.
+    let copy: () -> Bool
     let annotate: () -> Void
     let saveOrShow: () -> Void
     let pin: (Bool) -> Void
@@ -251,6 +267,7 @@ private struct ScreenshotPreviewCard: View {
     let hover: (Bool) -> Void
     let drag: (Bool) -> Void
     @State private var pinned = false
+    @StateObject private var copyFeedback = CopyFeedback()
 
     var body: some View {
         VStack(spacing: 8) {
@@ -267,8 +284,11 @@ private struct ScreenshotPreviewCard: View {
                 .accessibilityHint("Drag the screenshot into another app.")
                 .help("Drag the screenshot into another app")
             HStack(spacing: 4) {
-                action("Copy screenshot", icon: "document.on.document", perform: copy)
-                    .buttonStyle(.borderedProminent)
+                action("Copy screenshot", perform: { if copy() { copyFeedback.didCopy() } }) {
+                    CopyFeedbackIcon(systemImage: "document.on.document", isCopied: copyFeedback.isCopied(),
+                                     tintsCheckmark: false)
+                }
+                .buttonStyle(.borderedProminent)
                 if canAnnotate { action("Annotate screenshot", icon: "pencil", perform: annotate) }
                 action(isTemporary ? "Save As…" : "Show in Finder",
                        icon: isTemporary ? "square.and.arrow.down" : "folder", perform: saveOrShow)
@@ -299,9 +319,19 @@ private struct ScreenshotPreviewCard: View {
     }
 
     private func action(_ title: LocalizedStringKey, icon: String, perform: @escaping () -> Void) -> some View {
-        Button(action: perform) { Label(title, systemImage: icon).labelStyle(.iconOnly).frame(width: 26, height: 24) }
-            .accessibilityLabel(Text(title))
-            .help(Text(title))
+        action(title, perform: perform) { Image(systemName: icon) }
+    }
+
+    private func action<Icon: View>(_ title: LocalizedStringKey, perform: @escaping () -> Void,
+                                    @ViewBuilder label: () -> Icon) -> some View {
+        let icon = label()
+        return Button(action: perform) {
+            Label { Text(title) } icon: { icon }
+                .labelStyle(.iconOnly)
+                .frame(width: 26, height: 24)
+        }
+        .accessibilityLabel(Text(title))
+        .help(Text(title))
     }
 }
 

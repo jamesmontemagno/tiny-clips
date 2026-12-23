@@ -89,7 +89,7 @@ public sealed class StudioEditorSessionShortcutTests
 
     [Theory]
     [InlineData(StudioShortcutKey.Space)]
-    [InlineData(StudioShortcutKey.I)]
+    [InlineData(StudioShortcutKey.X)]
     [InlineData(StudioShortcutKey.Z)]
     [InlineData(StudioShortcutKey.Digit2)]
     public void ShiftOrAlt_TurnsAPlainKeyIntoNothing(StudioShortcutKey key)
@@ -99,6 +99,31 @@ public sealed class StudioEditorSessionShortcutTests
         Assert.Equal(
             StudioShortcutAction.None,
             StudioShortcuts.Resolve(Press(StudioShortcutKey.Z) with { IsControlDown = true, IsAltDown = true }));
+    }
+
+    [Theory]
+    [InlineData(StudioShortcutKey.I, StudioShortcutAction.SetHighlightInAtPlayhead)]
+    [InlineData(StudioShortcutKey.O, StudioShortcutAction.SetHighlightOutAtPlayhead)]
+    public void ShiftIAndShiftO_MarkAHighlight_OncePerPress(StudioShortcutKey key, StudioShortcutAction expected)
+    {
+        var press = Press(key) with { IsShiftDown = true };
+
+        Assert.Equal(expected, StudioShortcuts.Resolve(press));
+        Assert.Equal(StudioShortcutAction.None, StudioShortcuts.Resolve(press with { IsRepeat = true }));
+        Assert.Equal(StudioShortcutAction.None, StudioShortcuts.Resolve(press with { IsDragging = true }));
+        Assert.Equal(StudioShortcutAction.None, StudioShortcuts.Resolve(press with { IsTextInputFocused = true }));
+        Assert.Equal(StudioShortcutAction.None, StudioShortcuts.Resolve(press with { IsAltDown = true }));
+    }
+
+    [Fact]
+    public void L_LoopsTheHighlight_AndDeleteOnTheLaneRemovesIt()
+    {
+        Assert.Equal(StudioShortcutAction.LoopHighlight, StudioShortcuts.Resolve(Press(StudioShortcutKey.L)));
+        Assert.Equal(StudioShortcutAction.None, StudioShortcuts.Resolve(Press(StudioShortcutKey.L) with { IsShiftDown = true }));
+
+        var delete = Press(StudioShortcutKey.Delete) with { HasSelectedZoom = true, IsHighlightFocused = true };
+        Assert.Equal(StudioShortcutAction.RemoveSelectedHighlight, StudioShortcuts.Resolve(delete));
+        Assert.Equal(StudioShortcutAction.RemoveSelectedZoom, StudioShortcuts.Resolve(delete with { IsHighlightFocused = false }));
     }
 
     [Theory]

@@ -96,27 +96,43 @@ struct StudioDemoKitSnapshot: Equatable, Sendable {
 
     struct Loop: Equatable, Identifiable {
         struct ID: Hashable {
-            let segment: String
+            /// The step, or nil for a highlight of the whole video.
+            let segment: String?
             let highlight: String?
         }
 
         let id: ID
         let title: String
-        let step: StudioSegmentStep
+        /// The movie the loop is cut from: the step on its own clock, or the whole video.
+        let source: StudioProject
+        let duration: Double
         let range: Range<Double>?
 
         var problem: String? {
-            guard let range else { return "Needs review. Open Export Step to mark new bounds for this highlight." }
-            return VideoEditorInput.Selection.problem(start: range.lowerBound, end: range.upperBound, duration: step.duration)
+            guard let range else { return "Needs review. Fix this highlight on the Highlights lane." }
+            return VideoEditorInput.Selection.problem(start: range.lowerBound, end: range.upperBound, duration: duration)
         }
 
         func movie() -> StudioProject {
-            guard StudioFinishedCaptionTrack.wouldDrawStale(step.project) else { return step.project }
-            return StudioFinishedCaptionTrack.omittingForMovie(step.project)
+            guard StudioFinishedCaptionTrack.wouldDrawStale(source) else { return source }
+            return StudioFinishedCaptionTrack.omittingForMovie(source)
         }
     }
 
     var loops: [Loop] {
+        projectHighlightLoops + stepLoops
+    }
+
+    private var projectHighlightLoops: [Loop] {
+        guard !project.highlights.isEmpty, let map = try? StudioTimelineMap(project: project) else { return [] }
+        return StudioHighlights.items(in: project, map: map).filter { !$0.isStep }.map { item in
+            let name = StudioPlanChapters.publicTitle(item.name) ?? "Highlight"
+            return Loop(id: .init(segment: nil, highlight: item.key.id), title: "Highlight \(item.tag) — \(name)",
+                        source: project, duration: map.duration, range: item.range)
+        }
+    }
+
+    private var stepLoops: [Loop] {
         project.plan?.segments.enumerated().flatMap { index, segment -> [Loop] in
             guard let base = StudioSegmentExport.find(project, segmentID: segment.id),
                   let step = try? StudioSegmentExport.build(
@@ -124,12 +140,12 @@ struct StudioDemoKitSnapshot: Equatable, Sendable {
                   ) else { return [] }
             let stepName = StudioPlanChapters.publicTitle(segment.title) ?? "Step \(index + 1)"
             let whole = Loop(id: .init(segment: segment.id, highlight: nil), title: "\(stepName) — Entire step",
-                             step: step, range: 0..<step.duration)
+                             source: step.project, duration: step.duration, range: 0..<step.duration)
             return [whole] + segment.highlights.map { highlight in
                 let range = StudioSegmentExport.highlightRange(step, highlight: highlight)
                 let name = StudioPlanChapters.publicTitle(highlight.name) ?? "Highlight"
                 return Loop(id: .init(segment: segment.id, highlight: highlight.id), title: "\(stepName) — \(name)",
-                            step: step, range: range)
+                            source: step.project, duration: step.duration, range: range)
             }
         } ?? []
     }
@@ -147,8 +163,19 @@ struct StudioDemoKitSnapshot: Equatable, Sendable {
     func renderLoop(_ loop: Loop, limit: GifFitLimit) async throws -> Data {
         if let problem = loop.problem { throw StudioEditorInputError(problem) }
         guard let range = loop.range else { throw StudioEditorInputError("This highlight needs new bounds.") }
-        let movie = loop.movie()
-        let size = StudioCanvasMath.exportSize(project: movie, longSideLimit: 720)
+        let gif = try await Self.renderGif(movie: loop.movie(), events: events, paths: paths, range: range,
+                                           cutsRange: loop.id.highlight != nil, limit: limit)
+        return gif.file.data
+    }
+
+    /// A silent looping GIF of `range` of `movie`, fitted under `limit`. `cutsRange` renders only
+    /// the range; otherwise `range` is the whole movie. At most `longSide` pixels on its long side,
+    /// and at most `framesPerSecond` frames a second when given. The path Demo Kit and
+    /// `studio.highlight.export` share.
+    static func renderGif(movie: StudioProject, events: StudioEvents, paths: StudioProjectPaths, range: Range<Double>,
+                          cutsRange: Bool, limit: GifFitLimit, longSide: Int = 720,
+                          framesPerSecond: Double? = nil) async throws -> GifExport {
+        let size = StudioCanvasMath.exportSize(project: movie, longSideLimit: Double(longSide))
         let url = TinyClipsTemporaryFiles.makeURL(fileExtension: "mp4")
         let protection = TinyClipsTemporaryFiles.protectEditorFile(url)
         defer {
@@ -158,23 +185,24 @@ struct StudioDemoKitSnapshot: Equatable, Sendable {
         try await StudioExporter.export(
             project: movie, events: events, paths: paths, outputURL: url,
             renderSize: CGSize(width: size.width, height: size.height), codec: .h264, quality: .high,
-            outputRange: loop.id.highlight == nil ? nil : range
+            outputRange: cutsRange ? range : nil
         )
         let asset = AVURLAsset(url: url, options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
         let duration = try await asset.load(.duration).seconds
         guard let video = try await asset.loadTracks(withMediaType: .video).first else { throw GifEditorError.invalidVideo }
-        let rate = Double(try await video.load(.nominalFrameRate))
+        let nominal = Double(try await video.load(.nominalFrameRate))
+        let rate = framesPerSecond.map { min(nominal, $0) } ?? nominal
         let selection = try VideoEditorInput.Selection(
             start: 0, end: min(range.upperBound - range.lowerBound, duration),
             duration: duration, framesPerSecond: rate
         )
         let identity = try StudioProjectStore.shared.videoSourceIdentity(at: url)
-        let source = try await VideoEditorInput(url: url, identity: identity).gif(selection, maxWidth: 720, onClose: {})
+        let source = try await VideoEditorInput(url: url, identity: identity).gif(selection, maxWidth: longSide, onClose: {})
         defer { source.close() }
         let edit = GifEdit(source: source, range: 0...(source.count - 1), speed: 1, crop: nil)
         switch try GifFitter.measure(edit, limit: limit) {
         case .winner(let winner):
-            return winner.file.data
+            return winner
         case .missed(let smallest):
             let size = ByteCountFormatter.string(fromByteCount: Int64(smallest), countStyle: .file)
             throw StudioEditorInputError("The smallest GIF was \(size). Choose a higher limit or a shorter highlight.")

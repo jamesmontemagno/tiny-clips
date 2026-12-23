@@ -3,6 +3,7 @@
     x:Class="TinyClips.App.VideoTrimmerWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:app="using:TinyClips.App.Controls"
     xmlns:editing="using:TinyClips.Core.Studio.Editing"
     xmlns:local="using:TinyClips.App"
     xmlns:studio="using:TinyClips.App.Controls.Studio"
@@ -180,6 +181,8 @@
                     AutomationProperties.AutomationId="VideoTrimmerPlayer"
                     AutomationProperties.Name="Video preview"
                     Stretch="Uniform" />
+                <!--  Copy frame is a menu item, so its copy is confirmed here.  -->
+                <app:CopiedToast x:Name="CopyToast" />
             </Grid>
 
             <StackPanel

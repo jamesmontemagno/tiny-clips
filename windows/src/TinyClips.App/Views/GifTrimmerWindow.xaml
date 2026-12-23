@@ -3,6 +3,7 @@
     x:Class="TinyClips.App.GifTrimmerWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:app="using:TinyClips.App.Controls"
     xmlns:editing="using:TinyClips.Core.Studio.Editing"
     xmlns:local="using:TinyClips.App"
     xmlns:studio="using:TinyClips.App.Controls.Studio"
@@ -23,7 +24,7 @@
         </TitleBar>
 
         <Grid Grid.Row="1" Margin="12,0,12,8">
-            <Grid x:Name="EditTools" ColumnDefinitions="Auto,Auto,Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="4">
+            <Grid x:Name="EditTools" ColumnDefinitions="Auto,Auto,*,Auto,Auto,Auto,Auto" ColumnSpacing="4">
                 <Button
                     x:Name="CropButton"
                     Padding="8,5"
@@ -33,39 +34,62 @@
                     ToolTipService.ToolTip="Crop the entire loop">
                     <studio:StudioButtonLabel Glyph="&#xE7A8;" Text="Crop" />
                 </Button>
-                <Button
-                    x:Name="CopyFrameButton"
+                <!--
+                    The same Frame menu as the video editor's, for the frame on screen. Ctrl+C copies
+                    it without opening the menu, so the shortcut is the menu button's.
+                -->
+                <DropDownButton
+                    x:Name="FrameMenuButton"
                     Grid.Column="1"
                     Padding="8,5"
                     VerticalAlignment="Stretch"
-                    AutomationProperties.AcceleratorKey="Ctrl+C"
-                    AutomationProperties.AutomationId="GifCopyFrameButton"
-                    AutomationProperties.Name="Copy current frame to clipboard"
-                    Click="OnCopyFrame"
-                    IsEnabled="False"
-                    ToolTipService.ToolTip="Copy the displayed frame at image resolution (Ctrl+C)">
-                    <Button.KeyboardAccelerators>
-                        <KeyboardAccelerator Key="C" Modifiers="Control" />
-                    </Button.KeyboardAccelerators>
-                    <studio:StudioButtonLabel Glyph="&#xE8C8;" Text="Copy frame" />
-                </Button>
-                <Button
-                    x:Name="ExportFrameButton"
-                    Grid.Column="2"
-                    Padding="8,5"
-                    VerticalAlignment="Stretch"
-                    AutomationProperties.AutomationId="GifExportFrameButton"
-                    AutomationProperties.Name="Export frame as PNG"
-                    Click="OnExportFrame"
-                    ToolTipService.ToolTip="Export the displayed frame as a PNG">
-                    <studio:StudioButtonLabel Glyph="&#xE722;" Text="Export frame" />
-                </Button>
-                <Viewbox Grid.Column="4" VerticalAlignment="Center" MaxWidth="132" StretchDirection="DownOnly">
+                    AutomationProperties.AutomationId="GifFrameMenuButton"
+                    AutomationProperties.HelpText="Annotate, copy or save the frame on screen. Ctrl+C copies it."
+                    AutomationProperties.Name="Frame actions"
+                    ToolTipService.ToolTip="Annotate, copy or save the frame on screen">
+                    <DropDownButton.KeyboardAccelerators>
+                        <KeyboardAccelerator Key="C" Invoked="OnCopyFrameShortcut" Modifiers="Control" />
+                    </DropDownButton.KeyboardAccelerators>
+                    <studio:StudioButtonLabel Glyph="&#xE722;" Text="Frame" />
+                    <DropDownButton.Flyout>
+                        <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                            <MenuFlyoutItem
+                                x:Name="AnnotateFrameButton"
+                                AutomationProperties.AutomationId="GifAnnotateFrameButton"
+                                AutomationProperties.HelpText="Open the frame on screen in the screenshot editor"
+                                AutomationProperties.Name="Annotate this frame"
+                                Click="OnAnnotateFrame"
+                                Icon="Edit"
+                                IsEnabled="False"
+                                Text="Annotate this frame" />
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem
+                                x:Name="CopyFrameButton"
+                                AutomationProperties.AcceleratorKey="Ctrl+C"
+                                AutomationProperties.AutomationId="GifCopyFrameButton"
+                                AutomationProperties.Name="Copy current frame to clipboard"
+                                Click="OnCopyFrame"
+                                Icon="Copy"
+                                IsEnabled="False"
+                                KeyboardAcceleratorTextOverride="Ctrl+C"
+                                Text="Copy frame" />
+                            <MenuFlyoutItem
+                                x:Name="ExportFrameButton"
+                                AutomationProperties.AutomationId="GifExportFrameButton"
+                                AutomationProperties.Name="Save the frame on screen as a PNG"
+                                Click="OnExportFrame"
+                                Icon="Save"
+                                IsEnabled="False"
+                                Text="Save frame as PNG" />
+                        </MenuFlyout>
+                    </DropDownButton.Flyout>
+                </DropDownButton>
+                <Viewbox Grid.Column="3" VerticalAlignment="Center" MaxWidth="132" StretchDirection="DownOnly">
                     <TextBlock Text="Output speed" />
                 </Viewbox>
                 <ComboBox
                     x:Name="SpeedCombo"
-                    Grid.Column="5"
+                    Grid.Column="4"
                     VerticalAlignment="Center"
                     MinWidth="76"
                     AutomationProperties.AutomationId="GifSpeedCombo"
@@ -88,7 +112,7 @@
                     <ComboBoxItem Content="4x" Tag="4" />
                     <ComboBoxItem Content="5x" Tag="5" />
                 </ComboBox>
-                <DropDownButton x:Name="LimitButton" Grid.Column="6" Padding="6,5" MaxWidth="180" VerticalAlignment="Stretch"
+                <DropDownButton x:Name="LimitButton" Grid.Column="5" Padding="6,5" MaxWidth="180" VerticalAlignment="Stretch"
                                 AutomationProperties.AutomationId="GifFitLimit">
                     <Viewbox StretchDirection="DownOnly">
                         <TextBlock x:Name="LimitLabel" MaxWidth="220" Text="File size limit: Off" TextTrimming="CharacterEllipsis" />
@@ -129,7 +153,7 @@
                 </DropDownButton>
                 <DropDownButton
                     x:Name="OriginalButton"
-                    Grid.Column="7"
+                    Grid.Column="6"
                     Padding="6,5"
                     VerticalAlignment="Stretch"
                     AutomationProperties.Name="Original GIF actions"
@@ -212,6 +236,8 @@
                     </Grid>
                 </ContentControl>
             </ScrollViewer>
+            <!--  Copy frame is a menu item and Ctrl+C, so its copy is confirmed here.  -->
+            <app:CopiedToast x:Name="CopyToast" />
             <StackPanel x:Name="CropErrorPanel" Margin="16" VerticalAlignment="Center" Spacing="8" Visibility="Collapsed">
                 <TextBlock x:Name="CropError" AutomationProperties.LiveSetting="Polite" TextAlignment="Center" TextWrapping="Wrap" />
                 <Button Content="Retry" HorizontalAlignment="Center" Click="OnRetryCrop" AutomationProperties.Name="Retry crop preview" />

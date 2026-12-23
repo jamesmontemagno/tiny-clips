@@ -283,8 +283,8 @@ private struct GuideWindowView: View {
             }
             sectionCard(title: "Keep things organized", icon: "tag") {
                 feature("Favorites, tags, and collections", "Star important clips, add searchable tags and notes, and group related captures into collections. Smart collections give you shortcuts to common views.")
-                feature("Work with a selection", "Use selection mode for supported batch actions such as favorite, tagging, copying, sharing, and deleting. Reveal files in Finder when you need the actual folder.")
-                feature("Library preferences", "Settings → Clips Library controls default views, quick actions, refresh, and archiving old clips. Review delete prompts carefully; deletion cannot be undone from the library on macOS.")
+                feature("Work with a selection", "Use selection mode for supported batch actions such as favorite, tagging, copying, sharing, and deleting. Press ⌘⌫ to move the selected clips, or the highlighted clip, to the Trash. Reveal files in Finder when you need the actual folder.")
+                feature("Library preferences", "Settings → Clips Library controls default views, quick actions, refresh, and archiving old clips. Deleted clips go to the Trash, so you can restore them in Finder.")
             }
             sectionCard(title: "Share deliberately", icon: "square.and.arrow.up") {
                 feature("Local sharing", "Captures stay on this Mac. Copy a clip, drag it into another app, use Share, or reveal it in Finder.")

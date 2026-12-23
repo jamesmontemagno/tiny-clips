@@ -214,7 +214,7 @@ enum TrimmerMenuCommands {
 
         let trimMenu = NSMenu(title: "Trim")
         trimMenu.delegate = visibility
-        trimMenu.addItem(menuItem("Annotate This Frame", action: "trimmerAnnotateFrame:", tag: videoOnlyTag))
+        trimMenu.addItem(menuItem("Annotate This Frame", action: "trimmerAnnotateFrame:"))
         trimMenu.addItem(menuItem("Save Frame", action: "trimmerSaveFrame:"))
         trimMenu.addItem(menuItem("Copy Frame", action: "trimmerCopyFrame:"))
         trimMenu.addItem(.separator())
@@ -524,25 +524,17 @@ final class VideoEditorHandoff: ObservableObject {
     }
 
     private func presentFrame(_ image: ScreenshotTemporaryFileLease, id: UUID) {
-        let suggested = SaveService.shared.outputDirectoryURL(for: .screenshot).appendingPathComponent("Video frame.png")
-        frameID = registry.present(
-            imageURL: image.url, initialSaveURL: suggested, deleteSourceAfterSave: true, isVideoFrame: true,
-            onSaved: { SaveService.shared.handleSavedFile(url: $0, type: .screenshot) },
-            onPresentationFailure: { [weak self] in
-                image.discard()
-                DispatchQueue.main.async {
-                    self?.finish(id, error: "Could not open the screenshot editor. Try Annotate This Frame again.")
-                }
-            },
-            onPresentationSuccess: { [weak self] in
+        frameID = FrameAnnotationHandoff.present(
+            image, registry: registry,
+            onPresented: { [weak self] in
                 guard self?.requestID == id else { return }
                 self?.phase = .presented
-            }
-        ) { [weak self] _ in
-            image.discard()
-            // The registry completes on native windowWillClose, not on Save or a dismissed prompt.
-            DispatchQueue.main.async { self?.finish(id) }
-        }
+            },
+            onFailure: { [weak self] in
+                self?.finish(id, error: "Could not open the screenshot editor. Try Annotate This Frame again.")
+            },
+            onClose: { [weak self] in self?.finish(id) }
+        )
     }
 
     private func finish(_ id: UUID, error: String? = nil) {
@@ -780,6 +772,7 @@ private struct VideoTrimmerView: View {
                 .task { await viewModel.load() }
                 .accessibilityLabel("Video preview")
                 .accessibilityValue(viewModel.sourceLabel)
+                .copyToast(viewModel.copyFeedback)
             Divider()
             VStack(alignment: .leading, spacing: 6) {
                 transportRow
@@ -1531,6 +1524,8 @@ private final class TrimmerViewModel: ObservableObject {
     private var studioSource: Result<StudioVideoSourceIdentity, Error>
     let openedSaved: Bool
     private var takeProtection: TemporaryEditorFileProtection?
+    /// Confirms Copy Frame, a menu item with no button to flip, with a toast over the video.
+    let copyFeedback = CopyFeedback()
 
     @Published private(set) var duration: Double = 0
     @Published private(set) var currentTime: Double = 0
@@ -2045,6 +2040,7 @@ private final class TrimmerViewModel: ObservableObject {
                 isBusy = false
                 statusMessage = copied ? "Frame copied to clipboard." : "Could not copy the frame to the clipboard."
                 announce(statusMessage)
+                if copied { copyFeedback.showToast(String(localized: "Copied frame"), announce: false) }
             } catch {
                 isBusy = false
                 statusMessage = "Could not copy the frame: \(error.localizedDescription)"

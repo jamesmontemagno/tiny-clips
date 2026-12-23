@@ -20,6 +20,7 @@
     <Compile Include="..\..\src\TinyClips.App\Infrastructure\RegionSnapSelection.cs" Link="AppInfrastructure\RegionSnapSelection.cs" />
     <Compile Include="..\..\src\TinyClips.App\Views\ClipsLibrary\StudioLibraryRow.cs" Link="Library\StudioLibraryRow.cs" />
     <EmbeddedResource Include="..\..\src\TinyClips.App\Views\ClipsLibrary\ClipsLibraryWindow.xaml" LogicalName="Library.Window.xaml" />
+    <EmbeddedResource Include="..\..\src\TinyClips.App\Controls\Settings\*SettingsSection.xaml" LogicalName="SettingsSearch.%(Filename).xaml" />
     <Compile Include="..\..\src\TinyClips.App\Infrastructure\TrayRecentItems.cs" Link="AppInfrastructure\TrayRecentItems.cs" />
     <EmbeddedResource Include="..\..\src\TinyClips.App\App.xaml.cs" LogicalName="Tray.App.cs" />
     <EmbeddedResource Include="..\..\src\TinyClips.Core\Capture\GifRecordingService.cs" LogicalName="Gif.RecordingService.cs" />

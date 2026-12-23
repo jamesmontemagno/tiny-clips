@@ -959,4 +959,25 @@ final class CaptureSettingsTests: XCTestCase {
         XCTAssertEqual(AppChannel.current.folderName, "TinyClips")
         XCTAssertEqual(CaptureSettings.defaultSaveDirectoryURL(for: .video).lastPathComponent, "TinyClips")
     }
+
+    func testDontAskAgainTurnsOffConfirmationOnlyWithAConfirmedDelete() {
+        XCTAssertEqual(
+            ClipDeletePrompt.resolve(confirmed: true, suppress: true),
+            ClipDeletePrompt.Outcome(delete: true, confirmDelete: false)
+        )
+        XCTAssertEqual(
+            ClipDeletePrompt.resolve(confirmed: false, suppress: true),
+            ClipDeletePrompt.Outcome(delete: false, confirmDelete: true)
+        )
+        XCTAssertEqual(
+            ClipDeletePrompt.resolve(confirmed: true, suppress: false),
+            ClipDeletePrompt.Outcome(delete: true, confirmDelete: true)
+        )
+    }
+
+    func testClipDeletesFollowTheSettingButStudioProjectsAlwaysAsk() {
+        XCTAssertTrue(ClipDeletePrompt.shouldAsk(confirmDelete: true))
+        XCTAssertFalse(ClipDeletePrompt.shouldAsk(confirmDelete: false))
+        XCTAssertTrue(ClipDeletePrompt.shouldAsk(confirmDelete: false, isStudioProject: true))
+    }
 }

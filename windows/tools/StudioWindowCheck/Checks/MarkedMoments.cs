@@ -33,7 +33,7 @@ internal sealed partial class WindowChecks
         var shown = Until(() => Find(editor, MarksButtonId, 0.5) is { IsOffscreen: false }, found => found, 5);
         string[] row =
         [
-            "StudioPlayPauseButton", "StudioPreviousFrameButton", "StudioNextFrameButton", MarksButtonId, "StudioSplitSceneButton",
+            "StudioPlayPauseButton", "StudioPreviousFrameButton", "StudioNextFrameButton", "StudioFrameMenuButton", MarksButtonId, "StudioSplitSceneButton",
             "StudioAddZoomButton", "StudioAddCutButton", "StudioAddSpeedButton", "StudioStartHereButton", "StudioEndHereButton", "StudioHideTimelineButton",
         ];
         var measured = OnUi(() => row.Select(id =>

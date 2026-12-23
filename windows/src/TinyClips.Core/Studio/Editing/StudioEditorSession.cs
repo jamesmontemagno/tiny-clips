@@ -147,6 +147,12 @@ public sealed partial class StudioEditorSession
     public event EventHandler<StudioExportedEventArgs>? Exported;
 
     /// <summary>
+    /// Raised once an audio-only export has written its file. The project is not changed: an
+    /// audio file is not one of its exports.
+    /// </summary>
+    public event EventHandler<StudioExportedEventArgs>? AudioExported;
+
+    /// <summary>
     /// Raised with a sentence for the user when saving, exporting or deleting failed, or when
     /// the screen recording could not be saved and the session had closed by then.
     /// </summary>
@@ -1814,6 +1820,7 @@ public sealed partial class StudioEditorSession
     private void PausePreview()
     {
         _captionReplay = null;
+        _rangePlayback = null;
         var wasPlaying = IsPlaying;
         _preview?.Pause();
         IsPlaying = false;
@@ -1959,6 +1966,12 @@ public sealed partial class StudioEditorSession
             return;
         }
 
+        if (model.IsTimeline && HandleRangePlayback(model, position))
+        {
+            RaiseChanged(StudioEditorChanges.Playback);
+            return;
+        }
+
         if (model.IsTimeline)
         {
             if (position >= model.ProjectDuration - 1e-6)
@@ -2020,6 +2033,7 @@ public sealed partial class StudioEditorSession
 
         // The preview stopped by itself: the end of the recording, or an interruption.
         IsPlaying = false;
+        _rangePlayback = null;
         if (_captionReplay is { } replay)
         {
             ScrubProject(replay.Start);
@@ -2276,6 +2290,109 @@ public sealed partial class StudioEditorSession
 
     /// <summary>Stops the running export. The session goes back to idle without a message.</summary>
     public void CancelExport() => _exportCancellation?.Cancel();
+
+    /// <summary>
+    /// Writes only the sound of the project, as the MP4 export would mix it, to a new .m4a, .mp3
+    /// or .wav file (<see cref="StudioAudioExporter"/>). Does nothing unless <see cref="CanExport"/>.
+    /// The project is not saved or changed: an audio file is not recorded among its exports, and
+    /// finished captions, which are not heard, never stop it.
+    /// </summary>
+    /// <param name="outputPath">A file that does not exist yet; its extension chooses the format.</param>
+    /// <param name="quality">The bitrate preset for M4A and MP3. WAV ignores it.</param>
+    /// <returns>How the export ended. The task itself never fails.</returns>
+    public Task<StudioExportOutcome> ExportAudioAsync(string outputPath, StudioExportQuality quality)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
+        if (!CanExport || Model is not { } model || _paths is not { } paths)
+        {
+            return Task.FromResult(StudioExportOutcome.NotStarted);
+        }
+
+        Pause();
+        var project = model.Manifest;
+        try
+        {
+            if (!StudioAudioExportPresets.TryGetFormat(outputPath, out var format))
+            {
+                throw new StudioProjectInvalidException("Choose an .m4a, .mp3 or .wav file for the audio.");
+            }
+
+            StudioAudioExporter.RequireExportable(project, format);
+            var target = StudioExportTarget.Capture(outputPath);
+            if (target.Length.HasValue)
+            {
+                throw new IOException("Choose a new filename: an audio export never replaces a file.");
+            }
+
+            target.Validate(project, paths, StudioProjectDestination.Read(_store, ProjectId));
+        }
+        catch (Exception ex) when (ex is StudioProjectInvalidException or IOException or UnauthorizedAccessException)
+        {
+            ReportError(StudioEditorErrorKind.Export, ex.Message);
+            return Task.FromResult(StudioExportOutcome.NotStarted);
+        }
+
+        var task = ExportAudioCoreAsync(paths, project, Path.GetFullPath(outputPath), quality);
+        _exportTask = task;
+        return task;
+    }
+
+    private async Task<StudioExportOutcome> ExportAudioCoreAsync(
+        StudioProjectPaths paths, StudioProject project, string outputPath, StudioExportQuality quality)
+    {
+        var generation = ++_exportGeneration;
+        var cancellation = new CancellationTokenSource();
+        _exportCancellation = cancellation;
+        IsExporting = true;
+        ExportProgress = 0;
+        RaiseChanged(StudioEditorChanges.All);
+
+        string? failure = null;
+        var isWritten = false;
+        try
+        {
+            await _exporter.ExportAudioAsync(project, paths, outputPath, quality, new ExportProgressRelay(this, generation), cancellation.Token)
+                .ConfigureAwait(false);
+            isWritten = true;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            failure = ex.Message;
+        }
+
+        var outcome = StudioExportOutcome.Cancelled;
+        await PostAsync(() =>
+        {
+            if (ReferenceEquals(_exportCancellation, cancellation))
+            {
+                _exportCancellation = null;
+            }
+
+            cancellation.Dispose();
+            IsExporting = false;
+            ExportProgress = isWritten ? 1 : 0;
+            RaiseChanged(StudioEditorChanges.All);
+            if (isWritten)
+            {
+                // The exporter gave the file its name; a cancel that came after that is too late to undo it.
+                AudioExported?.Invoke(this, new StudioExportedEventArgs(ProjectId, outputPath));
+                outcome = StudioExportOutcome.Exported;
+            }
+            else if (failure is not null)
+            {
+                if (!_isClosed)
+                {
+                    ReportError(StudioEditorErrorKind.Export, $"Audio export failed: {failure}");
+                }
+
+                outcome = StudioExportOutcome.Failed;
+            }
+        }).ConfigureAwait(false);
+        return outcome;
+    }
 
     // A null rendered state renders a movie that is not an export of the saved edit: no poster and no export link.
     private async Task<StudioExportOutcome> ExportCoreAsync(

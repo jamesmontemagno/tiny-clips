@@ -535,26 +535,21 @@ public sealed partial class StudioPlanPane : UserControl
         SegmentList.CanReorderItems = canEdit;
     }
 
+    // A step's highlights are adjusted on the timeline's Highlights lane: this menu adds one there,
+    // goes to one, exports one, or removes it.
     private void OnHighlightsMenuOpening(object sender, object e)
     {
         HighlightsMenu.Items.Clear();
         if (ViewModel.SelectedSegment is not { } segment) return;
         var canReview = ViewModel.CanExportSegment(segment.Id);
-        HighlightsMenu.Items.Add(MenuItem("New highlight…", TakeGlyph, "StudioPlanAddHighlight", canReview, () =>
-        {
-            Later(() => ShowStepExport(segment.Id, editHighlight: true, anchor: HighlightsButton));
-            return true;
-        }));
+        HighlightsMenu.Items.Add(MenuItem("New highlight", StudioGlyphs.Highlight, "StudioPlanAddHighlight",
+            canReview && ViewModel.CanAddHighlight, () => ViewModel.AddStepHighlight(segment.Id)));
         foreach (var highlight in segment.Highlights ?? [])
         {
             var stale = ViewModel.HighlightRange(segment.Id, highlight) is null;
             var actions = new MenuFlyoutSubItem { Text = stale ? $"{highlight.Name} — Needs review" : highlight.Name };
-            actions.Items.Add(MenuItem(stale ? "Mark new bounds…" : "Play or edit…", TakeGlyph,
-                "StudioPlanEditHighlight", canReview, () =>
-                {
-                    Later(() => ShowStepExport(segment.Id, highlight, editHighlight: true, anchor: HighlightsButton));
-                    return true;
-                }));
+            actions.Items.Add(MenuItem(stale ? "Fix on timeline" : "Show on timeline", TakeGlyph,
+                "StudioPlanShowHighlight", ViewModel.IsReady, () => ViewModel.ShowStepHighlight(segment.Id, highlight.Id)));
             actions.Items.Add(MenuItem("Export highlight…", ExportGlyph, "StudioPlanExportHighlight", canReview && !stale, () =>
             {
                 Later(() => ShowStepExport(segment.Id, highlight, anchor: HighlightsButton));
@@ -1076,6 +1071,8 @@ public sealed partial class StudioPlanPane : UserControl
             copying = false;
             scroller.IsEnabled = true;
             UpdatePreview(result);
+            // The status line below is announced already.
+            if (result == StudioViewModel.ChaptersCopied) CopyFeedback.Show(copy, announce: false);
         };
         if (ShowPrompt(flyout, ReviewChaptersButton, controls.FirstOrDefault().Title ?? (Control)close, () =>
             {

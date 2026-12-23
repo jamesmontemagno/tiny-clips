@@ -109,6 +109,9 @@ public static class StudioGlyphs
     /// <summary>The palette on the header's Styles button.</summary>
     public static string Styles => "\uE790";
 
+    /// <summary>Highlights: a marker pen (Highlight), on the Highlights lane's menu, its bar and Make GIF.</summary>
+    public static string Highlight => "\uE7E6";
+
     /// <summary>Delete project: the bin of the other Delete buttons.</summary>
     public static string DeleteProject => Delete;
 
@@ -118,6 +121,6 @@ public static class StudioGlyphs
         .. StudioInspectorPanels.All.Select(StudioInspectorPanels.GetGlyph),
         SplitScene, AddZoom, AddCut, AddSpeed, AddArrow, AddLine, AddPointer, AddCallout, AddText, AddRectangle, AddEllipse, AddShape, AddRedaction, AddEmoji, AddMagnify, AddVideo, BringForward, SendBack, SuggestZooms, RemoveSuggestions, Delete, MergeCaptions,
         TrimStart, TrimEnd, ResetCrop, ShowScene, SaveRecording, AddSilence, AddNarration,
-        OpenProject, OpenRecentProject, SaveProject, DeleteProject, Styles,
+        OpenProject, OpenRecentProject, SaveProject, DeleteProject, Styles, Highlight,
     ];
 }

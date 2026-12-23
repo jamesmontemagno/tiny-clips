@@ -72,9 +72,11 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   and each frame keeps its real timing.
 - **GIF editor** — Set In and Out below the preview, using the trim handles or `Ctrl`/`Shift` +
   left/right arrow on the trim bar. **Crop** enlarges the preview and applies to the whole loop.
-  Arrows move the crop, `Shift` + arrows resize, `Enter` applies, and `Esc` cancels. **Copy frame**
-  (`Ctrl+C`) copies the displayed **Edited** or **Fitted** image without saving a file. **Export frame**
-  saves it as a PNG. Both use the applied crop at image resolution, ignoring zoom and pan.
+  Arrows move the crop, `Shift` + arrows resize, `Enter` applies, and `Esc` cancels. The **Frame**
+  menu acts on the displayed **Edited** or **Fitted** image: **Annotate this frame** opens it in the
+  screenshot editor and returns to the GIF when you close it, **Copy frame** (`Ctrl+C`) copies it
+  without saving a file, and **Save frame as PNG** saves it. All use the applied crop at image
+  resolution, ignoring zoom and pan.
   **Output speed** changes playback and the saved GIF. **Preview loop join** plays the end into
   the start once without moving In or Out. **Final frame hold** adds time after output speed,
   including for a single frame, and remeasures any active file size limit.
@@ -249,7 +251,10 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   screen card, camera, click rings, captions and new-annotation colors); apply one from the
   **Styles** menu in the editor's top toolbar in one undo, or start one from a screenshot style in Settings.
   **Pointer** controls cursor sizing, bounce on click and click highlights. **Export → Demo Kit**
-  saves a selection of outputs. Use **Open folders → Open Studio Folder** for saved projects.
+  saves a selection of outputs, **Export → Export audio…** saves only the sound (narration
+  and every edit) as M4A, MP3 or WAV, and **Export → Make GIF…** opens a highlight of the finished video in
+  the GIF editor. **Highlights** are named ranges on a lane above the trim bar. **Frame** beside the frame steps annotates, copies or saves the finished frame.
+  Use **Open folders → Open Studio Folder** for saved projects.
   Video and Studio recording settings include microphone selection, and Studio adds an opt-in
   **Show keyboard shortcuts** switch for this take.
   The project stays editable afterward. See [Tiny Clips Studio](#tiny-clips-studio).
@@ -283,7 +288,8 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   Keyboard: `Ctrl+F` search, `Ctrl+A` select all, `Enter` open, `F2` rename, `Delete`, `Ctrl+C`,
   `Ctrl+Shift+G`/`L` grid/list, `Ctrl+Shift+D` details, `Ctrl+Shift+E` select mode, `Ctrl+R` refresh.
   Preferences live in **Settings → Clips Library** (defaults, density, quick actions, confirm delete,
-  auto-refresh, archive-old-clips). Metadata is stored in `clip-metadata.json` in the app's local
+  auto-refresh, archive-old-clips). Deleting moves clips to the Recycle Bin; the confirmation's
+  **Don't ask again** box turns off Confirm delete, and Studio projects always ask. Metadata is stored in `clip-metadata.json` in the app's local
   data folder; the files themselves are never modified.
 - **Precision tools** — select the icon left of Recognize Text, then **Pick color**. Click a highlighted pixel, or
   use the arrow keys and Enter, to copy HEX. Select a nearby shade, copy HEX, RGB or HSL individually,
@@ -325,7 +331,8 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   The teleprompter and live webcam preview always stay excluded, while the separately recorded
   camera is unchanged. This is independent of the branding watermark. Windows window-level
   exclusion also affects capture by other apps.
-- **System-tray** Fluent menu (rounded/acrylic), light/dark/system theming, full **Settings** window.
+- **System-tray** Fluent menu (rounded/acrylic), light/dark/system theming, full **Settings** window
+  with a search box (Ctrl+F) that finds any setting by keyword and jumps to it.
   Store builds include **Rate Tiny Clips**, which opens the review and feedback window on demand.
   A completed Store review suppresses the later automatic prompt; dismissing the window or sending
   feedback does not. This interactive action is not exposed to Agent Control.
@@ -689,6 +696,30 @@ replacing the release highlights in `Views/WhatsNewWindow.xaml`.
   The picker starts inside the saved project folder, or the configured video-save folder before a project is saved.
   Existing videos require overwrite confirmation and stay intact if rendering fails or is cancelled.
   Saving the project again preserves exported videos and unrelated content beside it.
+  **Export → Export audio…** saves only the sound, mixed and timed as the video's own track
+  (narration, volume, mutes, cuts, speed changes and transitions), as M4A (AAC), MP3 or 16-bit
+  WAV at 48 kHz stereo. Choose the format and, for M4A and MP3, the bitrate (Best, High, Standard or
+  Small, starting at High) with its estimated size; the last choice is offered next time. It always
+  writes a new file, is not added to the project's exports, the Clips Library or Recent captures,
+  and is unavailable when nothing can be heard. Agents use `studio.export.audio`.
+  **Frame** beside the frame steps (also in the collapsed timeline bar) acts on the finished frame
+  at the playhead, drawn as the export draws it: **Annotate this frame** opens it in the screenshot
+  editor and returns to Studio when you close it, **Copy frame** copies it, and **Save frame as PNG**
+  writes a new PNG to the screenshot folder. Agents use `studio.export.frame`, which saves to the
+  video-save folder.
+  **Highlights** are named ranges of the finished video, shown as lettered bands on the Highlights lane
+  above the trim bar. Drag across the lane, press **Shift+I** and **Shift+O** at the playhead, or use
+  **+** (at the playhead, from the trim range, a chapter or a moment); a new one covers the scene at the
+  playhead, up to 30 seconds. Bands and their ends snap to the playhead, trim edges, cuts, scene changes,
+  moments, chapters and other highlights; hold Alt to drag freely. The highlight bar under the transport renames
+  the selected one, sets exact In and Out, plays it once or on a loop (**L**), and makes a GIF or video of
+  it. Lane keys: Left and Right select, Enter jumps to the In, F2 renames, Delete removes. A plan step's
+  highlights carry its number and say **Needs review** with **Fix** when a retake moves their bounds. The
+  first highlight upgrades the project to v4 after asking. Agents use studio.highlight.*.
+  **Export → Make GIF…** opens the selected highlight, or a new one for the scene at the playhead, in the
+  GIF editor at your GIF frame rate and maximum width, up to 30 seconds; **Export highlight video…** saves
+  one of any length as an MP4. Studio can't be closed or its project deleted while that GIF editor is
+  open; saving or cancelling the GIF returns to Studio.
   While idle, Tiny Clips does not reserve a Stop recording shortcut; `Ctrl+Shift+S` reaches
   Save as in Studio or the foreground app normally.
 - **Clip strip**: A single recording shows its name, trim bar, waveform and populated lanes.

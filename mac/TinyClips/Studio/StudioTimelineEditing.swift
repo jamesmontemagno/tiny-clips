@@ -8,6 +8,7 @@ extension StudioTimelineClip {
         local.timeline = nil
         local.mediaSources = nil
         local.plan = nil
+        local.highlights = []
         local.sources = source.sources
         local.edits = boundedEdits
         local.screen = screen ?? project.screen

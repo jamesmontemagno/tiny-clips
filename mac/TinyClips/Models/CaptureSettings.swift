@@ -362,6 +362,8 @@ private enum CaptureSettingsDefaultsKey {
     static let warnAboutCloudSyncedFolders = "warnAboutCloudSyncedFolders"
     static let studioExportResolution = "studioExportResolution"
     static let studioExportQuality = "studioExportQuality"
+    static let studioExportAudioFormat = "studioExportAudioFormat"
+    static let studioExportAudioQuality = "studioExportAudioQuality"
 }
 
 extension NSColor {
@@ -588,6 +590,22 @@ class CaptureSettings: ObservableObject {
         set {
             studioExportResolution = newValue.resolution.rawValue
             studioExportQuality = newValue.quality.rawValue
+        }
+    }
+    @CapturePreference(CaptureSettingsDefaultsKey.studioExportAudioFormat) var studioExportAudioFormat: String = StudioAudioExportChoice.default.format.rawValue
+    @CapturePreference(CaptureSettingsDefaultsKey.studioExportAudioQuality) var studioExportAudioQuality: String = StudioAudioExportChoice.default.quality.rawValue
+
+    /// What the Export Audio popover offers first: the last choice made there.
+    var studioAudioExportChoice: StudioAudioExportChoice {
+        get {
+            StudioAudioExportChoice(
+                format: StudioAudioExportFormat(stored: studioExportAudioFormat),
+                quality: StudioAudioExportChoice.quality(stored: studioExportAudioQuality)
+            )
+        }
+        set {
+            studioExportAudioFormat = newValue.format.rawValue
+            studioExportAudioQuality = newValue.quality.rawValue
         }
     }
     var studioCleanupOptions: StudioCleanupOptions {
@@ -1111,6 +1129,7 @@ class CaptureSettings: ObservableObject {
         "studioSourceRetentionDays", "studioStorageCapGigabytes", StudioProjectSaveLocation.settingsKey, studioCaptionLanguageKey,
         "studioRevealAfterFirstSave", "studioAskHowToStart", "preventDisplaySleepWhileRecording",
         studioExportResolutionKey, CaptureSettingsDefaultsKey.studioExportQuality,
+        CaptureSettingsDefaultsKey.studioExportAudioFormat, CaptureSettingsDefaultsKey.studioExportAudioQuality,
         "recordAudio", "recordMicrophone", "audioOffsetMs", "microphoneLimiterEnabled", "windNoiseRemovalEnabled", "selectedMicrophoneID",
         "webcamEnabled", "selectedWebcamID", "webcamShape", "webcamSize", "webcamCorner", "webcamCornerRadius",
         "showScreenshotEditor", screenshotEditorNativeSizeKey, screenshotEditorDefaultToolKey,

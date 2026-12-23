@@ -15,8 +15,14 @@ public sealed partial class StudioWindow
     private CancellationTokenSource? _kitLifetime;
 
     private enum KitAction { Close, ChooseFolder, ReviewLoop, Export }
-    private sealed record KitLoopChoice(string SegmentId, StudioStepHighlight? Highlight, string Label, bool Stale)
+
+    // A step, one of its highlights, or a highlight of the project, which has its range already:
+    // it is a part of the finished video, and needs no step reviewed first.
+    private sealed record KitLoopChoice(string? SegmentId, StudioStepHighlight? Highlight, string Label, bool Stale,
+        string? ProjectHighlightId = null, StudioHighlightRange? ProjectRange = null)
     {
+        public bool IsTooLong => ProjectRange is { } range && range.Duration > StudioProjectHighlights.MaxGifSeconds + 1e-6;
+
         public override string ToString() => Stale ? $"{Label} — Needs review" : Label;
     }
 
@@ -70,10 +76,10 @@ public sealed partial class StudioWindow
                     }
                     finally { OnPromptClosed(); }
                 }
-                if (action == KitAction.ReviewLoop && draft.LoopChoice is { Stale: false } choice)
+                if (action == KitAction.ReviewLoop && draft.LoopChoice is { Stale: false, SegmentId: { } segmentId } choice)
                 {
                     var review = new TaskCompletionSource<StudioPlanPane.ReviewedLoop?>(TaskCreationOptions.RunContinuationsAsynchronously);
-                    _planPane.ReviewKitLoop(choice.SegmentId, choice.Highlight, ExportButton, result => review.TrySetResult(result));
+                    _planPane.ReviewKitLoop(segmentId, choice.Highlight, ExportButton, result => review.TrySetResult(result));
                     draft.Loop = await review.Task.WaitAsync(lifetime.Token);
                 }
             }
@@ -182,6 +188,8 @@ public sealed partial class StudioWindow
 
             var loopPanel = panels[StudioDemoKitOutputs.Loop];
             var choices = new List<KitLoopChoice>();
+            foreach (var item in snapshot.ProjectHighlights)
+                choices.Add(new(null, null, $"Highlight {item.Tag}: {item.Name}", item.NeedsReview, item.Id, item.Range));
             foreach (var segment in snapshot.Project.Plan?.Segments ?? [])
             {
                 var title = string.IsNullOrWhiteSpace(segment.Title) ? "Untitled step" : segment.Title;
@@ -193,7 +201,7 @@ public sealed partial class StudioWindow
             var loop = new ComboBox { Header = "Step or highlight", ItemsSource = choices, HorizontalAlignment = HorizontalAlignment.Stretch };
             if (draft.LoopChoice is { } chosen)
                 loop.SelectedItem = choices.FirstOrDefault(item => item.SegmentId == chosen.SegmentId &&
-                    item.Highlight?.Id == chosen.Highlight?.Id);
+                    item.Highlight?.Id == chosen.Highlight?.Id && item.ProjectHighlightId == chosen.ProjectHighlightId);
             var review = new Button { Content = "Review loop…" };
             var loopStatus = KitText();
             loopPanel.Children.Add(loop);
@@ -202,11 +210,16 @@ public sealed partial class StudioWindow
             AddFitOptions(loopPanel, draft);
             void ShowLoopStatus()
             {
-                review.IsEnabled = draft.LoopChoice is { Stale: false } && !stale;
+                // A highlight of the project is the finished video's own: there is no step to review.
+                review.Visibility = draft.LoopChoice is { ProjectRange: not null } ? Visibility.Collapsed : Visibility.Visible;
+                review.IsEnabled = draft.LoopChoice is { Stale: false, SegmentId: not null } && !stale;
                 loopStatus.Text = draft.LoopChoice switch
                 {
-                    { Stale: true } => "Needs review. Open Highlights on that step to mark new bounds.",
-                    _ when choices.Count == 0 => "Record an included step before choosing a loop.",
+                    { Stale: true } => "Needs review. Select it on the timeline's Highlights lane and choose Fix.",
+                    { IsTooLong: true } => "GIF loops can be up to 30 seconds. Shorten this highlight on the timeline.",
+                    _ when choices.Count == 0 => "Mark a highlight on the timeline, or record an included step, before choosing a loop.",
+                    { ProjectRange: not null } when draft.Loop is { } ready => $"Ready · {StudioPlanChapters.FormatTime(ready.Range.Duration)} · no audio"
+                        + (StudioFinishedCaptionTrack.WouldDrawStale(snapshot.Project) ? " · without captions" : ""),
                     _ when draft.Loop is { } reviewed => $"Reviewed · {StudioPlanChapters.FormatTime(reviewed.Range.Duration)} · no audio",
                     _ => "Choose and preview the current take before saving a loop.",
                 };
@@ -214,7 +227,9 @@ public sealed partial class StudioWindow
             loop.SelectionChanged += (_, _) =>
             {
                 draft.LoopChoice = loop.SelectedItem as KitLoopChoice;
-                draft.Loop = null;
+                draft.Loop = draft.LoopChoice is { Stale: false, IsTooLong: false, ProjectRange: { } range } highlight
+                    ? new StudioPlanPane.ReviewedLoop(highlight.Label, snapshot.HighlightLoopProject, range)
+                    : null;
                 ShowLoopStatus();
                 Refresh();
             };

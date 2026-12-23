@@ -1875,6 +1875,7 @@
                         <StackPanel Spacing="6">
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <Button
+                                    x:Name="CopyAnnotationButton"
                                     AutomationProperties.AutomationId="StudioCopyAnnotationButton"
                                     AutomationProperties.AcceleratorKey="Ctrl+C"
                                     AutomationProperties.Name="Copy annotation"

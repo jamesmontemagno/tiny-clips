@@ -186,6 +186,7 @@ private struct StudioEditorView: View {
                             .padding(12)
                     }
                 }
+                .copyToast(viewModel.frameCopyFeedback)
             Divider()
             StudioInspectorView(viewModel: viewModel)
         }
@@ -193,12 +194,18 @@ private struct StudioEditorView: View {
 
     @ViewBuilder private var overlayContent: some View {
         if viewModel.isExporting {
-            StudioExportOverlay(progress: viewModel.exportProgress) { viewModel.cancelExport() }
+            StudioExportOverlay(
+                progress: viewModel.exportProgress,
+                title: viewModel.isExportingAudio ? "Exporting Audio…" : "Exporting…"
+            ) { viewModel.cancelExport() }
         } else if viewModel.narrationPlayer != nil {
             StudioNarrationTransport(viewModel: viewModel)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         } else if let message = viewModel.busyMessage {
             StudioBusyOverlay(message: message, showsCancel: viewModel.canCancelAssembly) { viewModel.cancelAssembly() }
+        } else if viewModel.isPreparingGif {
+            // Esc also cancels: the window handles it.
+            StudioBusyOverlay(message: "Preparing GIF… Esc to cancel.", showsCancel: true) { viewModel.cancelGifPreparation() }
         }
     }
 }
@@ -307,6 +314,17 @@ private struct StudioHeaderView: View {
 
                 Menu {
                     Button("Export Video…") { viewModel.export() }
+                    Button("Export Audio…") { viewModel.exportAudio() }
+                        .disabled(!viewModel.canExportAudio)
+                        .help(viewModel.exportAudioHelp)
+                    Button("Make GIF…", systemImage: "photo.stack") { viewModel.makeGif() }
+                        .disabled(!viewModel.canUseFrame || viewModel.makeGifReason != nil)
+                        .help(viewModel.makeGifReason ?? viewModel.makeGifHelp)
+                    Button("Export Highlight Video…") { viewModel.exportHighlightVideo() }
+                        .disabled(!viewModel.canExportHighlightVideo)
+                        .help(viewModel.selectedHighlight == nil
+                              ? "Select a highlight on the Highlights lane to export it as a video"
+                              : "Export the selected highlight as an MP4 video")
                     Button("Demo Kit…") { demoKit = viewModel.prepareDemoKit() }
                         .disabled(viewModel.isInGesture)
                 } label: {
@@ -316,8 +334,13 @@ private struct StudioHeaderView: View {
                 .menuIndicator(.hidden)
                 .buttonStyle(.borderedProminent)
                 .fixedSize()
-                .help("Export the video or make a Demo Kit")
+                .help("Export the video or its audio, make a GIF, or make a Demo Kit")
                 .accessibilityLabel("More export options")
+                .popover(isPresented: audioExportOptionsBinding, arrowEdge: .bottom) {
+                    if let options = viewModel.makeAudioExportOptions() {
+                        StudioAudioExportOptionsView(options: options, viewModel: viewModel)
+                    }
+                }
             }
             .disabled(!viewModel.canExport)
             .sheet(isPresented: Binding(
@@ -423,6 +446,15 @@ private struct StudioHeaderView: View {
             set: { isShowing in
                 // A click elsewhere or Esc takes the popover away.
                 if !isShowing, viewModel.isChoosingExportOptions { viewModel.cancelExportOptions() }
+            }
+        )
+    }
+
+    private var audioExportOptionsBinding: Binding<Bool> {
+        Binding(
+            get: { viewModel.isChoosingAudioExportOptions },
+            set: { isShowing in
+                if !isShowing, viewModel.isChoosingAudioExportOptions { viewModel.cancelAudioExportOptions() }
             }
         )
     }
@@ -2330,17 +2362,30 @@ private struct StudioTimelineView: View {
                         editActions(spacing: 4).labelStyle(.iconOnly).controlSize(.small)
                     }
                 }
+                if !viewModel.isTimelineExpanded, !viewModel.highlightItems.isEmpty {
+                    StudioHighlightsMenu(viewModel: viewModel)
+                }
                 StudioTimelineToggle(viewModel: viewModel)
+            }
+            if let item = viewModel.selectedHighlight {
+                StudioHighlightBar(viewModel: viewModel, item: item)
             }
             if viewModel.isTimelineExpanded {
                 StudioClipStrip(viewModel: viewModel, viewport: $viewport, showSingleClipTrack: $showSingleClipTrack)
                 VStack(spacing: 0) {
                     lanes
+                    if !viewModel.isPlanOnly {
+                        HStack(spacing: 0) {
+                            StudioHighlightsGutter(viewModel: viewModel)
+                            StudioHighlightsLane(viewModel: viewModel, window: viewport.source)
+                        }
+                        .frame(height: StudioHighlightsLane.height)
+                    }
                     StudioTrimBar(viewModel: viewModel, viewport: $viewport)
                         .frame(height: StudioTimelineLane.trimHeight)
                         .studioLaneLabel("Trim selected clip", symbol: "timeline.selection")
                 }
-                .frame(minHeight: viewModel.minimumTimelineDetailHeight, alignment: .bottom)
+                .frame(minHeight: viewModel.minimumTimelineDetailHeight.map { $0 + highlightsLaneHeight }, alignment: .bottom)
                 .background(StudioTimelineGestures(viewModel: viewModel, viewport: $viewport))
             }
         }
@@ -2357,12 +2402,19 @@ private struct StudioTimelineView: View {
             guard let voice = viewModel.selectedNarration, viewModel.canNavigateTimeline, NSEvent.pressedMouseButtons == 0 else { return }
             viewport.revealSelection(start: voice.projectStart, end: voice.projectEnd, projectTime: true)
         }
+        .onChange(of: viewModel.selectedHighlightKey) { _, _ in
+            guard let band = viewModel.highlightBands.first(where: { $0.item.key == viewModel.selectedHighlightKey }),
+                  viewModel.canNavigateTimeline, NSEvent.pressedMouseButtons == 0 else { return }
+            viewport.revealSelection(start: band.sourceStart, end: band.sourceEnd, projectTime: false)
+        }
         .onReceive(viewModel.timelineZoomRequests) { step in
             viewport.zoom(step == 0 ? 0 : viewport.level + step, at: viewModel.timelinePosition)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, viewModel.isTimelineExpanded ? 8 : 4)
     }
+
+    private var highlightsLaneHeight: CGFloat { viewModel.isPlanOnly ? 0 : StudioHighlightsLane.height }
 
     private var selectedSourceRange: StudioTimeRange? {
         switch viewModel.inspectorPanel {
@@ -2403,6 +2455,28 @@ private struct StudioTimelineView: View {
             }
             .accessibilityLabel("Next frame")
             .help("Next frame (Right Arrow). Shift-Right goes forward one second, End to the end.")
+
+            Menu {
+                Button("Annotate This Frame", systemImage: "pencil.tip") {
+                    viewModel.annotateFrame()
+                }
+                Divider()
+                Button("Copy Frame", systemImage: "doc.on.doc") {
+                    viewModel.copyFrame()
+                }
+                Button("Save Frame as Image", systemImage: "square.and.arrow.down") {
+                    viewModel.saveFrame()
+                }
+            } label: {
+                Label("Frame", systemImage: "photo")
+            }
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .buttonStyle(.bordered)
+            .fixedSize()
+            .disabled(!viewModel.canUseFrame)
+            .accessibilityLabel("Frame actions")
+            .help("Annotate, copy or save the frame at the playhead")
 
             if !viewModel.markedMoments.isEmpty {
                 // A button-style menu without the pop-up arrows, which is the height of the buttons beside it.
@@ -2583,7 +2657,7 @@ private struct StudioTimelineGestures: NSViewRepresentable {
                 let dx = event.scrollingDeltaX
                 let dy = event.scrollingDeltaY
                 let fromBottom = view.isFlipped ? view.bounds.maxY - location.y : location.y - view.bounds.minY
-                let overTrim = fromBottom <= StudioTimelineLane.trimHeight
+                let overTrim = fromBottom <= StudioTimelineLane.trimHeight + StudioHighlightsLane.height
                 let horizontal = abs(dx) > abs(dy)
                 guard viewport.level > 0, overTrim || event.modifierFlags.contains(.shift) || horizontal else { return event }
                 let delta = horizontal ? dx : dy
@@ -3265,10 +3339,111 @@ private struct StudioExportOptionsView: View {
     }
 }
 
+/// What Export Audio's popover holds: the format and, for an M4A, the bitrate, with what the file
+/// comes to. The sound is the whole export's, narration and every edit included.
+private struct StudioAudioExportOptionsView: View {
+    @State private var options: StudioAudioExportOptionsModel
+    @ObservedObject var viewModel: StudioViewModel
+
+    init(options: StudioAudioExportOptionsModel, viewModel: StudioViewModel) {
+        _options = State(initialValue: options)
+        self.viewModel = viewModel
+    }
+
+    private static func sizeText(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+
+    private var estimateText: String {
+        let size = Self.sizeText(options.estimatedBytes)
+        return options.choice.format.hasQuality ? "About \(size)" : "Lossless · about \(size)"
+    }
+
+    private var detailsText: String {
+        switch options.choice.format {
+        case .m4a:
+            let bitrate = StudioAudioExportPresets.bitrateText(StudioAudioExportPresets.bitrate(options.choice.quality))
+            return "AAC · \(bitrate) · 48 kHz stereo"
+        case .wav:
+            return "16-bit PCM · 48 kHz stereo"
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Export Audio")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Picker("Format", selection: $options.choice.format) {
+                    ForEach(StudioAudioExportFormat.allCases, id: \.self) { format in
+                        Text(format.label).tag(format)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .accessibilityHint(options.choice.format.summary)
+                Text(options.choice.format.summary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+
+            if options.choice.format.hasQuality {
+                Picker("Quality", selection: $options.choice.quality) {
+                    ForEach(options.qualities, id: \.quality) { option in
+                        Text("\(option.quality.label) – \(StudioAudioExportPresets.bitrateText(option.bitrate)) · \(Self.sizeText(option.estimatedBytes))")
+                            .tag(option.quality)
+                    }
+                }
+                .help("A higher bitrate sounds closer to the recording and makes the file larger")
+            }
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text(estimateText)
+                    .font(.body.weight(.semibold))
+                Text(detailsText)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
+            .accessibilityElement(children: .combine)
+
+            Text("Includes narration and every edit: volume, mutes, cuts, speed changes and transitions.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if options.isTooLarge {
+                Label(StudioExporter.Error.wavTooLarge.errorDescription ?? "", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+            }
+
+            HStack {
+                Spacer()
+                Button("Cancel", action: viewModel.cancelAudioExportOptions)
+                    .keyboardShortcut(.cancelAction)
+                Button("Export…") { viewModel.confirmAudioExportOptions(options) }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(options.isTooLarge)
+            }
+        }
+        .padding(16)
+        .frame(width: 320)
+    }
+}
+
 // MARK: - Export Overlay
 
 private struct StudioExportOverlay: View {
     let progress: Double
+    var title = "Exporting…"
     let onCancel: () -> Void
 
     var body: some View {
@@ -3277,7 +3452,7 @@ private struct StudioExportOverlay: View {
         ZStack {
             Color.black.opacity(0.25)
             VStack(spacing: 12) {
-                Text("Exporting…")
+                Text(title)
                     .font(.headline)
                 ProgressView(value: fraction)
                     .frame(width: 240)

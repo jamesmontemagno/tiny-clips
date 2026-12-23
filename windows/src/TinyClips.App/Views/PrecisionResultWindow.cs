@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using TinyClips.App.Controls;
 using TinyClips.Core.Capture;
 using TinyClips.Core.Models;
 using TinyClips.Core.Services;
@@ -16,8 +17,7 @@ namespace TinyClips.App;
 internal sealed class PrecisionResultWindow : Window
 {
     private const string CopyGlyph = "\uE8C8";
-    private const string CopiedGlyph = "\uE73E";
-    private static readonly TimeSpan CopiedFeedback = TimeSpan.FromMilliseconds(1400);
+    private static readonly TimeSpan CopiedFeedback = CopyFeedback.Duration;
 
     private readonly StackPanel _content = new() { Spacing = 12, Padding = new Thickness(24, 12, 24, 12) };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
@@ -73,7 +73,11 @@ internal sealed class PrecisionResultWindow : Window
             var copy = new Button { Content = new SymbolIcon(Symbol.Copy), Style = StyleFor("SubtleButtonStyle") };
             AutomationProperties.SetName(copy, $"Copy {label}");
             ToolTipService.SetToolTip(copy, $"Copy {label}");
-            copy.Click += async (_, _) => await CopyAsync(label, value.Text);
+            copy.Click += async (_, _) =>
+            {
+                // The status line is announced already.
+                if (await CopyAsync(label, value.Text)) CopyFeedback.Show(copy, announce: false);
+            };
             Grid.SetColumn(copy, 2);
             row.Children.Add(copy);
             rows.Children.Add(row);
@@ -300,7 +304,7 @@ internal sealed class PrecisionResultWindow : Window
             if (!await CopyAsync(row.Label, row.CopyText) || _closed)
                 return;
             var mine = ++showing;
-            glyph.Glyph = CopiedGlyph;
+            glyph.Glyph = CopyFeedback.CheckGlyph;
             copied.Visibility = Visibility.Visible;
             await Task.Delay(CopiedFeedback);
             if (_closed || mine != showing)
@@ -429,7 +433,10 @@ internal sealed class PrecisionResultWindow : Window
             copy.Style = StyleFor("AccentButtonStyle");
         if (accessibleName is not null)
             AutomationProperties.SetName(copy, accessibleName);
-        copy.Click += async (_, _) => await CopyAsync(label, value());
+        copy.Click += async (_, _) =>
+        {
+            if (await CopyAsync(label, value())) CopyFeedback.Show(copy, announce: false);
+        };
         _actions.Children.Insert(0, copy);
         return copy;
     }

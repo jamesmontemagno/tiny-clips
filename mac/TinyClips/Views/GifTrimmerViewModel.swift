@@ -8,6 +8,8 @@ final class GifTrimmerViewModel: ObservableObject {
     static let presets = [1, 2, 5, 10]
 
     let source: GifEditorSource
+    /// Confirms Copy Frame, a menu item with no button to flip, with a toast over the preview.
+    let copyFeedback = CopyFeedback()
     // An immediately saved take still previews in-memory frames, but has an original on disk.
     private let sourceURL: URL?
     private let sourceReader: GifFrameReader
@@ -115,7 +117,7 @@ final class GifTrimmerViewModel: ObservableObject {
         if let error = saveError ?? previewError ?? fitError { return error }
         if isMeasuring { return "Measuring…" }
         if preset != 0 { return "Measurement canceled." }
-        return source.isVideo ? "Saves a GIF and returns to the video." : ""
+        return source.isVideo ? "Saves a GIF and returns to \(source.returnDestination)." : ""
     }
 
     static func fileSizeStatus(_ bytes: Int, limit: Int, includingBytes: Bool = false) -> String {

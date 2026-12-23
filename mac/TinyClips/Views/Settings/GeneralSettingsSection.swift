@@ -33,6 +33,7 @@ struct GeneralSettingsSection: View {
             .accessibilityLabel("Recent captures to show")
             .accessibilityValue("\(settings.recentCapturesLimit)")
             .help("Choose how many saved captures and Studio drafts appear in the menu bar’s Recent Captures popover.")
+            .settingsSearchAnchor("Recent captures to show")
             SettingsToggleRow(
                 title: "Confirm before closing editors with Esc",
                 description: "Ask before Esc closes an editor with unsaved work.",

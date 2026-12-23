@@ -168,6 +168,7 @@ struct StudioSettingsSection: View {
                 Text("Until I delete them").tag(0)
             }
             .help("How long a project stays editable after you last opened it.")
+            .settingsSearchAnchor("Keep exported projects for")
 
             Picker("Storage limit", selection: $settings.studioStorageCapGigabytes) {
                 Text("5 GB").tag(5)
@@ -177,6 +178,7 @@ struct StudioSettingsSection: View {
                 Text("No limit").tag(0)
             }
             .help("When exported projects use more than this, the ones opened longest ago are removed first, and the one you opened last is always kept. Drafts and projects you keep are not counted.")
+            .settingsSearchAnchor("Storage limit")
 
             LabeledContent {
                 Text(studioProjects.storage.storageText)

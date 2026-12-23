@@ -24,9 +24,4 @@ public interface IClipLibraryService
     /// (extension preserved) within its current directory and returns the new full path.
     /// </summary>
     string Rename(string path, string newFileNameWithoutExtension);
-
-    /// <summary>
-    /// Permanently deletes the file at <paramref name="path"/> from disk.
-    /// </summary>
-    void Delete(string path);
 }

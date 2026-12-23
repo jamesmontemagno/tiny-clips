@@ -336,6 +336,7 @@ final class StudioEditorPlanTests: XCTestCase {
         let store = StudioProjectStore(rootURL: root, now: { StudioPlanFixtures.now })
         let project = try store.createPlannedProject(name: "  ", appVersion: "1.0")
         XCTAssertEqual(project.name, StudioProjectStore.untitledPlanName)
+        XCTAssertEqual(try store.load(id: project.id).schemaVersion, 4)
         XCTAssertTrue(project.isPlanOnly)
         XCTAssertTrue(project.hasNoRootRecording)
         XCTAssertEqual(try store.load(id: project.id).canvas.size, .fullHD)
@@ -360,6 +361,7 @@ final class StudioEditorPlanTests: XCTestCase {
         let store = StudioProjectStore(rootURL: root, now: { StudioPlanFixtures.now })
         let project = try store.createPlannedProject(name: "", template: template, appVersion: "1.0")
         XCTAssertEqual(project.name, template.name)
+        XCTAssertEqual(project.schemaVersion, 4)
         XCTAssertEqual(project.plan?.segments.map(\.title), template.segments.map(\.title))
         XCTAssertTrue(project.plan?.segments.allSatisfy { $0.status == .notRecorded } ?? false)
     }

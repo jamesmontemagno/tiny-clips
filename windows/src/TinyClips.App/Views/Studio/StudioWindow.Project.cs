@@ -261,6 +261,24 @@ public sealed partial class StudioWindow
         return await ShowPromptAsync(dialog) == ContentDialogResult.Primary && !_isClosed;
     }
 
+    private async Task<bool> ConfirmHighlightUpgradeAsync(StudioHighlightUpgrade upgrade)
+    {
+        if (_isClosed || _isPromptOpen) return false;
+        var message = "Adding a highlight upgrades this project to version 4. Older versions of Tiny Clips won’t open it.";
+        if (upgrade.ConvertsRecording) message += "\n\nStudio will convert the recording to a one-clip timeline.";
+        if (upgrade.CopiesRecording) message += " It will copy the original video into this project and leave the original file unchanged.";
+        var dialog = new ContentDialog
+        {
+            Title = upgrade.CopiesRecording ? "Convert the project and copy the video?" : "Upgrade this project?",
+            Content = message,
+            PrimaryButtonText = upgrade.CopiesRecording ? "Copy and add" : upgrade.ConvertsRecording ? "Convert and add" : "Upgrade and add",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+        };
+        AutomationProperties.SetAutomationId(dialog, "StudioConfirmHighlightUpgrade");
+        return await ShowPromptAsync(dialog) == ContentDialogResult.Primary && !_isClosed;
+    }
+
     private async Task<string?> ChooseCaptionFileAsync()
     {
         if (_isClosed || _isPromptOpen) return null;
@@ -419,6 +437,82 @@ public sealed partial class StudioWindow
         }
     }
 
+    /// <summary>
+    /// Shows the audio format and quality in a flyout on Export. Unlike the video options it is
+    /// always asked, because the format decides the file. It counts as a question while it is open.
+    /// </summary>
+    private async Task<bool> ChooseAudioExportOptionsAsync(StudioAudioExportOptionsModel options)
+    {
+        if (_isClosed || _isPromptOpen)
+        {
+            return false;
+        }
+
+        var answer = new TaskCompletionSource<bool>();
+        var confirmed = false;
+        var panel = new StudioAudioExportOptionsPanel(options)
+        {
+            RequestedTheme = RootGrid.RequestedTheme,
+        };
+        var flyout = new Flyout { Content = panel, Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
+        panel.Answered += (_, goesOn) =>
+        {
+            confirmed = goesOn;
+            flyout.Hide();
+        };
+        flyout.Opened += (_, _) => panel.FocusConfirm();
+        flyout.Closed += (_, _) => answer.TrySetResult(confirmed);
+
+        _isPromptOpen = true;
+        _exportOptionsFlyout = flyout;
+        _exportOptionsAnswer = answer;
+        try
+        {
+            flyout.ShowAt(ExportButton);
+            return await answer.Task;
+        }
+        finally
+        {
+            _exportOptionsFlyout = null;
+            _exportOptionsAnswer = null;
+            OnPromptClosed();
+        }
+    }
+
+    private async Task<string?> ChooseAudioExportFileAsync(string folder, string filename, StudioAudioExportFormat format)
+    {
+        while (true)
+        {
+            var path = await PickAudioExportFileOnceAsync(folder, filename, format);
+            if (path is null || _isClosed)
+            {
+                return path;
+            }
+
+            switch (await ConfirmCloudFolderAsync(Path.GetDirectoryName(path), CloudFolderSaveKind.Export))
+            {
+                case true: return path;
+                case null: return null;
+            }
+        }
+    }
+
+    private async Task<string?> PickAudioExportFileOnceAsync(string folder, string filename, StudioAudioExportFormat format)
+    {
+        if (_isClosed || _isPromptOpen) return null;
+        _isPromptOpen = true;
+        var focused = FocusManager.GetFocusedElement(RootGrid.XamlRoot) as Control;
+        try
+        {
+            return await _projects.ChooseAudioExportFileAsync(this, folder, filename, format);
+        }
+        finally
+        {
+            _isPromptOpen = false;
+            if (!_isClosed && _isActive) focused?.Focus(FocusState.Programmatic);
+        }
+    }
+
     private async Task<string?> PickExportFileOnceAsync(string folder, string filename)
     {
         if (_isClosed || _isPromptOpen) return null;
@@ -485,7 +579,7 @@ public sealed partial class StudioWindow
     /// </summary>
     private async void OnDeleteProjectRequested(object? sender, EventArgs e)
     {
-        if (_isClosed || _isPromptOpen)
+        if (_isClosed || _isPromptOpen || FocusOpenGifEditor())
         {
             return;
         }

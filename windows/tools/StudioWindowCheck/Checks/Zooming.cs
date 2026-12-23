@@ -110,7 +110,7 @@ internal sealed partial class WindowChecks
     /// <summary>The timeline's tab stops for a single recording, from the transport row down.</summary>
     private string[] TimelineStops(Editor editor)
     {
-        var stops = new List<string> { "StudioPlayPauseButton", "StudioPreviousFrameButton", "StudioNextFrameButton" };
+        var stops = new List<string> { "StudioPlayPauseButton", "StudioPreviousFrameButton", "StudioNextFrameButton", "StudioFrameMenuButton" };
         if (editor.Expected.Sources.Camera is not null) stops.Add("StudioSplitSceneButton");
         stops.AddRange(["StudioAddZoomButton", "StudioAddCutButton", "StudioAddSpeedButton",
             "StudioStartHereButton", "StudioEndHereButton", "StudioHideTimelineButton", "StudioClipMenuButton"]);
@@ -120,7 +120,13 @@ internal sealed partial class WindowChecks
         // something where the timeline is, and the zoom slider, which always can.
         string[] navigation = ["StudioTimelineEarlierButton", "StudioTimelineLaterButton", "StudioTimelineFitButton", "StudioTimelineZoomOutButton", "StudioTimelineZoom", "StudioTimelineZoomInButton"];
         var navigationStops = navigation.Where(id => id == "StudioTimelineZoom" || Find(editor, id, 0.5)?.IsEnabled == true);
-        return [.. stops, "StudioClip_0", "StudioClipTrackToggle", .. navigationStops, .. LanesShown(editor), "StudioTrimStart", "StudioTrimEnd", "StudioPlayhead"];
+
+        // The Highlights row is pinned above the trim bar: its menu, then the lane while a
+        // highlight is on this clip, or else the button that starts one.
+        var highlights = new List<string> { "StudioHighlightMenuButton" };
+        if (Find(editor, "StudioHighlightLane", 0.5)?.IsKeyboardFocusable == true) highlights.Add("StudioHighlightLane");
+        else if (Find(editor, "StudioHighlightSetInButton", 0.5)?.IsEnabled == true) highlights.Add("StudioHighlightSetInButton");
+        return [.. stops, "StudioClip_0", "StudioClipTrackToggle", .. navigationStops, .. LanesShown(editor), .. highlights, "StudioTrimStart", "StudioTrimEnd", "StudioPlayhead"];
     }
 
     /// <summary>The lanes that show for what the editor holds, from the top down. A lane with nothing on it takes no room and no stop.</summary>

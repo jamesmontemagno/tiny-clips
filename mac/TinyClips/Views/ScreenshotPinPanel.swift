@@ -67,6 +67,8 @@ final class ScreenshotPinPanel: NSPanel, NSWindowDelegate {
     private let pixels: CGImage
     private let viewport = NSScrollView()
     private let picture = DraggablePinImageView()
+    private let copyFeedback = CopyFeedback()
+    private var copyToast: CopyToastHostingView?
     private var atNativeSize = false
     var onClose: (() -> Void)?
 
@@ -210,9 +212,23 @@ final class ScreenshotPinPanel: NSPanel, NSWindowDelegate {
                           height: CGFloat(pixels.height) / backingScaleFactor)
         let image = NSImage(size: rep.size)
         image.addRepresentation(rep)
-        if !SaveService.shared.copyImageToClipboard(image) {
+        guard SaveService.shared.copyImageToClipboard(image) else {
             SaveService.shared.showError("Could not copy the pinned screenshot.")
+            return
         }
+        showCopiedToast()
+    }
+
+    /// Confirms a copy over the picture. The toast's view stays installed once added, but it is
+    /// empty between toasts and never takes a click, so dragging and the menu still work.
+    private func showCopiedToast() {
+        if copyToast == nil {
+            let toast = CopyToastHostingView(feedback: copyFeedback)
+            toast.frame = viewport.bounds
+            viewport.addSubview(toast)
+            copyToast = toast
+        }
+        copyFeedback.showToast()
     }
 
     @objc private func openPinInEditor() {

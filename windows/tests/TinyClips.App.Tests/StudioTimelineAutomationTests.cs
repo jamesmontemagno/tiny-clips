@@ -349,6 +349,60 @@ public sealed class StudioTimelineAutomationTests : IDisposable
         Assert.True(File.Exists(Path.Combine(_store.GetPaths(saved).ProjectDirectory, take.Sources.Screen.File)));
     }
 
+    [Fact]
+    public async Task FirstHighlightCopiesASingleRecordingInAndEachChangeChecksItsTokens()
+    {
+        var handler = new HostAdapter(Service());
+        var host = new AutomationHost(AutomationContract.Default, _clients, null, handler, handler, () => true);
+        async Task<JsonNode> Call(string command, JsonObject parameters)
+        {
+            var response = await host.HandleAsync(new AutomationRequest { Command = command, Token = _token, Params = parameters },
+                TestContext.Current.CancellationToken);
+            return response.Ok ? response.Result! : throw new AutomationException(response.Error!.Code, response.Error.Message);
+        }
+        async Task<string> Fails(string command, JsonObject parameters) =>
+            (await Assert.ThrowsAsync<AutomationException>(() => Call(command, parameters))).Code;
+
+        var empty = await Call("studio.highlight.list", new JsonObject { ["projectId"] = _id });
+        Assert.Equal((1, 1d), ((int)empty["schemaVersion"]!, (double)empty["duration"]!));
+        Assert.Empty(empty["highlights"]!.AsArray());
+        Assert.Equal("invalid_params", await Fails("studio.highlight.set", With(Tokens(empty), ("start", 0.2))));
+        Assert.Equal("invalid_params", await Fails("studio.highlight.set", With(Tokens(empty), ("start", 0.2), ("end", 5.0))));
+        Assert.Equal("not_found", await Fails("studio.highlight.set", With(Tokens(empty), ("id", "missing"))));
+        Assert.Equal(1, _store.Load(_id).SchemaVersion);
+
+        var added = await Call("studio.highlight.set", Tokens(empty));
+        Assert.Equal((4, "Highlight 1", 0d, 1d), ((int)added["schemaVersion"]!, (string)added["name"]!,
+            Math.Round((double)added["start"]!, 6), Math.Round((double)added["end"]!, 6)));
+        var saved = _store.Load(_id);
+        var source = Assert.Single(saved.MediaSources!);
+        Assert.False(source.Sources.Screen.External);
+        Assert.True(File.Exists(Path.Combine(_store.GetPaths(saved).ProjectDirectory, source.Sources.Screen.File)));
+        Assert.True(File.Exists(_video));
+        Assert.Equal(AutomationStudioTimeline.Revision(saved), (string)added["revision"]!);
+
+        var id = (string)added["id"]!;
+        var changed = await Call("studio.highlight.set", With(Tokens(added), ("id", id), ("name", "Intro"), ("start", 0.25)));
+        Assert.Equal(("Intro", 0.25, 1d), ((string)changed["name"]!, Math.Round((double)changed["start"]!, 6), Math.Round((double)changed["end"]!, 6)));
+        Assert.Equal("conflict", await Fails("studio.highlight.set", With(Tokens(added), ("id", id), ("name", "Stale"))));
+
+        var listed = await Call("studio.highlight.list", new JsonObject { ["projectId"] = _id });
+        var item = Assert.Single(listed["highlights"]!.AsArray())!;
+        Assert.Equal(("A", false, 0.75), ((string)item["tag"]!, (bool)item["needsReview"]!, Math.Round((double)item["duration"]!, 6)));
+        Assert.Equal("not_found", await Fails("studio.highlight.delete", With(Tokens(listed), ("id", "missing"))));
+        var deleted = await Call("studio.highlight.delete", With(Tokens(listed), ("id", id)));
+        Assert.Equal((id, (string?)null), ((string)deleted["id"]!, (string?)deleted["segmentId"]));
+        Assert.Null(_store.Load(_id).Highlights);
+    }
+
+    private static JsonObject With(JsonObject parameters, params (string Key, JsonNode? Value)[] values)
+    {
+        var copy = parameters.DeepClone().AsObject();
+        foreach (var (key, value) in values)
+            copy[key] = value;
+        return copy;
+    }
+
     private string CreateTake(StudioProject project)
     {
         var draft = _store.BeginRecording();
@@ -373,7 +427,8 @@ public sealed class StudioTimelineAutomationTests : IDisposable
     {
         public string AppVersion => "test";
         public string BuildFlavor => "direct";
-        public IReadOnlyCollection<string> SupportedCommands => ["studio.timeline.get", "studio.timeline.import", "studio.timeline.transition"];
+        public IReadOnlyCollection<string> SupportedCommands => ["studio.timeline.get", "studio.timeline.import", "studio.timeline.transition",
+            AutomationStudioHighlights.ListCommand, AutomationStudioHighlights.SetCommand, AutomationStudioHighlights.DeleteCommand];
         public async Task<JsonNode?> ExecuteAsync(AutomationCommandContext context, CancellationToken cancellationToken) =>
             await timeline.ExecuteAsync(TimelineRequest.From(context), null, cancellationToken);
         public Task<IReadOnlyList<string>?> RequestPairingApprovalAsync(AutomationPairingRequest request, CancellationToken cancellationToken) =>
@@ -476,6 +531,41 @@ public sealed class StudioTimelineAutomationTests : IDisposable
                 Assert.Equal("Saved", Assert.Single(editor.Project!.Captions.Cues).Text);
             }
             finally { await CloseAsync(editor); }
+        }
+
+        [Fact]
+        public async Task HighlightSetInAnOpenEditorIsOneUndoStep()
+        {
+            var id = CreateProject(camera: false);
+            var view = await OpenAsync(id);
+            try
+            {
+                var service = new StudioTimelineAutomation(Projects, _ => view, path => path, _ => { });
+                var token = TestContext.Current.CancellationToken;
+                var read = await service.ExecuteAsync(
+                    new(AutomationStudioHighlights.ListCommand, "test", "test", new JsonObject { ["projectId"] = id }), null, token);
+                var args = new JsonObject
+                {
+                    ["projectId"] = id, ["expectedModifiedAt"] = read["modifiedAt"]!.DeepClone(),
+                    ["expectedRevision"] = read["revision"]!.DeepClone(), ["name"] = "Agent", ["start"] = 1, ["end"] = 4,
+                };
+                var result = await service.ExecuteAsync(new(AutomationStudioHighlights.SetCommand, "test", "test", args), null, token);
+                Pump();
+
+                var saved = Projects.Load(id);
+                Assert.Equal(4, saved.SchemaVersion);
+                var highlight = Assert.Single(saved.Highlights!);
+                Assert.Equal(((string)result["id"]!, "Agent"), (highlight.Id, highlight.Name));
+                Assert.Equal(AutomationStudioTimeline.Revision(saved), (string)result["revision"]!);
+                Assert.Equal("Agent", Assert.Single(view.Highlights).Name);
+
+                view.Undo();
+                Pump();
+                Assert.False(view.CanUndo);
+                Assert.Equal(1, view.Manifest!.SchemaVersion);
+                Assert.Empty(view.Highlights);
+            }
+            finally { await CloseAsync(view); }
         }
 
         [Fact]

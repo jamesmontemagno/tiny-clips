@@ -23,6 +23,19 @@ public readonly record struct StudioHighlightRange(double Start, double End)
     public double Duration => End - Start;
 }
 
+/// <summary>
+/// A named range of the finished video (studio-project-format.md section 20). Version 4 only.
+/// Its ends are anchored to the clips that play there, so an edit elsewhere does not move it.
+/// </summary>
+public sealed record StudioProjectHighlight(
+    string Id, string Name,
+    [property: JsonPropertyName("in")] StudioHighlightAnchor In,
+    [property: JsonPropertyName("out")] StudioHighlightAnchor Out)
+{
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> ExtensionData { get; init; } = [];
+}
+
 public static class StudioStepHighlights
 {
     public static StudioHighlightRange? Resolve(StudioProject project, string segmentId, StudioStepHighlight highlight)
@@ -30,7 +43,13 @@ public static class StudioStepHighlights
         var segment = project.Plan?.Segments.FirstOrDefault(item => item.Id == segmentId);
         if (segment?.ActiveTakeId != highlight.TakeId || StudioSegmentExport.Find(project, segmentId) is not { } step)
             return null;
+        return Resolve(step, segment, highlight);
+    }
 
+    /// <summary>A step highlight on its step, in the step's own time, or null when it needs review.</summary>
+    internal static StudioHighlightRange? Resolve(StudioSegmentStep step, StudioPlanSegment segment, StudioStepHighlight highlight)
+    {
+        if (segment.ActiveTakeId != highlight.TakeId) return null;
         var map = StudioTimelineProjection.Map(step.Project);
         var start = ResolveAnchor(map, highlight.In, isOut: false);
         var end = ResolveAnchor(map, highlight.Out, isOut: true);
@@ -58,7 +77,7 @@ public static class StudioStepHighlights
         return result;
     }
 
-    private static StudioHighlightAnchor AnchorAt(StudioTimelineMap map, double time, bool isOut)
+    internal static StudioHighlightAnchor AnchorAt(StudioTimelineMap map, double time, bool isOut)
     {
         var clip = isOut
             ? map.Clips.Last(item => item.ProjectStart < time)
@@ -76,7 +95,7 @@ public static class StudioStepHighlights
         throw new StudioProjectInvalidException("This boundary is outside the recorded step.");
     }
 
-    private static double? ResolveAnchor(StudioTimelineMap map, StudioHighlightAnchor? anchor, bool isOut)
+    internal static double? ResolveAnchor(StudioTimelineMap map, StudioHighlightAnchor? anchor, bool isOut)
     {
         if (anchor?.SourceTime is not { } t || !double.IsFinite(t)) return null;
         var clip = map.Clips.FirstOrDefault(item => item.ClipId == anchor.ClipId);

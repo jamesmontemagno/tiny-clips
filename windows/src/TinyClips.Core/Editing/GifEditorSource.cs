@@ -6,6 +6,13 @@ using Windows.Storage.Streams;
 
 namespace TinyClips.Core.Editing;
 
+/// <summary>Where a GIF editor's selection came from, and so where closing the editor returns.</summary>
+public enum GifSelectionOrigin
+{
+    Video,
+    Studio,
+}
+
 /// <summary>
 /// One immutable editor input. A video producer supplies indexed, replayable, upright premultiplied
 /// BGRA frames, relative to the selection, and transfers its lease on acceptance. No video URL,
@@ -19,6 +26,7 @@ public sealed class GifEditorSource : IAsyncDisposable
     private bool _disposed;
     internal GifFile? File { get; }
     public bool IsVideo => File is null;
+    public GifSelectionOrigin Origin { get; }
     public string SuggestedName { get; }
     public int Width { get; }
     public int Height { get; }
@@ -27,7 +35,8 @@ public sealed class GifEditorSource : IAsyncDisposable
     public TimeSpan Duration { get; }
 
     private GifEditorSource(int width, int height, TimeSpan[] starts, TimeSpan duration, string suggestedName,
-        GifFile? file, Func<int, CancellationToken, ValueTask<CapturedFrame>>? read, IAsyncDisposable? lifetime)
+        GifFile? file, Func<int, CancellationToken, ValueTask<CapturedFrame>>? read, IAsyncDisposable? lifetime,
+        GifSelectionOrigin origin = GifSelectionOrigin.Video)
     {
         if (width is <= 0 or > ushort.MaxValue || height is <= 0 or > ushort.MaxValue ||
             (long)width * height > Array.MaxLength / 4)
@@ -47,14 +56,16 @@ public sealed class GifEditorSource : IAsyncDisposable
         File = file;
         _read = read;
         _lifetime = lifetime;
+        Origin = origin;
     }
 
     public static GifEditorSource FromVideo(int width, int height, IReadOnlyList<TimeSpan> starts, TimeSpan duration,
-        string suggestedName, Func<int, CancellationToken, ValueTask<CapturedFrame>> readFrameAsync, IAsyncDisposable lifetime)
+        string suggestedName, Func<int, CancellationToken, ValueTask<CapturedFrame>> readFrameAsync, IAsyncDisposable lifetime,
+        GifSelectionOrigin origin = GifSelectionOrigin.Video)
     {
         ArgumentNullException.ThrowIfNull(readFrameAsync);
         ArgumentNullException.ThrowIfNull(lifetime);
-        return new(width, height, starts.ToArray(), duration, suggestedName, null, readFrameAsync, lifetime);
+        return new(width, height, starts.ToArray(), duration, suggestedName, null, readFrameAsync, lifetime, origin);
     }
 
     public static async Task<GifEditorSource> OpenAsync(string path, CancellationToken token)

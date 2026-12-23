@@ -11,6 +11,7 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
+using TinyClips.App.Controls;
 using TinyClips.App.ScreenshotEditor;
 using TinyClips.Core.Capture;
 using TinyClips.Core.Editing;
@@ -229,6 +230,8 @@ public sealed partial class ScreenshotEditorWindow : Window
     internal event Action? PermanentSaveCompleted;
     internal bool HasImageLoadFailure { get; private set; }
     internal bool IsVideoFrame { get; init; }
+    /// <summary>The Save As name for an unsaved frame from another editor.</summary>
+    internal string FrameName { get; init; } = "Video frame";
     internal bool HasUnsavedVideoFrame => IsVideoFrame && (HasUnsavedChanges || _isOutputBusy);
     internal Task DrainFrameReadsAsync()
     {
@@ -978,7 +981,7 @@ public sealed partial class ScreenshotEditorWindow : Window
                 _ => ".png",
             };
             picker.SuggestedFileName = (string.IsNullOrEmpty(_activeSavePath)
-                ? IsVideoFrame ? "Video frame" : "Screenshot"
+                ? IsVideoFrame ? FrameName : "Screenshot"
                 : System.IO.Path.GetFileNameWithoutExtension(_activeSavePath)) + " (edited)";
 
             var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
@@ -1175,11 +1178,14 @@ public sealed partial class ScreenshotEditorWindow : Window
             using var rendered = await _controller.RenderToBitmapAsync(snapshot, token);
             using var stream = await ClipboardService.EncodeBitmapAsync(rendered, token);
             if (_controller.IsCurrent(snapshot.Revision))
+            {
                 await ClipboardService.SetBitmapContentAsync(stream, token, () =>
                 {
                     if (_isClosed || !_controller.CanPublish || !_controller.IsCurrent(snapshot.Revision))
                         throw new InvalidOperationException("The screenshot changed before clipboard copying finished.");
                 }, request);
+                if (!_isClosed) CopyFeedback.Show(CopyButton);
+            }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
         {

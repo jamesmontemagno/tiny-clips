@@ -247,7 +247,13 @@ final class AutomationPolicyTests: XCTestCase {
             "editor.trim": "edit",
             "editor.saveFrame": "edit",
             "studio.export": "export",
-            "studio.annotation.media.add": "edit"
+            "studio.export.audio": "export",
+            "studio.export.frame": "export",
+            "studio.annotation.media.add": "edit",
+            "studio.highlight.list": "read",
+            "studio.highlight.set": "edit",
+            "studio.highlight.delete": "edit",
+            "studio.highlight.export": "export"
         ]
         for (name, scope) in expected {
             XCTAssertEqual(contract.commands.first(where: { $0.name == name })?.scope, scope)
@@ -1163,6 +1169,22 @@ final class AutomationPolicyTests: XCTestCase {
         do {
             _ = try await router.execute(command: "studio.export", params: export)
             XCTFail("A plan-only project must not export.")
+        } catch let error as AutomationError {
+            XCTAssertEqual(error.code, .invalidParams)
+            XCTAssertTrue(error.message.contains("nothing recorded"), error.message)
+        }
+        let audio: [String: Any] = ["projectId": harness.projectID, "outputPath": "/tmp/never.m4a"]
+        do {
+            _ = try await router.execute(command: "studio.export.audio", params: audio)
+            XCTFail("A plan-only project must not export its audio.")
+        } catch let error as AutomationError {
+            XCTAssertEqual(error.code, .invalidParams)
+            XCTAssertTrue(error.message.contains("nothing recorded"), error.message)
+        }
+        let frame: [String: Any] = ["projectId": harness.projectID, "outputPath": "/tmp/never.png", "time": 0]
+        do {
+            _ = try await router.execute(command: "studio.export.frame", params: frame)
+            XCTFail("A plan-only project must not export a frame.")
         } catch let error as AutomationError {
             XCTAssertEqual(error.code, .invalidParams)
             XCTAssertTrue(error.message.contains("nothing recorded"), error.message)

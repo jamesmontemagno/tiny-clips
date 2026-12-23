@@ -201,4 +201,91 @@ public sealed class StudioDestinationFlowTests : StudioViewModelTestBase
         Assert.Equal(1, save);
         Assert.Equal(1, saveAs);
     }
+
+    [Fact]
+    public async Task AudioExportAsksTheFormatThenANewFileRemembersTheChoiceAndLeavesTheProjectAlone()
+    {
+        var model = await OpenAsync(CreateProject());
+        Directory.CreateDirectory(VideosFolder);
+        var videos = 0;
+        model.Exported += (_, _) => videos++;
+        (StudioAudioExportFormat Format, StudioExportQuality Quality)? offered = null;
+        string? suggestedFolder = null;
+        string? suggestedName = null;
+        StudioAudioExportFormat? askedFormat = null;
+        model.ChooseAudioExportOptions = options =>
+        {
+            offered = (options.Format, options.Quality);
+            options.Format = StudioAudioExportFormat.Mp3;
+            options.Quality = StudioExportQuality.Small;
+            return Task.FromResult(true);
+        };
+        model.ChooseAudioExportFile = (folder, name, format) =>
+        {
+            (suggestedFolder, suggestedName, askedFormat) = (folder, name, format);
+            return Task.FromResult<string?>(Path.Combine(folder, name));
+        };
+
+        Assert.True(model.CanExportAudio);
+        var outcome = model.ExportAudioAsync();
+        for (var turns = 0; turns < 200 && !outcome.IsCompleted; turns++)
+        {
+            Pump();
+            await Task.Delay(5, TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal(StudioExportOutcome.Exported, await outcome);
+        Assert.Equal(StudioAudioExportFormat.M4a, offered?.Format);
+        Assert.Equal(StudioExportQuality.High, offered?.Quality);
+        Assert.Equal(VideosFolder, suggestedFolder);
+        Assert.Equal("Recording.mp3", suggestedName);
+        Assert.Equal(StudioAudioExportFormat.Mp3, askedFormat);
+        Assert.True(File.Exists(Path.Combine(VideosFolder, "Recording.mp3")));
+        Assert.Equal(StudioAudioExportFormat.Mp3, Settings.StudioAudioExportFormat);
+        Assert.Equal(StudioExportQuality.Small, Settings.StudioAudioExportQuality);
+        Assert.True(model.IsAudioExportedOpen);
+        Assert.Equal("Saved Recording.mp3", model.AudioExportedMessage);
+        Assert.Equal("Exporting…", model.ExportingText);
+        Assert.Equal(0, videos);
+        Assert.Empty(Projects.Load(model.ProjectId).Exports);
+
+        model.IsAudioExportedOpen = false;
+        Assert.Null(model.AudioExportedPath);
+
+        // The next export offers what was chosen, and a file that is there already is never replaced.
+        model.ChooseAudioExportOptions = options =>
+        {
+            offered = (options.Format, options.Quality);
+            return Task.FromResult(true);
+        };
+        Assert.Equal(StudioExportOutcome.NotStarted, await model.ExportAudioAsync());
+        Assert.Equal(StudioAudioExportFormat.Mp3, offered?.Format);
+        Assert.Equal(StudioExportQuality.Small, offered?.Quality);
+        Assert.Contains("never replaces", model.ErrorMessage, StringComparison.Ordinal);
+        Assert.Equal("sound", File.ReadAllText(Path.Combine(VideosFolder, "Recording.mp3")));
+    }
+
+    [Fact]
+    public async Task AudioExportIsOffWhileNothingCanBeHeardAndAsksNothing()
+    {
+        var model = await OpenAsync(CreateProject());
+        var asked = 0;
+        model.ChooseAudioExportOptions = _ => { asked++; return Task.FromResult(true); };
+        model.ChooseAudioExportFile = (_, _, _) => { asked++; return Task.FromResult<string?>(null); };
+
+        model.IsMuted = true;
+        Pump();
+
+        Assert.False(model.CanExportAudio);
+        Assert.True(model.CanExport);
+        Assert.Equal(StudioAudioExportPresets.NoSoundMessage, model.ExportAudioToolTip);
+        Assert.Equal(StudioExportOutcome.NotStarted, await model.ExportAudioAsync());
+        Assert.Equal(0, asked);
+
+        model.IsMuted = false;
+        Pump();
+        Assert.True(model.CanExportAudio);
+        Assert.Equal(StudioExportOutcome.Cancelled, await model.ExportAudioAsync());
+        Assert.Equal(2, asked);
+    }
 }

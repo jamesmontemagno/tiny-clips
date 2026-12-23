@@ -3,6 +3,7 @@ using TinyClips.Core.Services;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
 using TinyClips.Core.Studio.Preview;
+using TinyClips.Core.Studio.Rendering;
 
 namespace TinyClips.Core.Tests;
 
@@ -515,6 +516,19 @@ internal sealed class FakeExporter(List<string> log) : IStudioExportService
         }
 
         _completion.TrySetResult();
+    }
+
+    /// <summary>An audio export is real: it writes the sound of the project's media.</summary>
+    public Task<StudioAudioExportResult> ExportAudioAsync(
+        StudioProject project,
+        StudioProjectPaths paths,
+        string outputPath,
+        StudioExportQuality quality,
+        IProgress<double>? progress,
+        CancellationToken cancellationToken)
+    {
+        log.Add("exporter.audio");
+        return new StudioAudioExporter().ExportAsync(project, paths, outputPath, quality, progress, cancellationToken);
     }
 
     public void Fail(Exception exception) => _completion.TrySetException(exception);

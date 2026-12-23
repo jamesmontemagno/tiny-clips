@@ -48,6 +48,7 @@ enum StudioSegmentExport {
 
         var step = project
         step.plan = nil
+        step.highlights = []
         step.exports = []
         step.mediaSources = media
         step.timeline = stepTimeline
@@ -109,38 +110,13 @@ enum StudioSegmentExport {
     }
 
     private static func anchor(at time: Double, in map: StudioTimelineMap, isStart: Bool) -> StudioPlanHighlight.Anchor? {
-        // Use the incoming picture in a dissolve. At its exact start, an Out still
-        // belongs to what played before the join.
-        guard let clip = map.clips.last(where: {
-            isStart ? $0.projectStart <= time && time < $0.projectEnd
-                    : $0.projectStart < time && time <= $0.projectEnd
-        }) else { return nil }
-        let local = time == clip.projectEnd ? clip.timeMap.outputDuration : time - clip.projectStart
-        if isStart {
-            return .init(clipId: clip.id, sourceTime: clip.timeMap.outputToSource(local))
-        }
-        // The inverse map normally chooses the first frame after a cut. An Out at
-        // that boundary refers to the end of the kept piece before the cut instead.
-        var elapsed = 0.0
-        for piece in clip.timeMap.pieces {
-            let end = elapsed + piece.outputDuration
-            if local <= end {
-                return .init(clipId: clip.id, sourceTime: min(piece.end, piece.start + (local - elapsed) * piece.rate))
-            }
-            elapsed = end
-        }
-        return nil
+        StudioHighlightAnchors.anchor(at: time, in: map, isStart: isStart)
     }
 
     private static func resolve(
         _ anchor: StudioPlanHighlight.Anchor, in map: StudioTimelineMap, isStart: Bool
     ) -> Double? {
-        guard let clip = map.clips.first(where: { $0.id == anchor.clipId }),
-              clip.timeMap.segments.contains(where: { segment in
-                  isStart ? segment.start <= anchor.sourceTime && anchor.sourceTime < segment.end
-                          : segment.start < anchor.sourceTime && anchor.sourceTime <= segment.end
-              }) else { return nil }
-        return clip.projectStart + clip.timeMap.sourceToOutput(anchor.sourceTime)
+        StudioHighlightAnchors.resolve(anchor, in: map, isStart: isStart)
     }
 
     /// Use the sliced finished captions for this export only, after the user listened to this

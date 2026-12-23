@@ -127,6 +127,15 @@
           Link="Backgrounds\thumbnails\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!--
+    Settings search reads its index from the section markup itself (SettingsXamlIndexer), so a
+    setting added to a section can be found without updating a separate list. The pages still
+    compile as XAML Pages; this only embeds a copy of their source.
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="Controls\Settings\*SettingsSection.xaml" LogicalName="SettingsSearch.%(Filename).xaml" />
+  </ItemGroup>
+
   <ItemGroup>
     <Manifest Include="$(ApplicationManifest)" />
   </ItemGroup>

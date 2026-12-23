@@ -95,6 +95,7 @@ struct StudioEditableState: Equatable, Sendable {
     var audio: StudioAudio
     var overlays: StudioOverlays
     var captions: StudioCaptions
+    var highlights: [StudioProjectHighlight]
 
     init(project: StudioProject) {
         schemaVersion = project.schemaVersion
@@ -113,6 +114,7 @@ struct StudioEditableState: Equatable, Sendable {
         audio = project.audio
         overlays = project.overlays
         captions = project.captions
+        highlights = project.highlights
     }
 
     func applied(to project: StudioProject) -> StudioProject {
@@ -136,6 +138,7 @@ struct StudioEditableState: Equatable, Sendable {
         copy.audio = audio
         copy.overlays = overlays
         copy.captions = captions
+        copy.highlights = highlights
         return copy
     }
 }

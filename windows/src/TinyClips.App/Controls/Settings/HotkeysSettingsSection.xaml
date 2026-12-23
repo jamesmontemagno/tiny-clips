@@ -460,6 +460,9 @@
                     <controls:SettingsCard Header="Trim start / end; seek start / end">
                         <TextBlock FontFamily="Consolas" Text="I / O; Home / End" />
                     </controls:SettingsCard>
+                    <controls:SettingsCard Header="Highlight In / Out; loop highlight">
+                        <TextBlock FontFamily="Consolas" Text="Shift+I / Shift+O; L" />
+                    </controls:SettingsCard>
                     <controls:SettingsCard Header="Scene / cut / speed / zoom">
                         <TextBlock FontFamily="Consolas" Text="S / X / R / Z" />
                     </controls:SettingsCard>

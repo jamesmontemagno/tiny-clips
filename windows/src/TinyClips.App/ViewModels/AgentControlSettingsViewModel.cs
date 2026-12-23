@@ -54,18 +54,21 @@ public sealed partial class AgentControlSettingsViewModel : ObservableObject
 
     public string McpConfiguration => AgentControlSetup.Current.McpConfiguration();
 
-    [RelayCommand]
-    private async Task CopySetupTextAsync(string text)
+    /// <summary>Copies setup text, and says whether it reached the clipboard.</summary>
+    public async Task<bool> CopySetupTextAsync(string text)
     {
         try
         {
             await ClipboardService.CopyTextAsync(text);
-            SetupCopyStatus = "Copied to clipboard.";
+            // The button shows the copy; only a failure needs words here.
+            SetupCopyStatus = string.Empty;
+            return true;
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"Copying agent setup text failed: {ex}");
             SetupCopyStatus = "Could not copy the setup text. Select the text and copy it manually.";
+            return false;
         }
     }
 
@@ -113,16 +116,18 @@ public sealed partial class AgentControlSettingsViewModel : ObservableObject
     [RelayCommand]
     private void RevokeAll() => _service.Clients.RevokeAll();
 
-    [RelayCommand]
-    private async Task CopyEndpointAsync()
+    public async Task<bool> CopyEndpointAsync()
     {
         try
         {
             await ClipboardService.CopyTextAsync(Endpoint);
+            return true;
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"Copying the agent endpoint failed: {ex}");
+            SetupCopyStatus = "Could not copy the endpoint. Select it and copy it manually.";
+            return false;
         }
     }
 

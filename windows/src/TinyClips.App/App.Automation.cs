@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -998,8 +999,302 @@ public partial class App : IAutomationAppActions
                     }
                 }
             }
+            case "studio.export.audio":
+            {
+                var projectId = RequiredStudioString(parameters, "projectId");
+                var outputDirectory = Path.GetFullPath(
+                    Services.GetRequiredService<IClipStorageService>().OutputDirectory(CaptureType.Video));
+                var (outputPath, format) = AutomationStudioAudioExport.Destination(
+                    RequiredStudioString(parameters, "outputPath"), outputDirectory);
+                var quality = AutomationStudioAudioExport.Quality(parameters, settings.StudioAudioExportQuality);
+                if (!Directory.Exists(outputDirectory))
+                {
+                    throw new AutomationException(AutomationErrorCodes.Internal,
+                        "The configured video-save folder does not exist.");
+                }
+
+                using var projectUse = store.AcquireProjectUse(projectId);
+                var project = ReadAutomationProject(projectId, store);
+                var openEditor = StudioWindows().FindOpenViewModel(projectId);
+                openEditor?.CommitCaptionText();
+                if (openEditor is not null)
+                {
+                    if (!openEditor.SaveForAutomationExport() || openEditor.Manifest is not { } current)
+                    {
+                        throw new AutomationException(AutomationErrorCodes.Busy,
+                            "The Studio project is not ready to export.");
+                    }
+
+                    project = current;
+                }
+
+                if (AutomationStudioPlan.IsPlanOnly(project))
+                {
+                    throw new AutomationException(AutomationErrorCodes.InvalidParams,
+                        "This project has nothing recorded yet. Record a segment before exporting.");
+                }
+
+                // Captions are not heard, so finished captions never stop an audio export.
+                AutomationStudioAudioExport.RequireExportable(project, format);
+                var paths = store.GetPaths(project);
+                try
+                {
+                    StudioExportTarget.Capture(outputPath).Validate(project, paths, savedProjectFile: null);
+                }
+                catch (IOException ex)
+                {
+                    throw new AutomationException(AutomationErrorCodes.InvalidParams, ex.Message);
+                }
+
+                try
+                {
+                    // Not an export of the project, a capture or a video: no export link, Library
+                    // entry, recent capture, toast or video analytics.
+                    var exported = await Services.GetRequiredService<IStudioExportService>().ExportAudioAsync(
+                        project, paths, outputPath, quality, progress: null, cancellationToken);
+                    return AutomationStudioAudioExport.Result(projectId, exported);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (StudioProjectInvalidException ex)
+                {
+                    throw new AutomationException(AutomationErrorCodes.InvalidParams, ex.Message);
+                }
+                catch (Exception) when (File.Exists(outputPath))
+                {
+                    // The exporter names its file only as its last step, so a file there now is someone else's.
+                    throw new AutomationException(AutomationErrorCodes.InvalidParams,
+                        "The export destination was created by another process; choose a new filename.");
+                }
+                catch (Exception ex)
+                {
+                    throw new AutomationException(AutomationErrorCodes.Internal, $"Studio audio export failed: {ex.Message}");
+                }
+            }
+            case "studio.export.frame":
+            {
+                var projectId = RequiredStudioString(parameters, "projectId");
+                var outputDirectory = Path.GetFullPath(
+                    Services.GetRequiredService<IClipStorageService>().OutputDirectory(CaptureType.Video));
+                var outputPath = AutomationStudioFrameExport.Destination(
+                    RequiredStudioString(parameters, "outputPath"), outputDirectory);
+                if (!Directory.Exists(outputDirectory))
+                {
+                    throw new AutomationException(AutomationErrorCodes.Internal,
+                        "The configured video-save folder does not exist.");
+                }
+
+                using var projectUse = store.AcquireProjectUse(projectId);
+                var project = ReadAutomationProject(projectId, store);
+                var openEditor = StudioWindows().FindOpenViewModel(projectId);
+                openEditor?.CommitCaptionText();
+                if (openEditor is not null)
+                {
+                    if (!openEditor.SaveForAutomationExport() || openEditor.Manifest is not { } current)
+                    {
+                        throw new AutomationException(AutomationErrorCodes.Busy,
+                            "The Studio project is not ready to export.");
+                    }
+
+                    project = current;
+                }
+
+                if (AutomationStudioPlan.IsPlanOnly(project))
+                {
+                    throw new AutomationException(AutomationErrorCodes.InvalidParams,
+                        "This project has nothing recorded yet. Record a segment before exporting.");
+                }
+
+                var time = AutomationStudioFrameExport.Time(parameters, StudioTimelineProjection.Duration(project));
+                if (StudioFinishedCaptionTrack.WouldDrawStale(project))
+                    throw new AutomationException(AutomationErrorCodes.Conflict, StudioFinishedCaptionTrack.ReviewMessage);
+
+                var paths = store.GetPaths(project);
+                try
+                {
+                    StudioExportTarget.Capture(outputPath).Validate(project, paths, savedProjectFile: null);
+                }
+                catch (IOException ex)
+                {
+                    throw new AutomationException(AutomationErrorCodes.InvalidParams, ex.Message);
+                }
+
+                var temporaryPath = Path.Combine(outputDirectory,
+                    $".{Path.GetFileNameWithoutExtension(outputPath)}.{Guid.NewGuid():N}.frame.png");
+                try
+                {
+                    var png = await new TinyClips.Core.Studio.Rendering.StudioExporter().RenderPngAsync(project,
+                        project.SchemaVersion >= 2 ? new StudioEvents() : store.LoadEvents(projectId),
+                        paths, time, cancellationToken);
+                    await File.WriteAllBytesAsync(temporaryPath, png, cancellationToken);
+                    try
+                    {
+                        File.Move(temporaryPath, outputPath, overwrite: false);
+                    }
+                    catch (IOException) when (File.Exists(outputPath))
+                    {
+                        throw new AutomationException(AutomationErrorCodes.InvalidParams,
+                            "The export destination was created by another process; choose a new filename.");
+                    }
+
+                    // Not an export of the project or a capture: no export link, Library entry,
+                    // recent capture, toast or analytics.
+                    return AutomationStudioFrameExport.Result(projectId, outputPath, time,
+                        BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16)), BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20)));
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (AutomationException)
+                {
+                    throw;
+                }
+                catch (StudioProjectInvalidException ex)
+                {
+                    throw new AutomationException(AutomationErrorCodes.InvalidParams, ex.Message);
+                }
+                catch (Exception ex)
+                {
+                    throw new AutomationException(AutomationErrorCodes.Internal, $"Studio frame export failed: {ex.Message}");
+                }
+                finally
+                {
+                    try
+                    {
+                        if (File.Exists(temporaryPath))
+                        {
+                            File.Delete(temporaryPath);
+                        }
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        Debug.WriteLine($"Studio automation frame export could not remove its temporary file: {ex.Message}");
+                    }
+                }
+            }
+            case AutomationStudioHighlights.ExportCommand:
+                return await ExportStudioHighlightAsync(parameters, settings, store, cancellationToken);
             default:
                 throw new AutomationException(AutomationErrorCodes.NotSupported, $"Studio command {commandName} is not supported.");
+        }
+    }
+
+    // studio.highlight.export: a highlight's range of the finished video as a new MP4 or GIF. Not
+    // an export of the project or a capture: no export link, Library entry, toast or analytics.
+    private async Task<JsonNode> ExportStudioHighlightAsync(
+        JsonObject parameters, ICaptureSettings settings, IStudioProjectStore store, CancellationToken cancellationToken)
+    {
+        var projectId = RequiredStudioString(parameters, "projectId");
+        var highlightId = RequiredStudioString(parameters, "id");
+        var segmentId = parameters["segmentId"] is null ? null : RequiredStudioString(parameters, "segmentId");
+        var outputDirectory = Path.GetFullPath(
+            Services.GetRequiredService<IClipStorageService>().OutputDirectory(CaptureType.Video));
+        var (outputPath, isGif) = AutomationStudioHighlights.Destination(
+            parameters, RequiredStudioString(parameters, "outputPath"), outputDirectory);
+        var choice = isGif ? StudioExportChoice.Default : ReadStudioExportChoice(parameters, settings);
+        var limit = AutomationStudioHighlights.GifLimit(parameters);
+        if (!Directory.Exists(outputDirectory))
+        {
+            throw new AutomationException(AutomationErrorCodes.Internal, "The configured video-save folder does not exist.");
+        }
+
+        using var projectUse = store.AcquireProjectUse(projectId);
+        var project = ReadAutomationProject(projectId, store);
+        var openEditor = StudioWindows().FindOpenViewModel(projectId);
+        openEditor?.CommitCaptionText();
+        if (openEditor is not null)
+        {
+            if (!openEditor.SaveForAutomationExport() || openEditor.Manifest is not { } current)
+            {
+                throw new AutomationException(AutomationErrorCodes.Busy, "The Studio project is not ready to export.");
+            }
+
+            project = current;
+        }
+
+        if (AutomationStudioPlan.IsPlanOnly(project))
+        {
+            throw new AutomationException(AutomationErrorCodes.InvalidParams,
+                "This project has nothing recorded yet. Record a segment before exporting.");
+        }
+
+        var range = AutomationStudioHighlights.ExportRange(project, highlightId, segmentId, isGif);
+        var paths = store.GetPaths(project);
+        try
+        {
+            StudioExportTarget.Capture(outputPath).Validate(project, paths, savedProjectFile: null);
+        }
+        catch (IOException ex)
+        {
+            throw new AutomationException(AutomationErrorCodes.InvalidParams, ex.Message);
+        }
+
+        var temporaryPath = Path.Combine(outputDirectory,
+            $".{Path.GetFileNameWithoutExtension(outputPath)}.{Guid.NewGuid():N}.highlight{Path.GetExtension(outputPath)}");
+        try
+        {
+            int width, height;
+            if (isGif)
+            {
+                var gif = await AutomationStudioHighlights.RenderGifAsync(project, paths, range, limit, cancellationToken);
+                temporaryPath = await gif.SaveNewAsync(temporaryPath, cancellationToken);
+                (width, height) = (gif.Width, gif.Height);
+            }
+            else
+            {
+                var exported = await new TinyClips.Core.Studio.Rendering.StudioExporter().ExportAsync(project, new StudioEvents(), paths,
+                    temporaryPath,
+                    new TinyClips.Core.Studio.Rendering.StudioExportOptions(
+                        Codec: settings.VideoCodec, Resolution: choice.Resolution, Quality: choice.Quality, Excerpt: range),
+                    progress: null, cancellationToken);
+                (width, height) = (exported.Width, exported.Height);
+            }
+
+            try
+            {
+                File.Move(temporaryPath, outputPath, overwrite: false);
+            }
+            catch (IOException) when (File.Exists(outputPath))
+            {
+                throw new AutomationException(AutomationErrorCodes.InvalidParams,
+                    "The export destination was created by another process; choose a new filename.");
+            }
+
+            return AutomationStudioHighlights.ExportResult(projectId, outputPath, isGif, range, width, height,
+                new FileInfo(outputPath).Length);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (AutomationException)
+        {
+            throw;
+        }
+        catch (StudioProjectInvalidException ex)
+        {
+            throw new AutomationException(AutomationErrorCodes.InvalidParams, ex.Message);
+        }
+        catch (Exception ex)
+        {
+            throw new AutomationException(AutomationErrorCodes.Internal, $"Studio highlight export failed: {ex.Message}");
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(temporaryPath))
+                {
+                    File.Delete(temporaryPath);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Debug.WriteLine($"Studio automation highlight export could not remove its temporary file: {ex.Message}");
+            }
         }
     }
 

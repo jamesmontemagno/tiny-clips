@@ -68,7 +68,9 @@ struct VideoEditorInput: Sendable {
         }
     }
 
-    func gif(_ selection: Selection, maxWidth: Int, onClose: @escaping @Sendable () -> Void) async throws -> GifEditorSource {
+    func gif(_ selection: Selection, maxWidth: Int, suggestedName: String = "Video selection.gif",
+             origin: GifEditorSource.Origin = .video,
+             onClose: @escaping @Sendable () -> Void) async throws -> GifEditorSource {
         guard maxWidth > 0 else { throw GifEditorError.invalidCanvas }
         let reader = VideoFrameCursor(input: self, maxWidth: maxWidth)
         do {
@@ -77,7 +79,7 @@ struct VideoEditorInput: Sendable {
             return try GifEditorSource.video(
                 width: first.width, height: first.height,
                 starts: selection.starts, duration: selection.duration,
-                suggestedName: "Video selection.gif",
+                suggestedName: suggestedName, origin: origin,
                 readFrame: { index in
                     try reader.frame(at: selection.start + selection.starts[index]).image
                 },

@@ -1435,11 +1435,13 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         var viewModel = await OpenAsync(CreateEditedProject(withLabeledAudio: true), _controls);
         foreach (var binding in _controls.Bindings)
         {
-            if (binding.Property is nameof(StudioViewModel.HasError) or nameof(StudioViewModel.NarrationMuted) or nameof(StudioViewModel.NarrationVolume)
+            if (binding.Property is nameof(StudioViewModel.HasError) or nameof(StudioViewModel.IsAudioExportedOpen)
+                or nameof(StudioViewModel.NarrationMuted) or nameof(StudioViewModel.NarrationVolume)
                 or nameof(StudioViewModel.IsPlanExpanded) or nameof(StudioViewModel.ShowBothPanes)
-                || IsMediaOverlayControl(binding.Property))
+                || IsMediaOverlayControl(binding.Property)
+                || binding.Property.StartsWith("SelectedHighlight", StringComparison.Ordinal))
             {
-                // The message bar and controls that require a plan or selected narration have separate tests.
+                // The message bars, the highlight bar and controls that require a plan or selected narration have separate tests.
                 continue;
             }
 
@@ -1500,6 +1502,43 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
                 $"{binding}: {Preview.Updates.Count - before} edits, where {edits} was asked for");
             Assert.Empty(_controls.OutOfStep());
         }
+    }
+
+    [Fact]
+    public async Task TheHighlightBar_ShowsTheSelectedHighlight_AndEachChangeToItIsOneEdit()
+    {
+        var viewModel = await OpenAsync(CreateEditedProject(), _controls);
+        Assert.True(await viewModel.AddHighlightAsync(new StudioHighlightRange(1, 3), "Intro"));
+        Pump();
+
+        // The bar was shown the new highlight and handed it back, which edits nothing.
+        Assert.Equal("Intro", viewModel.SelectedHighlightName);
+        Assert.Empty(_controls.OutOfStep());
+        var before = Preview.Updates.Count;
+
+        _controls.Move(nameof(StudioViewModel.SelectedHighlightName), "Opening");
+        Pump();
+        _controls.Move(nameof(StudioViewModel.SelectedHighlightIn), 1.5);
+        Pump();
+        _controls.Move(nameof(StudioViewModel.SelectedHighlightOut), 2.5);
+        Pump();
+        Assert.Equal(before + 3, Preview.Updates.Count);
+        Assert.Equal("Opening", viewModel.SelectedHighlightName);
+        Assert.Equal(1.5, viewModel.SelectedHighlightIn, 6);
+        Assert.Equal(2.5, viewModel.SelectedHighlightOut, 6);
+
+        // A blank name is refused, and the box is shown the name again.
+        _controls.Move(nameof(StudioViewModel.SelectedHighlightName), "   ");
+        Pump();
+        Assert.Equal(before + 3, Preview.Updates.Count);
+        Assert.Equal("Opening", _controls.Held(_controls.Find(nameof(StudioViewModel.SelectedHighlightName))));
+        Assert.Empty(_controls.OutOfStep());
+
+        viewModel.Undo();
+        Pump();
+        Assert.Equal(3, viewModel.SelectedHighlightOut, 6);
+        Assert.Equal("Opening", viewModel.SelectedHighlightName);
+        Assert.Empty(_controls.OutOfStep());
     }
 
     [Fact]
@@ -1579,6 +1618,30 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         Assert.False(viewModel.HasError);
         Assert.Equal(string.Empty, viewModel.ErrorMessage);
         AssertNothingWasEdited(viewModel, "closing the message bar");
+    }
+
+    [Fact]
+    public async Task TheAudioExportedBarsCloseButton_TakesItAway_AndEditsNothing()
+    {
+        var viewModel = await OpenAsync(CreateProject(), _controls);
+        Directory.CreateDirectory(VideosFolder);
+        viewModel.ChooseAudioExportFile = (folder, name, _) => Task.FromResult<string?>(Path.Combine(folder, name));
+        var export = viewModel.ExportAudioAsync();
+        for (var turns = 0; turns < 200 && !export.IsCompleted; turns++)
+        {
+            Pump();
+            await Task.Delay(5, TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal(StudioExportOutcome.Exported, await export);
+        Pump();
+        Assert.Equal(true, _controls.Held(_controls.Find(nameof(StudioViewModel.IsAudioExportedOpen))));
+
+        _controls.Move(nameof(StudioViewModel.IsAudioExportedOpen), false);
+
+        Assert.False(viewModel.IsAudioExportedOpen);
+        Assert.Equal(string.Empty, viewModel.AudioExportedMessage);
+        AssertNothingWasEdited(viewModel, "closing the audio exported bar");
     }
 
     [Fact]

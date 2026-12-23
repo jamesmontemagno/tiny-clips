@@ -393,7 +393,7 @@ internal sealed partial class WindowChecks
             "StudioNextZoomButton", "StudioZoomSectionAddButton", "StudioZoomScaleSlider", "StudioZoomFocusChoice", "StudioZoomFocusXSlider", "StudioZoomFocusYSlider",
             "StudioZoomStartEarlierButton", "StudioZoomStartLaterButton", "StudioZoomStartAtPlayheadButton", "StudioZoomEndEarlierButton", "StudioZoomEndLaterButton", "StudioZoomEndAtPlayheadButton",
             "StudioZoomEaseInSlider", "StudioZoomEaseOutSlider", "StudioDeleteZoomButton", "StudioMuteCheckBox", "StudioVolumeSlider",
-            "StudioPlayPauseButton", "StudioPreviousFrameButton", "StudioNextFrameButton", "StudioAddZoomButton", "StudioStartHereButton", "StudioEndHereButton", "StudioZoomLane", "StudioTrimStart", "StudioTrimEnd", "StudioPlayhead",
+            "StudioPlayPauseButton", "StudioPreviousFrameButton", "StudioNextFrameButton", "StudioFrameMenuButton", "StudioAddZoomButton", "StudioStartHereButton", "StudioEndHereButton", "StudioZoomLane", "StudioTrimStart", "StudioTrimEnd", "StudioPlayhead",
         ];
         var places = wanted.Select(id => order.IndexOf(id)).ToArray();
         var missing = wanted.Where((_, index) => places[index] < 0).ToArray();

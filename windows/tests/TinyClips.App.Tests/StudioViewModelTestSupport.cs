@@ -7,6 +7,7 @@ using TinyClips.Core.Models;
 using TinyClips.Core.Services;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Preview;
+using TinyClips.Core.Studio.Rendering;
 using TinyClips.Core.Tests;
 
 namespace TinyClips.App.Tests;
@@ -243,6 +244,23 @@ public abstract class StudioViewModelTestBase : IDisposable
             StudioEvents events,
             StudioProjectPaths paths,
             CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task<StudioAudioExportResult> ExportAudioAsync(
+            StudioProject project,
+            StudioProjectPaths paths,
+            string outputPath,
+            StudioExportQuality quality,
+            IProgress<double>? progress,
+            CancellationToken cancellationToken)
+        {
+            StudioAudioExportPresets.TryGetFormat(outputPath, out var format);
+            Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
+            File.WriteAllText(outputPath, "sound");
+            var lossy = format != StudioAudioExportFormat.Wav;
+            return Task.FromResult(new StudioAudioExportResult(
+                outputPath, format, lossy ? quality : null, StudioAudioExportPresets.Bitrate(format, quality),
+                480_000, StudioAudioExportPresets.SampleRate, StudioAudioExportPresets.Channels));
+        }
     }
 
     private sealed class StudioTestPreviews : IStudioPreviewFactory
@@ -405,12 +423,14 @@ public sealed partial class StudioBoundControls
 
             _properties[binding] = property;
 
-            // What a control holds before anything is bound to it: a slider row 0, a check box
-            // or a message bar false, a list no choice.
+            // What a control holds before anything is bound to it: a slider row or a number box 0,
+            // a check box or a message bar false, a list no choice, a text box no text. A real
+            // text box hands its text back when it loses the focus; here it does at once.
             _held[binding] = property.PropertyType == typeof(double) ? 0d
                 : property.PropertyType == typeof(bool) ? false
                 : property.PropertyType == typeof(int) ? -1
-                : throw new InvalidOperationException($"{binding} is a {property.PropertyType.Name}. These tests know sliders, check boxes and lists; teach them the new control.");
+                : property.PropertyType == typeof(string) ? string.Empty
+                : throw new InvalidOperationException($"{binding} is a {property.PropertyType.Name}. These tests know sliders, check boxes, lists and text boxes; teach them the new control.");
         }
     }
 
