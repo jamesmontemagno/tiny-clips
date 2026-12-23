@@ -87,7 +87,9 @@ final class SettingsSearchTests: XCTestCase {
             guard case .tab = entry.destination, entry.destination != .tab(.shortcuts) else { continue }
             let source = try sourceText(for: entry.destination)
             let isHelperRow = ["SettingsToggleRow(", "SettingsSliderRow(", "SettingsActionRow("].contains { helper in
-                source.range(of: "\(helper)\\s*title:\\s*\"\(NSRegularExpression.escapedPattern(for: entry.title))\"", options: .regularExpression) != nil
+                let pattern = NSRegularExpression.escapedPattern(for: helper)
+                    + "\\s*title:\\s*\"" + NSRegularExpression.escapedPattern(for: entry.title) + "\""
+                return source.range(of: pattern, options: .regularExpression) != nil
             }
             if !isHelperRow {
                 XCTAssertTrue(
