@@ -1321,6 +1321,47 @@ final class StudioProjectTests: XCTestCase {
         }
     }
 
+    func testTrimmerDraftKeepsTheTakesMarksOnTheFullSourceAndStaysAV1Draft() throws {
+        let store = StudioProjectStore(rootURL: directoryURL)
+        let url = directoryURL.appendingPathComponent("marked.mov")
+        try Data("marked take".utf8).write(to: url)
+        let source = try store.videoSourceIdentity(at: url)
+        var request = flatRequest(videoURL: url)
+        request.identityBeforeReadingMetadata = source
+        request.duration = 10
+        // The draft plays the whole take, so marks outside the 2-8 selection are kept, only hidden.
+        let plan = VideoTrimPlan(duration: 10, start: 2, end: 8, speed: 1, sourceIsSaved: true)
+        let handoff = try StudioTrimmerHandoff(url: url, source: source, plan: plan, playhead: 3, frame: 1.0 / 30,
+                                               moments: [9, 1, -1, .nan, 1.004, 5, 12])
+        let prepared = try store.prepareFlatVideo(request: request, forTrimmer: true)
+        let draft = try XCTUnwrap(store.commitTrimmerDraft(prepared, handoff: handoff, useSelectedSpeed: false, expectedMatchID: nil))
+
+        let project = try store.load(id: draft.project.id)
+        XCTAssertEqual(project.schemaVersion, 1)
+        XCTAssertNil(project.mediaSources)
+        let moments = try XCTUnwrap(project.sources.screen.moments)
+        XCTAssertEqual(moments.count, 4)
+        XCTAssertEqual(Array(moments.prefix(3)), [1, 5, 9])
+        XCTAssertEqual(moments[3], 10 - 1.0 / 30, accuracy: 1e-9)
+        XCTAssertEqual(StudioEditorModel(project: project).markCount, 4)
+        let shown = StudioTimelineMap.moments(
+            of: project.sources.screen, timeMap: StudioTimeMap(sourceDuration: 10, edits: project.edits))
+        XCTAssertEqual(shown.map(\.sourceTime), [5])
+        XCTAssertEqual(shown.map(\.projectTime), [3])
+
+        let plain = directoryURL.appendingPathComponent("unmarked.mov")
+        try Data("unmarked take".utf8).write(to: plain)
+        let plainSource = try store.videoSourceIdentity(at: plain)
+        var plainRequest = flatRequest(videoURL: plain)
+        plainRequest.identityBeforeReadingMetadata = plainSource
+        plainRequest.duration = 10
+        let unmarked = try StudioTrimmerHandoff(url: plain, source: plainSource, plan: plan, playhead: 3, frame: 1.0 / 30)
+        let plainDraft = try XCTUnwrap(store.commitTrimmerDraft(
+            store.prepareFlatVideo(request: plainRequest, forTrimmer: true), handoff: unmarked,
+            useSelectedSpeed: false, expectedMatchID: nil))
+        XCTAssertNil(try store.load(id: plainDraft.project.id).sources.screen.moments, "A take without marks writes none")
+    }
+
     func testTrimmerRechecksExportAndImportMatchesAndNeverEditsTheirProjects() throws {
         let store = StudioProjectStore(rootURL: directoryURL)
         let url = directoryURL.appendingPathComponent("clip.mov")

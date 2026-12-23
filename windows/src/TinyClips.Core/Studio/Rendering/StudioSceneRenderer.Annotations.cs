@@ -54,14 +54,18 @@ public sealed partial class StudioSceneRenderer
     private readonly List<CachedShadow> _imageShadows = [];
     private readonly Dictionary<int, CachedShadow> _preparedImageShadows = [];
 
-    private bool PrepareAnnotations(StudioProject project, in StudioResolvedFrame frame, double time, int width, int height)
+    private bool PrepareAnnotations(StudioProject project, in StudioResolvedFrame frame, double time, int width, int height, string? unfadedId)
     {
         _annotations.Clear();
         var hasLenses = false;
         var annotations = project.Overlays.Annotations;
         for (var index = 0; index < annotations.Length; index++)
         {
-            if (StudioAnnotationGeometry.TryResolve(annotations[index], index, frame, time, width, height, out var resolved))
+            var annotation = annotations[index];
+            var fades = !(unfadedId is { Length: > 0 } && annotation.Id == unfadedId);
+            // A fade at the very start or end leaves it resolved at opacity 0, which draws nothing.
+            if (StudioAnnotationGeometry.TryResolve(annotation, index, frame, time, width, height, out var resolved, fades)
+                && resolved.Opacity > 0)
             {
                 _annotations.Add(resolved);
                 hasLenses |= resolved.Kind == StudioAnnotationKinds.Magnify;

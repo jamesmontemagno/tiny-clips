@@ -290,7 +290,7 @@ public sealed partial class StudioTimeline : UserControl
             MomentsButton.IsEnabled = ViewModel.IsEditable;
             MomentCount.Text = moments.Count.ToString(System.Globalization.CultureInfo.CurrentCulture);
             AutomationProperties.SetItemStatus(MomentsButton, moments.Count == 1 ? "1 marked moment" : $"{MomentCount.Text} marked moments");
-            var selected = ViewModel.SelectedClipId;
+            var selected = ViewModel.SelectedClipId ?? StudioTimelineMap.SingleRecordingClipId;
             TrimBar.SetMoments(moments.Where(moment => moment.ClipId == selected).Select(moment => moment.SourceTime).ToArray());
         }
         TrimBar.Update(

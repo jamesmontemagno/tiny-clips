@@ -17,6 +17,7 @@ public sealed class StudioStyleApplyTests
         Screen = new StudioStyleScreen { CornerRadius = 0.09, Shadow = 0.9 },
         Camera = new StudioStyleCamera { Shape = StudioCameraShape.Rectangle, BorderWidth = 0.015, BorderColor = "#00FF00" },
         Clicks = new StudioStyleClicks { Color = "#FFFF00", Size = 60, Style = StudioClickStyle.Burst },
+        Pointer = new StudioStylePointer { Size = 1.5, Smoothing = 0.8, HideWhenIdle = true, IdleDelay = 4, ClickBounce = true, ClickBounceStyle = StudioClickBounceStyle.Spring, ClickBounceAmount = 0.6 },
         Captions = new StudioStyleCaptions { Size = StudioCaptionSize.Large, Position = StudioCaptionPosition.Top, Appearance = StudioCaptionAppearance.BoldImpact },
     };
 
@@ -40,6 +41,7 @@ public sealed class StudioStyleApplyTests
         Assert.Equal(("#102030", 0.01), (model.Project.Canvas.Background.Primary, model.Project.Screen.CornerRadius));
         Assert.Null(model.Project.Canvas.MarkDefaults);
         Assert.Equal(StudioCaptionPosition.Bottom, model.Project.Overlays.Captions.Position);
+        Assert.Equal(CursorLook(new StudioCursorOverlay { Enabled = false }), CursorLook(model.Project.Overlays.Cursor));
 
         model.Redo();
 
@@ -131,8 +133,31 @@ public sealed class StudioStyleApplyTests
         Assert.Same(before.Edits, after.Edits);
         Assert.Same(before.Audio, after.Audio);
         Assert.False(after.Overlays.Clicks.Enabled);
+        Assert.False(after.Overlays.Cursor.Enabled);
         Assert.True(after.Overlays.Captions.Enabled);
         Assert.Equal(before.Overlays.Branding, after.Overlays.Branding);
+    }
+
+    [Fact]
+    public void ThePointerTakesTheStylesLook_ButKeepsWhetherItIsShown_AndTheProjectsLookIsCaptured()
+    {
+        var model = Model();
+
+        var result = model.ApplyStyle(Loud, [StudioStyleSection.Pointer]);
+
+        Assert.True(result.Changed);
+        Assert.Equal([StudioStyleSection.Pointer], result.Applied);
+        Assert.Equal(
+            CursorLook(new StudioCursorOverlay { Enabled = false, Size = 1.5, Smoothing = 0.8, HideWhenIdle = true, IdleDelay = 4, ClickBounce = true, ClickBounceStyle = StudioClickBounceStyle.Spring, ClickBounceAmount = 0.6 }),
+            CursorLook(model.Project.Overlays.Cursor));
+        Assert.Equal(0.01, model.Project.Screen.CornerRadius);
+        Assert.Equal(Loud.Pointer, model.CurrentStyle.Pointer);
+        Assert.Equal(Loud.Pointer, StudioStyle.FromProject(model.Project).Pointer);
+
+        model.ApplyStyle(new StudioStyle(), [StudioStyleSection.Pointer]);
+
+        Assert.Equal(CursorLook(new StudioCursorOverlay { Enabled = false }), CursorLook(model.Project.Overlays.Cursor));
+        Assert.Null(model.Project.Overlays.Cursor.ClickBounceAmount);
     }
 
     [Fact]
@@ -206,6 +231,7 @@ public sealed class StudioStyleApplyTests
             Screen = new StudioStyleScreen { CornerRadius = 4, Shadow = -2 },
             Camera = new StudioStyleCamera { CornerRadius = 8, BorderWidth = 5, Shadow = 3 },
             Clicks = new StudioStyleClicks { Size = 5000, StrokeWidth = 0, Opacity = 0, Duration = double.NaN },
+            Pointer = new StudioStylePointer { Size = 50, Smoothing = -1, IdleDelay = double.PositiveInfinity, ClickBounceAmount = 3 },
         };
 
         var result = model.ApplyStyle(wild, StudioStyleSections.All);
@@ -218,6 +244,7 @@ public sealed class StudioStyleApplyTests
         Assert.Equal((0.5, 0.02, 1d), (project.Camera.CornerRadius, project.Camera.BorderWidth, project.Camera.Shadow));
         Assert.Equal((200d, 1d, 0.1), (project.Overlays.Clicks.Size, project.Overlays.Clicks.StrokeWidth, project.Overlays.Clicks.Opacity));
         Assert.Equal(new StudioClickOverlay().Duration, project.Overlays.Clicks.Duration);
+        Assert.Equal((10d, 0d, 2d, (double?)0.8), (project.Overlays.Cursor.Size, project.Overlays.Cursor.Smoothing, project.Overlays.Cursor.IdleDelay, project.Overlays.Cursor.ClickBounceAmount));
 
         var low = Model();
         low.ApplyStyle(new StudioStyle { Clicks = new StudioStyleClicks { Size = 1, Duration = 0.01 } }, [StudioStyleSection.Clicks]);
@@ -226,6 +253,9 @@ public sealed class StudioStyleApplyTests
         Assert.Equal(2d, StudioStyleDraft.ClickDurationMaximum);
     }
 
+    private static (bool, double, double, bool, double, bool, StudioClickBounceStyle, double) CursorLook(StudioCursorOverlay cursor) =>
+        (cursor.Enabled, cursor.Size, cursor.Smoothing, cursor.HideWhenIdle, cursor.IdleDelay, cursor.ClickBounce, cursor.ClickBounceStyle, cursor.ResolvedClickBounceAmount);
+
     private static void AssertLoud(StudioProject project)
     {
         Assert.Equal((StudioBackgroundStyle.Solid, "#AA0000", (string?)null, (string?)null), (project.Canvas.Background.Style, project.Canvas.Background.Primary, project.Canvas.Background.Secondary, project.Canvas.Background.Preset));
@@ -233,6 +263,7 @@ public sealed class StudioStyleApplyTests
         Assert.Equal((StudioCameraShape.Rectangle, 0.015, "#00FF00"), (project.Camera.Shape, project.Camera.BorderWidth, project.Camera.BorderColor));
         Assert.Equal("#FF0000", project.Canvas.MarkDefaults!.Arrow!.Fill);
         Assert.Equal(("#FFFF00", 60d, StudioClickStyle.Burst), (project.Overlays.Clicks.Color, project.Overlays.Clicks.Size, project.Overlays.Clicks.Style));
+        Assert.Equal((false, 1.5, true, StudioClickBounceStyle.Spring), (project.Overlays.Cursor.Enabled, project.Overlays.Cursor.Size, project.Overlays.Cursor.ClickBounce, project.Overlays.Cursor.ClickBounceStyle));
         Assert.Equal((StudioCaptionSize.Large, StudioCaptionPosition.Top, StudioCaptionAppearance.BoldImpact), (project.Overlays.Captions.Size, project.Overlays.Captions.Position, project.Overlays.Captions.Appearance));
     }
 
@@ -256,6 +287,7 @@ public sealed class StudioStyleApplyTests
             Overlays = new StudioOverlays
             {
                 Clicks = new StudioClickOverlay { Enabled = false },
+                Cursor = new StudioCursorOverlay { Enabled = false },
                 Captions = new StudioCaptionOverlay { Enabled = true },
                 Annotations = [new StudioAnnotation { Id = "a" }],
             },

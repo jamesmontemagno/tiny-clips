@@ -294,8 +294,12 @@ struct StudioTrimmerHandoff: Sendable {
     let source: StudioVideoSourceIdentity
     let plan: VideoTrimPlan
     let initialSourceTime: Double
+    /// The moments marked while recording, in the time of `url`. The draft keeps them as its
+    /// recording's marks; the trimmer's selection hides but never drops them.
+    let moments: [Double]
 
-    init(url: URL, source: StudioVideoSourceIdentity, plan: VideoTrimPlan, playhead: Double, frame: Double) throws {
+    init(url: URL, source: StudioVideoSourceIdentity, plan: VideoTrimPlan, playhead: Double, frame: Double,
+         moments: [Double] = []) throws {
         guard plan.duration.isFinite, plan.duration > 0,
               plan.start.isFinite, plan.end.isFinite, plan.start >= 0, plan.end <= plan.duration,
               plan.start < plan.end, playhead.isFinite, frame.isFinite, frame > 0,
@@ -306,6 +310,7 @@ struct StudioTrimmerHandoff: Sendable {
         self.url = url
         self.source = source
         self.plan = plan
+        self.moments = moments
         let lastFrame = (ceil(plan.end / frame - 1e-9) - 1) * frame
         initialSourceTime = max(plan.start, playhead >= plan.end ? lastFrame : playhead)
     }

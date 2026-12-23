@@ -109,7 +109,9 @@ class StartRecordingPanel: NSPanel {
             webcamCorner: settings.webcamCorner,
             webcamSize: settings.webcamSize,
             availableWebcams: availableWebcams,
-            mouseClicksEnabled: settings.shouldShowMouseClickVisuals(for: captureType),
+            mouseClicksEnabled: captureType == .video && forStudio
+                ? settings.studioShowClickHighlights
+                : settings.shouldShowMouseClickVisuals(for: captureType),
             windowAreaSummary: windowAreaSummary,
             isStudioRecording: captureType == .video && forStudio,
             segmentCue: segment?.cue,
@@ -185,8 +187,8 @@ private struct StartRecordingView: View {
     @State var webcamCorner: String
     @State var webcamSize: String
     let availableWebcams: [WebcamDeviceOption]
-    /// What the recording starts with. A Studio recording has no toggle for it here: it never
-    /// draws clicks into its video, so this only seeds the project's click layer from Settings.
+    /// What the recording starts with. A Studio recording never draws clicks into its video, so
+    /// there this is whether the project starts with click highlights on.
     @State var mouseClicksEnabled: Bool
     let windowAreaSummary: String?
     /// The recording was started with Studio Recording and opens in Tiny Clips Studio. Chosen
@@ -448,25 +450,26 @@ private struct StartRecordingView: View {
                 .accessibilityHint("Choose Manual, 5 seconds, or 10 seconds.")
             }
 
-            if !isStudioRecording {
-                // Mouse click visuals toggle (Pro only). A Studio recording keeps clicks as a
-                // layer and never draws them into its video, so it is turned on and off in Studio.
-                Button {
-                    mouseClicksEnabled.toggle()
-                } label: {
-                    Image(systemName: "cursorarrow.rays")
-                        .font(.system(size: 13))
-                        .foregroundStyle(mouseClicksEnabled ? .white : .primary.opacity(0.5))
-                        .frame(width: 28, height: 28)
-                        .background(mouseClicksEnabled ? .blue : .primary.opacity(0.12))
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                }
-                .buttonStyle(.plain)
-                .help(mouseClicksEnabled ? "Mouse clicks in recording: ON" : "Mouse clicks in recording: OFF")
-                .accessibilityLabel("Mouse click visuals")
-                .accessibilityValue(mouseClicksEnabled ? "On" : "Off")
-                .accessibilityHint("Toggles mouse click visuals for this recording.")
+            // Mouse click visuals toggle (Pro only). A Studio recording keeps clicks as a layer
+            // and never draws them into its video; there it only sets whether the new project
+            // starts with click highlights on.
+            Button {
+                mouseClicksEnabled.toggle()
+            } label: {
+                Image(systemName: "cursorarrow.rays")
+                    .font(.system(size: 13))
+                    .foregroundStyle(mouseClicksEnabled ? .white : .primary.opacity(0.5))
+                    .frame(width: 28, height: 28)
+                    .background(mouseClicksEnabled ? .blue : .primary.opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
             }
+            .buttonStyle(.plain)
+            .help(mouseClicksHelp)
+            .accessibilityLabel(isStudioRecording ? "Click highlights in Studio" : "Mouse click visuals")
+            .accessibilityValue(mouseClicksEnabled ? "On" : "Off")
+            .accessibilityHint(isStudioRecording
+                ? "Sets whether the Studio project starts with click highlights on. Nothing is drawn into the recording."
+                : "Toggles mouse click visuals for this recording.")
 
             if captureType == .video {
                 recordingSettings
@@ -638,6 +641,13 @@ private struct StartRecordingView: View {
         .help("Recording settings. \(settingsSummary)")
         .accessibilityLabel("Recording settings")
         .accessibilityValue(settingsSummary)
+    }
+
+    private var mouseClicksHelp: String {
+        let state = mouseClicksEnabled ? "On" : "Off"
+        return isStudioRecording
+            ? "Click highlights in Studio: \(state). The project starts with them \(mouseClicksEnabled ? "on" : "off"); nothing is drawn into the recording."
+            : "Mouse clicks in recording: \(state.uppercased())"
     }
 
     private var settingsSummary: String {

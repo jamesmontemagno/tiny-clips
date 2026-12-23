@@ -28,10 +28,21 @@ public sealed record StudioMarkDefaults
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StudioPointerMarkDefaults? Pointer { get; init; }
 
+    /// <summary>The seconds every new annotation but a redaction fades in over: 0 to 3, or null for none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? FadeIn { get; init; }
+
+    /// <summary>The seconds every new annotation but a redaction fades out over: 0 to 3, or null for none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? FadeOut { get; init; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
 
-    /// <summary>The defaults to keep, or null when nothing is set. Colors become uppercase <c>#RRGGBB</c>, anything else is unset, and opacities are clamped to 0 through 1.</summary>
+    /// <summary>
+    /// The defaults to keep, or null when nothing is set. Colors become uppercase <c>#RRGGBB</c>, anything else is unset,
+    /// opacities are clamped to 0 through 1, and fades to 0 through 3 with 0 unset.
+    /// </summary>
     public static StudioMarkDefaults? Normalize(StudioMarkDefaults? value)
     {
         if (value is null)
@@ -47,9 +58,12 @@ public sealed record StudioMarkDefaults
             Callout = Normalize(value.Callout),
             Text = Normalize(value.Text),
             Pointer = Normalize(value.Pointer),
+            FadeIn = NormalizeFade(value.FadeIn),
+            FadeOut = NormalizeFade(value.FadeOut),
         };
         return normalized.Arrow is null && normalized.Line is null && normalized.Shape is null && normalized.Callout is null
             && normalized.Text is null && normalized.Pointer is null
+            && normalized.FadeIn is null && normalized.FadeOut is null
             && normalized.ExtensionData.Count == 0
             ? null
             : normalized;
@@ -71,13 +85,31 @@ public sealed record StudioMarkDefaults
             Callout = normalized.Callout is null ? null : normalized.Callout with { ExtensionData = [] },
             Text = normalized.Text is null ? null : normalized.Text with { ExtensionData = [] },
             Pointer = normalized.Pointer is null ? null : normalized.Pointer with { ExtensionData = [] },
+            FadeIn = normalized.FadeIn,
+            FadeOut = normalized.FadeOut,
         });
     }
 
-    /// <summary>The colors a new <paramref name="annotation"/> starts with. Redactions, emoji and lenses have none, and a checkmark or cross only takes the shape color.</summary>
+    /// <summary>
+    /// The colors and fades a new <paramref name="annotation"/> starts with. Redactions, emoji and lenses have no colors,
+    /// a checkmark or cross only takes the shape color, and every kind but a redaction takes the fades.
+    /// </summary>
     public StudioAnnotation ApplyTo(StudioAnnotation annotation)
     {
         ArgumentNullException.ThrowIfNull(annotation);
+        var colored = ApplyColorsTo(annotation);
+        double? fadeIn = NormalizeFade(FadeIn), fadeOut = NormalizeFade(FadeOut);
+        return colored.Kind == StudioAnnotationKinds.Redact || (fadeIn is null && fadeOut is null)
+            ? colored
+            : colored with { FadeIn = fadeIn ?? colored.FadeIn, FadeOut = fadeOut ?? colored.FadeOut };
+    }
+
+    /// <summary>A fade as it is kept: clamped 0 to 3, and null for 0, a negative number or one that is not finite.</summary>
+    public static double? NormalizeFade(double? value) =>
+        value is { } number && double.IsFinite(number) && number > 0 ? Math.Min(number, StudioAnnotationFade.MaximumSeconds) : null;
+
+    private StudioAnnotation ApplyColorsTo(StudioAnnotation annotation)
+    {
         switch (annotation.Kind)
         {
             case StudioAnnotationKinds.Arrow when Arrow is { } arrow:

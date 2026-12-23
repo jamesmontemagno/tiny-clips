@@ -778,6 +778,20 @@ public sealed record StudioAnnotation
     public StudioAnnotationAttach Attach { get; init; } = StudioAnnotationAttach.Screen;
     public double Start { get; init; }
     public double End { get; init; }
+
+    /// <summary>
+    /// Source seconds over which the annotation fades in after <see cref="Start"/> (section 6.10).
+    /// 0 is no fade and is not written; a negative number or anything but a number reads as 0.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    [JsonConverter(typeof(StudioFadeSecondsJsonConverter))]
+    public double FadeIn { get; init; }
+
+    /// <summary>Source seconds over which the annotation fades out before <see cref="End"/>. As <see cref="FadeIn"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    [JsonConverter(typeof(StudioFadeSecondsJsonConverter))]
+    public double FadeOut { get; init; }
+
     public double X { get; init; } = 0.5;
     public double Y { get; init; } = 0.5;
     public double OffsetX { get; init; } = -0.12;

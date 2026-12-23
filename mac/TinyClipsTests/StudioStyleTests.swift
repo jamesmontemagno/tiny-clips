@@ -273,12 +273,16 @@ final class StudioStyleTests: XCTestCase {
             pointer: .init(fill: "#131313", fillOpacity: 0.6),
             shape: .init(fill: "#222222", shapeFill: "#333333", shapeFillOpacity: 0.4),
             callout: .init(fill: "#444444", textColor: "#555555", calloutShape: .thought),
-            text: .init(fill: "#666666", textColor: "#777777", fillOpacity: 0.8)
+            text: .init(fill: "#666666", textColor: "#777777", fillOpacity: 0.8),
+            fadeIn: 0.5,
+            fadeOut: 1.25
         )
         style.screen = .init(cornerRadius: 0.07, shadow: 0.2)
         style.camera = .init(shape: .squircle, cornerRadius: 0.3, mirror: false, borderWidth: 0.01,
                              borderColor: "#ABCDEF", shadow: 0.9, cutout: .blur)
         style.clicks = .init(color: "#00FF00", size: 60, strokeWidth: 5, opacity: 0.5, duration: 0.9)
+        style.pointer = .init(size: 1.75, smoothing: 0.3, hideWhenIdle: true, idleDelay: 5,
+                              clickBounce: true, clickBounceStyle: .press, clickBounceAmount: 0.45)
         style.captions = .init(size: .large, position: .top, appearance: .contrastPanel)
 
         let file = StudioStyleFile(name: "All", description: "Everything", style: style)
@@ -311,23 +315,92 @@ final class StudioStyleTests: XCTestCase {
         }
     }
 
-    func testApplyingAndCapturingAStyleCarriesTheClickStyleButNotThePointerBounce() {
+    func testApplyingAndCapturingAStyleCarriesTheClickStyleAndThePointerLook() {
         var editor = StudioEditorModel(project: makeProject())
+        editor.setCursorOverlayEnabled(false)
         editor.setCursorClickBounceStyle(.spring)
         editor.setCursorClickBounceAmount(0.6)
+        XCTAssertEqual(editor.currentStyle.pointer.clickBounceStyle, .spring)
+        XCTAssertEqual(editor.currentStyle.pointer.clickBounceAmount, 0.6)
 
         var look = StudioStyle.builtIn
         look.clicks.style = .burst
+        look.pointer = .init(size: 1.5, smoothing: 0.8, hideWhenIdle: true, idleDelay: 4,
+                             clickBounce: true, clickBounceStyle: .press, clickBounceAmount: 0.2)
         editor.applyStyle(look, sections: StudioStyleSection.allSections)
         XCTAssertEqual(editor.project.overlays.clicks.style, .burst)
         XCTAssertEqual(editor.currentStyle.clicks.style, .burst)
-        XCTAssertEqual(editor.project.overlays.cursor.clickBounceStyle, .spring)
-        XCTAssertEqual(editor.project.overlays.cursor.clickBounceAmount, 0.6)
+        XCTAssertEqual(editor.project.overlays.cursor,
+                       StudioCursorOverlay(enabled: false, size: 1.5, clickBounce: true, clickBounceStyle: .press,
+                                           clickBounceAmount: 0.2, smoothing: 0.8, hideWhenIdle: true, idleDelay: 4),
+                       "whether the pointer is shown stays with the project")
+        XCTAssertEqual(editor.currentStyle.pointer, look.pointer)
 
         look.clicks.style = .ring
-        editor.applyStyle(look, sections: StudioStyleSection.allSections)
+        look.pointer = .init()
+        editor.applyStyle(look, sections: [.clicks])
         XCTAssertEqual(editor.project.overlays.clicks.style, .ring)
-        XCTAssertEqual(editor.project.overlays.cursor.clickBounceStyle, .spring)
+        XCTAssertEqual(editor.project.overlays.cursor.clickBounceStyle, .press, "the pointer stays when it is not applied")
+
+        editor.applyStyle(look, sections: [.pointer])
+        XCTAssertEqual(editor.project.overlays.cursor, StudioCursorOverlay(enabled: false))
+    }
+
+    func testThePointerIsReadClampedAndWrittenWithEveryProperty() throws {
+        XCTAssertEqual(try style(body: [:]).pointer, StudioStyle.Pointer())
+        XCTAssertEqual(try style(body: ["pointer": NSNull()]).pointer, StudioStyle.Pointer())
+        XCTAssertEqual(try style(body: ["pointer": ["clickBounceStyle": "wobble"]]).pointer.clickBounceStyle, .pop)
+        XCTAssertEqual(try style(body: ["pointer": ["clickBounce": true]]).pointer,
+                       StudioStyle.Pointer(clickBounce: true))
+        XCTAssertThrowsError(try style(body: ["pointer": ["clickBounceStyle": 2]])) { error in
+            XCTAssertTrue((error as? StudioStyleInvalid)?.message.contains("pointer.clickBounceStyle") == true)
+        }
+        XCTAssertThrowsError(try style(body: ["pointer": ["hideWhenIdle": "yes"]])) { error in
+            XCTAssertTrue((error as? StudioStyleInvalid)?.message.contains("pointer.hideWhenIdle") == true)
+        }
+
+        let high = try style(body: ["pointer": ["size": 50, "smoothing": 3, "idleDelay": 60, "clickBounceAmount": 2]]).pointer
+        XCTAssertEqual([high.size, high.smoothing, high.idleDelay, high.clickBounceAmount], [10, 1, 10, 0.8])
+        let low = try style(body: ["pointer": ["size": 0, "smoothing": -1, "idleDelay": 0, "clickBounceAmount": 0]]).pointer
+        XCTAssertEqual([low.size, low.smoothing, low.idleDelay, low.clickBounceAmount], [0.25, 0, 0.5, 0.1])
+
+        var wild = StudioStyle()
+        wild.pointer.size = .infinity
+        wild.pointer.idleDelay = .nan
+        wild.pointer.clickBounceAmount = -.infinity
+        XCTAssertEqual(wild.normalized().pointer, StudioStyle.Pointer())
+
+        var look = StudioStyle.builtIn
+        look.pointer = .init(size: 2, smoothing: 0.1, hideWhenIdle: true, idleDelay: 3.5,
+                             clickBounce: true, clickBounceStyle: .spring, clickBounceAmount: 0.6)
+        let file = StudioStyleFile(name: "Pointer", style: look)
+        XCTAssertEqual(try StudioStyleFile.read(file.write()), file)
+
+        let text = try StudioStyleFile(name: "Built in", style: .builtIn).write()
+        let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
+        let pointer = try XCTUnwrap(object["pointer"] as? [String: Any])
+        XCTAssertEqual(Set(pointer.keys), ["size", "smoothing", "hideWhenIdle", "idleDelay", "clickBounce",
+                                           "clickBounceStyle", "clickBounceAmount"], "every property, defaults too")
+        XCTAssertEqual(pointer["clickBounceStyle"] as? String, "pop")
+        let order = ["\"clicks\"", "\"pointer\"", "\"captions\""].compactMap { text.range(of: $0)?.lowerBound }
+        XCTAssertEqual(order.count, 3)
+        XCTAssertEqual(order, order.sorted(), "the pointer is written between the clicks and the captions")
+    }
+
+    func testASnapshotTakesThePointerLookButNotWhetherItIsShown() {
+        var project = makeProject()
+        project.overlays.cursor = StudioCursorOverlay(enabled: false, size: 3, clickBounce: true, clickBounceStyle: .spring,
+                                                      clickBounceAmount: 0.5, smoothing: 0.2, hideWhenIdle: true, idleDelay: 6)
+        let style = StudioStyle.snapshot(of: project)
+        XCTAssertEqual(style.pointer, .init(size: 3, smoothing: 0.2, hideWhenIdle: true, idleDelay: 6,
+                                            clickBounce: true, clickBounceStyle: .spring, clickBounceAmount: 0.5))
+
+        var other = makeProject()
+        other.overlays.cursor.enabled = true
+        style.apply(to: &other, sections: StudioStyleSection.allSections)
+        XCTAssertTrue(other.overlays.cursor.enabled)
+        XCTAssertEqual(other.overlays.cursor.size, 3)
+        XCTAssertEqual(other.overlays.cursor.clickBounceStyle, .spring)
     }
 
     // MARK: - Apply
@@ -373,6 +446,7 @@ final class StudioStyleTests: XCTestCase {
         style.screen = .init(cornerRadius: 0.1, shadow: 0.1)
         style.camera.shape = .rectangle
         style.clicks.size = 80
+        style.pointer.clickBounce = true
         style.captions.position = .top
 
         let report = editor.applyStyle(style, sections: StudioStyleSection.allSections)
@@ -402,6 +476,7 @@ final class StudioStyleTests: XCTestCase {
         project.screen.crop = StudioRect(x: 0.1, y: 0.1, width: 0.5, height: 0.5)
         project.camera.crop = StudioRect(x: 0.2, y: 0.2, width: 0.5, height: 0.5)
         project.overlays.clicks.enabled = false
+        project.overlays.cursor.enabled = false
         project.overlays.captions.enabled = true
         project.captions = StudioCaptions(language: "en", cues: [StudioCaptionCue(id: "c1", start: 1, end: 2, text: "Hello")])
         project.zooms = [StudioZoom(start: 1, end: 2, scale: 2)]
@@ -418,7 +493,7 @@ final class StudioStyleTests: XCTestCase {
         style.captions.position = .top
         let report = editor.applyStyle(style)
 
-        XCTAssertEqual(report.applied, [.screen, .camera, .marks, .clicks, .captions])
+        XCTAssertEqual(report.applied, [.screen, .camera, .marks, .clicks, .pointer, .captions])
         XCTAssertEqual(report.skipped, [StudioStyleSkippedSection(section: .background, reason: .image)])
         let after = editor.project
         XCTAssertEqual(after.canvas.background, before.canvas.background, "an image background stays")
@@ -427,6 +502,7 @@ final class StudioStyleTests: XCTestCase {
         XCTAssertEqual(after.screen.crop, before.screen.crop)
         XCTAssertEqual(after.camera.crop, before.camera.crop)
         XCTAssertEqual(after.overlays.clicks.enabled, false)
+        XCTAssertEqual(after.overlays.cursor.enabled, false)
         XCTAssertEqual(after.overlays.captions.enabled, true)
         XCTAssertEqual(after.overlays.annotations, before.overlays.annotations)
         XCTAssertEqual(after.captions, before.captions)
@@ -464,7 +540,7 @@ final class StudioStyleTests: XCTestCase {
         style.clicks.size = 70
         let report = editor.applyStyle(style)
 
-        XCTAssertEqual(report.applied, [.background, .screen, .camera, .marks, .clicks, .captions])
+        XCTAssertEqual(report.applied, [.background, .screen, .camera, .marks, .clicks, .pointer, .captions])
         XCTAssertEqual(editor.manifest.canvas.background.primary, "#010203")
         XCTAssertEqual(editor.manifest.canvas.markDefaults.arrow.fill, "#ABCDEF")
         XCTAssertEqual(editor.project.screen.cornerRadius, 0.05)
@@ -671,6 +747,80 @@ final class StudioStyleTests: XCTestCase {
         let project = try decodeProject(json)
         XCTAssertTrue(project.canvas.markDefaults.isEmpty)
         XCTAssertNil(value(at: "canvas.markDefaults", in: try projectJSON(project)))
+    }
+
+    func testMarkDefaultFadesAreReadClampedAndWrittenOnlyWhenSet() throws {
+        var json = try projectJSON(makeProject())
+        var canvas = try XCTUnwrap(json["canvas"] as? [String: Any])
+        canvas["markDefaults"] = ["fadeIn": 0.5, "fadeOut": 9] as [String: Any]
+        json["canvas"] = canvas
+        let project = try decodeProject(json)
+        XCTAssertEqual(project.canvas.markDefaults.fadeIn, 0.5)
+        XCTAssertEqual(project.canvas.markDefaults.fadeOut, 3, "a fade is at most 3 seconds")
+        XCTAssertTrue(project.canvas.markDefaults.extra.isEmpty)
+        let written = try projectJSON(project)
+        XCTAssertEqual(value(at: "canvas.markDefaults.fadeIn", in: written) as? Double, 0.5)
+        XCTAssertEqual(value(at: "canvas.markDefaults.fadeOut", in: written) as? Double, 3)
+        XCTAssertEqual(try decodeProject(written), project)
+
+        for lenient in [["fadeIn": "slow", "fadeOut": 0], ["fadeIn": -1, "fadeOut": NSNull()]] as [[String: Any]] {
+            canvas["markDefaults"] = lenient
+            json["canvas"] = canvas
+            let decoded = try decodeProject(json)
+            XCTAssertTrue(decoded.canvas.markDefaults.isEmpty, "\(lenient) is no fade")
+            XCTAssertNil(value(at: "canvas.markDefaults", in: try projectJSON(decoded)))
+        }
+    }
+
+    func testNewAnnotationsButARedactionTakeTheDefaultFadesAndCopiesKeepTheirOwn() throws {
+        var project = makeProject()
+        project.canvas.markDefaults = StudioMarkDefaults(fadeIn: 0.5, fadeOut: 1.25)
+        var editor = StudioEditorModel(project: project)
+        let kinds = StudioAnnotationKind.known.filter { !StudioAnnotationKind.isMedia($0) }
+        for kind in kinds {
+            let index = try XCTUnwrap(editor.addAnnotation(kind: kind, at: 1, events: nil).index, kind)
+            let annotation = editor.project.overlays.annotations[index]
+            let fades = kind == StudioAnnotationKind.redact ? [0, 0] : [0.5, 1.25]
+            XCTAssertEqual([annotation.fadeIn, annotation.fadeOut], fades, kind)
+        }
+
+        let arrow = try XCTUnwrap(editor.addAnnotation(kind: StudioAnnotationKind.arrow, at: 1, events: nil).index)
+        _ = editor.setAnnotationFadeIn(at: arrow, to: 0)
+        _ = editor.setAnnotationFadeOut(at: arrow, to: 7)
+        XCTAssertEqual(editor.project.overlays.annotations[arrow].fadeIn, 0)
+        XCTAssertEqual(editor.project.overlays.annotations[arrow].fadeOut, 3, "a fade is at most 3 seconds")
+        let copy = try XCTUnwrap(editor.duplicateAnnotation(at: arrow).index)
+        XCTAssertEqual(editor.project.overlays.annotations[copy].fadeIn, 0, "a duplicate keeps its own fades")
+        XCTAssertEqual(editor.project.overlays.annotations[copy].fadeOut, 3)
+        let transfer = try editor.annotationTransfer(at: arrow)
+        let pasted = try XCTUnwrap(editor.pasteAnnotation(transfer, at: 1).index)
+        XCTAssertEqual(editor.project.overlays.annotations[pasted].fadeIn, 0, "a paste keeps its own fades")
+        XCTAssertEqual(editor.project.overlays.annotations[pasted].fadeOut, 3)
+
+        let redact = try XCTUnwrap(editor.addAnnotation(kind: StudioAnnotationKind.redact, at: 1, events: nil).index)
+        XCTAssertFalse(editor.setAnnotationFadeIn(at: redact, to: 1).changed, "a redaction never fades")
+        XCTAssertEqual(editor.project.overlays.annotations[redact].fadeIn, 0)
+    }
+
+    func testASnapshotTheStyleFileAndApplyingMarksCarryTheFades() throws {
+        var project = makeProject()
+        project.canvas.markDefaults = StudioMarkDefaults(arrow: .init(fill: "#111111"), fadeIn: 0.5)
+        let style = StudioStyle.snapshot(of: project)
+        XCTAssertEqual(style.canvas.markDefaults.fadeIn, 0.5)
+        XCTAssertNil(style.canvas.markDefaults.fadeOut)
+
+        let text = try StudioStyleFile(name: "Fades", style: style).write()
+        let written = try JSONSerialization.jsonObject(with: Data(text.utf8))
+        XCTAssertEqual(value(at: "canvas.markDefaults.fadeIn", in: written) as? Double, 0.5)
+        XCTAssertNil(value(at: "canvas.markDefaults.fadeOut", in: written), "no fade is not written")
+        XCTAssertEqual(try StudioStyleFile.read(text).style.canvas.markDefaults, style.canvas.markDefaults)
+
+        var target = makeProject()
+        target.canvas.markDefaults = StudioMarkDefaults(fadeOut: 1)
+        var editor = StudioEditorModel(project: target)
+        editor.applyStyle(style, sections: [.marks])
+        XCTAssertEqual(editor.project.canvas.markDefaults.fadeIn, 0.5)
+        XCTAssertNil(editor.project.canvas.markDefaults.fadeOut, "marks replace the defaults whole")
     }
 
     private func editorWithMarkDefaults() -> StudioEditorModel {
@@ -904,6 +1054,22 @@ final class StudioStyleTests: XCTestCase {
         style.canvas.background.style = .none
         style.canvas.aspect = .portrait9x16
         XCTAssertEqual(StyleSummary.text(for: style), "No background · 9:16 · Squircle camera")
+    }
+
+    func testStyleSummaryNamesOnlyAPointerThatIsNotTheBuiltInOne() {
+        var style = StudioStyle.builtIn
+        style.canvas.background.style = .gradient
+        style.canvas.aspect = .auto
+        style.camera.shape = .circle
+        style.pointer.smoothing = 0.9
+        style.pointer.hideWhenIdle = true
+        XCTAssertEqual(StyleSummary.text(for: style), "Gradient background · Circle camera")
+        style.pointer.size = 1.5
+        XCTAssertEqual(StyleSummary.text(for: style), "Gradient background · Circle camera · 150% pointer")
+        style.pointer.clickBounce = true
+        XCTAssertEqual(StyleSummary.text(for: style), "Gradient background · Circle camera · 150% bouncing pointer")
+        style.pointer.size = 1
+        XCTAssertEqual(StyleSummary.text(for: style), "Gradient background · Circle camera · Bouncing pointer")
     }
 
     @MainActor

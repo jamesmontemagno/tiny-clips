@@ -197,6 +197,11 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
     /// A callout's outline. Anything but oval or thought reads as a rectangle, which is not written,
     /// and only a callout has one.
     var calloutShape: CalloutShape
+    /// Seconds it fades in over from its start and out over to its end (section 6.10). Drawn
+    /// clamped to 0...3; 0, a negative number, or anything but a number is no fade and is not
+    /// written. A redaction keeps them but never fades.
+    var fadeIn: Double
+    var fadeOut: Double
     var extra: [String: StudioJSONValue]
 
     var lens: MagnifyLens {
@@ -217,8 +222,13 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
 
     /// Gives a new annotation the colors `canvas.markDefaults` sets for its kind, and a callout its
     /// shape. Redactions, emoji and lenses have none, and what is not set stays as the annotation
-    /// was made. A line with no color of its own takes the arrow's.
+    /// was made. A line with no color of its own takes the arrow's. Every kind but a redaction,
+    /// which never fades, takes the default fades.
     mutating func applyMarkDefaults(_ defaults: StudioMarkDefaults) {
+        if kind != StudioAnnotationKind.redact {
+            if let seconds = StudioMarkDefaults.clampedFade(defaults.fadeIn) { fadeIn = seconds }
+            if let seconds = StudioMarkDefaults.clampedFade(defaults.fadeOut) { fadeOut = seconds }
+        }
         switch kind {
         case StudioAnnotationKind.arrow:
             if let color = defaults.arrow.fill { fill = color }
@@ -291,6 +301,8 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         polygonSides: Double? = nil,
         pointerStyle: PointerAnnotationStyle = .arrow,
         calloutShape: CalloutShape = .rectangle,
+        fadeIn: Double = 0,
+        fadeOut: Double = 0,
         extra: [String: StudioJSONValue] = [:]
     ) {
         self.id = id
@@ -330,6 +342,8 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         self.polygonSides = polygonSides
         self.pointerStyle = pointerStyle
         self.calloutShape = calloutShape
+        self.fadeIn = fadeIn
+        self.fadeOut = fadeOut
         self.extra = extra
     }
 
@@ -376,9 +390,12 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         pointerStyle = kind == StudioAnnotationKind.pointer ? (styleName.flatMap { PointerAnnotationStyle(rawValue: $0) } ?? .arrow) : .arrow
         let shapeName = try? container.decodeIfPresent(String.self, forKey: StudioJSONKey("calloutShape"))
         calloutShape = kind == StudioAnnotationKind.callout ? (shapeName.flatMap { CalloutShape(rawValue: $0) } ?? .rectangle) : .rectangle
+        // A fade that is not a number is no fade; it must not fail the whole project.
+        fadeIn = (try? container.decodeIfPresent(Double.self, forKey: StudioJSONKey("fadeIn"))) ?? 0
+        fadeOut = (try? container.decodeIfPresent(Double.self, forKey: StudioJSONKey("fadeOut"))) ?? 0
         extra = try StudioJSON.decodeExtra(from: container, excluding: [
             "zoom", "diameter", "glassOptics", "mediaSourceId", "mediaOpacity", "mediaStart", "mediaLoop", "starPoints", "starInnerRatio", "polygonSides", "fillOpacity",
-            "pointerStyle", "calloutShape",
+            "pointerStyle", "calloutShape", "fadeIn", "fadeOut",
             "id", "kind", "attach", "start", "end", "x", "y", "offsetX", "offsetY", "text", "style", "size", "fill", "textColor", "scale",
             "width", "height", "cornerRadius", "shapeFill", "shapeFillOpacity", "redactStyle", "redactLevel", "shadow", "rotation",
         ])
@@ -427,6 +444,8 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         if kind == StudioAnnotationKind.callout, calloutShape != .rectangle {
             try container.encode(calloutShape.rawValue, forKey: StudioJSONKey("calloutShape"))
         }
+        if fadeIn.isFinite, fadeIn > 0 { try container.encode(fadeIn, forKey: StudioJSONKey("fadeIn")) }
+        if fadeOut.isFinite, fadeOut > 0 { try container.encode(fadeOut, forKey: StudioJSONKey("fadeOut")) }
     }
 }
 
@@ -541,6 +560,65 @@ struct StudioAnnotationBox: Equatable, Sendable {
     static func == (lhs: StudioAnnotationBox, rhs: StudioAnnotationBox) -> Bool {
         lhs.box == rhs.box && lhs.textRect == rhs.textRect
             && lhs.pointer?.a == rhs.pointer?.a && lhs.pointer?.b == rhs.pointer?.b
+    }
+}
+
+/// How far an annotation has faded in or out at a moment (section 6.10). The same on Windows.
+enum StudioAnnotationFade {
+    /// The longest fade, in seconds, that is drawn or set.
+    static let maximum = 3.0
+    /// The shortest fade the inspector and the style editor set, and the steps they set it in.
+    static let minimumSetting = 0.1
+    static let step = 0.1
+    /// What a fade switched on is set to when nothing else says how long.
+    static let defaultLength = 0.5
+
+    /// A fade length as it is drawn: 0 for no fade, a negative number, or one that is not finite,
+    /// and at most `maximum`.
+    static func clamped(_ seconds: Double) -> Double {
+        guard seconds.isFinite, seconds > 0 else { return 0 }
+        return min(seconds, maximum)
+    }
+
+    /// The fade in and fade out drawn for an annotation from `start` to `end`. When the two are
+    /// longer than it, both shrink in proportion so that they meet.
+    static func lengths(fadeIn: Double, fadeOut: Double, start: Double, end: Double) -> (fadeIn: Double, fadeOut: Double) {
+        var fadeIn = clamped(fadeIn)
+        var fadeOut = clamped(fadeOut)
+        let duration = end - start
+        let total = fadeIn + fadeOut
+        if total > 0, duration.isFinite, total > duration {
+            let share = max(0, duration) / total
+            fadeIn *= share
+            fadeOut *= share
+        }
+        return (fadeIn, fadeOut)
+    }
+
+    /// What the annotation's opacity is multiplied by at source time `time`: 0 to 1, eased.
+    /// A redaction never fades, whatever it holds.
+    static func factor(_ annotation: StudioAnnotation, time: Double) -> Double {
+        guard annotation.kind != StudioAnnotationKind.redact else { return 1 }
+        let (fadeIn, fadeOut) = lengths(fadeIn: annotation.fadeIn, fadeOut: annotation.fadeOut,
+                                        start: annotation.start, end: annotation.end)
+        var factor = 1.0
+        if fadeIn > 0, time < annotation.start + fadeIn {
+            factor = min(factor, ease((time - annotation.start) / fadeIn))
+        }
+        if fadeOut > 0, time > annotation.end - fadeOut {
+            factor = min(factor, ease((annotation.end - time) / fadeOut))
+        }
+        return factor
+    }
+
+    private static func ease(_ progress: Double) -> Double {
+        let u = StudioCanvasMath.clamped(progress, 0, 1)
+        return u * u * (3 - 2 * u)
+    }
+
+    /// A fade's length as the inspector and the style editor show it, such as "0.5 s".
+    static func lengthText(_ seconds: Double) -> String {
+        String(format: "%.1f s", seconds.isFinite ? seconds : 0)
     }
 }
 
@@ -1000,31 +1078,37 @@ enum StudioAnnotationGeometry {
         return nil
     }
 
-    /// What the project's annotations draw at `time`, bottom first.
+    /// What the project's annotations draw at `time`, bottom first. The annotation at
+    /// `unfadedIndex`, which the paused editor has selected, is drawn without its fades.
     static func resolveAll(
         project: StudioProject,
         frame: StudioResolvedFrame,
         time: Double,
         canvasWidth: Double,
-        canvasHeight: Double
+        canvasHeight: Double,
+        unfadedIndex: Int? = nil
     ) -> [StudioResolvedAnnotation] {
         let annotations = project.overlays.annotations
         return drawOrder(annotations).compactMap { index in
-            resolve(annotations[index], index: index, frame: frame, time: time, canvasWidth: canvasWidth, canvasHeight: canvasHeight)
+            resolve(annotations[index], index: index, frame: frame, time: time, canvasWidth: canvasWidth, canvasHeight: canvasHeight,
+                    fades: index != unfadedIndex)
         }
     }
 
-    /// What `annotation` draws at `time`, or nil when it draws nothing then.
+    /// What `annotation` draws at `time`, or nil when it draws nothing then. A fade only dims what
+    /// is drawn: an annotation faded out to nothing is still resolved (section 6.10).
     static func resolve(
         _ annotation: StudioAnnotation,
         index: Int,
         frame: StudioResolvedFrame,
         time: Double,
         canvasWidth: Double,
-        canvasHeight: Double
+        canvasHeight: Double,
+        fades: Bool = true
     ) -> StudioResolvedAnnotation? {
         guard var resolved = resolveUnrotated(annotation, index: index, frame: frame, time: time, canvasWidth: canvasWidth, canvasHeight: canvasHeight) else { return nil }
         if annotation.kind != StudioAnnotationKind.magnify { resolved.rotation = normalizeRotation(annotation.rotation) }
+        if fades { resolved.opacity *= StudioAnnotationFade.factor(annotation, time: time) }
         return resolved
     }
 
@@ -1554,7 +1638,7 @@ struct StudioAnnotationTransfer: Codable, Equatable, Sendable {
         if let optics = annotation["glassOptics"] {
             guard case .bool = optics else { throw StudioAnnotationTransferError.invalid }
         }
-        for key in ["zoom", "diameter", "starPoints", "starInnerRatio", "polygonSides", "fillOpacity"] where annotation[key] != nil {
+        for key in ["zoom", "diameter", "starPoints", "starInnerRatio", "polygonSides", "fillOpacity", "fadeIn", "fadeOut"] where annotation[key] != nil {
             guard case .number(let value) = annotation[key], value.isFinite else { throw StudioAnnotationTransferError.invalid }
         }
         if let pointerStyle = annotation["pointerStyle"] {
@@ -1944,6 +2028,22 @@ extension StudioEditorModel {
         guard opacity.isFinite, project.overlays.annotations.indices.contains(index),
               StudioAnnotationKind.isMedia(project.overlays.annotations[index].kind) else { return annotationUnchanged(index) }
         return editAnnotation(at: index) { $0.mediaOpacity = StudioCanvasMath.clamped(opacity, 0, 1) }
+    }
+
+    /// How long an annotation fades in from its start, 0 to 3 seconds; 0 is no fade. A redaction
+    /// never fades and is left as it is.
+    mutating func setAnnotationFadeIn(at index: Int, to seconds: Double) -> StudioAnnotationEditResult {
+        guard seconds.isFinite, project.overlays.annotations.indices.contains(index),
+              project.overlays.annotations[index].kind != StudioAnnotationKind.redact else { return annotationUnchanged(index) }
+        return editAnnotation(at: index) { $0.fadeIn = StudioAnnotationFade.clamped(seconds) }
+    }
+
+    /// How long an annotation fades out to its end, 0 to 3 seconds; 0 is no fade. A redaction
+    /// never fades and is left as it is.
+    mutating func setAnnotationFadeOut(at index: Int, to seconds: Double) -> StudioAnnotationEditResult {
+        guard seconds.isFinite, project.overlays.annotations.indices.contains(index),
+              project.overlays.annotations[index].kind != StudioAnnotationKind.redact else { return annotationUnchanged(index) }
+        return editAnnotation(at: index) { $0.fadeOut = StudioAnnotationFade.clamped(seconds) }
     }
 
     /// An image's or a video's height for each unit of its width, in the normalized numbers it is

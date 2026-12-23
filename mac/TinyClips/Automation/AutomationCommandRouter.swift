@@ -1455,7 +1455,8 @@ final class AutomationCommandRouter {
 
     /// A star's points and pointiness, a polygon's sides, and the fill opacity of text, a pointer and
     /// a line: numbers, on the kinds that use them. A pointer's style is one of its three looks, and a
-    /// callout's shape one of its three outlines.
+    /// callout's shape one of its three outlines. A fade is 0 to 3 seconds on any kind; a redaction
+    /// keeps it but never fades.
     /// Values out of range are clamped when the annotation is drawn.
     private static func validateAnnotationShape(_ item: [String: Any]) throws {
         let fields: [(key: String, kinds: [String], message: String)] = [
@@ -1472,6 +1473,13 @@ final class AutomationCommandRouter {
             }
             guard let number = AutomationValue.double(value), number.isFinite else {
                 throw AutomationError(.invalidParams, "\(field.key) must be a number.")
+            }
+        }
+        for key in ["fadeIn", "fadeOut"] {
+            guard let value = item[key], !(value is NSNull) else { continue }
+            guard let seconds = AutomationValue.double(value), seconds.isFinite,
+                  (0...StudioAnnotationFade.maximum).contains(seconds) else {
+                throw AutomationError(.invalidParams, "\(key) must be a number from 0 to 3 seconds.")
             }
         }
         if let style = item["pointerStyle"], !(style is NSNull) {

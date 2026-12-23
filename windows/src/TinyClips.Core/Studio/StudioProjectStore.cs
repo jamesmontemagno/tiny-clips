@@ -825,7 +825,7 @@ public sealed partial class StudioProjectStore : IStudioProjectStore, IStudioTim
             Overlays = new StudioOverlays { Clicks = request.ClickOverlay, Branding = request.Branding },
         };
 
-        // A default style gives the new project all seven sections, the frame included; sizes, crops
+        // A default style gives the new project all eight sections, the frame included; sizes, crops
         // and which layers are on come from the recording.
         return request.Style is { } style
             ? StudioStyleApplier.Apply(project, style, StudioStyleSections.All).Project

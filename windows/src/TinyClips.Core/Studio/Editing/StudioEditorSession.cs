@@ -457,6 +457,7 @@ public sealed partial class StudioEditorSession
     private void HookPreview(IStudioPreview preview)
     {
         _preview = preview;
+        _shownUnfaded = null;
         _positionHandler = (_, _) => OnPreviewPositionRaised(preview);
         _isPlayingHandler = (_, _) => OnPreviewIsPlayingRaised(preview);
         _failedHandler = (_, e) => OnPreviewFailedRaised(preview, e.Message);
@@ -567,6 +568,8 @@ public sealed partial class StudioEditorSession
 
         if (model.IsTimeline == _previewIsTimeline)
         {
+            // Before the project, so a selected annotation that has just been given a fade is never drawn faded.
+            SyncUnfadedAnnotation(IsPlaying);
             preview.UpdateProject(model.Manifest);
 
             // The timeline keeps the project clock where it was, but an edit that moves the
@@ -670,6 +673,7 @@ public sealed partial class StudioEditorSession
         }
 
         // Edits made while there was no preview are in the manifest, and the playhead is where it was.
+        SyncUnfadedAnnotation(IsPlaying);
         preview.UpdateProject(model.Manifest);
         if (model.IsTimeline)
         {
@@ -1625,6 +1629,7 @@ public sealed partial class StudioEditorSession
             }
 
             Interlocked.Increment(ref _playGeneration);
+            SyncUnfadedAnnotation(playing: true);
             preview.Play();
             IsPlaying = true;
             RaiseChanged(StudioEditorChanges.Playback);
@@ -1640,6 +1645,7 @@ public sealed partial class StudioEditorSession
         _cutSkipTarget = null;
         ApplyPlaybackRate(preview, model, start);
         Interlocked.Increment(ref _playGeneration);
+        SyncUnfadedAnnotation(playing: true);
         preview.Play();
         IsPlaying = true;
         RaiseChanged(StudioEditorChanges.Playback);
@@ -2646,6 +2652,7 @@ public sealed partial class StudioEditorSession
         }
 
         _preview = null;
+        _shownUnfaded = null;
         preview.PositionChanged -= _positionHandler;
         preview.IsPlayingChanged -= _isPlayingHandler;
         preview.Failed -= _failedHandler;
@@ -2750,6 +2757,7 @@ public sealed partial class StudioEditorSession
 
     private void RaiseChanged(StudioEditorChanges changes, StudioAnnotation? previousAnnotation = null)
     {
+        SyncUnfadedAnnotation(IsPlaying);
         if ((changes & (StudioEditorChanges.Project | StudioEditorChanges.Playback | StudioEditorChanges.State
             | StudioEditorChanges.Export | StudioEditorChanges.ProjectFolder | StudioEditorChanges.Captions)) != 0)
         {

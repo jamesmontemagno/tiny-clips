@@ -2569,6 +2569,56 @@
                                 </StackPanel>
                             </StackPanel>
 
+                            <!--  Every kind but a redaction can ease in from its start and out to its end. A drag cannot set these, so they stay out of Advanced. Paused, the selected annotation is drawn without them.  -->
+                            <StackPanel
+                                AutomationProperties.AutomationId="StudioAnnotationFadeGroup"
+                                AutomationProperties.Name="Fade"
+                                Spacing="4"
+                                Visibility="{x:Bind ViewModel.HasAnnotationFade, Mode=OneWay}">
+                                <TextBlock Style="{StaticResource StudioSectionHeadingStyle}" Text="Fade" />
+                                <ToggleSwitch
+                                    AutomationProperties.AutomationId="StudioAnnotationFadeInToggle"
+                                    AutomationProperties.Name="Fade in"
+                                    Header="Fade in"
+                                    IsOn="{x:Bind ViewModel.AnnotationFadeInEnabled, Mode=TwoWay}"
+                                    ToolTipService.ToolTip="Ease the annotation in from invisible at its start" />
+                                <local:StudioSliderRow
+                                    Title="Fade in length"
+                                    AccessibleName="Fade in length, in seconds"
+                                    GestureCompleted="{x:Bind ViewModel.EndGesture}"
+                                    GestureStarted="{x:Bind ViewModel.BeginGesture}"
+                                    Maximum="3"
+                                    Minimum="0.1"
+                                    SliderAutomationId="StudioAnnotationFadeInSlider"
+                                    Step="0.1"
+                                    ValueText="{x:Bind ViewModel.AnnotationFadeInText, Mode=OneWay}"
+                                    Value="{x:Bind ViewModel.AnnotationFadeIn, Mode=TwoWay}"
+                                    Visibility="{x:Bind ViewModel.AnnotationFadeInEnabled, Mode=OneWay}" />
+                                <ToggleSwitch
+                                    AutomationProperties.AutomationId="StudioAnnotationFadeOutToggle"
+                                    AutomationProperties.Name="Fade out"
+                                    Header="Fade out"
+                                    IsOn="{x:Bind ViewModel.AnnotationFadeOutEnabled, Mode=TwoWay}"
+                                    ToolTipService.ToolTip="Ease the annotation out to invisible at its end" />
+                                <local:StudioSliderRow
+                                    Title="Fade out length"
+                                    AccessibleName="Fade out length, in seconds"
+                                    GestureCompleted="{x:Bind ViewModel.EndGesture}"
+                                    GestureStarted="{x:Bind ViewModel.BeginGesture}"
+                                    Maximum="3"
+                                    Minimum="0.1"
+                                    SliderAutomationId="StudioAnnotationFadeOutSlider"
+                                    Step="0.1"
+                                    ValueText="{x:Bind ViewModel.AnnotationFadeOutText, Mode=OneWay}"
+                                    Value="{x:Bind ViewModel.AnnotationFadeOut, Mode=TwoWay}"
+                                    Visibility="{x:Bind ViewModel.AnnotationFadeOutEnabled, Mode=OneWay}" />
+                                <TextBlock
+                                    Style="{StaticResource StudioNoteStyle}"
+                                    Text="While paused, the selected annotation is shown without its fades. Playback and exports fade it."
+                                    TextWrapping="Wrap"
+                                    Visibility="{x:Bind ViewModel.AnnotationHasAnyFade, Mode=OneWay}" />
+                            </StackPanel>
+
                             <!--  What most annotations never need: a drag on the preview and on the lane does the same. It is how the keyboard does both.  -->
                             <Expander
                                 x:Name="AnnotationAdvancedGroup"

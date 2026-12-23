@@ -990,7 +990,8 @@ struct StudioCanvas: Codable, Equatable, Sendable {
     }
 }
 
-/// `canvas.markDefaults` (docs/studio-style-format.md): the colors a new annotation starts with.
+/// `canvas.markDefaults` (docs/studio-style-format.md): the colors a new annotation starts with,
+/// and the fades every new annotation but a redaction starts with.
 /// Every value is optional; colors are `#RRGGBB` and anything else reads as not set.
 struct StudioMarkDefaults: Codable, Equatable, Sendable {
     var arrow = Arrow()
@@ -999,10 +1000,14 @@ struct StudioMarkDefaults: Codable, Equatable, Sendable {
     var shape = Shape()
     var callout = Callout()
     var text = Text()
+    /// Seconds, more than 0 and at most `StudioAnnotationFade.maximum`; nil for no fade.
+    var fadeIn: Double?
+    var fadeOut: Double?
     var extra: [String: StudioJSONValue] = [:]
 
     var isEmpty: Bool {
-        arrow.isEmpty && line.isEmpty && pointer.isEmpty && shape.isEmpty && callout.isEmpty && text.isEmpty && extra.isEmpty
+        arrow.isEmpty && line.isEmpty && pointer.isEmpty && shape.isEmpty && callout.isEmpty && text.isEmpty
+            && Self.clampedFade(fadeIn) == nil && Self.clampedFade(fadeOut) == nil && extra.isEmpty
     }
 
     struct Arrow: Codable, Equatable, Sendable {
@@ -1188,6 +1193,8 @@ struct StudioMarkDefaults: Codable, Equatable, Sendable {
         shape: Shape = Shape(),
         callout: Callout = Callout(),
         text: Text = Text(),
+        fadeIn: Double? = nil,
+        fadeOut: Double? = nil,
         extra: [String: StudioJSONValue] = [:]
     ) {
         self.arrow = arrow
@@ -1196,6 +1203,8 @@ struct StudioMarkDefaults: Codable, Equatable, Sendable {
         self.shape = shape
         self.callout = callout
         self.text = text
+        self.fadeIn = Self.clampedFade(fadeIn)
+        self.fadeOut = Self.clampedFade(fadeOut)
         self.extra = extra
     }
 
@@ -1207,7 +1216,9 @@ struct StudioMarkDefaults: Codable, Equatable, Sendable {
         shape = (try? container.decodeIfPresent(Shape.self, forKey: StudioJSONKey("shape"))) ?? Shape()
         callout = (try? container.decodeIfPresent(Callout.self, forKey: StudioJSONKey("callout"))) ?? Callout()
         text = (try? container.decodeIfPresent(Text.self, forKey: StudioJSONKey("text"))) ?? Text()
-        extra = try StudioJSON.decodeExtra(from: container, excluding: ["arrow", "line", "pointer", "shape", "callout", "text"])
+        fadeIn = Self.clampedFade(try? container.decodeIfPresent(Double.self, forKey: StudioJSONKey("fadeIn")))
+        fadeOut = Self.clampedFade(try? container.decodeIfPresent(Double.self, forKey: StudioJSONKey("fadeOut")))
+        extra = try StudioJSON.decodeExtra(from: container, excluding: ["arrow", "line", "pointer", "shape", "callout", "text", "fadeIn", "fadeOut"])
     }
 
     func encode(to encoder: Encoder) throws {
@@ -1219,6 +1230,16 @@ struct StudioMarkDefaults: Codable, Equatable, Sendable {
         if !shape.isEmpty { try container.encode(shape, forKey: StudioJSONKey("shape")) }
         if !callout.isEmpty { try container.encode(callout, forKey: StudioJSONKey("callout")) }
         if !text.isEmpty { try container.encode(text, forKey: StudioJSONKey("text")) }
+        try container.encodeIfPresent(Self.clampedFade(fadeIn), forKey: StudioJSONKey("fadeIn"))
+        try container.encodeIfPresent(Self.clampedFade(fadeOut), forKey: StudioJSONKey("fadeOut"))
+    }
+
+    /// A fade in seconds as markDefaults holds it: nil for none (0, a negative number, or one that
+    /// is not finite), and at most `StudioAnnotationFade.maximum`.
+    static func clampedFade(_ value: Double?) -> Double? {
+        guard let value else { return nil }
+        let seconds = StudioAnnotationFade.clamped(value)
+        return seconds > 0 ? seconds : nil
     }
 
     /// `#RRGGBB` in uppercase, or nil for anything else, including a color with alpha.

@@ -119,6 +119,32 @@ final class AutomationStyleCommandTests: XCTestCase {
         await assertError(.invalidParams) { _ = try await edit(["line": ["fill": "green"]]) }
         await assertError(.invalidParams) { _ = try await edit(["pointer": ["fillOpacity": 2]]) }
         await assertError(.invalidParams) { _ = try await edit(["callout": ["calloutShape": "hexagon"]]) }
+
+        func markDefaults(_ result: [String: Any]) throws -> [String: Any] {
+            try XCTUnwrap(((result["project"] as? [String: Any])?["canvas"] as? [String: Any])?["markDefaults"] as? [String: Any])
+        }
+        let faded = try markDefaults(try await edit(["fadeIn": 0.5, "fadeOut": 3]))
+        XCTAssertEqual(faded["fadeIn"] as? Double, 0.5)
+        XCTAssertEqual(faded["fadeOut"] as? Double, 3)
+        XCTAssertEqual((faded["arrow"] as? [String: Any])?["fill"] as? String, "#FF0000", "fades merge with the kinds already set")
+        let cleared = try markDefaults(try await edit(["fadeOut": NSNull()]))
+        XCTAssertEqual(cleared["fadeIn"] as? Double, 0.5)
+        XCTAssertNil(cleared["fadeOut"])
+        await assertError(.invalidParams) { _ = try await edit(["fadeIn": 3.5]) }
+        await assertError(.invalidParams) { _ = try await edit(["fadeOut": -1]) }
+        await assertError(.invalidParams) { _ = try await edit(["fadeOut": "slow"]) }
+    }
+
+    func testStyleSaveAndGetCarryTheMarkDefaultFades() async throws {
+        let h = try makeHarness()
+        defer { try? FileManager.default.removeItem(at: h.root) }
+        let saved = try await h.router.execute(command: "studio.style.save", params: [
+            "name": "Fades", "style": ["canvas": ["markDefaults": ["fadeIn": 0.5, "fadeOut": 9]]]])
+        let id = try XCTUnwrap(saved["styleId"] as? String)
+        let get = try await h.router.execute(command: "studio.style.get", params: ["styleId": id])
+        let defaults = try XCTUnwrap((get["canvas"] as? [String: Any])?["markDefaults"] as? [String: Any])
+        XCTAssertEqual(defaults["fadeIn"] as? Double, 0.5)
+        XCTAssertEqual(defaults["fadeOut"] as? Double, 3, "a style's fade is clamped like its other mark defaults")
     }
 
     func testScreenshotStyleExpansionCustomizedAndConflictGuard() async throws {
@@ -202,11 +228,11 @@ final class AutomationStyleCommandTests: XCTestCase {
         let id = try await saveSolidStyle(h)
         var params = try await tokens(h, project.id)
         params["styleId"] = id
-        params["sections"] = ["background", "frame", "marks", "screen", "camera"]
+        params["sections"] = ["background", "frame", "marks", "screen", "camera", "pointer"]
         let result = try await h.router.execute(command: "studio.style.apply", params: params)
         XCTAssertEqual(Set(try XCTUnwrap(result["applied"] as? [String])), ["background", "frame", "marks"])
         let skipped = try XCTUnwrap(result["skipped"] as? [[String: Any]])
-        XCTAssertEqual(Set(skipped.compactMap { $0["section"] as? String }), ["screen", "camera"])
+        XCTAssertEqual(Set(skipped.compactMap { $0["section"] as? String }), ["screen", "camera", "pointer"])
         XCTAssertTrue(skipped.allSatisfy { $0["reason"] as? String == "multiClip" })
         XCTAssertEqual(try h.store.load(id: project.id).canvas.background.primary, "#112233")
     }

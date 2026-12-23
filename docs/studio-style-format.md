@@ -6,7 +6,7 @@ on one platform imports on the other. Section numbers refer to
 [studio-project-format.md](studio-project-format.md).
 
 A style never holds media, crops, captions text, the project resolution, or whether something is on
-(`overlays.clicks.enabled`, `overlays.captions.enabled`, `overlays.branding`). It does not depend on a
+(`overlays.clicks.enabled`, `overlays.captions.enabled`, `overlays.cursor.enabled`, `overlays.branding`). It does not depend on a
 screenshot style: **New from screenshot style** in Settings copies values once.
 
 ## What a style holds
@@ -19,6 +19,7 @@ Every part is optional in a file. A missing part or property takes the project d
 | `screen` | `cornerRadius`, `shadow` | `screen` |
 | `camera` | `shape`, `cornerRadius`, `mirror`, `borderWidth`, `borderColor`, `shadow`, `cutout` | `camera` |
 | `clicks` | `color`, `size`, `strokeWidth`, `opacity`, `duration`, `style` | `overlays.clicks` without `enabled` |
+| `pointer` | `size`, `smoothing`, `hideWhenIdle`, `idleDelay`, `clickBounce`, `clickBounceStyle`, `clickBounceAmount` | `overlays.cursor` without `enabled` |
 | `captions` | `size`, `position`, `appearance` | `overlays.captions` without `enabled` |
 
 Values use the clamps and defaults of the project format, and both apps enforce them everywhere a
@@ -37,11 +38,25 @@ style is read, imported, saved or applied (a value that is not a finite number t
 | `clicks.opacity` | 0.1 to 1 |
 | `clicks.duration` | 0.1 to 2 |
 | `clicks.style` | `ring` (default), `ripple`, `pulse`, `target`, `burst` or `confetti`; anything else reads as `ring` |
+| `pointer.size` | 0.25 to 10 (25% to 1000%), default 1 |
+| `pointer.smoothing` | 0 to 1, default 0.5 |
+| `pointer.hideWhenIdle` | `true` or `false`, default `false` |
+| `pointer.idleDelay` | 0.5 to 10 seconds, default 2 |
+| `pointer.clickBounce` | `true` or `false`, default `false` |
+| `pointer.clickBounceStyle` | `pop` (default), `press` or `spring`; anything else reads as `pop` |
+| `pointer.clickBounceAmount` | 0.1 to 0.8, default 0.35 |
 
 `clicks.style` is the highlight drawn at each click (section 6.7 of the project format). `pulse` and
 `confetti` draw no stroke, so a style that uses either keeps `strokeWidth` but it has no effect there.
-It is written only when it is not `ring`. The pointer's click bounce (`overlays.cursor.clickBounce`, its
-style and amount) is not part of a style.
+It is written only when it is not `ring`.
+
+`pointer` is the pointer Studio draws over a recording made without one (section 6.11 of the project
+format): its size, how much its movement is smoothed, whether it fades while it rests and after how
+long, and whether it bounces on each recorded click, how (`pop` grows and eases back, `press` shrinks
+and eases back, `spring` overshoots, dips under its size and settles) and by how much. Whether the
+pointer is drawn (`overlays.cursor.enabled`) stays with the project. The style keeps `idleDelay` and
+the bounce style and amount while `hideWhenIdle` or `clickBounce` is off, as a project does. Unlike
+`clicks.style`, every `pointer` property is written, defaults included.
 
 Fixtures: [`style-file.json`](../shared/studio/fixtures/styles/style-file.json).
 
@@ -52,7 +67,7 @@ written as absent). Unknown properties are ignored.
 
 ### `canvas.markDefaults`
 
-Colors the Annotate tools give a **new** annotation. It is also a property of a project's `canvas`
+Colors and fades the Annotate tools give a **new** annotation. It is also a property of a project's `canvas`
 (section 3), so a project keeps the values after a style is applied.
 
 ```json
@@ -62,7 +77,9 @@ Colors the Annotate tools give a **new** annotation. It is also a property of a 
   "pointer": { "fill": "#FFFFFF", "fillOpacity": 0.9 },
   "shape":   { "fill": "#F97316", "shapeFill": "#FFD500", "shapeFillOpacity": 0.38 },
   "callout": { "fill": "#0B1F3A", "textColor": "#FFFFFF", "calloutShape": "oval" },
-  "text":    { "fill": "#0B1F3A", "textColor": "#FFFFFF", "fillOpacity": 0.9 }
+  "text":    { "fill": "#0B1F3A", "textColor": "#FFFFFF", "fillOpacity": 0.9 },
+  "fadeIn":  0.5,
+  "fadeOut": 0.5
 }
 ```
 
@@ -73,6 +90,10 @@ Colors the Annotate tools give a **new** annotation. It is also a property of a 
 - `callout.calloutShape` is `rectangle`, `oval` or `thought`: the shape a new callout starts with, as
   the screenshot editor's **Callout style** (project format section 6.10). Anything else reads as not set,
   which is `rectangle`. Writers keep an explicit `rectangle` as it is.
+- `fadeIn` and `fadeOut` are numbers of seconds, clamped 0 to 3, beside the kind objects: the fades
+  (project format section 6.10) every new annotation but a redaction starts with, whatever its kind.
+  0, not set or the wrong JSON type is no fade, and writers omit it. In the style editor and the
+  annotation inspector a switched-on fade with no length here gets 0.5 seconds.
 - `markDefaults` and each kind value (`arrow`, `line`, `pointer`, `shape`, `callout`, `text`) must be
   objects to contribute values. A non-object or `null` at either level reads as unset, as does a known
   property with the wrong JSON type. These malformed values do not reject a project or style file.
@@ -87,7 +108,8 @@ Colors the Annotate tools give a **new** annotation. It is also a property of a 
   triangle, diamond, polygon and heart (all three properties); `shape.fill` only for checkmark and xmark;
   `callout` for a callout, with `calloutShape`; `text` for a text box. Set properties become the new
   annotation's `fill`, `textColor`, `shapeFill`, `shapeFillOpacity`, `fillOpacity` and `calloutShape`.
-  Redactions, emoji and lenses ignore it. Existing annotations, duplicates and pasted annotations are
+  Redactions, emoji and lenses ignore the colors. `fadeIn` and `fadeOut` become the new annotation's own
+  for every kind but a redaction, emoji, lenses, images and videos included. Existing annotations, duplicates and pasted annotations are
   never changed. Editing `style` on an annotation clears its custom colors, as it does today.
 - Unknown properties survive a save (section 2).
 
@@ -110,6 +132,7 @@ One UTF-8 JSON file named `<name>.tinyclips-style.json`, at most 1 MB.
   "screen": { "cornerRadius": 0.02, "shadow": 0.5 },
   "camera": { "shape": "circle", "borderWidth": 0.004, "borderColor": "#FFFFFF" },
   "clicks": { "color": "#F97316", "size": 40, "strokeWidth": 3, "opacity": 0.85, "duration": 0.45, "style": "ripple" },
+  "pointer": { "size": 1.5, "smoothing": 0.5, "hideWhenIdle": false, "idleDelay": 2, "clickBounce": true, "clickBounceStyle": "spring", "clickBounceAmount": 0.35 },
   "captions": { "size": "medium", "position": "bottom", "appearance": "contrastPanel" }
 }
 ```
@@ -120,7 +143,7 @@ One UTF-8 JSON file named `<name>.tinyclips-style.json`, at most 1 MB.
 | `version` | Required. Must be `1`. A larger value is rejected as "made by a newer version of Tiny Clips". |
 | `name` | Required, 1 to 100 characters after trimming, one line (no control characters). |
 | `description` | Optional, at most 500 characters. |
-| `canvas`, `screen`, `camera`, `clicks`, `captions` | Optional objects, read with the rules of section 2: missing properties take defaults, an unrecognized enumeration reads as its default, `null` counts as missing, unknown properties are ignored. |
+| `canvas`, `screen`, `camera`, `clicks`, `pointer`, `captions` | Optional objects, read with the rules of section 2: missing properties take defaults, an unrecognized enumeration reads as its default, `null` counts as missing, unknown properties are ignored. A file without `pointer`, such as one written before styles held it, gives the built-in pointer; an app that predates `pointer` ignores it. |
 
 Readers are strict about what would change the meaning and tolerant of the rest:
 
@@ -128,7 +151,7 @@ Readers are strict about what would change the meaning and tolerant of the rest:
   wrong JSON type rejects the whole file with a message naming the field, except malformed values
   inside `canvas.markDefaults`, which read as unset as described above.
 - Writers write every part with every property in the order above (`clicks.style` only when it is not
-  `ring`), two-space indentation, `\n` line
+  `ring`; every `pointer` property, defaults included), two-space indentation, `\n` line
   endings, `markDefaults` only when something is set, and no properties outside the table.
 - Fixtures: [`shared/studio/fixtures/styles/style-file.json`](../shared/studio/fixtures/styles/style-file.json).
 
@@ -143,7 +166,7 @@ file to move a style.
 | macOS | `~/Library/Application Support/<app folder>/StudioStyles.json` (inside the container for the App Store build), next to `ScreenshotLooks.json` |
 
 ```json
-{ "version": 1, "styles": [ { "id": "6f1d…", "name": "Product docs", "description": "…", "style": { "canvas": {}, "screen": {}, "camera": {}, "clicks": {}, "captions": {} } } ] }
+{ "version": 1, "styles": [ { "id": "6f1d…", "name": "Product docs", "description": "…", "style": { "canvas": {}, "screen": {}, "camera": {}, "clicks": {}, "pointer": {}, "captions": {} } } ] }
 ```
 
 - `id` is a GUID in lowercase `D` format, assigned when the style is created and never changed by a
@@ -160,7 +183,8 @@ file to move a style.
   `canvas`, `screen` and `camera` objects as they appear in project.json. The first launch that finds
   one reads it as a style file of those parts and saves it as a style named "Default look" (or the next
   free name, such as "Default look 2"). The style carries the Mouse Clicks settings' video click ring
-  look, because the old look had none and new projects took theirs from those settings. It becomes the
+  look, because the old look had none and new projects took theirs from those settings. Its `pointer`
+  is the built-in one. It becomes the
   default unless a default is already set, which is never changed. The old setting is then cleared. Text
   that is not a look is dropped. If the saved styles cannot be written, the old look is kept and tried
   again at the next launch.
@@ -180,6 +204,7 @@ Apply works in **sections**. Without a choice, every section except `frame` is a
 | `camera` | every camera style property | `camera.crop` stays. |
 | `marks` | `canvas.markDefaults`, replaced by the style's (cleared when the style has none) | Existing annotations are untouched. |
 | `clicks` | `overlays.clicks` `color`, `size`, `strokeWidth`, `opacity`, `duration`, `style` (a style without one makes the project's `ring`) | `enabled` stays. |
+| `pointer` | `overlays.cursor` `size`, `smoothing`, `hideWhenIdle`, `idleDelay`, `clickBounce`, `clickBounceStyle`, `clickBounceAmount` | `enabled` stays, so applying never shows or hides the pointer. |
 | `captions` | `overlays.captions` `size`, `position`, `appearance` | `enabled` and every cue stay. |
 
 Apply is one undoable edit that is saved with the project. It never changes sources, scenes, zooms,
@@ -238,8 +263,8 @@ sample window, a placeholder camera bubble, one arrow, line, mouse pointer, call
 in the draft's mark colors (the callout in its shape), a click ring and a caption line, in the draft's
 aspect. Positions and sizes come from
 `StudioLayoutResolver` on a throwaway project with a 1920 by 1080 screen and a camera, and from the
-annotation geometry of section 6.10. Only the fills and strokes are platform drawing. Camera cutout is
-not drawn. The sample says it is an illustration.
+annotation geometry of section 6.10. Only the fills and strokes are platform drawing. Camera cutout and
+the `pointer` part are not drawn. The sample says it is an illustration.
 
 ## Edge cases both apps follow
 
@@ -255,15 +280,18 @@ not drawn. The sample says it is an illustration.
 - **Background.** Applying `background` always clears `canvas.background.preset`, so a project with a
   preset counts as changed on its first apply.
 - **Multi-clip projects.** `background`, `frame` and `marks` are project-wide. `screen`, `camera`,
-  `clicks` and `captions` go to the selected clip, as the inspector controls do. An agent's apply
-  reports those four as skipped with reason `multiClip`, which the core does not decide.
+  `clicks`, `pointer` and `captions` go to the selected clip, as the inspector controls do. An agent's apply
+  reports those five as skipped with reason `multiClip`, which the core does not decide.
 - **Finished captions.** While a finished-caption track is active, `captions` writes the track's own
   overlay (size, position, appearance), keeps its `enabled` and unknown properties, and leaves the
   root `overlays.captions` alone.
 - **`applied`.** It lists every section that was processed, whether or not a value changed; skipped
   sections are not in it. Nothing is added to the undo history when no value changes.
-- **New projects.** A new recording applies all seven sections, `frame` included. The click overlay's
-  `enabled` still comes from the settings. A missing or unreadable catalog means the built-in look.
+- **New projects.** A new recording applies all eight sections, `frame` and `pointer` included. The click
+  overlay's `enabled` still comes from the settings, and the pointer's `enabled` is never taken from a
+  style. A missing or unreadable catalog means the built-in look.
+- **Pointer.** A style saved from a project carries its pointer look even when the project's pointer is
+  off. **New from screenshot style** maps nothing to `pointer`, so the draft keeps the built-in pointer.
 - **Catalog.** Ids are read in either case and written lowercase. Names in the file must already be
   trimmed. Replacing a style keeps its id. Deleting the default style clears the setting in the same
   write. A leading UTF-8 byte order mark is ignored when reading a file.
@@ -272,4 +300,7 @@ not drawn. The sample says it is an illustration.
 ## Agents
 
 `studio.style.*` and `screenshot.style.*` commands are described in
-[agent-integration.md](agent-integration.md#styles).
+[agent-integration.md](agent-integration.md#styles). `studio.style.get` returns every part of this
+file, including `pointer`; `studio.style.save` accepts the same parts in `style`; and
+`studio.style.apply` takes the section names of the apply table, with `pointer` reported as skipped
+with reason `multiClip` on a multi-clip project like the other clip sections.

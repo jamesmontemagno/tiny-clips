@@ -2,8 +2,8 @@ namespace TinyClips.Core.Studio;
 
 /// <summary>
 /// How a Studio video looks, never what it contains (docs/studio-style-format.md): the canvas, the
-/// screen card, the camera, the click rings and the captions. It holds no crop, canvas size, image
-/// background, or on/off switch. Every part has the built-in Studio defaults until it is set.
+/// screen card, the camera, the click rings, the pointer and the captions. It holds no crop, canvas
+/// size, image background, or on/off switch. Every part has the built-in Studio defaults until it is set.
 /// </summary>
 /// <remarks>
 /// Compare styles with <see cref="ContentEquals"/>. Record equality compares mark defaults by
@@ -15,6 +15,7 @@ public sealed record StudioStyle
     public StudioStyleScreen Screen { get; init; } = new();
     public StudioStyleCamera Camera { get; init; } = new();
     public StudioStyleClicks Clicks { get; init; } = new();
+    public StudioStylePointer Pointer { get; init; } = new();
     public StudioStyleCaptions Captions { get; init; } = new();
 
     /// <summary>
@@ -32,6 +33,7 @@ public sealed record StudioStyle
         var screen = project.Screen ?? new StudioScreenStyle();
         var camera = project.Camera ?? new StudioCameraStyle();
         var clicks = project.Overlays?.Clicks ?? new StudioClickOverlay();
+        var cursor = project.Overlays?.Cursor ?? new StudioCursorOverlay();
         captions ??= project.Overlays?.Captions ?? new StudioCaptionOverlay();
         return new StudioStyle
         {
@@ -69,6 +71,16 @@ public sealed record StudioStyle
                 Opacity = clicks.Opacity,
                 Duration = clicks.Duration,
                 Style = clicks.Style,
+            },
+            Pointer = new StudioStylePointer
+            {
+                Size = cursor.Size,
+                Smoothing = cursor.Smoothing,
+                HideWhenIdle = cursor.HideWhenIdle,
+                IdleDelay = cursor.IdleDelay,
+                ClickBounce = cursor.ClickBounce,
+                ClickBounceStyle = cursor.ClickBounceStyle,
+                ClickBounceAmount = cursor.ResolvedClickBounceAmount,
             },
             Captions = new StudioStyleCaptions
             {
@@ -130,6 +142,18 @@ public sealed record StudioStyleClicks
     public StudioClickStyle Style { get; init; } = StudioStyleDefaults.Clicks.Style;
 }
 
+/// <summary>How the pointer Studio draws looks and moves: <c>overlays.cursor</c> without its on/off switch.</summary>
+public sealed record StudioStylePointer
+{
+    public double Size { get; init; } = StudioStyleDefaults.Cursor.Size;
+    public double Smoothing { get; init; } = StudioStyleDefaults.Cursor.Smoothing;
+    public bool HideWhenIdle { get; init; } = StudioStyleDefaults.Cursor.HideWhenIdle;
+    public double IdleDelay { get; init; } = StudioStyleDefaults.Cursor.IdleDelay;
+    public bool ClickBounce { get; init; } = StudioStyleDefaults.Cursor.ClickBounce;
+    public StudioClickBounceStyle ClickBounceStyle { get; init; } = StudioStyleDefaults.Cursor.ClickBounceStyle;
+    public double ClickBounceAmount { get; init; } = StudioCursorOverlay.DefaultClickBounceAmount;
+}
+
 public sealed record StudioStyleCaptions
 {
     public StudioCaptionSize Size { get; init; } = StudioStyleDefaults.Captions.Size;
@@ -143,6 +167,7 @@ internal static class StudioStyleDefaults
     public static readonly StudioScreenStyle Screen = new();
     public static readonly StudioCameraStyle Camera = new();
     public static readonly StudioClickOverlay Clicks = new();
+    public static readonly StudioCursorOverlay Cursor = new();
     public static readonly StudioCaptionOverlay Captions = new();
 }
 
@@ -177,6 +202,7 @@ public enum StudioStyleSection
     Camera,
     Marks,
     Clicks,
+    Pointer,
     Captions,
 }
 
@@ -198,6 +224,7 @@ public static class StudioStyleSections
         StudioStyleSection.Camera => "camera",
         StudioStyleSection.Marks => "marks",
         StudioStyleSection.Clicks => "clicks",
+        StudioStyleSection.Pointer => "pointer",
         StudioStyleSection.Captions => "captions",
         _ => throw new ArgumentOutOfRangeException(nameof(section)),
     };
@@ -323,6 +350,9 @@ public static class StudioStyleApplier
                         },
                     };
                     break;
+                case StudioStyleSection.Pointer:
+                    overlays = overlays with { Cursor = WithPointerLook(overlays.Cursor, style.Pointer) };
+                    break;
                 case StudioStyleSection.Captions:
                     overlays = overlays with { Captions = WithCaptionLook(overlays.Captions, style.Captions) };
                     break;
@@ -340,6 +370,19 @@ public static class StudioStyleApplier
     /// <summary>The overlay drawn with the style's captions look. Whether captions are drawn stays as it is.</summary>
     internal static StudioCaptionOverlay WithCaptionLook(StudioCaptionOverlay overlay, StudioStyleCaptions captions) =>
         overlay with { Size = captions.Size, Position = captions.Position, Appearance = captions.Appearance };
+
+    /// <summary>The pointer drawn with the style's pointer look. Whether the pointer is drawn stays as it is.</summary>
+    internal static StudioCursorOverlay WithPointerLook(StudioCursorOverlay overlay, StudioStylePointer pointer) =>
+        overlay with
+        {
+            Size = pointer.Size,
+            Smoothing = pointer.Smoothing,
+            HideWhenIdle = pointer.HideWhenIdle,
+            IdleDelay = pointer.IdleDelay,
+            ClickBounce = pointer.ClickBounce,
+            ClickBounceStyle = pointer.ClickBounceStyle,
+            ClickBounceAmount = pointer.ClickBounceAmount,
+        };
 }
 
 /// <summary>The enumeration reading and writing a style file shares with project.json.</summary>
@@ -353,4 +396,5 @@ internal static class StudioStyleEnums
     public static readonly StudioCaptionPositionJsonConverter CaptionPosition = new();
     public static readonly StudioCaptionAppearanceJsonConverter CaptionAppearance = new();
     public static readonly StudioClickStyleJsonConverter ClickStyle = new();
+    public static readonly StudioClickBounceStyleJsonConverter ClickBounceStyle = new();
 }

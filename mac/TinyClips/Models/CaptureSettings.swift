@@ -536,6 +536,16 @@ class CaptureSettings: ObservableObject {
     @CapturePreference(CaptureSettingsDefaultsKey.videoCodec) var videoCodec: VideoCodec = .h264
     @CapturePreference("showMouseClickVisualsInVideo") var showMouseClickVisualsInVideo: Bool = false
     @CapturePreference("showMouseClickVisualsInGif") var showMouseClickVisualsInGif: Bool = false
+    /// Whether a new Studio project starts with click highlights on: Studio recording setup's
+    /// Click highlights toggle. Until it is set, it follows `showMouseClickVisualsInVideo`.
+    var studioShowClickHighlights: Bool {
+        get { defaults.object(forKey: Self.studioShowClickHighlightsKey) as? Bool ?? showMouseClickVisualsInVideo }
+        set {
+            defaults.set(newValue, forKey: Self.studioShowClickHighlightsKey)
+            objectWillChange.send()
+        }
+    }
+    static let studioShowClickHighlightsKey = "studioShowClickHighlights"
     @CapturePreference("gifMouseClicksUseVideoSettings") var gifMouseClicksUseVideoSettings: Bool = false
     @CapturePreference("videoMouseClickColorHex") var videoMouseClickColorHex: String = "#0A84FF"
     @CapturePreference("videoMouseClickSize") var videoMouseClickSize: Double = 40
@@ -1093,6 +1103,7 @@ class CaptureSettings: ObservableObject {
         "clipsManagerLastViewMode", "clipsManagerLastSortOption", "clipsManagerLastFilterType", "clipsManagerLastDateFilter",
         "clipsManagerLastSmartCollection", "clipsManagerLastSearchText", "clipsManagerLastSelectedTag", "clipsManagerLastSelectedCollection",
         "gifFrameRate", "gifMaxWidth", "videoFrameRate", videoCodecKey, "showMouseClickVisualsInVideo", "showMouseClickVisualsInGif",
+        studioShowClickHighlightsKey,
         "gifMouseClicksUseVideoSettings",
         "videoMouseClickColorHex", "videoMouseClickSize", "videoMouseClickStrokeWidth", "videoMouseClickOpacity", "videoMouseClickDuration",
         "gifMouseClickColorHex", "gifMouseClickSize", "gifMouseClickStrokeWidth", "gifMouseClickOpacity", "gifMouseClickDuration",

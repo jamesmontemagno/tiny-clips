@@ -43,6 +43,7 @@ public sealed class StudioTimelineMediaStoreTests : StudioProjectFolderTestBase
         Assert.Equal(handoff.VideoPath, loaded.Sources.Screen.File);
         Assert.Null(loaded.Sources.Camera);
         Assert.Null(loaded.Sources.Events);
+        Assert.Null(loaded.Sources.Screen.Moments);
         Assert.Empty(loaded.Edits.Speed);
         Assert.True(loaded.Audio.Muted);
         var model = new StudioEditorModel(loaded);
@@ -60,6 +61,30 @@ public sealed class StudioTimelineMediaStoreTests : StudioProjectFolderTestBase
         Assert.False(model.Project.Audio.Muted);
         Assert.Equal(10, model.ProjectDuration);
         Assert.Equal("video", File.ReadAllText(handoff.VideoPath));
+    }
+
+    [Fact]
+    public void TrimmerDraftKeepsTheTakesMarksOnTheFullSourceAndStaysAV1Draft()
+    {
+        var store = FakeStore();
+        // The draft plays the whole take, so marks outside the 2-8 selection are kept, only hidden.
+        var handoff = FromTrimmer(Video("Marked")) with { Moments = [9, 1, -1, double.NaN, 1.004, 5, 12] };
+        var draft = store.TryCreateTrimmerDraft(handoff, "1", null, Token)!;
+        var loaded = store.Load(draft.Project.Id);
+
+        Assert.Equal(1, loaded.SchemaVersion);
+        Assert.Null(loaded.MediaSources);
+        var moments = loaded.Sources.Screen.Moments!.Select(moment => moment!.Value).ToArray();
+        Assert.Equal(new double[] { 1, 5, 9 }, moments[..3]);
+        Assert.Equal(10 - 1d / 24, moments[3], 9);
+        var model = new StudioEditorModel(loaded);
+        Assert.Equal(4, model.MarkCount);
+        var shown = Assert.Single(model.MarkedMoments);
+        Assert.Equal(StudioTimelineMap.SingleRecordingClipId, shown.ClipId);
+        Assert.Equal(5, shown.SourceTime);
+        Assert.Equal(3, shown.ProjectTime, 9);
+        model.SetTrim(0, null);
+        Assert.Equal(new[] { 1, 5, 9, 10 - 1d / 24 }, model.MarkedMoments.Select(moment => moment.SourceTime));
     }
 
     [Fact]

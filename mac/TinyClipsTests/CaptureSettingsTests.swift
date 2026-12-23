@@ -39,6 +39,26 @@ final class CaptureSettingsTests: XCTestCase {
         XCTAssertEqual(settings.teleprompterScrollSpeed, 20)
     }
 
+    func testStudioClickHighlightsFollowVideoUntilSetThenStayIndependent() {
+        let settings = CaptureSettings(defaults: defaults)
+        XCTAssertFalse(settings.studioShowClickHighlights)
+
+        settings.showMouseClickVisualsInVideo = true
+        XCTAssertTrue(settings.studioShowClickHighlights)
+
+        settings.studioShowClickHighlights = false
+        XCTAssertFalse(CaptureSettings(defaults: defaults).studioShowClickHighlights)
+        XCTAssertTrue(settings.showMouseClickVisualsInVideo)
+
+        settings.studioShowClickHighlights = true
+        settings.showMouseClickVisualsInVideo = false
+        XCTAssertTrue(settings.studioShowClickHighlights)
+
+        settings.resetPreferences()
+        XCTAssertNil(defaults.object(forKey: CaptureSettings.studioShowClickHighlightsKey))
+        XCTAssertFalse(settings.studioShowClickHighlights)
+    }
+
     func testRegionSelectionConfirmationDefaultsOffPersistsAndResets() {
         let settings = CaptureSettings(defaults: defaults)
         XCTAssertFalse(settings.confirmRegionSelection)

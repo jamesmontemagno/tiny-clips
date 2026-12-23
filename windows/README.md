@@ -94,7 +94,8 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   (with the stop hotkey) while recording. For Studio or an ordinary video that opens in the trimmer,
   **Mark moment** (or `M` while the panel has focus) notes the playable recording time without
   pausing or taking focus; the panel then stays out of the recording. In Studio, marks persist
-  in the v4 project and appear in the flag menu, never in exports. GIF limits round down to whole
+  in the project and appear in the flag menu, never in exports; an ordinary video's marks reach
+  Studio through the trimmer's **Continue in Studio**. GIF limits round down to whole
   seconds and count down with the elapsed clock; a fractional tail shows **&lt;1 s**.
 - **Screenshot outputs** — independently save to disk, copy to the clipboard, or open the editor
   for normal and scrolling screenshots. At least one output must stay enabled. Saving is on by
@@ -234,7 +235,8 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   to the paused video with its marks, preview speed and audio choice unchanged.
   **Continue in Studio** saves the edits as an editable draft, not another MP4. It opens a single
   video layer at 1x, paused at the playhead or the nearest frame in the selection. You can extend
-  the trim and unmute the original in **Audio**. Keep the source file in place. If the video
+  the trim and unmute the original in **Audio**. Moments marked while recording come along to
+  Studio's flag menu; one outside the trim shows again when you extend it. Keep the source file in place. If the video
   already has a draft or is a Studio export, choose **New draft
   from this video** to copy the full video into a separate project, or **Open existing project
   unchanged** to leave the trimmer open and return to that project's own edits and layers.

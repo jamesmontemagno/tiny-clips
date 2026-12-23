@@ -63,7 +63,9 @@ struct StudioStyleEditor: View {
             screenSection
             cameraSection
             marksSection
+            markFadesSection
             clicksSection
+            pointerSection
             captionsSection
         }
         .formStyle(.grouped)
@@ -175,6 +177,47 @@ struct StudioStyleEditor: View {
         }
     }
 
+    /// The fades of `canvas.markDefaults`: each a switch and, while it is on, its length.
+    private var markFadesSection: some View {
+        let marks = draft.style.canvas.markDefaults
+        return SettingsFormSection("New mark fades", icon: "circle.lefthalf.filled",
+                                   footer: "Marks you add from now on, except redactions, fade in from their start and out to their end. Marks already in a project stay as they are. The sample doesn't fade.") {
+            SettingsToggleRow(title: "Fade in", isOn: fadeSwitch(\.fadeIn), help: "New marks fade in from their start")
+            if let seconds = StudioMarkDefaults.clampedFade(marks.fadeIn) {
+                SettingsSliderRow(title: "Fade in length", value: fadeLength(\.fadeIn),
+                                  range: StudioAnnotationFade.minimumSetting...StudioAnnotationFade.maximum,
+                                  step: StudioAnnotationFade.step, valueText: StudioAnnotationFade.lengthText(seconds))
+            }
+            SettingsToggleRow(title: "Fade out", isOn: fadeSwitch(\.fadeOut), help: "New marks fade out to their end")
+            if let seconds = StudioMarkDefaults.clampedFade(marks.fadeOut) {
+                SettingsSliderRow(title: "Fade out length", value: fadeLength(\.fadeOut),
+                                  range: StudioAnnotationFade.minimumSetting...StudioAnnotationFade.maximum,
+                                  step: StudioAnnotationFade.step, valueText: StudioAnnotationFade.lengthText(seconds))
+            }
+        }
+    }
+
+    /// On sets the fade to 0.5 seconds unless it has a length; off clears it.
+    private func fadeSwitch(_ key: WritableKeyPath<StudioMarkDefaults, Double?>) -> Binding<Bool> {
+        Binding(
+            get: { StudioMarkDefaults.clampedFade(draft.style.canvas.markDefaults[keyPath: key]) != nil },
+            set: { isOn in
+                let current = StudioMarkDefaults.clampedFade(draft.style.canvas.markDefaults[keyPath: key])
+                draft.style.canvas.markDefaults[keyPath: key] = isOn ? current ?? StudioAnnotationFade.defaultLength : nil
+            }
+        )
+    }
+
+    private func fadeLength(_ key: WritableKeyPath<StudioMarkDefaults, Double?>) -> Binding<Double> {
+        Binding(
+            get: { StudioMarkDefaults.clampedFade(draft.style.canvas.markDefaults[keyPath: key]) ?? StudioAnnotationFade.defaultLength },
+            set: { seconds in
+                let snapped = StudioEditorModel.snapped(seconds, toStep: StudioAnnotationFade.step)
+                draft.style.canvas.markDefaults[keyPath: key] = StudioMarkDefaults.clampedFade(max(StudioAnnotationFade.minimumSetting, snapped))
+            }
+        )
+    }
+
     private var clicksSection: some View {
         SettingsFormSection("Click highlights", icon: "cursorarrow.click") {
             colorRow("Color", hex: $draft.style.clicks.color)
@@ -191,6 +234,38 @@ struct StudioStyleEditor: View {
                               valueText: percent(draft.style.clicks.opacity))
             SettingsSliderRow(title: "Duration", value: $draft.style.clicks.duration, range: StudioStyle.clickDurationRange, step: 0.05,
                               valueText: String(format: "%.2f s", draft.style.clicks.duration))
+        }
+    }
+
+    private var pointerSection: some View {
+        let pointer = draft.style.pointer
+        return SettingsFormSection("Pointer", icon: "cursorarrow",
+                                   footer: "The pointer Studio draws over a recording made without one. Whether it is shown stays with each project. The sample doesn't draw it.") {
+            SettingsSliderRow(title: "Size",
+                              value: Binding(get: { StudioPointerSizeScale.position(for: draft.style.pointer.size) },
+                                             set: { draft.style.pointer.size = StudioPointerSizeScale.size(at: $0) }),
+                              range: 0...Double(StudioPointerSizeScale.lastPosition), step: 1,
+                              valueText: StudioPointerSizeScale.text(for: pointer.size))
+            SettingsSliderRow(title: "Smoothing", value: $draft.style.pointer.smoothing, range: 0...1, step: 0.05,
+                              valueText: percent(pointer.smoothing))
+            SettingsToggleRow(title: "Hide when idle", isOn: $draft.style.pointer.hideWhenIdle,
+                              help: "Fades the pointer out while it rests")
+            if pointer.hideWhenIdle {
+                SettingsSliderRow(title: "Idle delay", value: $draft.style.pointer.idleDelay,
+                                  range: StudioPointer.shortestIdleDelay...StudioPointer.longestIdleDelay, step: 0.5,
+                                  valueText: String(format: "%.1f s", pointer.idleDelay))
+            }
+            SettingsToggleRow(title: "Bounce on click", isOn: $draft.style.pointer.clickBounce,
+                              help: "Briefly changes the pointer's size with each recorded click")
+            if pointer.clickBounce {
+                Picker("Bounce style", selection: $draft.style.pointer.clickBounceStyle) {
+                    ForEach(StudioClickBounceStyle.allCases, id: \.self) { Text(StudioEditorModel.clickBounceStyleName($0)).tag($0) }
+                }
+                .help("Pop grows the pointer, Press shrinks it, and Spring overshoots and settles")
+                SettingsSliderRow(title: "Bounce amount", value: $draft.style.pointer.clickBounceAmount,
+                                  range: StudioPointer.smallestBounceAmount...StudioPointer.largestBounceAmount, step: 0.01,
+                                  valueText: percent(pointer.clickBounceAmount))
+            }
         }
     }
 

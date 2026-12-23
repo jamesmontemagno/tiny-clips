@@ -36,34 +36,23 @@ public sealed partial class StudioViewModel
 
     public StudioTimelineMap? TimelineMap => _session.TimelineMap;
 
-    private StudioTimelineMap? _momentMap;
-    private StudioMediaSource[]? _momentSources;
-    private IReadOnlyList<StudioMoment> _markedMoments = [];
-
-    internal IReadOnlyList<StudioMoment> MarkedMoments
-    {
-        get
-        {
-            var map = TimelineMap;
-            var sources = _session.Model?.Manifest.MediaSources;
-            // Clearing the marks changes the registry but leaves the map as it was.
-            if (!ReferenceEquals(_momentMap, map) || !ReferenceEquals(_momentSources, sources))
-            {
-                _momentMap = map;
-                _momentSources = sources;
-                _markedMoments = map?.GetMoments(sources ?? []) ?? [];
-            }
-            return _markedMoments;
-        }
-    }
+    internal IReadOnlyList<StudioMoment> MarkedMoments => _session.Model?.MarkedMoments ?? [];
 
     internal void JumpToMoment(int index, StudioMoment moment)
     {
         if (!IsEditable || IsInGesture || index < 0 || index >= MarkedMoments.Count || MarkedMoments[index] != moment) return;
         CommitCaptionText();
-        if (_session.SelectClip(moment.ClipId, moment.SourceTime))
-            Announce(RecordingMoments.Announcement(index, MarkedMoments.Count, moment.ProjectTime),
-                "StudioMarkedMoment", StudioAnnouncementKind.Information);
+        // A single recording plays in its own source time, as one clip without an ID.
+        if (IsTimeline)
+        {
+            if (!_session.SelectClip(moment.ClipId, moment.SourceTime)) return;
+        }
+        else
+        {
+            _session.Scrub(moment.SourceTime);
+        }
+        Announce(RecordingMoments.Announcement(index, MarkedMoments.Count, moment.ProjectTime),
+            "StudioMarkedMoment", StudioAnnouncementKind.Information);
     }
 
     /// <summary>

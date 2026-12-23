@@ -101,9 +101,9 @@ extension AutomationCommandRouter {
             guard let parts = params["style"] as? [String: Any] else {
                 throw AutomationError(.invalidParams, "style must be an object.")
             }
-            let allowed: Set<String> = ["canvas", "screen", "camera", "clicks", "captions"]
+            let allowed: Set<String> = ["canvas", "screen", "camera", "clicks", "pointer", "captions"]
             if let unknown = Set(parts.keys).subtracting(allowed).sorted().first {
-                throw AutomationError(.invalidParams, "style.\(unknown) is not part of a style. Use canvas, screen, camera, clicks, or captions.")
+                throw AutomationError(.invalidParams, "style.\(unknown) is not part of a style. Use canvas, screen, camera, clicks, pointer, or captions.")
             }
             var file: [String: Any] = ["format": StudioStyleFile.formatName, "version": StudioStyleFile.currentVersion, "name": name]
             file.merge(parts) { current, _ in current }
@@ -304,12 +304,18 @@ extension AutomationCommandRouter {
     ]
 
     /// Checks `canvas.markDefaults` in a `studio.project.edit` patch: the known kinds hold `#RRGGBB`
-    /// colors and 0 to 1 opacities, or null to clear one value. Unknown kinds and properties pass
-    /// through like the rest of the canvas patch.
+    /// colors and 0 to 1 opacities, and the fades 0 to 3 seconds, or null to clear one value.
+    /// Unknown kinds and properties pass through like the rest of the canvas patch.
     static func validateMarkDefaults(in patch: [String: Any]) throws {
         guard let canvas = patch["canvas"] as? [String: Any], let value = canvas["markDefaults"] else { return }
         guard let marks = value as? [String: Any] else {
             throw AutomationError(.invalidParams, "canvas.markDefaults must be an object.")
+        }
+        for key in ["fadeIn", "fadeOut"] {
+            guard let seconds = marks[key], !(seconds is NSNull) else { continue }
+            guard let number = AutomationValue.double(seconds), number.isFinite, (0...StudioAnnotationFade.maximum).contains(number) else {
+                throw AutomationError(.invalidParams, "canvas.markDefaults.\(key) must be a number from 0 to 3 seconds.")
+            }
         }
         for (kind, colorKeys) in markDefaultColorKeys {
             guard let kindValue = marks[kind] else { continue }

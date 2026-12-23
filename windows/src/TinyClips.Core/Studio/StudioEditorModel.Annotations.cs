@@ -488,6 +488,18 @@ public sealed partial class StudioEditorModel
             ? annotation with { MediaLoop = loops }
             : annotation);
 
+    /// <summary>The seconds an annotation fades in over from its start, 0 to 3, with 0 for none. A redaction never fades and is left as it is.</summary>
+    public StudioAnnotationEditResult SetAnnotationFadeIn(int index, double seconds) =>
+        !double.IsFinite(seconds) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => annotation.Kind == StudioAnnotationKinds.Redact
+            ? annotation
+            : annotation with { FadeIn = StudioAnnotationFade.Clamp(seconds) });
+
+    /// <summary>The seconds an annotation fades out over before its end, 0 to 3, with 0 for none. A redaction never fades and is left as it is.</summary>
+    public StudioAnnotationEditResult SetAnnotationFadeOut(int index, double seconds) =>
+        !double.IsFinite(seconds) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => annotation.Kind == StudioAnnotationKinds.Redact
+            ? annotation
+            : annotation with { FadeOut = StudioAnnotationFade.Clamp(seconds) });
+
     /// <summary>The look of a pointer: an arrow, a hand or a text cursor. Other kinds are left as they are.</summary>
     public StudioAnnotationEditResult SetAnnotationPointerStyle(int index, StudioPointerStyle style) =>
         !Enum.IsDefined(style) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => annotation.Kind == StudioAnnotationKinds.Pointer

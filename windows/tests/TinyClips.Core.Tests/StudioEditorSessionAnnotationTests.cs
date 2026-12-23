@@ -444,6 +444,57 @@ public sealed class StudioEditorSessionAnnotationTests : StudioEditorSessionTest
     }
 
     [Fact]
+    public async Task AFadeSwitch_TakesTheCanvasLength_AndItsSliderIsOneUndoStep()
+    {
+        var session = await OpenAsync(CreateProject());
+        session.AddAnnotationAtPlayhead(StudioAnnotationKinds.Arrow);
+        var plain = session.SelectedAnnotation!;
+
+        Assert.True(session.SetAnnotationFadeInEnabled(0, true).Changed);
+        Assert.Equal(StudioAnnotationFade.DefaultSeconds, session.SelectedAnnotation!.FadeIn);
+        session.BeginGesture();
+        session.SetAnnotationFadeIn(0, 1.2);
+        session.SetAnnotationFadeIn(0, 9);
+        session.EndGesture();
+        Assert.Equal(StudioAnnotationFade.MaximumSeconds, session.SelectedAnnotation!.FadeIn);
+        Assert.True(session.SetAnnotationFadeInEnabled(0, false).Changed);
+        Assert.Equal(0, session.SelectedAnnotation!.FadeIn);
+
+        session.Undo();
+        Assert.Equal(StudioAnnotationFade.MaximumSeconds, session.SelectedAnnotation!.FadeIn);
+        session.Undo();
+        Assert.Equal(StudioAnnotationFade.DefaultSeconds, session.SelectedAnnotation!.FadeIn);
+        session.Undo();
+        Assert.Equal(plain, session.SelectedAnnotation);
+
+        session.ApplyStyle(new StudioStyle { Canvas = new StudioStyleCanvas { MarkDefaults = new StudioMarkDefaults { FadeOut = 1.5 } } }, [StudioStyleSection.Marks]);
+        session.SelectAnnotation(0);
+        Assert.True(session.SetAnnotationFadeOutEnabled(0, true).Changed);
+        Assert.Equal((0d, 1.5), (session.SelectedAnnotation!.FadeIn, session.SelectedAnnotation.FadeOut));
+    }
+
+    [Fact]
+    public async Task WhilePaused_TheSelectedAnnotationIsShownWithoutItsFades_AndPlayingFadesIt()
+    {
+        var session = await OpenAsync(CreateProject());
+        session.AddAnnotationAtPlayhead(StudioAnnotationKinds.Arrow);
+        Assert.Empty(Preview.Unfaded);
+
+        session.SetAnnotationFadeOutEnabled(0, true);
+        var id = session.SelectedAnnotation!.Id;
+        Assert.Equal(id, Assert.Single(Preview.Unfaded)!.Value.AnnotationId);
+
+        session.TogglePlayback();
+        Assert.Null(Preview.Unfaded[^1]);
+        session.TogglePlayback();
+        Assert.Equal(id, Preview.Unfaded[^1]!.Value.AnnotationId);
+
+        session.SelectAnnotation(null);
+        Assert.Null(Preview.Unfaded[^1]);
+        Assert.Equal(4, Preview.Unfaded.Count);
+    }
+
+    [Fact]
     public void Delete_RemovesTheSelectedAnnotation()
     {
         var input = new StudioShortcutInput(StudioShortcutKey.Delete, false, false, false, false, false, true, false) { HasSelectedAnnotation = true };

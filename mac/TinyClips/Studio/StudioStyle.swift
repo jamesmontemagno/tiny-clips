@@ -10,6 +10,7 @@ enum StudioStyleSection: String, CaseIterable, Sendable {
     case camera
     case marks
     case clicks
+    case pointer
     case captions
 
     /// Every section: a new project takes the whole style.
@@ -44,6 +45,7 @@ struct StudioStyle: Equatable, Sendable {
     var screen = Screen()
     var camera = Camera()
     var clicks = Clicks()
+    var pointer = Pointer()
     var captions = Captions()
 
     struct Canvas: Equatable, Sendable {
@@ -83,6 +85,17 @@ struct StudioStyle: Equatable, Sendable {
         var opacity = StudioClickOverlay().opacity
         var duration = StudioClickOverlay().duration
         var style = StudioClickOverlay().style
+    }
+
+    /// The pointer Studio draws (`overlays.cursor`) without its on/off switch.
+    struct Pointer: Equatable, Sendable {
+        var size = StudioCursorOverlay().size
+        var smoothing = StudioCursorOverlay().smoothing
+        var hideWhenIdle = StudioCursorOverlay().hideWhenIdle
+        var idleDelay = StudioCursorOverlay().idleDelay
+        var clickBounce = StudioCursorOverlay().clickBounce
+        var clickBounceStyle = StudioCursorOverlay().clickBounceStyle
+        var clickBounceAmount = StudioCursorOverlay().clickBounceAmount
     }
 
     struct Captions: Equatable, Sendable {
@@ -133,7 +146,9 @@ struct StudioStyle: Equatable, Sendable {
             pointer: canvas.markDefaults.pointer.styleOnly,
             shape: canvas.markDefaults.shape.styleOnly,
             callout: canvas.markDefaults.callout.styleOnly,
-            text: canvas.markDefaults.text.styleOnly
+            text: canvas.markDefaults.text.styleOnly,
+            fadeIn: canvas.markDefaults.fadeIn,
+            fadeOut: canvas.markDefaults.fadeOut
         )
         result.screen.cornerRadius = Self.clamped(screen.cornerRadius, 0, Self.maxScreenCornerRadius, defaults.screen.cornerRadius)
         result.screen.shadow = Self.clamped(screen.shadow, 0, 1, defaults.screen.shadow)
@@ -146,6 +161,12 @@ struct StudioStyle: Equatable, Sendable {
         result.clicks.strokeWidth = Self.clamped(clicks.strokeWidth, Self.clickStrokeWidthRange, defaults.clicks.strokeWidth)
         result.clicks.opacity = Self.clamped(clicks.opacity, Self.clickOpacityRange, defaults.clicks.opacity)
         result.clicks.duration = Self.clamped(clicks.duration, Self.clickDurationRange, defaults.clicks.duration)
+        result.pointer.size = Self.clamped(pointer.size, StudioPointer.smallestSize, StudioPointer.largestSize, defaults.pointer.size)
+        result.pointer.smoothing = Self.clamped(pointer.smoothing, 0, 1, defaults.pointer.smoothing)
+        result.pointer.idleDelay = Self.clamped(
+            pointer.idleDelay, StudioPointer.shortestIdleDelay, StudioPointer.longestIdleDelay, defaults.pointer.idleDelay
+        )
+        result.pointer.clickBounceAmount = StudioPointer.clampedBounceAmount(pointer.clickBounceAmount)
         return result
     }
 
@@ -191,6 +212,16 @@ struct StudioStyle: Equatable, Sendable {
             duration: clicks.duration,
             style: clicks.style
         )
+        let cursor = project.overlays.cursor
+        style.pointer = Pointer(
+            size: cursor.size,
+            smoothing: cursor.smoothing,
+            hideWhenIdle: cursor.hideWhenIdle,
+            idleDelay: cursor.idleDelay,
+            clickBounce: cursor.clickBounce,
+            clickBounceStyle: cursor.clickBounceStyle,
+            clickBounceAmount: cursor.clickBounceAmount
+        )
         let drawn = captions ?? project.overlays.captions
         style.captions = Captions(size: drawn.size, position: drawn.position, appearance: drawn.appearance)
         return style.normalized()
@@ -234,6 +265,8 @@ struct StudioStyle: Equatable, Sendable {
                 project.canvas.markDefaults = canvas.markDefaults
             case .clicks:
                 applyClicks(to: &project.overlays.clicks)
+            case .pointer:
+                applyPointer(to: &project.overlays.cursor)
             case .captions:
                 applyCaptions(to: &project.overlays.captions)
             }
@@ -258,6 +291,17 @@ struct StudioStyle: Equatable, Sendable {
         overlay.opacity = clicks.opacity
         overlay.duration = clicks.duration
         overlay.style = clicks.style
+    }
+
+    /// Writes the pointer's look and movement; whether it is drawn stays as it is.
+    func applyPointer(to overlay: inout StudioCursorOverlay) {
+        overlay.size = pointer.size
+        overlay.smoothing = pointer.smoothing
+        overlay.hideWhenIdle = pointer.hideWhenIdle
+        overlay.idleDelay = pointer.idleDelay
+        overlay.clickBounce = pointer.clickBounce
+        overlay.clickBounceStyle = pointer.clickBounceStyle
+        overlay.clickBounceAmount = pointer.clickBounceAmount
     }
 
     func applyCaptions(to overlay: inout StudioCaptionOverlay) {

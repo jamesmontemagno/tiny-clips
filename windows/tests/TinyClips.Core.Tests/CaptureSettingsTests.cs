@@ -20,6 +20,28 @@ public sealed class CaptureSettingsTests
     }
 
     [Fact]
+    public void StudioShowClickHighlights_FollowsVideoUntilSet_ThenStaysIndependent()
+    {
+        var store = new TestSettingsService();
+        var settings = new CaptureSettings(store);
+        Assert.False(settings.StudioShowClickHighlights);
+
+        settings.ShowMouseClickVisualsInVideo = true;
+        Assert.True(settings.StudioShowClickHighlights);
+
+        settings.StudioShowClickHighlights = false;
+        Assert.False(new CaptureSettings(store).StudioShowClickHighlights);
+        Assert.True(settings.ShowMouseClickVisualsInVideo);
+
+        settings.StudioShowClickHighlights = true;
+        settings.ShowMouseClickVisualsInVideo = false;
+        Assert.True(settings.StudioShowClickHighlights);
+
+        settings.ResetToDefaults();
+        Assert.False(settings.StudioShowClickHighlights);
+    }
+
+    [Fact]
     public void IncludeTinyClips_DefaultsOff_PersistsAcrossInstances_AndResets()
     {
         var store = new TestSettingsService();

@@ -42,6 +42,7 @@ enum StudioStyleChanges {
         case .camera: a.camera == b.camera
         case .marks: a.canvas.markDefaults == b.canvas.markDefaults
         case .clicks: a.clicks == b.clicks
+        case .pointer: a.pointer == b.pointer
         case .captions: a.captions == b.captions
         }
     }
@@ -89,6 +90,7 @@ enum StudioStyleChanges {
         case .camera: "Camera"
         case .marks: "New marks"
         case .clicks: "Click highlights"
+        case .pointer: "Pointer"
         case .captions: "Captions"
         }
     }
@@ -99,8 +101,9 @@ enum StudioStyleChanges {
         case .frame: "Aspect and padding. This changes the shape of the picture."
         case .screen: "Corner radius and shadow"
         case .camera: "Shape, corners, mirror, border, shadow and cutout"
-        case .marks: "Colors for marks you add from now on, and the shape a new callout starts with. Marks already placed stay as they are."
+        case .marks: "Colors for marks you add from now on, the shape a new callout starts with, and how new marks fade in and out. Marks already placed stay as they are."
         case .clicks: "Style, color, size, stroke, opacity and duration"
+        case .pointer: "Size, smoothing, hide when idle and bounce on click. Whether the pointer is shown stays as it is."
         case .captions: "Size, position and appearance"
         }
     }

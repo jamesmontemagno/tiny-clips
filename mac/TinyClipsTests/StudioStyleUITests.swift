@@ -92,11 +92,20 @@ final class StudioStyleUITests: XCTestCase {
         target.camera.mirror.toggle()
         target.canvas.markDefaults.arrow.fill = "#00FF00"
         target.clicks.size = 90
+        target.pointer.size = 2
         target.captions.position = .top
         let rows = StudioStyleChanges.rows(current: current, style: target, hasImageBackground: false)
         XCTAssertEqual(rows.map(\.section), StudioStyleSection.allCases)
         XCTAssertTrue(rows.allSatisfy { $0.state == .willChange })
         XCTAssertEqual(StudioStyleChanges.defaultSelection(rows), StudioStyleSection.defaultSections)
+    }
+
+    func testOnlyThePointerRowChangesForAPointerOnlyDifference() {
+        var target = StudioStyle.builtIn
+        target.pointer.clickBounce = true
+        let rows = StudioStyleChanges.rows(current: .builtIn, style: target, hasImageBackground: false)
+        XCTAssertEqual(rows.filter { $0.state == .willChange }.map(\.section), [.pointer])
+        XCTAssertEqual(StudioStyleChanges.title(.pointer), "Pointer")
     }
 
     func testRowsReportSectionsThatAlreadyMatch() {

@@ -124,7 +124,7 @@ public static class StudioAnnotationClipboard
             throw Invalid("Invalid annotation glass optics.");
         if (annotation.TryGetProperty("zoom", out _)) _ = Number(annotation, "zoom");
         if (annotation.TryGetProperty("diameter", out _)) _ = Number(annotation, "diameter");
-        foreach (var field in new[] { "starPoints", "starInnerRatio", "polygonSides", "fillOpacity" })
+        foreach (var field in new[] { "starPoints", "starInnerRatio", "polygonSides", "fillOpacity", "fadeIn", "fadeOut" })
         {
             if (annotation.TryGetProperty(field, out _)) _ = Number(annotation, field);
         }

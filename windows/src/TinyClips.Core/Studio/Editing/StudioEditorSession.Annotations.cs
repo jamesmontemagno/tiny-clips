@@ -22,6 +22,30 @@ public sealed partial class StudioEditorSession
     public StudioAnnotation? SelectedAnnotation =>
         SelectedAnnotationIndex is { } index ? Model?.Project.Overlays.Annotations[index] : null;
 
+    // What the preview was last told to draw without its fades.
+    private StudioUnfadedAnnotation? _shownUnfaded;
+
+    /// <summary>
+    /// While paused, the preview draws the selected annotation without its fades, so it can be
+    /// seen while it is edited (section 6.10). Playback and every export fade it.
+    /// </summary>
+    private void SyncUnfadedAnnotation(bool playing)
+    {
+        if (_preview is not { } preview)
+        {
+            return;
+        }
+
+        StudioUnfadedAnnotation? wanted = !playing && SelectedAnnotation is { Id.Length: > 0 } annotation && StudioAnnotationFade.HasFade(annotation)
+            ? new StudioUnfadedAnnotation(Model?.SelectedClipId, annotation.Id)
+            : null;
+        if (!Equals(wanted, _shownUnfaded))
+        {
+            _shownUnfaded = wanted;
+            preview.SetUnfadedAnnotation(wanted);
+        }
+    }
+
     public bool CanAddAnnotation => IsEditable && Model is { CanAddAnnotation: true };
 
     /// <summary>
@@ -299,6 +323,42 @@ public sealed partial class StudioEditorSession
 
     public StudioAnnotationEditResult SetAnnotationMediaLoop(int index, bool loops) =>
         EditAnnotation(index, model => model.SetAnnotationMediaLoop(index, loops));
+
+    /// <summary>A fade length from the inspector's slider, as one gesture with a single undo step and save on release.</summary>
+    public StudioAnnotationEditResult SetAnnotationFadeIn(int index, double seconds) =>
+        EditAnnotationSlider(index, model => model.SetAnnotationFadeIn(index, seconds));
+
+    /// <inheritdoc cref="SetAnnotationFadeIn"/>
+    public StudioAnnotationEditResult SetAnnotationFadeOut(int index, double seconds) =>
+        EditAnnotationSlider(index, model => model.SetAnnotationFadeOut(index, seconds));
+
+    /// <summary>
+    /// Switches a fade on, at the canvas's default length or <see cref="StudioAnnotationFade.DefaultSeconds"/>
+    /// when it has none, or off, as one undoable edit. One already on keeps its length.
+    /// </summary>
+    public StudioAnnotationEditResult SetAnnotationFadeInEnabled(int index, bool isOn) =>
+        EditAnnotation(index, model => model.SetAnnotationFadeIn(index, FadeLengthFor(model, index, isOn, static a => a.FadeIn, static d => d?.FadeIn)));
+
+    /// <inheritdoc cref="SetAnnotationFadeInEnabled"/>
+    public StudioAnnotationEditResult SetAnnotationFadeOutEnabled(int index, bool isOn) =>
+        EditAnnotation(index, model => model.SetAnnotationFadeOut(index, FadeLengthFor(model, index, isOn, static a => a.FadeOut, static d => d?.FadeOut)));
+
+    private static double FadeLengthFor(
+        StudioEditorModel model, int index, bool isOn, Func<StudioAnnotation, double> current, Func<StudioMarkDefaults?, double?> markDefault)
+    {
+        if (!isOn)
+        {
+            return 0;
+        }
+
+        var annotations = model.Project.Overlays.Annotations;
+        if (index >= 0 && index < annotations.Length && StudioAnnotationFade.Clamp(current(annotations[index])) is var length && length > 0)
+        {
+            return length;
+        }
+
+        return StudioMarkDefaults.NormalizeFade(markDefault(model.Project.Canvas.MarkDefaults)) ?? StudioAnnotationFade.DefaultSeconds;
+    }
 
     public StudioAnnotationEditResult SetAnnotationCornerRadius(int index, double radius) =>
         EditAnnotationSlider(index, model => model.SetAnnotationCornerRadius(index, radius));

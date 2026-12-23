@@ -31,6 +31,7 @@ public static class StudioStyleChanges
         StudioStyleSection.Camera => "Camera",
         StudioStyleSection.Marks => "New marks",
         StudioStyleSection.Clicks => "Click highlights",
+        StudioStyleSection.Pointer => "Pointer",
         StudioStyleSection.Captions => "Captions",
         _ => throw new ArgumentOutOfRangeException(nameof(section)),
     };
@@ -106,7 +107,7 @@ public static class StudioStyleChanges
 
     /// <summary>The note under the list for a project of several clips, or null for one clip.</summary>
     public static string? ClipNote(bool isMultiClip) => isMultiClip
-        ? "Screen card, Camera, Click highlights and Captions apply to the selected clip. Background, Frame and New marks apply to the whole project."
+        ? "Screen card, Camera, Click highlights, Pointer and Captions apply to the selected clip. Background, Frame and New marks apply to the whole project."
         : null;
 
     /// <summary>What applying did, in a sentence for the flyout's status line.</summary>
@@ -145,6 +146,7 @@ public static class StudioStyleChanges
         StudioStyleSection.Camera => baseline with { Camera = source.Camera },
         StudioStyleSection.Marks => baseline with { Canvas = baseline.Canvas with { MarkDefaults = source.Canvas.MarkDefaults } },
         StudioStyleSection.Clicks => baseline with { Clicks = source.Clicks },
+        StudioStyleSection.Pointer => baseline with { Pointer = source.Pointer },
         StudioStyleSection.Captions => baseline with { Captions = source.Captions },
         _ => throw new ArgumentOutOfRangeException(nameof(section)),
     };

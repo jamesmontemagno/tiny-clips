@@ -95,6 +95,14 @@ public sealed partial class StudioViewModel
         nameof(AnnotationMediaLoopIndex),
         nameof(HasAnnotationCornerRadius),
         nameof(HasAnnotationRedaction),
+        nameof(HasAnnotationFade),
+        nameof(AnnotationHasAnyFade),
+        nameof(AnnotationFadeInEnabled),
+        nameof(AnnotationFadeIn),
+        nameof(AnnotationFadeInText),
+        nameof(AnnotationFadeOutEnabled),
+        nameof(AnnotationFadeOut),
+        nameof(AnnotationFadeOutText),
         nameof(HasAnnotationRedactLevel),
         nameof(AnnotationChipGlyph),
         nameof(AnnotationShapeFilled),
@@ -360,6 +368,78 @@ public sealed partial class StudioViewModel
 
     public bool HasAnnotationRedaction => SelectedAnnotation?.Kind == StudioAnnotationKinds.Redact;
 
+    /// <summary>Every kind but a redaction, which always hides what is under it, can fade in and out (section 6.10).</summary>
+    public bool HasAnnotationFade => SelectedAnnotation is { } annotation && annotation.Kind != StudioAnnotationKinds.Redact;
+
+    /// <summary>Whether either fade is on, which is when the inspector explains how a paused preview shows it.</summary>
+    public bool AnnotationHasAnyFade => AnnotationFadeInEnabled || AnnotationFadeOutEnabled;
+
+    /// <summary>Whether the selected annotation fades in. Switched on, it takes the canvas's default length or half a second.</summary>
+    public bool AnnotationFadeInEnabled
+    {
+        get => HasAnnotationFade && StudioAnnotationFade.Clamp(SelectedAnnotation!.FadeIn) > 0;
+        set
+        {
+            if (HasAnnotationFade && SelectedAnnotationIndex is { } index && value != AnnotationFadeInEnabled)
+            {
+                _session.SetAnnotationFadeInEnabled(index, value);
+            }
+
+            ResyncIfDifferent(value, AnnotationFadeInEnabled);
+        }
+    }
+
+    /// <summary>The seconds the selected annotation fades in over, as its slider shows them: 0.1 to 3.</summary>
+    public double AnnotationFadeIn
+    {
+        get => FadeSliderValue(SelectedAnnotation?.FadeIn);
+        set
+        {
+            if (AnnotationFadeInEnabled && SelectedAnnotationIndex is { } index && double.IsFinite(value) && IsRequest(value, AnnotationFadeIn))
+            {
+                _session.SetAnnotationFadeIn(index, Math.Clamp(value, StudioAnnotationFade.MinimumEditorSeconds, StudioAnnotationFade.MaximumSeconds));
+            }
+        }
+    }
+
+    public string AnnotationFadeInText => FadeText(SelectedAnnotation?.FadeIn);
+
+    /// <summary>Whether the selected annotation fades out, in the same way as <see cref="AnnotationFadeInEnabled"/>.</summary>
+    public bool AnnotationFadeOutEnabled
+    {
+        get => HasAnnotationFade && StudioAnnotationFade.Clamp(SelectedAnnotation!.FadeOut) > 0;
+        set
+        {
+            if (HasAnnotationFade && SelectedAnnotationIndex is { } index && value != AnnotationFadeOutEnabled)
+            {
+                _session.SetAnnotationFadeOutEnabled(index, value);
+            }
+
+            ResyncIfDifferent(value, AnnotationFadeOutEnabled);
+        }
+    }
+
+    /// <summary>The seconds the selected annotation fades out over, as its slider shows them: 0.1 to 3.</summary>
+    public double AnnotationFadeOut
+    {
+        get => FadeSliderValue(SelectedAnnotation?.FadeOut);
+        set
+        {
+            if (AnnotationFadeOutEnabled && SelectedAnnotationIndex is { } index && double.IsFinite(value) && IsRequest(value, AnnotationFadeOut))
+            {
+                _session.SetAnnotationFadeOut(index, Math.Clamp(value, StudioAnnotationFade.MinimumEditorSeconds, StudioAnnotationFade.MaximumSeconds));
+            }
+        }
+    }
+
+    public string AnnotationFadeOutText => FadeText(SelectedAnnotation?.FadeOut);
+
+    // Inside the slider's range even with no fade, so the slider never coerces a value and hands it back as an edit.
+    private static double FadeSliderValue(double? seconds) =>
+        Math.Max(StudioAnnotationFade.MinimumEditorSeconds, StudioAnnotationFade.Clamp(seconds ?? 0));
+
+    private static string FadeText(double? seconds) => StudioAnnotationFade.Text(seconds ?? 0);
+
     /// <summary>A blurred or pixelated redaction has a strength. A solid one hides all of its area.</summary>
     public bool HasAnnotationRedactLevel => HasAnnotationRedaction && SelectedAnnotation!.RedactStyle != StudioRedactStyle.Solid;
 
@@ -589,6 +669,8 @@ public sealed partial class StudioViewModel
         Notify(before.PolygonSides != after.PolygonSides, nameof(AnnotationPolygonSides), nameof(AnnotationPolygonSidesText), false);
         Notify(before.MediaOpacity != after.MediaOpacity, nameof(AnnotationMediaOpacity), nameof(AnnotationMediaOpacityText), false);
         Notify(before.MediaStart != after.MediaStart, nameof(AnnotationMediaStartPosition), nameof(AnnotationMediaStartText), false);
+        Notify(before.FadeIn != after.FadeIn, nameof(AnnotationFadeIn), nameof(AnnotationFadeInText), false);
+        Notify(before.FadeOut != after.FadeOut, nameof(AnnotationFadeOut), nameof(AnnotationFadeOutText), false);
         if (handlesChanged) OnPropertyChanged(nameof(AnnotationHandles));
     }
 

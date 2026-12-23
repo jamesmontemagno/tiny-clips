@@ -77,6 +77,8 @@ public sealed partial class StudioPreviewEngine
     private int _landingsAnnounced;
     private long _framesAfterPause;
     private volatile int _appliedProjectSerial;
+    private volatile int _appliedUnfadedSerial;
+    private StudioUnfadedAnnotation? _renderUnfaded;
     private volatile bool _policyWantsPlaying;
     private volatile bool _engineIdle;
 
@@ -690,12 +692,16 @@ public sealed partial class StudioPreviewEngine
     {
         StudioProject project;
         int projectSerial;
+        StudioUnfadedAnnotation? unfaded;
+        int unfadedSerial;
         bool wantPlaying;
         bool clockRuns;
         lock (_commandLock)
         {
             project = _latestProject;
             projectSerial = _projectSerial;
+            unfaded = _latestUnfaded;
+            unfadedSerial = _unfadedSerial;
         }
 
         lock (_transportLock)
@@ -710,6 +716,13 @@ public sealed partial class StudioPreviewEngine
             ApplyAudio(project);
             _redraw = true;
             _appliedProjectSerial = projectSerial;
+        }
+
+        if (unfadedSerial != _appliedUnfadedSerial)
+        {
+            _renderUnfaded = unfaded;
+            _redraw = true;
+            _appliedUnfadedSerial = unfadedSerial;
         }
 
         if (_position.TryTake(out var requested))

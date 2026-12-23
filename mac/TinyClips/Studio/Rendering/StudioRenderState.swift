@@ -158,9 +158,18 @@ struct StudioClipRenderContext {
     }
 }
 
+/// The annotation the paused editor draws without its fades, by the clip it is in (nil for a
+/// single recording), its place in that clip's annotations, and its id.
+struct StudioUnfadedAnnotation: Equatable, Sendable {
+    var clipID: String?
+    var index: Int
+    var id: String
+}
+
 final class StudioRenderState: @unchecked Sendable {
     private let lock = NSLock()
     private var snapshot: StudioRenderSnapshot
+    private var unfaded: StudioUnfadedAnnotation?
 
     init(project: StudioProject, events: StudioEvents = StudioEvents()) {
         snapshot = StudioRenderSnapshot(project: project, events: events)
@@ -171,6 +180,23 @@ final class StudioRenderState: @unchecked Sendable {
         let current = snapshot
         lock.unlock()
         return current
+    }
+
+    /// What the editor's paused preview draws without its fades. A state made for an export never has one.
+    var unfadedAnnotation: StudioUnfadedAnnotation? {
+        lock.lock()
+        defer { lock.unlock() }
+        return unfaded
+    }
+
+    /// Whether `marker` is new.
+    @discardableResult
+    func setUnfadedAnnotation(_ marker: StudioUnfadedAnnotation?) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard unfaded != marker else { return false }
+        unfaded = marker
+        return true
     }
 
     /// Nil means clip mode. An active track with no drawable cues still replaces every clip.

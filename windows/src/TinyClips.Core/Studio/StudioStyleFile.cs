@@ -134,7 +134,7 @@ public static class StudioStyleFile
         return json;
     }
 
-    /// <summary>The five parts of a style, as the catalog keeps them and as a style file holds them.</summary>
+    /// <summary>The six parts of a style, as the catalog keeps them and as a style file holds them.</summary>
     internal static string WriteBody(StudioStyle style)
     {
         using var buffer = new MemoryStream();
@@ -155,10 +155,11 @@ public static class StudioStyleFile
         Screen = ReadScreen(root),
         Camera = ReadCamera(root),
         Clicks = ReadClicks(root),
+        Pointer = ReadPointer(root),
         Captions = ReadCaptions(root),
     });
 
-    /// <summary>Writes the five parts of <paramref name="style"/>, brought inside the ranges of a style file.</summary>
+    /// <summary>Writes the six parts of <paramref name="style"/>, brought inside the ranges of a style file.</summary>
     internal static void WriteParts(Utf8JsonWriter writer, StudioStyle style)
     {
         style = StudioStyleDraft.Normalize(style);
@@ -217,6 +218,18 @@ public static class StudioStyleFile
             WriteEnum(writer, "style", StudioStyleEnums.ClickStyle, clicks.Style);
         }
 
+        writer.WriteEndObject();
+
+        // Unlike clicks.style, every pointer value is written, the defaults too.
+        var pointer = style.Pointer;
+        writer.WriteStartObject("pointer");
+        writer.WriteNumber("size", pointer.Size);
+        writer.WriteNumber("smoothing", pointer.Smoothing);
+        writer.WriteBoolean("hideWhenIdle", pointer.HideWhenIdle);
+        writer.WriteNumber("idleDelay", pointer.IdleDelay);
+        writer.WriteBoolean("clickBounce", pointer.ClickBounce);
+        WriteEnum(writer, "clickBounceStyle", StudioStyleEnums.ClickBounceStyle, pointer.ClickBounceStyle);
+        writer.WriteNumber("clickBounceAmount", pointer.ClickBounceAmount);
         writer.WriteEndObject();
 
         var captions = style.Captions;
@@ -374,6 +387,23 @@ public static class StudioStyleFile
             };
     }
 
+    private static StudioStylePointer ReadPointer(JsonElement root)
+    {
+        var defaults = new StudioStylePointer();
+        return Part(root, "pointer") is not { } pointer
+            ? defaults
+            : new StudioStylePointer
+            {
+                Size = ReadNumber(pointer, "size", "pointer.size", defaults.Size),
+                Smoothing = ReadNumber(pointer, "smoothing", "pointer.smoothing", defaults.Smoothing),
+                HideWhenIdle = ReadBool(pointer, "hideWhenIdle", "pointer.hideWhenIdle", defaults.HideWhenIdle),
+                IdleDelay = ReadNumber(pointer, "idleDelay", "pointer.idleDelay", defaults.IdleDelay),
+                ClickBounce = ReadBool(pointer, "clickBounce", "pointer.clickBounce", defaults.ClickBounce),
+                ClickBounceStyle = ReadEnum(pointer, "clickBounceStyle", "pointer.clickBounceStyle", StudioStyleEnums.ClickBounceStyle, defaults.ClickBounceStyle),
+                ClickBounceAmount = ReadNumber(pointer, "clickBounceAmount", "pointer.clickBounceAmount", defaults.ClickBounceAmount),
+            };
+    }
+
     private static StudioStyleCaptions ReadCaptions(JsonElement root)
     {
         var defaults = StudioStyleDefaults.Captions;
@@ -426,6 +456,8 @@ public static class StudioStyleFile
             Pointer = pointer is { } p
                 ? new StudioPointerMarkDefaults { Fill = MarkColor(p, "fill"), FillOpacity = MarkOpacity(p, "fillOpacity") }
                 : null,
+            FadeIn = MarkFade(marks, "fadeIn"),
+            FadeOut = MarkFade(marks, "fadeOut"),
         });
     }
 
@@ -494,6 +526,8 @@ public static class StudioStyleFile
             writer.WriteEndObject();
         }
 
+        WriteOptionalNumber(writer, "fadeIn", StudioMarkDefaults.NormalizeFade(marks.FadeIn));
+        WriteOptionalNumber(writer, "fadeOut", StudioMarkDefaults.NormalizeFade(marks.FadeOut));
         writer.WriteEndObject();
     }
 
@@ -516,6 +550,11 @@ public static class StudioStyleFile
     private static double? MarkOpacity(JsonElement element, string name) =>
         Present(element, name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number)
             ? StudioMarkDefaults.NormalizeOpacity(number)
+            : null;
+
+    private static double? MarkFade(JsonElement element, string name) =>
+        Present(element, name, out var value) && value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number)
+            ? StudioMarkDefaults.NormalizeFade(number)
             : null;
 
     private static JsonElement? Part(JsonElement parent, string name, string? path = null)

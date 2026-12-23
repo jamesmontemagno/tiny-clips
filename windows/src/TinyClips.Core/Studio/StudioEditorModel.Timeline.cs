@@ -4,6 +4,9 @@ namespace TinyClips.Core.Studio;
 // becomes a one-clip timeline the first time it is changed this way.
 public sealed partial class StudioEditorModel
 {
+    private StudioProject? _momentsOf;
+    private IReadOnlyList<StudioMoment> _moments = [];
+
     /// <summary>
     /// Whether a clip can be split at <paramref name="sourceTime"/> of the selected clip: the time
     /// is inside what plays, so both halves have something to show.
@@ -104,7 +107,27 @@ public sealed partial class StudioEditorModel
     /// How many marks the recordings in the project carry: the moments a person marked while
     /// recording, counted once for each recording even when several clips play it.
     /// </summary>
-    public int MarkCount => IsTimeline ? CountMarks(Manifest) : 0;
+    public int MarkCount => CountMarks(Manifest);
+
+    /// <summary>
+    /// The marks the editor shows, in project time order: those the trim and cuts of each clip
+    /// keep. A single recording's are under <see cref="StudioTimelineMap.SingleRecordingClipId"/>.
+    /// </summary>
+    public IReadOnlyList<StudioMoment> MarkedMoments
+    {
+        get
+        {
+            if (!ReferenceEquals(_momentsOf, Manifest))
+            {
+                _moments = IsTimeline
+                    ? TimelineMap?.GetMoments(Manifest.MediaSources ?? []) ?? []
+                    : StudioTimelineMap.GetMoments(Manifest.Sources.Screen, TimeMap);
+                _momentsOf = Manifest;
+            }
+
+            return _moments;
+        }
+    }
 
     /// <summary>
     /// Takes every mark out of every recording of the project, as one undo step that leaves every

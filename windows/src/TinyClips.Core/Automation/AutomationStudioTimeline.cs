@@ -185,6 +185,10 @@ public static class AutomationStudioTimeline
         }
         foreach (var field in new[] { "starPoints", "starInnerRatio", "polygonSides", "fillOpacity" })
             if (item.ContainsKey(field)) _ = Number(item, field);
+        // Every kind takes a fade; a redaction keeps it and never draws it.
+        foreach (var field in new[] { "fadeIn", "fadeOut" })
+            if (item.ContainsKey(field) && Number(item, field) is < 0 or > StudioAnnotationFade.MaximumSeconds)
+                throw Invalid($"{field} must be a number from 0 to 3.");
     }
 
     public static void CheckRevision(StudioProject project, JsonObject parameters)

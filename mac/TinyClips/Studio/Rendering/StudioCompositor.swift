@@ -499,9 +499,10 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             frame: frame,
             time: video.annotationTime(at: request.compositionTime, map: snapshot.timeMap),
             canvasWidth: Double(renderSize.width),
-            canvasHeight: Double(renderSize.height)
+            canvasHeight: Double(renderSize.height),
+            unfadedIndex: unfadedAnnotationIndex(in: snapshot.project, video: video, instruction: instruction)
         )
-        if annotations.contains(where: { $0.kind == StudioAnnotationKind.magnify }) {
+        if annotations.contains(where: { $0.kind == StudioAnnotationKind.magnify && $0.opacity > 0 }) {
             usesLens = true
             output = try drawLenses(annotations, over: output, renderSize: renderSize)
         }
@@ -544,6 +545,22 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
         }
 
         return output.cropped(to: outputExtent)
+    }
+
+    /// The annotation the paused editor has selected, which its preview draws without its fades
+    /// so that it can be seen at any playhead. Only the editor's own player sets one: playback
+    /// and export always fade (section 6.10).
+    private func unfadedAnnotationIndex(in project: StudioProject, video: StudioVideoLayer,
+                                        instruction: StudioVideoCompositionInstruction) -> Int? {
+        guard let marker = (instruction.timelineState ?? video.renderState).unfadedAnnotation else { return nil }
+        if let timeline = instruction.timelineState {
+            // A timeline's clips each have their own annotations; only the selected clip's is meant.
+            let clips = timeline.read().project.timeline?.clips ?? []
+            guard clips.indices.contains(video.clipIndex), clips[video.clipIndex].id == marker.clipID else { return nil }
+        }
+        let annotations = project.overlays.annotations
+        if annotations.indices.contains(marker.index), annotations[marker.index].id == marker.id { return marker.index }
+        return annotations.firstIndex { $0.id == marker.id }
     }
 
     func cancelAllPendingVideoCompositionRequests() {}
@@ -881,7 +898,8 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
         }
         source = source.cropped(to: canvas).clampedToExtent()
         var output = image
-        for lens in annotations where lens.kind == StudioAnnotationKind.magnify {
+        // The shader multiplies the whole lens, its rim and shadow too, by its opacity, faded or not.
+        for lens in annotations where lens.kind == StudioAnnotationKind.magnify && lens.opacity > 0 {
             output = try StudioMagnifyKernel.layer(lens, from: source, canvas: canvas).composited(over: output)
         }
         return output
@@ -906,7 +924,9 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             let drawn: CIImage?
             // A pointer or a line fades as a whole by its own opacity, on top of how opaque the screen is.
             let fade = annotation.isPointer || annotation.isLine ? annotation.fillOpacity : 1
-            if fade <= 0 { continue }
+            // What has faded out to nothing, by its fades or its own opacity, draws nothing.
+            let opacity = annotation.opacity * fade
+            if fade <= 0 || opacity <= 0 { continue }
             if annotation.kind == StudioAnnotationKind.image {
                 drawn = project.flatMap { project in
                     projectDirectory.flatMap { directory in
@@ -932,7 +952,6 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             let rotated = drawn.transformed(by: Self.annotationRotation(annotation, renderSize: renderSize))
 
             // Put together whole first, so that its parts do not show through one another.
-            let opacity = annotation.opacity * fade
             output = (opacity < 1 ? faded(rotated, opacity: opacity) : rotated).composited(over: output)
         }
         return output

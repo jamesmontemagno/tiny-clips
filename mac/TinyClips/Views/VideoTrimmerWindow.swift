@@ -262,7 +262,8 @@ final class VideoTrimmerWindow: NSWindow, NSWindowDelegate {
 
     /// - Parameter isUnsavedTake: The recording is still a temporary file. It is lost unless the
     ///   trimmer saves it, so every way of closing confirms first.
-    /// - Parameter recordingMoments: Moments marked while recording, for jumping the playhead.
+    /// - Parameter recordingMoments: Moments marked while recording, for jumping the playhead and
+    ///   for Continue in Studio's draft.
     convenience init(
         videoURL: URL,
         isUnsavedTake: Bool = false,
@@ -1550,7 +1551,8 @@ private final class TrimmerViewModel: ObservableObject {
     @Published var statusMessage = ""
     @Published private(set) var saveError: String?
     @Published private(set) var frameStepDuration: Double = 1.0 / 30.0
-    /// Moments marked while recording, each on a frame this movie shows. Editing only.
+    /// Moments marked while recording, each on a frame this movie shows. Never saved with the
+    /// video; Continue in Studio passes them to its draft.
     @Published private(set) var moments: [Double] = []
     private let recordingMoments: [Double]
     /// Permanent files written so far. Saving both keeps the full take even if the edit then fails.
@@ -1750,7 +1752,7 @@ private final class TrimmerViewModel: ObservableObject {
         stopPlayback()
         if wasPlaying && !isSeeking { currentTime = player.currentTime().seconds }
         return try StudioTrimmerHandoff(url: sourceURL, source: studioSource.get(), plan: plan,
-                                       playhead: currentTime, frame: frameStepDuration)
+                                       playhead: currentTime, frame: frameStepDuration, moments: moments)
     }
 
     /// Coalesces scrubbing: while a precise seek is running, only the newest position waits.

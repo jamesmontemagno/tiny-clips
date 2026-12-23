@@ -163,6 +163,11 @@ struct StudioStyleSampleLayout: Equatable {
         line.applyMarkDefaults(style.canvas.markDefaults)
         pointer.applyMarkDefaults(style.canvas.markDefaults)
         project.overlays.annotations = [arrow, callout, text, shape, line, pointer]
+        // A still sample shows each mark whole, not part way through a default fade.
+        for index in project.overlays.annotations.indices {
+            project.overlays.annotations[index].fadeIn = 0
+            project.overlays.annotations[index].fadeOut = 0
+        }
         return project
     }
 }

@@ -279,7 +279,7 @@ public sealed partial class StudioStyleEditor : UserControl
             (s, v) => s with { Camera = s.Camera with { Cutout = v } });
 
         var marks = Group("New marks", false);
-        AddNote(marks, "What a new mark starts with when you add it in Studio. A line starts with the arrow color until you pick one.");
+        AddNote(marks, "What a new mark starts with when you add it in Studio. A line starts with the arrow color until you pick one. Every new mark but a redaction gets the fades.");
         AddColor(marks, "Arrow color", "Arrow color", arrow?.Fill ?? "#E6332E", false,
             hex => ChangeMarks(m => m with { Arrow = (m.Arrow ?? new StudioArrowMarkDefaults()) with { Fill = hex } }));
         AddColor(marks, "Line color", "Line color", line?.Fill ?? arrow?.Fill ?? "#E6332E", false,
@@ -321,6 +321,10 @@ public sealed partial class StudioStyleEditor : UserControl
             hex => ChangeMarks(m => m with { Text = (m.Text ?? new StudioTextMarkDefaults()) with { TextColor = hex } }));
         AddSlider(marks, "Text box opacity", "Text box opacity", 0, 1, 0.05, text?.FillOpacity ?? 1, Percent,
             value => ChangeMarks(m => m with { Text = (m.Text ?? new StudioTextMarkDefaults()) with { FillOpacity = value } }));
+        AddFade(marks, "Fade in", "Ease every new mark but a redaction in from invisible at its start",
+            s => s.Canvas.MarkDefaults?.FadeIn, (m, v) => m with { FadeIn = v });
+        AddFade(marks, "Fade out", "Ease every new mark but a redaction out to invisible at its end",
+            s => s.Canvas.MarkDefaults?.FadeOut, (m, v) => m with { FadeOut = v });
 
         var clicks = Group("Click highlights", false);
         AddChoice(clicks, "Style", "Click highlight style",
@@ -345,6 +349,29 @@ public sealed partial class StudioStyleEditor : UserControl
             value => Change(s => s with { Clicks = s.Clicks with { Opacity = value } }));
         AddSlider(clicks, "Duration", "Click highlight duration", StudioStyleDraft.ClickDurationMinimum, StudioStyleDraft.ClickDurationMaximum, 0.05, _style.Clicks.Duration, value => $"{value:0.00} s",
             value => Change(s => s with { Clicks = s.Clicks with { Duration = value } }));
+
+        var pointerLook = Group("Pointer", false);
+        AddNote(pointerLook, "The pointer Studio draws over a recording made without one. Whether it is shown stays with each project. The sample doesn't draw it.");
+        AddSlider(pointerLook, "Size", "Pointer size", 0, StudioPointerSizeScale.LastPosition, 1, StudioPointerSizeScale.ToPosition(_style.Pointer.Size),
+            position => StudioPointerSizeScale.Format(StudioPointerSizeScale.FromPosition(position)),
+            position => Change(s => s with { Pointer = s.Pointer with { Size = StudioPointerSizeScale.FromPosition(position) } }));
+        AddSlider(pointerLook, "Smoothing", "Pointer smoothing", 0, 1, 0.05, _style.Pointer.Smoothing, Percent,
+            value => Change(s => s with { Pointer = s.Pointer with { Smoothing = value } }));
+        AddToggle(pointerLook, "Hide when idle", "Hide pointer when idle", _style.Pointer.HideWhenIdle,
+            value => Change(s => s with { Pointer = s.Pointer with { HideWhenIdle = value } }));
+        var idleDelay = AddSlider(pointerLook, "Idle delay", "Pointer idle delay", StudioPointer.LeastIdleDelay, StudioPointer.MostIdleDelay, 0.5, _style.Pointer.IdleDelay, value => $"{value:0.0} s",
+            value => Change(s => s with { Pointer = s.Pointer with { IdleDelay = value } }));
+        Conditional(idleDelay, s => s.Pointer.HideWhenIdle);
+        AddToggle(pointerLook, "Bounce on click", "Bounce pointer on click", _style.Pointer.ClickBounce,
+            value => Change(s => s with { Pointer = s.Pointer with { ClickBounce = value } }));
+        var bounceStyle = AddChoice(pointerLook, "Bounce style", "Pointer bounce style",
+            [(StudioClickBounceStyle.Pop, "Pop"), (StudioClickBounceStyle.Press, "Press"), (StudioClickBounceStyle.Spring, "Spring")],
+            s => s.Pointer.ClickBounceStyle,
+            (s, v) => s with { Pointer = s.Pointer with { ClickBounceStyle = v } });
+        Conditional(bounceStyle, s => s.Pointer.ClickBounce);
+        var bounceAmount = AddSlider(pointerLook, "Bounce amount", "Pointer bounce amount", StudioCursorOverlay.MinimumClickBounceAmount, StudioCursorOverlay.MaximumClickBounceAmount, 0.01, _style.Pointer.ClickBounceAmount, Percent,
+            value => Change(s => s with { Pointer = s.Pointer with { ClickBounceAmount = value } }));
+        Conditional(bounceAmount, s => s.Pointer.ClickBounce);
 
         var captions = Group("Captions", false);
         AddChoice(captions, "Size", "Caption size",
@@ -398,7 +425,7 @@ public sealed partial class StudioStyleEditor : UserControl
         Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
     });
 
-    private void AddChoice<T>(Panel panel, string header, string name, (T Value, string Label)[] choices, Func<StudioStyle, T> read, Func<StudioStyle, T, StudioStyle> write)
+    private ComboBox AddChoice<T>(Panel panel, string header, string name, (T Value, string Label)[] choices, Func<StudioStyle, T> read, Func<StudioStyle, T, StudioStyle> write)
         where T : struct, Enum
     {
         var box = new ComboBox { Header = header, HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -423,6 +450,7 @@ public sealed partial class StudioStyleEditor : UserControl
             }
         };
         panel.Children.Add(box);
+        return box;
     }
 
     private StackPanel AddSlider(Panel panel, string header, string name, double minimum, double maximum, double step, double value, Func<double, string> format, Action<double> changed)
@@ -473,5 +501,29 @@ public sealed partial class StudioStyleEditor : UserControl
         AutomationProperties.SetName(toggle, name);
         toggle.Toggled += (_, _) => changed(toggle.IsOn);
         panel.Children.Add(toggle);
+    }
+
+    // A fade for new marks: a switch, and its length while it is on. Switched back on, it keeps the length it had.
+    private void AddFade(Panel panel, string header, string tip, Func<StudioStyle, double?> read, Func<StudioMarkDefaults, double?, StudioMarkDefaults> write)
+    {
+        var current = StudioMarkDefaults.NormalizeFade(read(_style));
+        var length = Math.Max(StudioAnnotationFade.MinimumEditorSeconds, current ?? StudioAnnotationFade.DefaultSeconds);
+        var toggle = new ToggleSwitch { Header = header, IsOn = current is not null };
+        AutomationProperties.SetName(toggle, $"{header} new marks");
+        AutomationProperties.SetAutomationId(toggle, "StudioStyleMarks" + header.Replace(" ", string.Empty));
+        ToolTipService.SetToolTip(toggle, tip);
+        panel.Children.Add(toggle);
+        var row = AddSlider(panel, $"{header} length", $"{header} length for new marks, in seconds",
+            StudioAnnotationFade.MinimumEditorSeconds, StudioAnnotationFade.MaximumSeconds, 0.1, length, StudioAnnotationFade.Text,
+            value =>
+            {
+                length = value;
+                if (toggle.IsOn)
+                {
+                    ChangeMarks(m => write(m, value));
+                }
+            });
+        toggle.Toggled += (_, _) => ChangeMarks(m => write(m, toggle.IsOn ? length : null));
+        Conditional(row, s => StudioMarkDefaults.NormalizeFade(read(s)) is not null);
     }
 }

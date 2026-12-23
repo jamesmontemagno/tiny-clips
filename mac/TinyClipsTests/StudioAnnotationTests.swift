@@ -40,7 +40,8 @@ final class StudioAnnotationTests: XCTestCase {
             fields[key] = value
             XCTAssertThrowsError(try StudioAnnotationTransfer.decode(StudioJSON.makeEncoder().encode(fields)))
         }
-        for (key, value) in [("kind", StudioJSONValue.string("future")), ("attach", .string("other")), ("end", .number(0)), ("x", .bool(true)), ("shadow", .string("true"))] {
+        for (key, value) in [("kind", StudioJSONValue.string("future")), ("attach", .string("other")), ("end", .number(0)), ("x", .bool(true)), ("shadow", .string("true")),
+                             ("fadeIn", .string("slow")), ("fadeOut", .bool(true))] {
             var fields = input
             guard case .object(var annotation) = fields["annotation"] else { return XCTFail("Missing annotation") }
             annotation[key] = value
@@ -99,6 +100,84 @@ final class StudioAnnotationTests: XCTestCase {
         XCTAssertEqual(try StudioAnnotationTransfer.decode(transfer.encoded()), transfer)
         let editor = model([annotation])
         XCTAssertEqual(try editor.annotationTransfer(at: 0).annotation, annotation)
+    }
+
+    func testFadesDecodeLenientlyAndAreWrittenOnlyWhenSet() throws {
+        let decoded = try project(overlays: #"""
+        { "annotations": [
+          { "id": "a", "kind": "arrow", "start": 0, "end": 4, "fadeIn": 0.5, "fadeOut": "slow" },
+          { "id": "b", "kind": "text", "start": 0, "end": 4, "fadeIn": 0, "fadeOut": 1.25 },
+          { "id": "c", "kind": "redact", "start": 0, "end": 4, "fadeIn": 5, "fadeOut": null }
+        ] }
+        """#).overlays.annotations
+        XCTAssertEqual(decoded.map(\.fadeIn), [0.5, 0, 5], "a fade is kept as it is written")
+        XCTAssertEqual(decoded.map(\.fadeOut), [0, 1.25, 0], "a fade that is not a number is none")
+        XCTAssertTrue(decoded.allSatisfy { $0.extra["fadeIn"] == nil && $0.extra["fadeOut"] == nil })
+
+        func written(_ annotation: StudioAnnotation) throws -> [String: Any] {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: StudioJSON.makeEncoder().encode(annotation)) as? [String: Any])
+        }
+        XCTAssertEqual(try written(decoded[0])["fadeIn"] as? Double, 0.5)
+        XCTAssertNil(try written(decoded[0])["fadeOut"], "no fade is not written")
+        XCTAssertNil(try written(decoded[1])["fadeIn"])
+        XCTAssertEqual(try written(decoded[1])["fadeOut"] as? Double, 1.25)
+        XCTAssertEqual(try written(decoded[2])["fadeIn"] as? Double, 5, "a redaction keeps what it holds")
+        XCTAssertNil(try written(StudioAnnotation(end: 2, fadeIn: -1, fadeOut: .nan))["fadeIn"])
+
+        let transfer = StudioAnnotationTransfer(annotation: decoded[1], outputDurationSeconds: 4)
+        XCTAssertEqual(try StudioAnnotationTransfer.decode(transfer.encoded()).annotation.fadeOut, 1.25)
+    }
+
+    func testFadeFactorEasesShrinksToFitAndNeverFadesARedaction() {
+        let arrow = StudioAnnotation(start: 2, end: 6, fadeIn: 1, fadeOut: 2)
+        XCTAssertEqual(StudioAnnotationFade.factor(arrow, time: 2), 0)
+        XCTAssertEqual(StudioAnnotationFade.factor(arrow, time: 2.5), 0.5, accuracy: 1e-12)
+        XCTAssertEqual(StudioAnnotationFade.factor(arrow, time: 2.25), 0.15625, accuracy: 1e-12)
+        XCTAssertEqual(StudioAnnotationFade.factor(arrow, time: 3.5), 1)
+        XCTAssertEqual(StudioAnnotationFade.factor(arrow, time: 5), 0.5, accuracy: 1e-12)
+        XCTAssertEqual(StudioAnnotationFade.factor(arrow, time: 6), 0)
+
+        let short = StudioAnnotation(start: 0, end: 1, fadeIn: 3, fadeOut: 1)
+        let lengths = StudioAnnotationFade.lengths(fadeIn: short.fadeIn, fadeOut: short.fadeOut, start: short.start, end: short.end)
+        XCTAssertEqual(lengths.fadeIn, 0.75, accuracy: 1e-12, "the fades shrink in proportion to fit")
+        XCTAssertEqual(lengths.fadeOut, 0.25, accuracy: 1e-12)
+        XCTAssertEqual(StudioAnnotationFade.factor(short, time: 0.75), 1, accuracy: 1e-12)
+
+        let none = StudioAnnotation(start: 0, end: 4, fadeIn: -1, fadeOut: .infinity)
+        XCTAssertEqual(StudioAnnotationFade.factor(none, time: 0), 1)
+        XCTAssertEqual(StudioAnnotationFade.factor(none, time: 3.99), 1)
+        let redact = StudioAnnotation(kind: StudioAnnotationKind.redact, start: 0, end: 4, fadeIn: 1, fadeOut: 1)
+        XCTAssertEqual(StudioAnnotationFade.factor(redact, time: 0), 1)
+    }
+
+    func testThePausedSelectedAnnotationIsResolvedWithoutItsFades() throws {
+        let input = try project(overlays: #"""
+        { "annotations": [
+          { "kind": "arrow", "attach": "frame", "start": 0, "end": 4, "fadeIn": 1 },
+          { "kind": "arrow", "attach": "frame", "start": 0, "end": 4, "fadeIn": 1 }
+        ] }
+        """#)
+        let frame = StudioLayoutResolver.resolve(project: input, time: 0.5, canvasWidth: 1000, canvasHeight: 500, events: nil)
+        let faded = StudioAnnotationGeometry.resolveAll(project: input, frame: frame, time: 0.5, canvasWidth: 1000, canvasHeight: 500)
+        XCTAssertEqual(faded.map(\.opacity), [0.5, 0.5])
+        let editing = StudioAnnotationGeometry.resolveAll(project: input, frame: frame, time: 0.5, canvasWidth: 1000, canvasHeight: 500,
+                                                          unfadedIndex: 1)
+        XCTAssertEqual(editing.map(\.opacity), [0.5, 1])
+    }
+
+    @MainActor
+    func testAgentFadesAreZeroToThreeSecondsOnAnyKind() throws {
+        try AutomationCommandRouter.validateAnnotationLenses(in: ["overlays": ["annotations": [
+            ["kind": "arrow", "fadeIn": 0, "fadeOut": 3], ["kind": "redact", "fadeIn": 1.5], ["kind": "text", "fadeOut": NSNull()],
+        ] as [[String: Any]]]])
+        let invalid: [[String: Any]] = [["kind": "arrow", "fadeIn": 3.5], ["kind": "arrow", "fadeOut": -0.1],
+                                        ["kind": "callout", "fadeIn": "slow"], ["kind": "emoji", "fadeOut": true]]
+        for item in invalid {
+            XCTAssertThrowsError(try AutomationCommandRouter.validateAnnotationLenses(in: ["overlays": ["annotations": [item]]])) { error in
+                XCTAssertEqual((error as? AutomationError)?.code, .invalidParams)
+                XCTAssertTrue((error as? AutomationError)?.message.contains("fade") == true, "\(item)")
+            }
+        }
     }
 
     func testLensRimHistoryLayeringAndCrossClipPaste() throws {

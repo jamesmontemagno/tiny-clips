@@ -152,25 +152,44 @@ struct StudioTimelineMap: Equatable, Sendable {
         let projectTime: Double
     }
 
+    /// The clip a single recording's marks belong to: it plays as one clip, which has no ID.
+    static let singleRecordingClipID = ""
+
     /// Kept source intervals are half-open, so a mark at a split belongs to the second clip only.
     func moments(in sources: [StudioMediaSource]) -> [Moment] {
         var bySource: [String: [Double]] = [:]
         for source in sources {
-            let screen = source.sources.screen
-            guard let marks = screen.moments, !marks.isEmpty else { continue }
-            bySource[source.id] = RecordingMoments.playable(marks, videoEnd: screen.duration, frame: 1 / screen.frameRate)
+            let marks = Self.playableMarks(of: source.sources.screen)
+            if !marks.isEmpty { bySource[source.id] = marks }
         }
         guard !bySource.isEmpty else { return [] }
         var result: [Moment] = []
         for clip in clips {
             guard let marks = bySource[clip.sourceId] else { continue }
-            for time in marks where clip.timeMap.segments.contains(where: { $0.start <= time && time < $0.end }) {
+            for time in marks where Self.keeps(clip.timeMap, time) {
                 result.append(Moment(clipID: clip.id, sourceTime: time,
                                      projectTime: clip.projectStart + clip.timeMap.sourceToOutput(time)))
             }
         }
         // Two clips can overlap during a dissolve.
         return result.sorted { $0.projectTime < $1.projectTime }
+    }
+
+    /// The marks of a single recording (a v1 project) that its trim and cuts keep, under
+    /// `singleRecordingClipID`. Its project time is its output time.
+    static func moments(of screen: StudioScreenSource, timeMap: StudioTimeMap) -> [Moment] {
+        playableMarks(of: screen).filter { keeps(timeMap, $0) }.map {
+            Moment(clipID: singleRecordingClipID, sourceTime: $0, projectTime: timeMap.sourceToOutput($0))
+        }
+    }
+
+    private static func playableMarks(of screen: StudioScreenSource) -> [Double] {
+        guard let marks = screen.moments, !marks.isEmpty else { return [] }
+        return RecordingMoments.playable(marks, videoEnd: screen.duration, frame: 1 / screen.frameRate)
+    }
+
+    private static func keeps(_ timeMap: StudioTimeMap, _ time: Double) -> Bool {
+        timeMap.segments.contains { $0.start <= time && time < $0.end }
     }
 
     /// Where the project frame the preview shows, with the playhead at `sourceTime` in clip

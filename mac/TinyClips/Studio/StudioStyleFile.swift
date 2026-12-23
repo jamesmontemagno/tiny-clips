@@ -166,7 +166,7 @@ struct StudioStyleFile: Equatable, Sendable {
 // MARK: - Style body
 
 extension StudioStyle {
-    /// Reads the five parts of a style from an object, with the rules of the portable file.
+    /// Reads the six parts of a style from an object, with the rules of the portable file.
     static func read(from fields: StudioStyleFields) throws -> StudioStyle {
         let defaults = StudioStyle()
         var style = StudioStyle()
@@ -208,6 +208,15 @@ extension StudioStyle {
         style.clicks.duration = try clicks.number("duration") ?? defaults.clicks.duration
         style.clicks.style = try clicks.choice("style", defaults.clicks.style)
 
+        let pointer = try fields.part("pointer")
+        style.pointer.size = try pointer.number("size") ?? defaults.pointer.size
+        style.pointer.smoothing = try pointer.number("smoothing") ?? defaults.pointer.smoothing
+        style.pointer.hideWhenIdle = try pointer.flag("hideWhenIdle") ?? defaults.pointer.hideWhenIdle
+        style.pointer.idleDelay = try pointer.number("idleDelay") ?? defaults.pointer.idleDelay
+        style.pointer.clickBounce = try pointer.flag("clickBounce") ?? defaults.pointer.clickBounce
+        style.pointer.clickBounceStyle = try pointer.choice("clickBounceStyle", defaults.pointer.clickBounceStyle)
+        style.pointer.clickBounceAmount = try pointer.number("clickBounceAmount") ?? defaults.pointer.clickBounceAmount
+
         let captions = try fields.part("captions")
         style.captions.size = try captions.choice("size", defaults.captions.size)
         style.captions.position = try captions.choice("position", defaults.captions.position)
@@ -241,11 +250,13 @@ extension StudioStyle {
                 fill: text.markColor("fill"),
                 textColor: text.markColor("textColor"),
                 fillOpacity: text.markNumber("fillOpacity")
-            )
+            ),
+            fadeIn: fields.markNumber("fadeIn"),
+            fadeOut: fields.markNumber("fadeOut")
         )
     }
 
-    /// Writes the five parts with every property, in the order of the portable file.
+    /// Writes the six parts with every property, in the order of the portable file.
     func write(to writer: inout TemplateWriter) {
         let style = normalized()
         writer.beginObject("canvas")
@@ -288,6 +299,17 @@ extension StudioStyle {
         if style.clicks.style != .ring {
             writer.string("style", style.clicks.style.rawValue)
         }
+        writer.endObject()
+
+        // Unlike clicks.style, every pointer property is written, defaults too.
+        writer.beginObject("pointer")
+        writer.raw("size", TemplateWriter.number(style.pointer.size))
+        writer.raw("smoothing", TemplateWriter.number(style.pointer.smoothing))
+        writer.raw("hideWhenIdle", style.pointer.hideWhenIdle ? "true" : "false")
+        writer.raw("idleDelay", TemplateWriter.number(style.pointer.idleDelay))
+        writer.raw("clickBounce", style.pointer.clickBounce ? "true" : "false")
+        writer.string("clickBounceStyle", style.pointer.clickBounceStyle.rawValue)
+        writer.raw("clickBounceAmount", TemplateWriter.number(style.pointer.clickBounceAmount))
         writer.endObject()
 
         writer.beginObject("captions")
@@ -342,6 +364,12 @@ extension StudioStyle {
                 writer.raw("fillOpacity", TemplateWriter.number(opacity))
             }
             writer.endObject()
+        }
+        if let seconds = StudioMarkDefaults.clampedFade(marks.fadeIn) {
+            writer.raw("fadeIn", TemplateWriter.number(seconds))
+        }
+        if let seconds = StudioMarkDefaults.clampedFade(marks.fadeOut) {
+            writer.raw("fadeOut", TemplateWriter.number(seconds))
         }
         writer.endObject()
     }

@@ -34,6 +34,13 @@
           "clicks.strokeWidth": 3,
           "clicks.opacity": 0.85,
           "clicks.duration": 0.45,
+          "pointer.size": 1,
+          "pointer.smoothing": 0.5,
+          "pointer.hideWhenIdle": false,
+          "pointer.idleDelay": 2,
+          "pointer.clickBounce": false,
+          "pointer.clickBounceStyle": "pop",
+          "pointer.clickBounceAmount": 0.35,
           "captions.size": "medium",
           "captions.position": "bottom",
           "captions.appearance": "classicOutline"
@@ -47,6 +54,7 @@
           "screen.crop",
           "camera.crop",
           "clicks.enabled",
+          "pointer.enabled",
           "captions.enabled"
         ]
       }
@@ -92,7 +100,9 @@
               "fill": "#0B1F3A",
               "textColor": "#FFFFFF",
               "fillOpacity": 0.9
-            }
+            },
+            "fadeIn": 0.5,
+            "fadeOut": 1.25
           }
         },
         "screen": {
@@ -114,6 +124,15 @@
           "strokeWidth": 4,
           "opacity": 0.9,
           "duration": 0.5
+        },
+        "pointer": {
+          "size": 1.5,
+          "smoothing": 0.8,
+          "hideWhenIdle": true,
+          "idleDelay": 3.5,
+          "clickBounce": true,
+          "clickBounceStyle": "spring",
+          "clickBounceAmount": 0.6
         },
         "captions": {
           "size": "large",
@@ -139,12 +158,21 @@
           "canvas.markDefaults.callout.textColor": "#FFFFFF",
           "canvas.markDefaults.callout.calloutShape": "oval",
           "canvas.markDefaults.text.fillOpacity": 0.9,
+          "canvas.markDefaults.fadeIn": 0.5,
+          "canvas.markDefaults.fadeOut": 1.25,
           "screen.cornerRadius": 0.03,
           "camera.shape": "roundedRectangle",
           "camera.mirror": false,
           "camera.borderColor": "#FFFFFF",
           "camera.cutout": "blur",
           "clicks.size": 48,
+          "pointer.size": 1.5,
+          "pointer.smoothing": 0.8,
+          "pointer.hideWhenIdle": true,
+          "pointer.idleDelay": 3.5,
+          "pointer.clickBounce": true,
+          "pointer.clickBounceStyle": "spring",
+          "pointer.clickBounceAmount": 0.6,
           "captions.size": "large",
           "captions.position": "top",
           "captions.appearance": "contrastPanel"
@@ -233,7 +261,9 @@
               "fill": "#abcdef",
               "textColor": "#12345678",
               "fillOpacity": 2
-            }
+            },
+            "fadeIn": "slow",
+            "fadeOut": 9
           }
         }
       },
@@ -244,13 +274,15 @@
           "canvas.markDefaults.pointer.fillOpacity": 0,
           "canvas.markDefaults.callout.fill": "#101010",
           "canvas.markDefaults.text.fill": "#ABCDEF",
-          "canvas.markDefaults.text.fillOpacity": 1
+          "canvas.markDefaults.text.fillOpacity": 1,
+          "canvas.markDefaults.fadeOut": 3
         },
         "absent": [
           "canvas.markDefaults.arrow",
           "canvas.markDefaults.line",
           "canvas.markDefaults.callout.calloutShape",
-          "canvas.markDefaults.text.textColor"
+          "canvas.markDefaults.text.textColor",
+          "canvas.markDefaults.fadeIn"
         ]
       }
     },
@@ -287,6 +319,10 @@
         "clicks": {
           "enabled": false
         },
+        "pointer": {
+          "enabled": false,
+          "newThing": 1
+        },
         "captions": {
           "enabled": true
         }
@@ -303,6 +339,8 @@
           "screen.crop",
           "camera.crop",
           "clicks.enabled",
+          "pointer.enabled",
+          "pointer.newThing",
           "captions.enabled"
         ]
       }
@@ -324,6 +362,9 @@
           "size": "huge",
           "position": "middle",
           "appearance": "fancy"
+        },
+        "pointer": {
+          "clickBounceStyle": "wobble"
         }
       },
       "expected": {
@@ -334,7 +375,8 @@
           "camera.cutout": "none",
           "captions.size": "medium",
           "captions.position": "bottom",
-          "captions.appearance": "classicOutline"
+          "captions.appearance": "classicOutline",
+          "pointer.clickBounceStyle": "pop"
         },
         "absent": []
       }
@@ -504,6 +546,12 @@
           "strokeWidth": 50,
           "opacity": 3,
           "duration": 9
+        },
+        "pointer": {
+          "size": 50,
+          "smoothing": 3,
+          "idleDelay": 60,
+          "clickBounceAmount": 2
         }
       },
       "expected": {
@@ -519,7 +567,11 @@
           "clicks.size": 200,
           "clicks.strokeWidth": 12,
           "clicks.opacity": 1,
-          "clicks.duration": 2
+          "clicks.duration": 2,
+          "pointer.size": 10,
+          "pointer.smoothing": 1,
+          "pointer.idleDelay": 10,
+          "pointer.clickBounceAmount": 0.8
         }
       }
     },
@@ -552,6 +604,12 @@
           "strokeWidth": 0,
           "opacity": 0,
           "duration": 0
+        },
+        "pointer": {
+          "size": 0,
+          "smoothing": -1,
+          "idleDelay": 0,
+          "clickBounceAmount": 0
         }
       },
       "expected": {
@@ -567,7 +625,11 @@
           "clicks.size": 10,
           "clicks.strokeWidth": 1,
           "clicks.opacity": 0.1,
-          "clicks.duration": 0.1
+          "clicks.duration": 0.1,
+          "pointer.size": 0.25,
+          "pointer.smoothing": 0,
+          "pointer.idleDelay": 0.5,
+          "pointer.clickBounceAmount": 0.1
         }
       }
     },
@@ -624,6 +686,87 @@
       "expected": {
         "valid": false,
         "error": "clicks.style"
+      }
+    },
+    {
+      "name": "null-pointer-reads-as-the-built-in-pointer",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "No pointer",
+        "pointer": null
+      },
+      "expected": {
+        "valid": true,
+        "written": {
+          "pointer.size": 1,
+          "pointer.smoothing": 0.5,
+          "pointer.hideWhenIdle": false,
+          "pointer.idleDelay": 2,
+          "pointer.clickBounce": false,
+          "pointer.clickBounceStyle": "pop",
+          "pointer.clickBounceAmount": 0.35
+        },
+        "absent": []
+      }
+    },
+    {
+      "name": "missing-pointer-properties-take-defaults",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Some pointer",
+        "pointer": { "clickBounce": true, "size": null }
+      },
+      "expected": {
+        "valid": true,
+        "written": {
+          "pointer.size": 1,
+          "pointer.smoothing": 0.5,
+          "pointer.clickBounce": true,
+          "pointer.clickBounceStyle": "pop",
+          "pointer.clickBounceAmount": 0.35
+        },
+        "absent": []
+      }
+    },
+    {
+      "name": "pointer-wrong-type",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Typed",
+        "pointer": { "hideWhenIdle": "yes" }
+      },
+      "expected": {
+        "valid": false,
+        "error": "pointer.hideWhenIdle"
+      }
+    },
+    {
+      "name": "pointer-bounce-style-wrong-type",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Typed",
+        "pointer": { "clickBounceStyle": 2 }
+      },
+      "expected": {
+        "valid": false,
+        "error": "pointer.clickBounceStyle"
+      }
+    },
+    {
+      "name": "pointer-not-an-object",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Typed",
+        "pointer": 1
+      },
+      "expected": {
+        "valid": false,
+        "error": "pointer"
       }
     }
   ]

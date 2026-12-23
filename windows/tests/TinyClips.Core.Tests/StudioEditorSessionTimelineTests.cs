@@ -238,6 +238,41 @@ public sealed class StudioEditorSessionTimelineTests : StudioEditorSessionTestBa
     }
 
     [Fact]
+    public async Task ASingleRecordingShowsTheMarksItsEditsKeepAndClearsThemAsOneSavedUndoStep()
+    {
+        var id = CreateProject();
+        var project = Projects.Load(id);
+        Projects.Save(project with
+        {
+            Sources = project.Sources with { Screen = project.Sources.Screen with { Moments = [1, 3, 4, 5, 9] } },
+            Edits = new StudioEdits { TrimStart = 2, Cuts = [new StudioTimeRange { Start = 3, End = 5 }] },
+        });
+        var session = await OpenAsync(id);
+
+        Assert.Equal(5, session.MarkCount);
+        var marks = session.Model!.MarkedMoments;
+        Assert.Equal(new double[] { 5, 9 }, marks.Select(mark => mark.SourceTime));
+        Assert.Equal(new double[] { 1, 5 }, marks.Select(mark => mark.ProjectTime));
+        Assert.All(marks, mark => Assert.Equal(StudioTimelineMap.SingleRecordingClipId, mark.ClipId));
+
+        Assert.Equal(5, session.ClearMarks());
+        Assert.Equal(0, session.MarkCount);
+        Assert.Empty(session.Model!.MarkedMoments);
+        Assert.Null(session.TimelineMap);
+        Assert.Equal(2, session.Project!.Edits.TrimStart, Precision);
+        Advance(600);
+        var cleared = Projects.Load(id);
+        Assert.Equal(1, cleared.SchemaVersion);
+        Assert.Null(cleared.Sources.Screen.Moments);
+
+        session.Undo();
+        Assert.Equal(5, session.MarkCount);
+        Advance(600);
+        Assert.Equal(new double?[] { 1, 3, 4, 5, 9 }, Projects.Load(id).Sources.Screen.Moments);
+        Assert.Empty(Errors);
+    }
+
+    [Fact]
     public async Task ClipTransitionIsOneUndoStep()
     {
         var session = await OpenTimelineAsync();

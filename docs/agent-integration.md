@@ -174,9 +174,11 @@ length: an agent GIF runs until `recording.stop` or its capacity (see [Targeted 
 
 `showMouseClickVisualsInVideo` and `showMouseClickVisualsInGif` draw click rings into ordinary
 videos and GIFs. A Studio recording never has rings drawn into its video: Studio records the clicks
-as events and draws them while editing and exporting, and `showMouseClickVisualsInVideo` only
-decides whether a new project starts with `overlays.clicks.enabled` on. Change a project's click
-visuals with `studio.project.edit` (`overlays.clicks`).
+as events and draws them while editing and exporting. `studioShowClickHighlights`, the **Click
+highlights** toggle in Studio recording setup, only decides whether a new Studio project starts with
+`overlays.clicks.enabled` on, including for Studio recordings an agent starts. Until it is set, it
+follows `showMouseClickVisualsInVideo`. Change a project's click visuals with `studio.project.edit`
+(`overlays.clicks`).
 
 ## Troubleshooting setup
 
@@ -426,7 +428,7 @@ The read-only `studioProjectFolder` setting (`settings.get key=studioProjectFold
 
 New Studio recordings start in v4. They still support single-source editing, zoom suggestions and source captions, just like v1. `studio.project.get` includes the timeline and shows the recording's effective settings at the top level. Patch those fields, not `timeline` or `mediaSources`. Edits go to the recording's clip, except `canvas` which applies to the project. The revision covers the **whole project**.
 
-Moments a person marked while recording are in the `studio.project.get` JSON as `sources.screen.moments` (and each `mediaSources[].sources.screen.moments`): sorted times in seconds on that source recording. Agents can read them, for example to place zooms or annotations, but cannot add, move or clear them: `studio.project.edit` never changes source recordings, neither app offers **Mark moment** during a take an agent started, and **Clear all marks** and jumping between marks are editor actions. See section 9 of [`studio-project-format.md`](studio-project-format.md#9-defaults-for-a-new-project).
+Moments a person marked while recording are in the `studio.project.get` JSON as `sources.screen.moments` (and each `mediaSources[].sources.screen.moments`): sorted times in seconds on that source recording. A v1 draft made with the video trimmer's **Continue in Studio** carries the marks from that ordinary recording the same way. Agents can read them, for example to place zooms or annotations, but cannot add, move or clear them: `studio.project.edit` never changes source recordings, neither app offers **Mark moment** during a take an agent started, and **Clear all marks** and jumping between marks are editor actions. See section 9 of [`studio-project-format.md`](studio-project-format.md#9-defaults-for-a-new-project).
 
 For example, `{"canvas":{"size":{"width":1920,"height":1080},"aspect":"auto"}}` sets the whole project's base frame to Full HD without modifying any take. Each dimension must be an even integer from 2 to 8192. Set `size` to `null` to return to source-based sizing. New projects start at Full HD; older projects keep their existing frame until edited. Export resolution can still downscale this canvas.
 
@@ -441,7 +443,7 @@ On a single-source project, `studio.project.edit` can change `overlays.annotatio
       { "id": "underline", "kind": "line", "attach": "screen", "start": 55.2, "end": 58.2, "x": 0.6, "y": 0.3, "offsetX": 0.2, "offsetY": 0, "fill": "#FFD60A", "size": "small" },
       { "id": "click-here", "kind": "pointer", "attach": "screen", "start": 55.2, "end": 58.2, "x": 0.71, "y": 0.22, "pointerStyle": "hand", "shadow": true },
       { "id": "billing-note", "kind": "callout", "attach": "screen", "start": 55.2, "end": 58.2, "x": 0.1, "y": 0.3, "offsetX": 0.2, "offsetY": 0.15, "text": "Billing lives here now", "style": "dark" },
-      { "id": "title", "kind": "text", "attach": "frame", "start": 50, "end": 60, "x": 0.5, "y": 0.9, "text": "Upgrading your plan", "style": "white", "size": "large" },
+      { "id": "title", "kind": "text", "attach": "frame", "start": 50, "end": 60, "x": 0.5, "y": 0.9, "text": "Upgrading your plan", "style": "white", "size": "large", "fadeIn": 0.5, "fadeOut": 0.5 },
       { "id": "plan-box", "kind": "rectangle", "attach": "screen", "start": 55.2, "end": 58.2, "x": 0.71, "y": 0.22, "width": 0.18, "height": 0.08, "cornerRadius": 0.01, "shapeFill": "#FFD60A", "shapeFillOpacity": 0.3 },
       { "id": "hide-email", "kind": "redact", "attach": "screen", "start": 40, "end": 60, "x": 0.85, "y": 0.06, "width": 0.2, "height": 0.04, "redactStyle": "solid", "style": "dark" },
       { "id": "done", "kind": "emoji", "attach": "screen", "start": 58.2, "end": 60, "x": 0.8, "y": 0.3, "text": "🎉", "size": "large", "shadow": true }
@@ -451,6 +453,7 @@ On a single-source project, `studio.project.edit` can change `overlays.annotatio
 ```
 
 - `start` and `end` are seconds on the source recording. Without an `end` an annotation is never shown.
+- `fadeIn` and `fadeOut` (seconds, 0 to 3; omit or 0 for none) ease an annotation in from invisible after `start` and out before `end`, like the title above. When together they are longer than the annotation, both shrink in proportion to fit. A `redact` never fades, so what it hides is never seen. `canvas.markDefaults.fadeIn` and `fadeOut` give the fades that annotations added in Studio start with; an annotation you send through `studio.project.edit` has exactly the fades you send.
 - With `attach` `screen`, `x` and `y` are normalized in the screen recording, like a zoom's focus: the annotation follows zooms and crops, keeps its size, and is hidden while that point is out of view. With `frame` they are normalized in the canvas, and it stays where it is.
 - `x`, `y` are what an arrow or a callout points at, where a line starts, the hotspot of a pointer, or the center of a text box, an emoji, a shape, or a redaction. `offsetX`, `offsetY` are in canvas short sides and place an arrow's or a line's other end or a callout's box. Text, pointers, emoji, and the area kinds ignore them.
 - A `line` is a straight stroke from `x`, `y` to that other end, in `fill` (or the style's color), as thick as an arrow's shaft for `size` and `scale`, with round ends and no head. It is not drawn at zero length. `fillOpacity` (0 to 1, default 1) fades the whole line.
@@ -465,7 +468,7 @@ On a single-source project, `studio.project.edit` can change `overlays.annotatio
 - Keep any entry you do not understand as it is: a `kind` this version does not draw is stored and left out of the picture.
 - On a single-source project, an image or video returned by `studio.project.get` can be moved, resized, rotated, retimed, restyled, or removed through this same annotation array. Preserve its `mediaSourceId` and the rest of the array; the registry itself is read-only to `studio.project.edit`. For images, `mediaOpacity`, `cornerRadius`, `shadow`, `rotation`, `width` and `height` control appearance. Videos additionally use `mediaStart` and `mediaLoop`; they remain silent. On multi-clip projects, use Studio to edit or remove media annotations.
 - `fill` and `textColor` are `#RRGGBB` and stand in for the colors of `style`, and `scale`, 0.5 to 3, multiplies `size`. Leave them out for the style's look. A `text` box also takes `fillOpacity` (0 to 1, default 1) to let the picture show through its box while the text stays solid; a `pointer` or a `line` takes it to fade the whole mark. It is rejected on other kinds.
-- On single-source projects, the Annotate panel and preview edit this same list. Agents can patch text, emoji, shadow, style, colors, fill opacity, size, area, corners, fill, redaction style and strength, what it is attached to, position, timing, and drawing order within each group. To delete an item, leave it out. Give an annotation a stable `id`: an open editor keeps its selection on an annotation by its `id` through an edit.
+- On single-source projects, the Annotate panel and preview edit this same list. Agents can patch text, emoji, shadow, style, colors, fill opacity, size, area, corners, fill, redaction style and strength, what it is attached to, position, timing, fades, and drawing order within each group. To delete an item, leave it out. Give an annotation a stable `id`: an open editor keeps its selection on an annotation by its `id` through an edit.
 
 The full rules are in section 6.10 of [`studio-project-format.md`](studio-project-format.md).
 
@@ -604,13 +607,13 @@ Tiny Clips keeps two lists of local styles, in **Settings → Styles**: one for 
 |---|---|---|
 | `studio.style.list`, `studio.style.get` | `read` | List saved Studio styles (`styleId`, `name`, `description`, `isDefault`), or read one as the content of its `.tinyclips-style.json` file. |
 | `studio.style.save` | `edit` | Save a Studio style from exactly one of `style` (the parts of a style file), `projectId` (that project's current look) or `screenshotStyleId` (brought over as far as it maps, with `exact`, `approximate` and `skipped` lists). The same name is a `conflict` unless `replace` is true. |
-| `studio.style.apply` | `edit` | Copy a style's values into a project as one undoable edit, with the revision tokens of `studio.project.edit`. `sections` picks from `background`, `frame`, `screen`, `camera`, `marks`, `clicks` and `captions`; without it every section except `frame` is applied. Returns `applied` and `skipped`. |
+| `studio.style.apply` | `edit` | Copy a style's values into a project as one undoable edit, with the revision tokens of `studio.project.edit`. `sections` picks from `background`, `frame`, `screen`, `camera`, `marks`, `clicks`, `pointer` and `captions`; without it every section except `frame` is applied. Returns `applied` and `skipped`. |
 | `studio.style.delete` | `delete` | Delete a saved Studio style. Always asks for in-app approval. Projects that used it are unchanged. |
 | `screenshot.style.list`, `screenshot.style.get` | `read` | List saved screenshot styles (`styleId`, `name`, `customized`), or read one as the palette `screenshot.style.save` accepts. |
 | `screenshot.style.save` | `edit` | Create or replace a screenshot style from a palette. |
 | `screenshot.style.delete` | `delete` | Delete a saved screenshot style. Always asks for in-app approval. |
 
-A Studio style holds how a video looks, never what it contains: the background colors and direction, framing (`aspect`, `padding`), screen card and camera styling, click-ring and caption looks, and `canvas.markDefaults`, the colors the Annotate tools give a **new** annotation (arrow, line, mouse pointer, shape, callout and text box, and the shape a new callout starts with). It never holds crops, the project size, an image background, captions text or an on/off switch. The format is in [studio-style-format.md](studio-style-format.md), and `studio.project.edit` accepts `canvas.markDefaults` too.
+A Studio style holds how a video looks, never what it contains: the background colors and direction, framing (`aspect`, `padding`), screen card and camera styling, click-ring and caption looks, the `pointer` Studio draws (size, smoothing, hide when idle and its delay, and bounce on click with its style and amount; whether the pointer is shown stays with each project), and `canvas.markDefaults`, the colors the Annotate tools give a **new** annotation (arrow, line, mouse pointer, shape, callout and text box, and the shape a new callout starts with) and the `fadeIn` and `fadeOut` seconds it starts with. It never holds crops, the project size, an image background, captions text or an on/off switch. The format is in [studio-style-format.md](studio-style-format.md), and `studio.project.edit` accepts `canvas.markDefaults` too.
 
 Applying copies values, so a project keeps looking the same on a computer without the style and after the style is renamed or deleted. `studio.style.apply` never replaces an image background (it reports `background` as skipped with reason `image`), and on a multi-clip project it applies only `background`, `frame` and `marks`; the other sections are reported as skipped with reason `multiClip`, as `studio.project.edit` allows only canvas changes there.
 

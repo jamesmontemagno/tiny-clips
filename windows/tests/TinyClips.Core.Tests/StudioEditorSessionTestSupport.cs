@@ -365,6 +365,11 @@ internal sealed class FakePreview(List<string> log) : IStudioPreview, IStudioIni
         Calls.Add("Rate");
     }
 
+    /// <summary>Every annotation the preview was told to draw without its fades, null for none, in order. Not in <see cref="Calls"/>.</summary>
+    public List<StudioUnfadedAnnotation?> Unfaded { get; } = [];
+
+    public void SetUnfadedAnnotation(StudioUnfadedAnnotation? annotation) => Unfaded.Add(annotation);
+
     public async ValueTask DisposeAsync()
     {
         log.Add("preview.dispose");

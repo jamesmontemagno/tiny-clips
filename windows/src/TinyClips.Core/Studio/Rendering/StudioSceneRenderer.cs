@@ -51,6 +51,10 @@ public readonly record struct StudioGpuVideoFrame(ID3D11Texture2D Texture, uint 
 /// The picture of each video annotation showing at this time, by the annotation's index in the
 /// project's annotations. A video annotation with no picture here is left out.
 /// </param>
+/// <param name="UnfadedAnnotationId">
+/// The id of an annotation drawn without its fades: the one the editor has selected while it is paused.
+/// Null for playback and every export.
+/// </param>
 public readonly record struct StudioRenderRequest(
     StudioProject Project,
     StudioEvents Events,
@@ -63,7 +67,8 @@ public readonly record struct StudioRenderRequest(
     ID3D11Texture2D Target,
     StudioResolvedFrame? ResolvedFrame = null,
     StudioRenderQuality Quality = StudioRenderQuality.Preview,
-    IReadOnlyDictionary<int, StudioGpuVideoFrame>? OverlayFrames = null);
+    IReadOnlyDictionary<int, StudioGpuVideoFrame>? OverlayFrames = null,
+    string? UnfadedAnnotationId = null);
 
 /// <summary>How the screen and camera pictures are scaled.</summary>
 public enum StudioRenderQuality
@@ -288,7 +293,7 @@ public sealed partial class StudioSceneRenderer : IDisposable
             }
 
             PrepareOverlayVideos(request.OverlayFrames);
-            var hasLenses = PrepareAnnotations(project, frame, request.SourceTimeSeconds, width, height);
+            var hasLenses = PrepareAnnotations(project, frame, request.SourceTimeSeconds, width, height, request.UnfadedAnnotationId);
             PrepareOverlayPictures(project, request.ProjectDirectory);
 
             _context.Target = target;

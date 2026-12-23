@@ -1533,12 +1533,17 @@ enum EmojiAnnotationMath {
 }
 
 enum EmojiPalette {
-    /// Curated quick picks shown in the inspector; the system picker covers everything else.
+    /// Curated quick picks shown in the inspector, in rows of six grouped by use; the system
+    /// picker covers everything else. Keep in step with `EmojiAnnotationMath.Common` on Windows.
     static let common: [String] = [
-        "👍", "👎", "👏", "🙌", "👉", "👀",
-        "😀", "😂", "😍", "😎", "🤔", "😱",
+        "👍", "👎", "👏", "🙌", "🙏", "👀",
+        "👉", "👈", "👆", "👇", "👋", "👌",
+        "😀", "😊", "😂", "😅", "😍", "😎",
+        "🤔", "😬", "😱", "🤯", "😢", "🥳",
         "❤️", "🔥", "⭐", "✨", "💯", "🎉",
-        "✅", "❌", "⚠️", "❓", "💡", "🚀",
+        "✅", "❌", "⚠️", "❓", "❗", "🛑",
+        "💡", "🚀", "🎯", "📌", "🔍", "💬",
+        "📝", "🐛", "🔒", "⏰", "🆕", "🏆",
     ]
 
     static let defaultEmoji = "😀"

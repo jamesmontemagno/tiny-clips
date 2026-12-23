@@ -53,6 +53,12 @@ internal sealed class StudioTimelineRenderer : IDisposable
 
     public StudioTimelineMap Map { get; }
 
+    /// <summary>
+    /// The annotation the paused editor draws without its fades, in the clip it belongs to (null for
+    /// any clip). Set on the render worker by the preview; an export never sets it.
+    /// </summary>
+    public StudioUnfadedAnnotation? UnfadedAnnotation { get; set; }
+
     // Called on the render worker. Annotation edits need a new draw, not new decoders, a
     // new audio reader or a new time map. Anything else takes the normal rebuild path.
     public bool TryUpdateAnnotations(StudioProject project)
@@ -325,7 +331,8 @@ internal sealed class StudioTimelineRenderer : IDisposable
         var (screenFrame, cameraFrame, exact) = Decode(clip, layer.SourceTime, resolved, scrubbing, cancellationToken);
         var overlayFrames = DecodeOverlayVideos(clip, layer, cancellationToken);
         _renderer.Render(new StudioRenderRequest(clip.Project, clip.Events, _paths.ProjectDirectory,
-            layer.SourceTime, width, height, screenFrame, cameraFrame, target, resolved, quality, overlayFrames),
+            layer.SourceTime, width, height, screenFrame, cameraFrame, target, resolved, quality, overlayFrames,
+            UnfadedAnnotation is { } unfaded && (unfaded.ClipId is null || unfaded.ClipId == layer.Clip.ClipId) ? unfaded.AnnotationId : null),
             suppressSourceCaptions: _finished is not null);
         return exact;
     }

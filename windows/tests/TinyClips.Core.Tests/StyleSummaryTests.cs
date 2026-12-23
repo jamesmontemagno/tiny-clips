@@ -43,6 +43,20 @@ public sealed class StyleSummaryTests
     }
 
     [Fact]
+    public void StudioSummaryNamesOnlyAPointerThatIsNotTheBuiltInOne()
+    {
+        var style = new StudioStyle { Pointer = new StudioStylePointer { Smoothing = 0.9, HideWhenIdle = true } };
+        Assert.Equal("Gradient background · Circle camera", StudioStyleSummary.Describe(style));
+
+        Assert.Equal("Gradient background · Circle camera · 150% pointer",
+            StudioStyleSummary.Describe(style with { Pointer = style.Pointer with { Size = 1.5 } }));
+        Assert.Equal("Gradient background · Circle camera · Bouncing pointer",
+            StudioStyleSummary.Describe(style with { Pointer = style.Pointer with { ClickBounce = true } }));
+        Assert.Equal("Gradient background · Circle camera · 150% bouncing pointer",
+            StudioStyleSummary.Describe(style with { Pointer = style.Pointer with { Size = 1.5, ClickBounce = true } }));
+    }
+
+    [Fact]
     public void DuplicatedScreenshotStylesGetFreeCopyNames()
     {
         var folder = Directory.CreateTempSubdirectory();

@@ -26,6 +26,7 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview, IStudioSource
     private volatile bool _failed;
     private Task? _disposeTask;
     private long _revision;
+    private StudioUnfadedAnnotation? _unfaded;
     private IStudioPreviewSurface? _surface;
     private bool _configured;
     private bool _redraw = true;
@@ -225,6 +226,17 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview, IStudioSource
         if (rate != 1) throw new ArgumentOutOfRangeException(nameof(rate), "Timeline playback applies each clip's speed itself.");
     }
 
+    // Only a redraw: the revision stays, so the sound and the position are left as they are.
+    public void SetUnfadedAnnotation(StudioUnfadedAnnotation? annotation)
+    {
+        lock (_commands)
+        {
+            if (_disposed || _failed || Equals(_unfaded, annotation)) return;
+            _unfaded = annotation;
+        }
+        Wake();
+    }
+
     public void AttachSurface(IStudioPreviewSurface surface)
     {
         ArgumentNullException.ThrowIfNull(surface);
@@ -305,6 +317,7 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview, IStudioSource
             var keepsFrames = false;
             var approximate = false;
             var refine = false;
+            StudioUnfadedAnnotation? drawnUnfaded = null;
             while (!_close.IsCancellationRequested)
             {
                 StudioProject project;
@@ -313,6 +326,7 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview, IStudioSource
                 long wanted;
                 (string ClipId, double SourceTime)? draft;
                 long draftStamp;
+                StudioUnfadedAnnotation? unfaded;
                 lock (_commands)
                 {
                     project = _project;
@@ -321,6 +335,7 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview, IStudioSource
                     wanted = _revision;
                     draft = _draft;
                     draftStamp = _draftStamp;
+                    unfaded = _unfaded;
                 }
                 if (Volatile.Read(ref _audioFailure) is { } audioFailure)
                     throw new StudioExportException("The timeline sound could not be played.", audioFailure);
@@ -409,7 +424,8 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview, IStudioSource
                 }
                 lock (_surfaceGate)
                 {
-                    if (_surface is { } surface && (changed || _redraw || refine || !_configured || surface.NeedsConfigure))
+                    if (_surface is { } surface && (changed || _redraw || refine || !_configured || surface.NeedsConfigure
+                        || !Equals(unfaded, drawnUnfaded)))
                     {
                         var drew = false;
                         lock (graphics.Gate)
@@ -420,6 +436,7 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview, IStudioSource
                                 surface.Configure(graphics.Device);
                                 _configured = true;
                             }
+                            _renderer!.UnfadedAnnotation = unfaded;
                             using var target = surface.AcquireTarget(out var width, out var height);
                             if (target is not null && width > 0 && height > 0)
                             {
@@ -451,6 +468,7 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview, IStudioSource
                             if (drew && wanted == _revision) surface.Present();
                         }
                         _redraw = false;
+                        drawnUnfaded = unfaded;
                     }
                 }
                 refine = false;

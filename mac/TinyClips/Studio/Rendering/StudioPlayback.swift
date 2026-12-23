@@ -110,6 +110,14 @@ final class StudioPlayback {
     /// Whether the player item was kept for an edit that changes when a video annotation plays.
     var needsRebuild: Bool { renderState.read().timelineSignature != timelineSignature }
 
+    /// Has the paused preview draw `marker`'s annotation without its fades, or every annotation
+    /// faded with nil. Returns whether that changed; the caller redraws. Exports build their own
+    /// render state and always fade.
+    @discardableResult
+    func setUnfadedAnnotation(_ marker: StudioUnfadedAnnotation?) -> Bool {
+        renderState.setUnfadedAnnotation(marker)
+    }
+
     /// `holdingVideoOverlayTiming` keeps the current player item when only the timing of video
     /// annotations has changed, as it does with every sample of a slider drag. They redraw with
     /// their earlier timing until an apply without it rebuilds the item.

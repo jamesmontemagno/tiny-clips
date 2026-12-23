@@ -124,7 +124,11 @@ public sealed partial class RecordingSetupWindow : Window
         _mediaPermissions = mediaPermissions;
         _cameraOnly = cameraOnly && captureType == CaptureType.Video;
         _isStudioRecording = captureType == CaptureType.Video && (isStudioRecording || _cameraOnly);
-        _showMouseClicks = _isStudioRecording ? null : settings.ShouldShowMouseClickVisuals(captureType);
+        _showMouseClicks = _cameraOnly
+            ? null
+            : _isStudioRecording
+                ? settings.StudioShowClickHighlights
+                : settings.ShouldShowMouseClickVisuals(captureType);
         _segment = _isStudioRecording ? segment : null;
 
         _microphonePreviewTimer = DispatcherQueue.CreateTimer();
@@ -1171,8 +1175,9 @@ public sealed partial class RecordingSetupWindow : Window
         }
 
         var state = showMouseClicks ? "On" : "Off";
-        ToolTipService.SetToolTip(MouseClicksToggle, $"Mouse click visuals: {state}");
-        AutomationProperties.SetName(MouseClicksToggle, $"Mouse click visuals {state}");
+        var label = _isStudioRecording ? "Click highlights in Studio" : "Mouse click visuals";
+        ToolTipService.SetToolTip(MouseClicksToggle, $"{label}: {state}");
+        AutomationProperties.SetName(MouseClicksToggle, $"{label} {state}");
     }
 
     // Drag-anywhere support: interactive controls mark pointer events handled; dragging

@@ -66,6 +66,11 @@ public interface ICaptureSettings
     bool KeepDisplayAwakeWhileRecording { get; set; }
     bool ShowMouseClickVisualsInVideo { get; set; }
     bool ShowMouseClickVisualsInGif { get; set; }
+    /// <summary>
+    /// Whether a new Studio project starts with click highlights on. Studio recording setup's
+    /// Click highlights toggle; until set, it follows <see cref="ShowMouseClickVisualsInVideo"/>.
+    /// </summary>
+    bool StudioShowClickHighlights { get; set; }
     bool GifMouseClicksUseVideoSettings { get; set; }
     string VideoMouseClickColorHex { get; set; }
     double VideoMouseClickSize { get; set; }

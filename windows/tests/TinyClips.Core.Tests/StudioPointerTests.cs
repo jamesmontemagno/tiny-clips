@@ -374,6 +374,46 @@ public sealed class StudioPointerTests
     }
 
     [Fact]
+    public void ReadShape_OfAStockPointer_ReadsTheSchemeFilesOwnArt()
+    {
+        var arrow = LoadCursorW(0, 32512);
+        var file = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Cursors", "aero_arrow.cur");
+        if (arrow == 0 || !File.Exists(file))
+        {
+            return;
+        }
+
+        var shape = StudioPointerSampler.ReadShape(arrow, isSystemCursor: true, cursorBaseSize: 64, scale: 2, schemeFile: file);
+
+        Assert.NotNull(shape);
+        Assert.Equal(64, Math.Max(shape.Width, shape.Height), 6);
+        Assert.True(StudioCursorImage.TryDecodePng(shape.Image, out var pixels, out var width, out _));
+        Assert.Equal(256, width);
+
+        // The file's art keeps a hard outline: about one visible pixel in eight is part clear.
+        // Stretching the handle's 32-pixel colour and mask apart leaves over a third of them soft.
+        var visible = pixels.Chunk(4).Count(pixel => pixel[3] > 25);
+        var soft = pixels.Chunk(4).Count(pixel => pixel[3] is > 25 and < 230);
+        Assert.True(soft < visible * 0.2, $"{soft} of {visible} visible pixels are soft.");
+    }
+
+    [Fact]
+    public void ReadShape_WhenTheSchemeFileCannotBeRead_StillStoresThePointer()
+    {
+        var arrow = LoadCursorW(0, 32512);
+        if (arrow == 0)
+        {
+            return;
+        }
+
+        var missing = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.cur");
+        var shape = StudioPointerSampler.ReadShape(arrow, isSystemCursor: true, cursorBaseSize: 64, scale: 2, schemeFile: missing);
+
+        Assert.NotNull(shape);
+        Assert.Equal(64, Math.Max(shape.Width, shape.Height), 6);
+    }
+
+    [Fact]
     public void ReadShape_OfAnAppsOwnCursor_KeepsItsOwnSize()
     {
         var arrow = LoadCursorW(0, 32512);

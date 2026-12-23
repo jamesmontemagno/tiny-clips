@@ -313,7 +313,11 @@ public static class StudioAnnotationGeometry
         };
     }
 
-    /// <summary>What <paramref name="annotation"/> draws at <paramref name="time"/>. False when it draws nothing then.</summary>
+    /// <summary>
+    /// What <paramref name="annotation"/> draws at <paramref name="time"/>. False when it draws nothing then.
+    /// With <paramref name="fades"/> its opacity is multiplied by <see cref="StudioAnnotationFade.Factor"/>;
+    /// a fade never decides whether it resolves.
+    /// </summary>
     public static bool TryResolve(
         StudioAnnotation annotation,
         int index,
@@ -321,7 +325,8 @@ public static class StudioAnnotationGeometry
         double time,
         double canvasWidth,
         double canvasHeight,
-        out StudioResolvedAnnotation resolved)
+        out StudioResolvedAnnotation resolved,
+        bool fades = true)
     {
         if (!TryResolveUnrotated(annotation, index, frame, time, canvasWidth, canvasHeight, out resolved))
         {
@@ -330,6 +335,8 @@ public static class StudioAnnotationGeometry
 
         if (annotation.Kind != StudioAnnotationKinds.Magnify)
             resolved = resolved with { Rotation = NormalizeRotation(annotation.Rotation) };
+        if (fades && StudioAnnotationFade.Factor(annotation, time) is var factor && factor < 1)
+            resolved = resolved with { Opacity = resolved.Opacity * factor };
         return true;
     }
 

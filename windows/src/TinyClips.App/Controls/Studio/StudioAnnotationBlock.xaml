@@ -20,15 +20,24 @@
                         x:Key="StudioAnnotationBlockFillBrush"
                         Opacity="0.3"
                         Color="{ThemeResource SystemFillColorSuccess}" />
+                    <SolidColorBrush
+                        x:Key="StudioAnnotationBlockFadeBrush"
+                        Opacity="0.22"
+                        Color="{ThemeResource TextFillColorPrimary}" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="Dark">
                     <SolidColorBrush
                         x:Key="StudioAnnotationBlockFillBrush"
                         Opacity="0.3"
                         Color="{ThemeResource SystemFillColorSuccess}" />
+                    <SolidColorBrush
+                        x:Key="StudioAnnotationBlockFadeBrush"
+                        Opacity="0.22"
+                        Color="{ThemeResource TextFillColorPrimary}" />
                 </ResourceDictionary>
                 <ResourceDictionary x:Key="HighContrast">
                     <SolidColorBrush x:Key="StudioAnnotationBlockFillBrush" Color="{ThemeResource SystemColorWindowColor}" />
+                    <SolidColorBrush x:Key="StudioAnnotationBlockFadeBrush" Color="Transparent" />
                 </ResourceDictionary>
             </ResourceDictionary.ThemeDictionaries>
         </ResourceDictionary>
@@ -46,6 +55,8 @@
                         <Setter Target="Fill.BorderThickness" Value="2" />
                         <Setter Target="KindIcon.Foreground" Value="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
                         <Setter Target="Label.Foreground" Value="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+                        <Setter Target="FadeInSlope.Stroke" Value="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+                        <Setter Target="FadeOutSlope.Stroke" Value="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
                     </VisualState.Setters>
                 </VisualState>
             </VisualStateGroup>
@@ -57,6 +68,48 @@
             BorderBrush="{ThemeResource ControlStrongStrokeColorDefaultBrush}"
             BorderThickness="1"
             CornerRadius="{ThemeResource ControlCornerRadius}" />
+
+        <!--
+            A fade is a slope at that end of the block, as long along the lane as the fade, with the
+            part above it shaded: the annotation comes up from nothing and goes back to it. The
+            slope is a line as well as a shade, so it is seen in a contrast theme too.
+        -->
+        <Grid
+            x:Name="FadeInRamp"
+            Margin="1"
+            HorizontalAlignment="Left"
+            AutomationProperties.AccessibilityView="Raw"
+            IsHitTestVisible="False"
+            Visibility="Collapsed">
+            <Polygon
+                Fill="{ThemeResource StudioAnnotationBlockFadeBrush}"
+                Points="0,0 1,0 0,1"
+                Stretch="Fill" />
+            <Polyline
+                x:Name="FadeInSlope"
+                Points="0,1 1,0"
+                Stretch="Fill"
+                Stroke="{ThemeResource TextFillColorSecondaryBrush}"
+                StrokeThickness="1" />
+        </Grid>
+        <Grid
+            x:Name="FadeOutRamp"
+            Margin="1"
+            HorizontalAlignment="Right"
+            AutomationProperties.AccessibilityView="Raw"
+            IsHitTestVisible="False"
+            Visibility="Collapsed">
+            <Polygon
+                Fill="{ThemeResource StudioAnnotationBlockFadeBrush}"
+                Points="0,0 1,0 1,1"
+                Stretch="Fill" />
+            <Polyline
+                x:Name="FadeOutSlope"
+                Points="0,0 1,1"
+                Stretch="Fill"
+                Stroke="{ThemeResource TextFillColorSecondaryBrush}"
+                StrokeThickness="1" />
+        </Grid>
 
         <!--  The list item says all of this in its name, so screen readers skip the parts.  -->
         <StackPanel

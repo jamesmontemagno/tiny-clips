@@ -277,15 +277,15 @@ into a video, see Studio Styles.
 ## Studio Styles
 
 **Settings → Styles → Studio** keeps a separate list for videos, because a video needs different
-things from a screenshot: a backdrop and frame, a rounded screen card, camera styling, click rings
-and caption looks, and the colors the Annotate tools give a **new** arrow, shape, callout or text.
+things from a screenshot: a backdrop and frame, a rounded screen card, camera styling, click rings,
+the pointer Studio draws, and caption looks, and the colors and fades the Annotate tools give a **new** arrow, shape, callout or text.
 A style never holds your recording, crops, captions text or an image background.
 
 In the Studio editor, open **Styles** in the toolbar, after Undo and Redo. It names the style the project's look
 matches, and says when you've changed the look since. Choose a style to apply it in one Undo. It leaves
 existing annotations and an image background alone, and copies the values into the project, so it looks the
 same on another computer and after you rename or delete the style. **Choose what to apply** picks sections
-(background, frame, screen, camera, annotation colors, clicks and captions) and shows which will change.
+(background, frame, screen, camera, annotation colors, clicks, pointer and captions) and shows which will change.
 **Save current look as style** captures the open project's look. **Manage styles** opens Settings → Styles,
 where you can also make a style the default for new recordings.
 
@@ -329,7 +329,7 @@ Both commands are available in the native trimmer only, including the **Trim** m
 
 The footer shows the movie save result. On Windows, **Preview speed** leaves the MP4 at 1x. On macOS, **Output speed** changes the movie’s length and retimes its sound; at other speeds only the preview is muted. **Save a Copy** keeps the original. For an unsaved Mac recording, turn on **Also keep full recording** to save both the edit and the full take.
 
-Beside the movie result, **Continue in Studio** saves an editable draft, not an MP4. Studio opens paused on the same frame, or the nearest frame inside the selection. Drag the trim handles to bring footage back, or turn off **Mute** in **Audio** to restore sound. The video is one layer: a camera already in the picture can't be moved separately.
+Beside the movie result, **Continue in Studio** saves an editable draft, not an MP4. Studio opens paused on the same frame, or the nearest frame inside the selection. Drag the trim handles to bring footage back, or turn off **Mute** in **Audio** to restore sound. Moments you marked while recording come along to the flag menu; one outside the selection shows when you extend the trim. The video is one layer: a camera already in the picture can't be moved separately.
 
 If a project already uses the video, open it unchanged and keep the trimmer open, or start a **new draft** with its own copy of the full video. On macOS, keeping an unsaved take in Studio also copies the entire recording, including trimmed-out footage and audio, into the draft. It doesn't save a separate movie.
 

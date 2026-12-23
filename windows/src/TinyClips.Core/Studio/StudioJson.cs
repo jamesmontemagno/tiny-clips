@@ -1339,6 +1339,12 @@ internal sealed class StudioMarkDefaultsJsonConverter : JsonConverter<StudioMark
                 case "pointer":
                     result = result with { Pointer = ReadPart<StudioPointerMarkDefaults>(property.Value, options) };
                     break;
+                case "fadeIn":
+                    result = result with { FadeIn = ReadFade(property.Value) };
+                    break;
+                case "fadeOut":
+                    result = result with { FadeOut = ReadFade(property.Value) };
+                    break;
                 default:
                     result.ExtensionData[property.Name] = property.Value.Clone();
                     break;
@@ -1363,6 +1369,8 @@ internal sealed class StudioMarkDefaultsJsonConverter : JsonConverter<StudioMark
         WritePart(writer, "callout", value.Callout, options);
         WritePart(writer, "text", value.Text, options);
         WritePart(writer, "pointer", value.Pointer, options);
+        if (StudioMarkDefaults.NormalizeFade(value.FadeIn) is { } fadeIn) writer.WriteNumber("fadeIn", fadeIn);
+        if (StudioMarkDefaults.NormalizeFade(value.FadeOut) is { } fadeOut) writer.WriteNumber("fadeOut", fadeOut);
         foreach (var (name, extension) in value.ExtensionData)
         {
             writer.WritePropertyName(name);
@@ -1370,6 +1378,10 @@ internal sealed class StudioMarkDefaultsJsonConverter : JsonConverter<StudioMark
         }
         writer.WriteEndObject();
     }
+
+    // A fade of the wrong type reads as unset, as every other known property of the wrong type does.
+    private static double? ReadFade(JsonElement value) =>
+        value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var seconds) ? StudioMarkDefaults.NormalizeFade(seconds) : null;
 
     private static T? ReadPart<T>(JsonElement value, JsonSerializerOptions options)
         where T : class =>
@@ -1478,6 +1490,20 @@ internal sealed class StudioTrueOnlyBoolJsonConverter : JsonConverter<bool>
 
     public override void Write(Utf8JsonWriter writer, bool value, JsonSerializerOptions options) =>
         writer.WriteBooleanValue(value);
+}
+
+/// <summary>An annotation's fadeIn or fadeOut: a positive finite number, or else 0, which is no fade.</summary>
+internal sealed class StudioFadeSecondsJsonConverter : JsonConverter<double>
+{
+    public override double Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        var seconds = reader.TokenType == JsonTokenType.Number && reader.TryGetDouble(out var value) ? value : 0;
+        reader.Skip();
+        return double.IsFinite(seconds) && seconds > 0 ? seconds : 0;
+    }
+
+    public override void Write(Utf8JsonWriter writer, double value, JsonSerializerOptions options) =>
+        writer.WriteNumberValue(double.IsFinite(value) && value > 0 ? value : 0);
 }
 
 internal sealed class StudioTimestampJsonConverter : JsonConverter<DateTimeOffset>

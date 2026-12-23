@@ -24,12 +24,32 @@ internal sealed partial class StudioPointerSampler : IDisposable
     private const int MinimumCursorBaseSize = 32;
     private const int MaximumCursorBaseSize = 256;
 
-    // A system cursor is read at least this large, the largest image its resource has.
+    // A system cursor is read at least this large. Windows' own cursor files hold art up to 128
+    // or 256 pixels, so a pointer Studio draws several times larger keeps its edges.
     private const int SystemCursorImageSide = 256;
 
-    // The IDC_ values of the cursors Windows supplies, such as the arrow, the I-beam and the hand.
-    private static readonly int[] SystemCursorIds =
-        [32512, 32513, 32514, 32515, 32516, 32642, 32643, 32644, 32645, 32646, 32648, 32649, 32650, 32651, 32671, 32672];
+    // The cursors Windows supplies, such as the arrow, the I-beam and the hand, by their IDC_
+    // value, with the value under Control Panel\Cursors that names the file the user's pointer
+    // scheme draws each from.
+    private static readonly Dictionary<int, string> SystemCursorSchemeNames = new()
+    {
+        [32512] = "Arrow",
+        [32513] = "IBeam",
+        [32514] = "Wait",
+        [32515] = "Crosshair",
+        [32516] = "UpArrow",
+        [32642] = "SizeNWSE",
+        [32643] = "SizeNESW",
+        [32644] = "SizeWE",
+        [32645] = "SizeNS",
+        [32646] = "SizeAll",
+        [32648] = "No",
+        [32649] = "Hand",
+        [32650] = "AppStarting",
+        [32651] = "Help",
+        [32671] = "Pin",
+        [32672] = "Person",
+    };
 
     // As on macOS: an app that keeps making new cursors must not grow events.json without bound.
     internal const int MaximumShapes = 64;
@@ -45,7 +65,8 @@ internal sealed partial class StudioPointerSampler : IDisposable
     private readonly List<StudioCursorShape> _shapes = [];
     private readonly FramePacer _pacer;
     private readonly Func<nint, StudioCursorShape?> _readShape;
-    private readonly HashSet<nint> _systemCursors = LoadSystemCursors();
+    private readonly Dictionary<nint, int> _systemCursors = LoadSystemCursors();
+    private readonly Dictionary<int, string?> _schemeFiles = [];
     private int? _cursorBaseSize;
     private StudioPointSample? _last;
     private TimeSpan? _lastTime;
@@ -239,20 +260,23 @@ internal sealed partial class StudioPointerSampler : IDisposable
     }
 
     private StudioCursorShape? ReadSystemShape(nint cursor) =>
-        ReadShape(cursor, IsSystemCursor(cursor), CursorBaseSize, _scale);
+        _systemCursors.TryGetValue(cursor, out var id)
+            ? ReadShape(cursor, isSystemCursor: true, CursorBaseSize, _scale, SchemeFile(id))
+            : ReadShape(cursor, isSystemCursor: false, CursorBaseSize, _scale);
 
     /// <summary>
     /// A cursor's image and its size and hotspot in points. Windows draws a system cursor at the
     /// user's pointer size and the display's scale, but its handle holds the 32-pixel base art,
-    /// so that size is worked out and the image read larger than it, which keeps a pointer that
-    /// Studio draws many times larger sharp. Any other cursor is drawn at its own size.
+    /// so that size is worked out and the image read larger than it, from the cursor file of the
+    /// user's pointer scheme (<paramref name="schemeFile"/>) where there is one. That keeps a
+    /// pointer that Studio draws many times larger sharp. Any other cursor is drawn at its own size.
     /// </summary>
-    internal static StudioCursorShape? ReadShape(nint cursor, bool isSystemCursor, int cursorBaseSize, double scale)
+    internal static StudioCursorShape? ReadShape(nint cursor, bool isSystemCursor, int cursorBaseSize, double scale, string? schemeFile = null)
     {
         scale = scale > 0 ? scale : 1;
         var side = isSystemCursor ? SystemCursorSide(cursorBaseSize, scale) : 0;
         var imageSide = side > 0 ? Math.Min(StudioCursorImage.MaximumSide, Math.Max(side, SystemCursorImageSide)) : 0;
-        if (!TryCaptureShape(cursor, imageSide, out var pixels, out var width, out var height, out var hotX, out var hotY)
+        if (!TryCaptureShape(cursor, imageSide, out var pixels, out var width, out var height, out var hotX, out var hotY, schemeFile)
             || StudioCursorImage.EncodePng(pixels, width, height) is not { } image)
         {
             return null;
@@ -271,7 +295,40 @@ internal sealed partial class StudioPointerSampler : IDisposable
 
     private int CursorBaseSize => _cursorBaseSize ??= ReadCursorBaseSize();
 
-    private bool IsSystemCursor(nint cursor) => _systemCursors.Contains(cursor);
+    private string? SchemeFile(int id)
+    {
+        if (!_schemeFiles.TryGetValue(id, out var path))
+        {
+            path = SystemCursorSchemeNames.TryGetValue(id, out var name) ? ReadSchemeFile(name) : null;
+            _schemeFiles[id] = path;
+        }
+
+        return path;
+    }
+
+    /// <summary>
+    /// The cursor file the user's pointer scheme names under Control Panel\Cursors as
+    /// <paramref name="valueName"/>, such as <c>Arrow</c>, or null when it names none that exists
+    /// and Windows draws its built-in cursor.
+    /// </summary>
+    internal static string? ReadSchemeFile(string valueName)
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Control Panel\Cursors");
+            if (key?.GetValue(valueName) is not string value || string.IsNullOrWhiteSpace(value))
+            {
+                return null;
+            }
+
+            var path = Environment.ExpandEnvironmentVariables(value.Trim());
+            return Path.IsPathFullyQualified(path) && File.Exists(path) ? path : null;
+        }
+        catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException or ArgumentException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>
     /// The pixels a system cursor is drawn at: 32 at pointer size 1 and 16 more for each step
@@ -299,15 +356,15 @@ internal sealed partial class StudioPointerSampler : IDisposable
     // The handles Windows gives for its own cursors are shared by every process, so a pointer
     // that an app set with LoadCursor(NULL, IDC_...) is one of these. An app's own cursor is not,
     // and Windows draws it at its own size.
-    private static HashSet<nint> LoadSystemCursors()
+    private static Dictionary<nint, int> LoadSystemCursors()
     {
-        var handles = new HashSet<nint>();
-        foreach (var id in SystemCursorIds)
+        var handles = new Dictionary<nint, int>();
+        foreach (var id in SystemCursorSchemeNames.Keys)
         {
             var handle = LoadCursorW(0, id);
             if (handle != 0)
             {
-                handles.Add(handle);
+                handles.TryAdd(handle, id);
             }
         }
 
@@ -317,17 +374,17 @@ internal sealed partial class StudioPointerSampler : IDisposable
     /// <summary>
     /// Draws a cursor on black and on white and works out its straight-alpha pixels. An animated
     /// cursor gives its first frame. With <paramref name="side"/> above zero the cursor is read
-    /// at that many pixels, from its resource where Windows can read it again at that size, and
-    /// stretched where it cannot. Otherwise it is read at its own size.
+    /// at that many pixels from its own art where Windows can read it again at that size (see
+    /// <see cref="LoadAtSide"/>), and stretched where it cannot. Otherwise it is read at its own size.
     /// </summary>
-    internal static bool TryCaptureShape(nint cursor, int side, out byte[] pixels, out int width, out int height, out int hotX, out int hotY)
+    internal static bool TryCaptureShape(nint cursor, int side, out byte[] pixels, out int width, out int height, out int hotX, out int hotY, string? schemeFile = null)
     {
         pixels = [];
         width = 0;
         height = 0;
         hotX = 0;
         hotY = 0;
-        var copy = side > 0 ? CopyImage(cursor, ImageCursor, side, side, LrCopyFromResource) : 0;
+        var copy = side > 0 ? LoadAtSide(cursor, side, schemeFile) : 0;
         var source = copy != 0 ? copy : cursor;
         try
         {
@@ -338,7 +395,7 @@ internal sealed partial class StudioPointerSampler : IDisposable
 
             if (side > 0 && copy == 0)
             {
-                // The resource could not be read again at that size, so the image is stretched.
+                // Its art could not be read again at that size, so the image is stretched.
                 var factor = side / (double)Math.Max(width, height);
                 width = Math.Max(1, (int)Math.Round(width * factor));
                 height = Math.Max(1, (int)Math.Round(height * factor));
@@ -368,6 +425,50 @@ internal sealed partial class StudioPointerSampler : IDisposable
                 DestroyCursor(copy);
             }
         }
+    }
+
+    /// <summary>
+    /// The cursor again at <paramref name="side"/> pixels from its own art, or 0 to stretch the
+    /// handle instead; a cursor returned is the caller's to destroy. A system cursor comes from
+    /// the file the user's pointer scheme names, where Windows reads the larger art it holds.
+    /// Windows loaded such a cursor from that file, so its handle has no resource to read again:
+    /// CopyImage would stretch its 32-pixel colour and mask apart and blur and break the outline.
+    /// A cursor from a module's resources is read from them.
+    /// </summary>
+    private static nint LoadAtSide(nint cursor, int side, string? schemeFile)
+    {
+        if (schemeFile is not null)
+        {
+            var loaded = LoadImage(0, schemeFile, ImageCursor, side, side, LrLoadFromFile);
+            if (loaded != 0)
+            {
+                return loaded;
+            }
+        }
+
+        return HasResource(cursor) ? CopyImage(cursor, ImageCursor, side, side, LrCopyFromResource) : 0;
+    }
+
+    // Whether the cursor was loaded from a module's resources, which CopyImage can read again.
+    private static unsafe bool HasResource(nint cursor)
+    {
+        var info = new ICONINFOEX { cbSize = sizeof(ICONINFOEX) };
+        if (!GetIconInfoEx(cursor, ref info))
+        {
+            return false;
+        }
+
+        if (info.hbmMask != 0)
+        {
+            DeleteObject(info.hbmMask);
+        }
+
+        if (info.hbmColor != 0)
+        {
+            DeleteObject(info.hbmColor);
+        }
+
+        return info.wResID != 0 || info.szModName[0] != 0 || info.szResName[0] != 0;
     }
 
     // The size of a cursor's image and its hotspot, in pixels.
@@ -480,6 +581,22 @@ internal sealed partial class StudioPointerSampler : IDisposable
     private const int DiNormal = 0x0003;
     private const uint ImageCursor = 2;
     private const uint LrCopyFromResource = 0x4000;
+    private const uint LrLoadFromFile = 0x0010;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private unsafe struct ICONINFOEX
+    {
+        public int cbSize;
+        public int fIcon;
+        public int xHotspot;
+        public int yHotspot;
+        public nint hbmMask;
+        public nint hbmColor;
+        public ushort wResID;
+        public fixed ushort szModName[260];
+        public fixed ushort szResName[260];
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private struct POINT
     {
@@ -551,6 +668,13 @@ internal sealed partial class StudioPointerSampler : IDisposable
 
     [LibraryImport("user32.dll")]
     private static partial nint CopyImage(nint handle, uint type, int width, int height, uint flags);
+
+    [LibraryImport("user32.dll", EntryPoint = "LoadImageW", StringMarshalling = StringMarshalling.Utf16)]
+    private static partial nint LoadImage(nint instance, string name, uint type, int width, int height, uint flags);
+
+    [LibraryImport("user32.dll", EntryPoint = "GetIconInfoExW")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetIconInfoEx(nint icon, ref ICONINFOEX info);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

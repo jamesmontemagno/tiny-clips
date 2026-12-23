@@ -17,6 +17,7 @@ public sealed class StudioEditableState
     {
         SchemaVersion = project.SchemaVersion;
         Sources = project.SchemaVersion >= 2 ? project.Sources : null;
+        Moments = project.SchemaVersion >= 2 ? null : project.Sources.Screen.Moments;
         MediaSources = project.MediaSources;
         OverlaySources = project.OverlaySources;
         Timeline = project.Timeline;
@@ -34,8 +35,14 @@ public sealed class StudioEditableState
 
     public int SchemaVersion { get; }
 
-    /// <summary>The project's own sources, kept only for a timeline project. A single-source project leaves them to the store.</summary>
+    /// <summary>The project's own sources, kept only for a timeline project. A single-source project leaves them to the store, except its <see cref="Moments"/>.</summary>
     public StudioSources? Sources { get; }
+
+    /// <summary>
+    /// A single recording's marks, which Clear all marks takes out. A timeline keeps its marks in
+    /// <see cref="Sources"/> and <see cref="MediaSources"/>, so this is null for one.
+    /// </summary>
+    public double?[]? Moments { get; }
 
     public StudioMediaSource[]? MediaSources { get; }
 
@@ -78,7 +85,7 @@ public sealed class StudioEditableState
         return project with
         {
             SchemaVersion = SchemaVersion,
-            Sources = Sources ?? project.Sources,
+            Sources = Sources ?? WithMoments(project.Sources),
             MediaSources = MediaSources,
             OverlaySources = OverlaySources,
             Timeline = Timeline,
@@ -94,6 +101,10 @@ public sealed class StudioEditableState
             Captions = Captions,
         };
     }
+
+    private StudioSources WithMoments(StudioSources sources) => ReferenceEquals(sources.Screen.Moments, Moments)
+        ? sources
+        : sources with { Screen = sources.Screen with { Moments = Moments } };
 
     /// <summary>
     /// True when both describe the same composition. The project records compare their arrays by
@@ -118,6 +129,7 @@ public sealed class StudioEditableState
 
         // Cheap and sufficient when nothing was replaced. It is never true for different content.
         if (Sources == other.Sources
+            && ReferenceEquals(Moments, other.Moments)
             && ReferenceEquals(MediaSources, other.MediaSources)
             && ReferenceEquals(OverlaySources, other.OverlaySources)
             && Timeline == other.Timeline

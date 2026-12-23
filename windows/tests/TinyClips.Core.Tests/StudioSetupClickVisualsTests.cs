@@ -5,29 +5,33 @@ namespace TinyClips.Core.Tests;
 public sealed class StudioSetupClickVisualsTests
 {
     [Fact]
-    public void StudioSetup_OffersNoMouseClickChoice_SoTheToggleLeavesNoGap()
+    public void StudioSetup_OffersClickHighlights_ButCameraOnlyTakesLeaveNoGap()
     {
         var source = ReadSource("Recording.SetupWindow.cs");
         var configure = source.IndexOf("private void ConfigureForCaptureType()", StringComparison.Ordinal);
         var body = source[configure..source.IndexOf("\n    }", configure, StringComparison.Ordinal)];
 
-        Assert.Contains(
-            "_showMouseClicks = _isStudioRecording ? null : settings.ShouldShowMouseClickVisuals(captureType);",
-            source);
+        Assert.Contains("_showMouseClicks = _cameraOnly", source);
+        Assert.Contains("? settings.StudioShowClickHighlights", source);
+        Assert.Contains(": settings.ShouldShowMouseClickVisuals(captureType);", source);
         Assert.Contains(
             "MouseClicksToggle.Visibility = _showMouseClicks is null ? Visibility.Collapsed : Visibility.Visible;",
             body);
     }
 
     [Fact]
-    public void RecordingSetup_SavesTheMouseClickDefaultOnlyWhenTheChoiceWasOffered()
+    public void RecordingSetup_SavesStudioClickChoiceSeparatelyFromTheVideoDefault()
     {
         var source = ReadSource("Tray.App.cs");
         var apply = source.IndexOf("private static void ApplyRecordingSetup(", StringComparison.Ordinal);
         var body = source[apply..source.IndexOf("if (type != CaptureType.Video)", apply, StringComparison.Ordinal)];
 
         Assert.Contains("if (setup.ShowMouseClicks is { } showMouseClicks)", body);
+        Assert.Contains("settings.StudioShowClickHighlights = showMouseClicks;", body);
         Assert.Contains("settings.SetShowMouseClickVisuals(showMouseClicks, type);", body);
+        Assert.True(
+            body.IndexOf("if (isStudioRecording)", StringComparison.Ordinal)
+                < body.IndexOf("settings.StudioShowClickHighlights = showMouseClicks;", StringComparison.Ordinal));
     }
 
     private static string ReadSource(string name)

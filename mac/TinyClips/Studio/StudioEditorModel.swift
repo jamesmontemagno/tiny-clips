@@ -79,6 +79,9 @@ enum StudioClosePrompt: Equatable {
 struct StudioEditableState: Equatable, Sendable {
     var schemaVersion: Int
     var timelineSources: StudioSources?
+    /// A single recording's marks, which Clear all marks takes out. A timeline keeps its marks in
+    /// `timelineSources` and `mediaSources`, so this is nil for one.
+    var recordingMoments: [Double]?
     var mediaSources: [StudioMediaSource]?
     var overlaySources: [StudioOverlaySource]?
     var timeline: StudioTimeline?
@@ -96,6 +99,7 @@ struct StudioEditableState: Equatable, Sendable {
     init(project: StudioProject) {
         schemaVersion = project.schemaVersion
         timelineSources = project.schemaVersion >= 2 ? project.sources : nil
+        recordingMoments = project.schemaVersion >= 2 ? nil : project.sources.screen.moments
         mediaSources = project.mediaSources
         overlaySources = project.overlaySources
         timeline = project.timeline
@@ -114,7 +118,11 @@ struct StudioEditableState: Equatable, Sendable {
     func applied(to project: StudioProject) -> StudioProject {
         var copy = project
         copy.schemaVersion = schemaVersion
-        if let timelineSources { copy.sources = timelineSources }
+        if let timelineSources {
+            copy.sources = timelineSources
+        } else {
+            copy.sources.screen.moments = recordingMoments
+        }
         copy.mediaSources = mediaSources
         copy.overlaySources = overlaySources
         copy.timeline = timeline
@@ -1305,10 +1313,9 @@ struct StudioEditorModel: Equatable, Sendable {
     // MARK: - Marks
 
     /// How many marks the project's recordings carry: the moments a person marked while
-    /// recording, counted once for each recording even where several clips play it. Marks are
-    /// shown only in a project of clips, so any other project has none to clear.
+    /// recording, counted once for each recording even where several clips play it. A single
+    /// recording carries its own, such as those a trimmer passed on to its draft.
     var markCount: Int {
-        guard manifest.schemaVersion >= 2 else { return 0 }
         if let sources = manifest.mediaSources, !sources.isEmpty {
             return sources.reduce(0) { $0 + ($1.sources.screen.moments?.count ?? 0) }
         }
@@ -1325,6 +1332,7 @@ struct StudioEditorModel: Equatable, Sendable {
         guard cleared > 0 else { return 0 }
         var state = editableState
         state.timelineSources?.screen.moments = nil
+        state.recordingMoments = nil
         state.mediaSources = state.mediaSources?.map { source in
             var copy = source
             copy.sources.screen.moments = nil
@@ -2115,7 +2123,10 @@ struct StudioEditorModel: Equatable, Sendable {
 
     mutating func adoptOwnedScreen(from saved: StudioProject) {
         guard saved.id == project.id, project.sources.screen.external, !saved.sources.screen.external else { return }
+        // Only where the footage is changes. The marks are an edit, which may not be saved yet.
+        let moments = manifest.sources.screen.moments
         manifest.sources.screen = saved.sources.screen
+        manifest.sources.screen.moments = moments
     }
 
     /// Takes the fields the store or other windows own from the saved project, leaving edits alone.

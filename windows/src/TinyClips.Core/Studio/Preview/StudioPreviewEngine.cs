@@ -97,6 +97,8 @@ public sealed partial class StudioPreviewEngine : IStudioSurfacePreview, IStudio
     // What the caller wants. _commandLock.
     private StudioProject _latestProject;
     private int _projectSerial;
+    private StudioUnfadedAnnotation? _latestUnfaded;
+    private int _unfadedSerial;
 
     // The clock. _transportLock.
     private bool _wantPlaying;
@@ -514,6 +516,28 @@ public sealed partial class StudioPreviewEngine : IStudioSurfacePreview, IStudio
         {
             _latestProject = project;
             _projectSerial++;
+        }
+
+        WakeEngine();
+    }
+
+    /// <inheritdoc/>
+    public void SetUnfadedAnnotation(StudioUnfadedAnnotation? annotation)
+    {
+        if (IsUnusable)
+        {
+            return;
+        }
+
+        lock (_commandLock)
+        {
+            if (Equals(_latestUnfaded, annotation))
+            {
+                return;
+            }
+
+            _latestUnfaded = annotation;
+            _unfadedSerial++;
         }
 
         WakeEngine();

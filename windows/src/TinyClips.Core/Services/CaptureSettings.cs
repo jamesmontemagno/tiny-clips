@@ -295,6 +295,12 @@ public sealed class CaptureSettings : ICaptureSettings
         set => _settings.Set("showMouseClickVisualsInGif", value);
     }
 
+    public bool StudioShowClickHighlights
+    {
+        get => _settings.Get("studioShowClickHighlights", ShowMouseClickVisualsInVideo);
+        set => _settings.Set("studioShowClickHighlights", value);
+    }
+
     public bool GifMouseClicksUseVideoSettings
     {
         get => _settings.Get("gifMouseClicksUseVideoSettings", false);
@@ -1131,6 +1137,7 @@ public sealed class CaptureSettings : ICaptureSettings
         KeepDisplayAwakeWhileRecording = true;
         ShowMouseClickVisualsInVideo = false;
         ShowMouseClickVisualsInGif = false;
+        StudioShowClickHighlights = false;
         GifMouseClicksUseVideoSettings = false;
         VideoMouseClickColorHex = "#0A84FF";
         VideoMouseClickSize = 40.0;

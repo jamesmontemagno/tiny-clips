@@ -298,6 +298,52 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
     }
 
     [Fact]
+    public async Task AFade_IsSwitchedOnAtHalfASecond_AndItsSliderTakesTheGestureFastPath()
+    {
+        var vm = await OpenAsync(CreateEditedProject(), _controls);
+        vm.SelectAnnotation(0);
+        Pump();
+        Assert.Equal((true, false, "0.0 s"), (vm.HasAnnotationFade, vm.AnnotationFadeInEnabled, vm.AnnotationFadeInText));
+
+        vm.AnnotationFadeInEnabled = true;
+        Pump();
+        Assert.Equal((0.5, "0.5 s"), (LastProject().Overlays.Annotations[0].FadeIn, vm.AnnotationFadeInText));
+        var changes = new List<string?>();
+        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        vm.BeginGesture();
+        vm.AnnotationFadeIn = 1;
+        vm.AnnotationFadeIn = 1.5;
+        Pump();
+        Assert.Contains(nameof(vm.AnnotationFadeInText), changes);
+        Assert.DoesNotContain(string.Empty, changes);
+        vm.EndGesture();
+        Assert.Single(changes, name => name == string.Empty);
+        Assert.Equal((1.5, 0d), (LastProject().Overlays.Annotations[0].FadeIn, LastProject().Overlays.Annotations[0].FadeOut));
+
+        vm.Undo();
+        Pump();
+        Assert.Equal(0.5, vm.AnnotationFadeIn);
+        Assert.Empty(_controls.OutOfStep());
+        await CloseAsync(vm);
+    }
+
+    [Fact]
+    public async Task ARedaction_HasNoFadeControls_AndCannotBeGivenAFade()
+    {
+        var vm = await OpenAsync(CreateProject(project => project with
+        {
+            Overlays = project.Overlays with { Annotations = [new StudioAnnotation { Id = "r", Kind = StudioAnnotationKinds.Redact, Start = 1, End = 3, FadeIn = 1 }] },
+        }), _controls);
+        vm.SelectAnnotation(0);
+        Pump();
+        Assert.Equal((false, false), (vm.HasAnnotationFade, vm.AnnotationFadeInEnabled));
+        vm.AnnotationFadeOutEnabled = true;
+        Pump();
+        AssertNothingWasEdited(vm, "switching a redaction's fade on");
+        await CloseAsync(vm);
+    }
+
+    [Fact]
     public async Task AVideo_ShowsItsPlaybackControls_TheStartSliderTakesTheGestureFastPath_AndEachChoiceIsOneUndo()
     {
         var vm = await OpenAsync(CreateProject(project =>

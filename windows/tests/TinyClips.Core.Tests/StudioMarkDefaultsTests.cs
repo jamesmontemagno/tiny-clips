@@ -275,6 +275,64 @@ public sealed class StudioMarkDefaultsTests
         Assert.Equal("#111111", list[2].Fill);
     }
 
+    [Fact]
+    public void FadesAreReadClamped_AndWrittenOnlyWhenAboveZero_InAProjectAndAStyleFile()
+    {
+        var project = StudioProjectJson.ReadProject(ProjectJson("""{"fadeIn":0.5,"fadeOut":5}"""));
+
+        var marks = project.Canvas.MarkDefaults!;
+        Assert.Equal((0.5, 3d), (marks.FadeIn, marks.FadeOut));
+        var written = JsonNode.Parse(StudioProjectJson.WriteProject(project))!["canvas"]!["markDefaults"]!;
+        Assert.Equal((0.5, 3d), ((double)written["fadeIn"]!, (double)written["fadeOut"]!));
+
+        var file = StudioStyleFile.Write("Fades", null, StudioStyle.FromProject(project));
+        var back = StudioStyleFile.Read(file).Style.Canvas.MarkDefaults!;
+        Assert.Equal((0.5, 3d), (back.FadeIn, back.FadeOut));
+
+        var unset = StudioProjectJson.ReadProject(ProjectJson("""{"fadeIn":"slow","fadeOut":0,"arrow":{"fill":"#111111"}}"""));
+        Assert.Equal((null, null), (unset.Canvas.MarkDefaults!.FadeIn, unset.Canvas.MarkDefaults.FadeOut));
+        var unsetText = StudioProjectJson.WriteProject(unset);
+        Assert.DoesNotContain("fadeIn", unsetText);
+        Assert.DoesNotContain("fadeOut", unsetText);
+        Assert.Null(StudioProjectJson.ReadProject(ProjectJson("""{"fadeIn":-1,"fadeOut":[]}""")).Canvas.MarkDefaults);
+    }
+
+    [Theory]
+    [InlineData(StudioAnnotationKinds.Arrow)]
+    [InlineData(StudioAnnotationKinds.Callout)]
+    [InlineData(StudioAnnotationKinds.Rectangle)]
+    [InlineData(StudioAnnotationKinds.Emoji)]
+    [InlineData(StudioAnnotationKinds.Magnify)]
+    public void EveryNewMarkButARedactionStartsWithTheFades(string kind)
+    {
+        var fades = new StudioMarkDefaults { FadeIn = 0.4, FadeOut = 1.5 };
+
+        var annotation = AddedWith(fades, kind);
+        var redaction = AddedWith(fades, StudioAnnotationKinds.Redact);
+        var onlyIn = AddedWith(new StudioMarkDefaults { FadeIn = 0.4 }, kind);
+
+        Assert.Equal((0.4, 1.5), (annotation.FadeIn, annotation.FadeOut));
+        Assert.Equal((0d, 0d), (redaction.FadeIn, redaction.FadeOut));
+        Assert.Equal((0.4, 0d), (onlyIn.FadeIn, onlyIn.FadeOut));
+    }
+
+    [Fact]
+    public void FadesOnlyStartNewAnnotations_NotDuplicatesOrPastes()
+    {
+        var model = Model(null);
+        model.AddAnnotation(StudioAnnotationKinds.Arrow, 10, null);
+
+        model.ApplyStyle(
+            new StudioStyle { Canvas = new StudioStyleCanvas { MarkDefaults = new StudioMarkDefaults { FadeIn = 1 } } },
+            [StudioStyleSection.Marks]);
+        model.DuplicateAnnotation(0);
+        Assert.True(model.PasteAnnotation(model.CopyAnnotation(0), 30).Changed);
+        model.AddAnnotation(StudioAnnotationKinds.Arrow, 20, null);
+
+        var list = model.Project.Overlays.Annotations;
+        Assert.Equal([0d, 0d, 0d, 1d], list.Select(annotation => annotation.FadeIn));
+    }
+
     private static StudioAnnotation AddedWith(StudioMarkDefaults? marks, string kind)
     {
         var model = Model(marks);

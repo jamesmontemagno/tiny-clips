@@ -110,6 +110,17 @@ public interface IStudioPreview : IAsyncDisposable
     void SetPlaybackRate(double rate)
     {
     }
+
+    /// <summary>
+    /// Draws one annotation without its fades (section 6.10), or every annotation with them when
+    /// <paramref name="annotation"/> is null, and redraws the current frame. The editor names the
+    /// selected annotation while it is paused, so it can be seen while it is edited. It never
+    /// changes what plays or what is exported, and it does not stop the sound.
+    /// </summary>
+    /// <remarks>A preview without one draws every annotation with its fades.</remarks>
+    void SetUnfadedAnnotation(StudioUnfadedAnnotation? annotation)
+    {
+    }
 }
 
 public sealed class StudioPreviewFailedEventArgs(string message, Exception? exception = null) : EventArgs

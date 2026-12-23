@@ -2586,7 +2586,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
                 camera,
                 _studioInitialCorner,
                 clickStyle,
-                _settings.ShouldShowMouseClickVisuals(CaptureType.Video),
+                _settings.StudioShowClickHighlights,
                 _settings.ShowBrandingOverlay,
                 _activeOptions.AppVersion ?? typeof(VideoRecordingService).Assembly.GetName().Version?.ToString() ?? string.Empty,
                 _activeOptions.Style,

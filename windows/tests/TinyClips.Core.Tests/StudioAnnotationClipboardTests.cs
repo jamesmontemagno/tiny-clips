@@ -70,6 +70,23 @@ public sealed class StudioAnnotationClipboardTests
     }
 
     [Fact]
+    public void Fades_SurviveTheClipboard_AndAnOlderTransferHasNone()
+    {
+        var node = JsonNode.Parse(FixtureBytes())!;
+        node["annotation"]!["fadeIn"] = 0.5;
+        node["annotation"]!["fadeOut"] = 4;
+        var bytes = Encoding.UTF8.GetBytes(node.ToJsonString());
+
+        var decoded = StudioAnnotationClipboard.Decode(bytes);
+        Assert.Equal((0.5, 4d), (decoded.Annotation.FadeIn, decoded.Annotation.FadeOut));
+        using var expected = JsonDocument.Parse(bytes);
+        using var actual = JsonDocument.Parse(StudioAnnotationClipboard.Encode(decoded));
+        Assert.True(JsonElement.DeepEquals(expected.RootElement, actual.RootElement));
+
+        Assert.Equal((0d, 0d), (Fixture().Annotation.FadeIn, Fixture().Annotation.FadeOut));
+    }
+
+    [Fact]
     public void EveryExistingFieldIsRequired_NotADefaultAnnotation()
     {
         var original = JsonNode.Parse(FixtureBytes())!.AsObject();
@@ -116,6 +133,8 @@ public sealed class StudioAnnotationClipboardTests
     [InlineData("start", "\"-1\"")]
     [InlineData("end", "1")]
     [InlineData("rotation", "\"NaN\"")]
+    [InlineData("fadeIn", "\"slow\"")]
+    [InlineData("fadeOut", "null")]
     public void InvalidFieldsAreExplicitErrors(string field, string json)
     {
         var node = JsonNode.Parse(FixtureBytes())!;

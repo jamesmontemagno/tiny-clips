@@ -202,7 +202,7 @@ struct StudioAnnotationLane: View {
         let foreground = isSelected ? Color.black : Color.primary
 
         return RoundedRectangle(cornerRadius: 4)
-            .fill(Color.teal.opacity(isSelected ? 0.9 : 0.35))
+            .fill(Self.fill(for: annotation, opacity: isSelected ? 0.9 : 0.35))
             .overlay {
                 if isSelected {
                     RoundedRectangle(cornerRadius: 4)
@@ -257,6 +257,28 @@ struct StudioAnnotationLane: View {
                     Button("Show overlapping annotations", action: showOverlaps)
                 }
             }
+    }
+
+    /// A block's color, fainter toward an end where its annotation fades in or out.
+    private static func fill(for annotation: StudioAnnotation, opacity: Double) -> LinearGradient {
+        let full = Color.teal.opacity(opacity)
+        let duration = annotation.end - annotation.start
+        guard annotation.kind != StudioAnnotationKind.redact, duration > 0 else {
+            return LinearGradient(colors: [full, full], startPoint: .leading, endPoint: .trailing)
+        }
+        let fades = StudioAnnotationFade.lengths(fadeIn: annotation.fadeIn, fadeOut: annotation.fadeOut,
+                                                 start: annotation.start, end: annotation.end)
+        let faint = Color.teal.opacity(opacity * 0.3)
+        return LinearGradient(
+            stops: [
+                Gradient.Stop(color: fades.fadeIn > 0 ? faint : full, location: 0),
+                Gradient.Stop(color: full, location: CGFloat(fades.fadeIn / duration)),
+                Gradient.Stop(color: full, location: CGFloat(1 - fades.fadeOut / duration)),
+                Gradient.Stop(color: fades.fadeOut > 0 ? faint : full, location: 1),
+            ],
+            startPoint: .leading,
+            endPoint: .trailing
+        )
     }
 
     static func symbol(for kind: String) -> String {
@@ -608,6 +630,9 @@ struct StudioAnnotationInspectorSection: View {
                 slider("Rotation", StudioAnnotationGeometry.normalizeRotation(annotation.rotation), -180...180, step: 1, accessibilityTitle: "Annotation rotation") {
                     viewModel.setSelectedAnnotationRotation($0)
                 }
+            }
+            if isKnown, annotation.kind != StudioAnnotationKind.redact {
+                fades(annotation)
             }
             advanced(annotation, isKnown: isKnown)
             Button("Delete Annotation", systemImage: StudioSymbol.delete, role: .destructive) {
@@ -1148,6 +1173,61 @@ struct StudioAnnotationInspectorSection: View {
                 time: annotation.end,
                 nudge: { viewModel.nudgeSelectedAnnotationEnd(by: $0) },
                 setAtPlayhead: { viewModel.setSelectedAnnotationEndAtPlayhead() }
+            )
+        }
+    }
+
+    /// How the annotation fades in from its start and out to its end (section 6.10). A redaction
+    /// never fades, so it has none. Paused, the selected annotation is drawn in full to edit it.
+    private func fades(_ annotation: StudioAnnotation) -> some View {
+        StudioInspectorSection(title: "Fade") {
+            fadeRow("Fade in", seconds: annotation.fadeIn, startingLength: viewModel.newAnnotationFadeIn,
+                    help: "Fade this annotation in from its start") {
+                viewModel.setSelectedAnnotationFadeIn($0)
+            }
+            fadeRow("Fade out", seconds: annotation.fadeOut, startingLength: viewModel.newAnnotationFadeOut,
+                    help: "Fade this annotation out to its end") {
+                viewModel.setSelectedAnnotationFadeOut($0)
+            }
+            if annotation.fadeIn > 0 || annotation.fadeOut > 0 {
+                note("Fades play in the video. While paused, the selected annotation shows in full.")
+            }
+        }
+    }
+
+    /// A switch for one fade and, while it is on, a slider for its length. The switch is one edit;
+    /// a drag on the slider is one undo step.
+    @ViewBuilder
+    private func fadeRow(
+        _ title: String,
+        seconds: Double,
+        startingLength: Double,
+        help: String,
+        _ apply: @escaping (Double) -> Void
+    ) -> some View {
+        let length = StudioAnnotationFade.clamped(seconds)
+        Toggle(title, isOn: Binding(
+            get: { length > 0 },
+            set: { apply($0 ? startingLength : 0) }
+        ))
+        .toggleStyle(.switch)
+        .help(help)
+        if length > 0 {
+            StudioSliderRow(
+                title: "\(title) length",
+                value: length,
+                range: StudioAnnotationFade.minimumSetting...StudioAnnotationFade.maximum,
+                step: StudioAnnotationFade.step,
+                valueText: StudioAnnotationFade.lengthText(length),
+                accessibilityValueText: StudioEditorModel.secondsText(length),
+                onChange: apply,
+                onEditingChanged: { isEditing in
+                    if isEditing {
+                        viewModel.beginGesture()
+                    } else {
+                        viewModel.endGesture()
+                    }
+                }
             )
         }
     }

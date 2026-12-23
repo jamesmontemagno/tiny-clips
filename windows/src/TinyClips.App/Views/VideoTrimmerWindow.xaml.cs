@@ -81,7 +81,7 @@ public sealed partial class VideoTrimmerWindow : Window
     // Moments marked while recording, each on a frame this video shows. Editing only.
     private IReadOnlyList<double> _moments = [];
 
-    /// <param name="recordingMoments">Moments marked while recording, for jumping the playhead.</param>
+    /// <param name="recordingMoments">Moments marked while recording, for jumping the playhead and for Continue in Studio's draft.</param>
     public VideoTrimmerWindow(string filePath, IReadOnlyList<double>? recordingMoments = null)
     {
         _filePath = filePath;
@@ -1334,7 +1334,10 @@ public sealed partial class VideoTrimmerWindow : Window
             if (wasPlaying && session is not null && _pendingSeek is null)
                 UpdatePosition(session.Position.TotalSeconds);
             FlushSeek();
-            var handoff = new StudioTrimmerHandoff(_filePath, _loadedSource, Snapshot(), _position, _frameDuration, _previewSpeed);
+            var handoff = new StudioTrimmerHandoff(_filePath, _loadedSource, Snapshot(), _position, _frameDuration, _previewSpeed)
+            {
+                Moments = _moments,
+            };
             if (_committedDraft?.HasSelection(handoff) == false) _committedDraft = null;
             UpdateEditState();
             SetStatus(_previewSpeed == 1 ? "Opening Studio…" : "Preview speed only. Studio opens at 1×.");

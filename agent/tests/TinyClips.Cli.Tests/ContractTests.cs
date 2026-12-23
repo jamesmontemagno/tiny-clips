@@ -421,6 +421,33 @@ public class ContractTests
     }
 
     [Fact]
+    public void StudioAnnotationFadesValidateAndReachBothMcpSchemas()
+    {
+        var command = Contract.Current.Find("studio.project.edit")!;
+        var patch = JsonNode.Parse("""
+            {"projectId":"p","expectedModifiedAt":"now","expectedRevision":"rev","patch":{"overlays":{"annotations":[
+              {"kind":"text","start":1,"end":4,"text":"Hi","fadeIn":0.5,"fadeOut":3}
+            ]}}}
+            """)!.AsObject();
+        Assert.Null(Contract.Validate(command, patch));
+        patch["patch"]!["overlays"]!["annotations"]![0]!["fadeIn"] = 3.5;
+        Assert.Contains("fadeIn", Contract.Validate(command, patch));
+        patch["patch"]!["overlays"]!["annotations"]![0]!["fadeIn"] = 0.5;
+        patch["patch"]!["overlays"]!["annotations"]![0]!["fadeOut"] = "slow";
+        Assert.Contains("fadeOut", Contract.Validate(command, patch));
+        foreach (var platform in new[] { "macos", "windows" })
+        {
+            var tool = McpServer.ListTools(platform).Single(item => item.Name == "tinyclips_studio_project_edit");
+            var item = JsonNode.Parse(tool.InputSchema.GetRawText())!["properties"]!["patch"]!["properties"]!["overlays"]!["properties"]!["annotations"]!["items"]!["properties"]!;
+            foreach (var name in new[] { "fadeIn", "fadeOut" })
+            {
+                Assert.Equal("number", (string?)item[name]!["type"]);
+                Assert.Equal(3, (double)item[name]!["maximum"]!);
+            }
+        }
+    }
+
+    [Fact]
     public void StudioPlanCommandsNeedOptimisticTokensAndRecordingNeedsEdit()
     {
         var contract = Contract.Current;
@@ -478,6 +505,7 @@ public class ContractTests
 
     [Theory]
     [InlineData("""{"projectId":"p","expectedModifiedAt":"t","expectedRevision":"r","styleId":"s","sections":["background","marks"]}""", null)]
+    [InlineData("""{"projectId":"p","expectedModifiedAt":"t","expectedRevision":"r","styleId":"s","sections":["clicks","pointer"]}""", null)]
     [InlineData("""{"projectId":"p","expectedModifiedAt":"t","expectedRevision":"r","styleId":"s","sections":["lighting"]}""", "one of")]
     [InlineData("""{"projectId":"p","styleId":"s"}""", "Missing required")]
     public void StudioStyleApplyValidatesSections(string json, string? expected)
@@ -485,6 +513,42 @@ public class ContractTests
         var problem = Contract.Validate(Contract.Current.Find("studio.style.apply")!, JsonNode.Parse(json)!.AsObject());
         if (expected is null) Assert.Null(problem);
         else Assert.Contains(expected, problem, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void StudioStylePointerValidatesAndReachesBothMcpSchemas()
+    {
+        var save = Contract.Current.Find("studio.style.save")!;
+        var args = JsonNode.Parse("""
+            {"name":"Pointer","style":{"pointer":{"size":1.5,"smoothing":0.8,"hideWhenIdle":true,"idleDelay":3,
+              "clickBounce":true,"clickBounceStyle":"spring","clickBounceAmount":0.6}}}
+            """)!.AsObject();
+        Assert.Null(Contract.Validate(save, args));
+        var pointer = args["style"]!["pointer"]!;
+        pointer["clickBounceStyle"] = "wobble";
+        Assert.Contains("clickBounceStyle", Contract.Validate(save, args));
+        pointer["clickBounceStyle"] = "press";
+        pointer["size"] = 20d;
+        Assert.Contains("size", Contract.Validate(save, args));
+        pointer["size"] = 1d;
+        pointer["idleDelay"] = 0.1;
+        Assert.Contains("idleDelay", Contract.Validate(save, args));
+        pointer["idleDelay"] = 2d;
+        Assert.Null(Contract.Validate(save, args));
+
+        var sections = new[] { "background", "frame", "screen", "camera", "marks", "clicks", "pointer", "captions" };
+        foreach (var platform in new[] { "macos", "windows" })
+        {
+            var tools = McpServer.ListTools(platform);
+            var apply = JsonNode.Parse(tools.Single(item => item.Name == "tinyclips_studio_style_apply").InputSchema.GetRawText())!;
+            Assert.Equal(sections, apply["properties"]!["sections"]!["items"]!["enum"]!.AsArray().Select(item => item!.GetValue<string>()));
+            var saved = JsonNode.Parse(tools.Single(item => item.Name == "tinyclips_studio_style_save").InputSchema.GetRawText())!;
+            var fields = saved["properties"]!["style"]!["properties"]!["pointer"]!["properties"]!;
+            Assert.Equal(["pop", "press", "spring"], fields["clickBounceStyle"]!["enum"]!.AsArray().Select(item => item!.GetValue<string>()));
+            Assert.Equal((0.25, 10d), (fields["size"]!["minimum"]!.GetValue<double>(), fields["size"]!["maximum"]!.GetValue<double>()));
+            Assert.Equal(0.8, fields["clickBounceAmount"]!["maximum"]!.GetValue<double>());
+            Assert.Equal("boolean", fields["hideWhenIdle"]!["type"]!.GetValue<string>());
+        }
     }
 
     [Theory]

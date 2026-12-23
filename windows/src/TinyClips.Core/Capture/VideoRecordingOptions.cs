@@ -41,7 +41,7 @@ public sealed record VideoRecordingOptions
     public string? AppVersion { get; init; }
 
     /// <summary>
-    /// The style a Studio project created from this recording starts with, all seven sections of it;
+    /// The style a Studio project created from this recording starts with, all eight sections of it;
     /// null uses the built-in look.
     /// </summary>
     public StudioStyle? Style { get; init; }

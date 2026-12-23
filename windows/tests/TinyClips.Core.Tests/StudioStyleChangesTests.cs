@@ -15,6 +15,7 @@ public sealed class StudioStyleChangesTests
         Screen = new StudioStyleScreen { CornerRadius = 0.1 },
         Camera = new StudioStyleCamera { Mirror = false },
         Clicks = new StudioStyleClicks { Size = 80 },
+        Pointer = new StudioStylePointer { ClickBounce = true },
         Captions = new StudioStyleCaptions { Position = StudioCaptionPosition.Top },
     };
 
@@ -39,6 +40,8 @@ public sealed class StudioStyleChangesTests
         Assert.All(rows, row => Assert.True(row.Differs, row.Title));
         var camera = StudioStyleChanges.Compare(new StudioStyle(), new StudioStyle { Camera = new StudioStyleCamera { Mirror = false } }, false);
         Assert.Equal([StudioStyleSection.Camera], camera.Where(row => row.Differs).Select(row => row.Section));
+        var pointer = StudioStyleChanges.Compare(new StudioStyle(), new StudioStyle { Pointer = new StudioStylePointer { Size = 2 } }, false);
+        Assert.Equal([StudioStyleSection.Pointer], pointer.Where(row => row.Differs).Select(row => row.Section));
     }
 
     [Fact]

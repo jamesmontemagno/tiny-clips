@@ -79,6 +79,17 @@ public static class StudioStyleDraft
                 Opacity = Clamp(style.Clicks.Opacity, ClickOpacityMinimum, 1, defaults.Clicks.Opacity),
                 Duration = Clamp(style.Clicks.Duration, ClickDurationMinimum, ClickDurationMaximum, defaults.Clicks.Duration),
             },
+            Pointer = style.Pointer with
+            {
+                Size = Clamp(style.Pointer.Size, StudioPointer.SmallestSize, StudioPointer.LargestSize, defaults.Pointer.Size),
+                Smoothing = Clamp(style.Pointer.Smoothing, 0, 1, defaults.Pointer.Smoothing),
+                IdleDelay = Clamp(style.Pointer.IdleDelay, StudioPointer.LeastIdleDelay, StudioPointer.MostIdleDelay, defaults.Pointer.IdleDelay),
+                ClickBounceAmount = Clamp(
+                    style.Pointer.ClickBounceAmount,
+                    StudioCursorOverlay.MinimumClickBounceAmount,
+                    StudioCursorOverlay.MaximumClickBounceAmount,
+                    defaults.Pointer.ClickBounceAmount),
+            },
         };
     }
 

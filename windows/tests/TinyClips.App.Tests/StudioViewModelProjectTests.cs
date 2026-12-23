@@ -77,6 +77,28 @@ public sealed class StudioViewModelProjectTests : StudioViewModelTestBase, IDisp
     }
 
     [Fact]
+    public async Task MarkedMoments_OfASingleRecordingJumpToItsSourceTimeWithoutEditingIt()
+    {
+        var path = Path.Combine(_outside, "marked.mp4");
+        File.WriteAllBytes(path, [1]);
+        var created = Projects.GetOrCreateFlatProject(path, new StudioRecordingSourceInfo(1920, 1080, 10), "1.0");
+        Projects.Save(created with
+        {
+            Sources = created.Sources with { Screen = created.Sources.Screen with { Moments = [1, 3, 6] } },
+            Edits = new StudioEdits { Cuts = [new StudioTimeRange { Start = 2, End = 4 }] },
+        });
+
+        var viewModel = await OpenAsync(created.Id);
+        var moments = viewModel.MarkedMoments;
+        Assert.Equal([1.0, 4.0], moments.Select(mark => mark.ProjectTime));
+        viewModel.JumpToMoment(1, moments[1]);
+        Assert.Equal(6, Preview.Position);
+        Assert.Contains(Announcements, announcement => announcement.StartsWith("Moment 2 of 2", StringComparison.Ordinal));
+        Assert.False(viewModel.CanUndo);
+        await CloseAsync(viewModel);
+    }
+
+    [Fact]
     public async Task ImportedVideoSupportsSaveSaveAsAndLinkedSavesWithoutChangingOriginal()
     {
         var path = Path.Combine(_outside, "external.mp4");

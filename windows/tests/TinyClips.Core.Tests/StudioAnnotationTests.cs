@@ -516,6 +516,67 @@ public sealed class StudioAnnotationTests
         AutomationStudioTimeline.ValidateAnnotationLenses(patch);
     }
 
+    [Theory]
+    [InlineData("""{"kind":"arrow","fadeIn":0,"fadeOut":3}""")]
+    [InlineData("""{"kind":"magnify","fadeIn":0.5}""")]
+    [InlineData("""{"kind":"redact","fadeIn":1,"fadeOut":2}""")]
+    public void AgentFades_FromZeroToThreeAreAccepted_OnARedactionToo(string json)
+    {
+        var patch = new JsonObject { ["overlays"] = new JsonObject { ["annotations"] = new JsonArray(JsonNode.Parse(json)) } };
+        AutomationStudioTimeline.ValidateAnnotationLenses(patch);
+    }
+
+    [Theory]
+    [InlineData("""{"kind":"arrow","fadeIn":3.5}""", "fadeIn")]
+    [InlineData("""{"kind":"text","fadeOut":-0.1}""", "fadeOut")]
+    [InlineData("""{"kind":"callout","fadeIn":"slow"}""", "fadeIn")]
+    [InlineData("""{"kind":"redact","fadeOut":4}""", "fadeOut")]
+    public void AgentFades_OutOfRangeOrNotANumber_AreRejectedByName(string json, string field)
+    {
+        var patch = new JsonObject { ["overlays"] = new JsonObject { ["annotations"] = new JsonArray(JsonNode.Parse(json)) } };
+        var error = Assert.Throws<AutomationException>(() => AutomationStudioTimeline.ValidateAnnotationLenses(patch));
+        Assert.Equal(AutomationErrorCodes.InvalidParams, error.Code);
+        Assert.Contains(field, error.Message);
+    }
+
+    [Fact]
+    public void Fades_AreWrittenOnlyAboveZero_AndANonNumberReadsAsNone()
+    {
+        var project = StudioProjectJson.ReadProject(MinimalProject.Replace("OVERLAYS", """
+            { "annotations": [
+              { "id": "a", "kind": "arrow", "start": 0, "end": 4, "fadeIn": 0.5, "fadeOut": 1.25 },
+              { "id": "b", "kind": "text", "start": 0, "end": 4, "text": "Hi", "fadeIn": 0, "fadeOut": "slow" },
+              { "id": "c", "kind": "callout", "start": 0, "end": 4, "text": "Hi", "fadeIn": -2, "fadeOut": null }
+            ] }
+            """));
+
+        var annotations = project.Overlays.Annotations;
+        Assert.Equal((0.5, 1.25), (annotations[0].FadeIn, annotations[0].FadeOut));
+        Assert.Equal((0d, 0d, 0d, 0d), (annotations[1].FadeIn, annotations[1].FadeOut, annotations[2].FadeIn, annotations[2].FadeOut));
+        var written = JsonNode.Parse(StudioProjectJson.WriteProject(project))!["overlays"]!["annotations"]!;
+        Assert.Equal((0.5, 1.25), (written[0]!["fadeIn"]!.GetValue<double>(), written[0]!["fadeOut"]!.GetValue<double>()));
+        foreach (var plain in new[] { written[1]!.AsObject(), written[2]!.AsObject() })
+        {
+            Assert.False(plain.ContainsKey("fadeIn"));
+            Assert.False(plain.ContainsKey("fadeOut"));
+        }
+    }
+
+    [Fact]
+    public void AFade_EasesTheOpacity_ButNeverARedactionOrAnAnnotationWithNoLength()
+    {
+        var arrow = new StudioAnnotation { Kind = StudioAnnotationKinds.Arrow, Start = 2, End = 6, FadeIn = 1, FadeOut = double.NaN };
+
+        Assert.Equal(0, StudioAnnotationFade.Factor(arrow, 2), 6);
+        Assert.Equal(0.5, StudioAnnotationFade.Factor(arrow, 2.5), 6);
+        Assert.Equal(1, StudioAnnotationFade.Factor(arrow, 5.99), 6);
+        Assert.Equal(1, StudioAnnotationFade.Factor(arrow with { Kind = StudioAnnotationKinds.Redact }, 2), 6);
+        Assert.Equal(1, StudioAnnotationFade.Factor(arrow with { End = 2 }, 2), 6);
+        Assert.Equal((2d, 2d), StudioAnnotationFade.Lengths(arrow with { FadeIn = 3, FadeOut = 3 }));
+        Assert.False(StudioAnnotationFade.HasFade(arrow with { FadeIn = 0 }));
+        Assert.Equal("0.5 s", StudioAnnotationFade.Text(0.5));
+    }
+
     [Fact]
     public void AnAgentPatch_OfAnEmoji_IsReadWrittenAndReadAgain()
     {

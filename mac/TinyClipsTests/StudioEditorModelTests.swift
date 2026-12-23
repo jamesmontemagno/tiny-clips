@@ -3677,6 +3677,53 @@ final class StudioEditorModelTests: XCTestCase {
         XCTAssertFalse(legacy.canUndo)
     }
 
+    func testASingleRecordingShowsTheMarksItsEditsKeepAndClearsThemAsOneUndoStep() {
+        var legacy = makeProject()
+        legacy.sources.screen.moments = [1, 3, 4, 5, 9]
+        legacy.edits = StudioEdits(trimStart: 2, cuts: [StudioTimeRange(start: 3, end: 5)])
+        let shown = StudioTimelineMap.moments(
+            of: legacy.sources.screen, timeMap: StudioTimeMap(sourceDuration: 10, edits: legacy.edits))
+        XCTAssertEqual(shown.map(\.sourceTime), [5, 9], "The trim and the cut hide marks; a cut's end plays")
+        XCTAssertEqual(shown.map(\.projectTime), [1, 5])
+        XCTAssertTrue(shown.allSatisfy { $0.clipID == StudioTimelineMap.singleRecordingClipID })
+
+        var editor = StudioEditorModel(project: legacy)
+        editor.setMuted(true)
+        XCTAssertEqual(editor.markCount, 5)
+        XCTAssertEqual(editor.clearMarks(), 5)
+        XCTAssertEqual(editor.markCount, 0)
+        XCTAssertEqual(editor.manifest.schemaVersion, 1)
+        XCTAssertNil(editor.manifest.sources.screen.moments)
+        XCTAssertNil(editor.editableState.applied(to: legacy).sources.screen.moments, "Saving keeps the marks cleared")
+        XCTAssertTrue(editor.project.audio.muted, "The other edits stay")
+
+        editor.undo()
+        XCTAssertEqual(editor.manifest.sources.screen.moments, [1, 3, 4, 5, 9])
+        XCTAssertTrue(editor.project.audio.muted, "One undo step brings back the marks and nothing else")
+        editor.redo()
+        XCTAssertEqual(editor.markCount, 0)
+    }
+
+    func testAdoptingAnOwnedCopyOfTheFootageKeepsTheEditorsMarks() {
+        var external = makeProject(camera: false)
+        external.sources.screen.external = true
+        external.sources.screen.file = "/Videos/take.mov"
+        external.sources.screen.moments = [1, 2]
+        var editor = StudioEditorModel(project: external)
+        editor.clearMarks()
+        var saved = external
+        saved.sources.screen.external = false
+        saved.sources.screen.file = "screen.mov"
+
+        editor.adoptOwnedScreen(from: saved)
+
+        XCTAssertFalse(editor.manifest.sources.screen.external)
+        XCTAssertEqual(editor.manifest.sources.screen.file, "screen.mov")
+        XCTAssertNil(editor.manifest.sources.screen.moments, "Clearing the marks is an edit, which a copy of the file does not undo")
+        editor.undo()
+        XCTAssertEqual(editor.manifest.sources.screen.moments, [1, 2])
+    }
+
     func testDissolvesOnBothSidesOfAShortClipUseEditedTimeAndSurviveHistory() throws {
         var project = StudioTimelineEditing.timelineProject(from: makeProject())
         let source = try XCTUnwrap(project.mediaSources?.first?.id)

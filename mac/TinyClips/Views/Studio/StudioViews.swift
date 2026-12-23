@@ -1711,6 +1711,8 @@ struct StudioSliderRow: View {
     let range: ClosedRange<Double>
     let step: Double
     let valueText: String
+    /// What VoiceOver reads for the value, when `valueText` is abbreviated.
+    var accessibilityValueText: String?
     let onChange: (Double) -> Void
     let onEditingChanged: (Bool) -> Void
 
@@ -1729,7 +1731,7 @@ struct StudioSliderRow: View {
             Slider(value: binding, in: range, onEditingChanged: onEditingChanged)
                 .controlSize(.small)
                 .accessibilityLabel(accessibilityTitle ?? title)
-                .accessibilityValue(valueText)
+                .accessibilityValue(accessibilityValueText ?? valueText)
         }
     }
 
@@ -3051,8 +3053,9 @@ private struct StudioTrimBar: View {
     }
 
     private func momentMarkers(usable: CGFloat) -> some View {
+        let selectedClipID = viewModel.selectedClipID ?? StudioTimelineMap.singleRecordingClipID
         let times = viewModel.markedMoments.compactMap { moment -> Double? in
-            guard moment.clipID == viewModel.selectedClipID, (0...1).contains(window.fraction(moment.sourceTime)) else { return nil }
+            guard moment.clipID == selectedClipID, (0...1).contains(window.fraction(moment.sourceTime)) else { return nil }
             return moment.sourceTime
         }
         return ForEach(times, id: \.self) { time in

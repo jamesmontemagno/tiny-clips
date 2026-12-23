@@ -1,15 +1,16 @@
 {
-  "description": "Applying a Studio style (docs/studio-style-format.md). `project` holds the parts of project.json that Apply can write: canvas, screen, camera and overlays.clicks / overlays.captions. `projectPatch` is merged into it (objects recursively) for a case. `style` is the body of a portable style (a missing part takes defaults). `sections` is omitted for the default (every section but frame). After Apply, `expected.values` maps dotted paths in the project to their value and `absent` lists paths that must not be there. `applied` and `skipped` are the reported result.",
+  "description": "Applying a Studio style (docs/studio-style-format.md). `project` holds the parts of project.json that Apply can write: canvas, screen, camera and overlays.clicks / overlays.cursor / overlays.captions. `projectPatch` is merged into it (objects recursively) for a case. `style` is the body of a portable style (a missing part takes defaults). `sections` is omitted for the default (every section but frame). After Apply, `expected.values` maps dotted paths in the project to their value and `absent` lists paths that must not be there. `applied` and `skipped` are the reported result.",
   "project": {
     "canvas": {
       "aspect": "landscape16x9", "padding": 0.1, "size": { "width": 1280, "height": 720 },
       "background": { "style": "solid", "preset": null, "primary": "#101010", "secondary": null, "gradientDirectionDegrees": 45, "image": "background-0123456789abcdef.jpg" },
-      "markDefaults": { "arrow": { "fill": "#FF0000" } }
+      "markDefaults": { "arrow": { "fill": "#FF0000" }, "fadeOut": 1 }
     },
     "screen": { "cornerRadius": 0.05, "shadow": 0.9, "crop": { "x": 0.1, "y": 0.1, "width": 0.8, "height": 0.8 } },
     "camera": { "shape": "squircle", "cornerRadius": 0.12, "mirror": false, "borderWidth": 0.01, "borderColor": "#00FF00", "shadow": 0.1, "cutout": "blur" },
     "overlays": {
       "clicks": { "enabled": false, "color": "#111111", "size": 10, "strokeWidth": 1, "opacity": 0.5, "duration": 1 },
+      "cursor": { "enabled": false, "size": 2, "smoothing": 0.1, "hideWhenIdle": true, "idleDelay": 5, "clickBounce": true, "clickBounceStyle": "press", "clickBounceAmount": 0.2 },
       "captions": { "enabled": true, "size": "large", "position": "top", "appearance": "boldImpact" }
     }
   },
@@ -22,13 +23,14 @@
     "screen": { "cornerRadius": 0.03, "shadow": 0.4 },
     "camera": { "shape": "circle", "cornerRadius": 0.2, "mirror": true, "borderWidth": 0.004, "borderColor": "#FFFFFF", "shadow": 0.3, "cutout": "none" },
     "clicks": { "color": "#F97316", "size": 48, "strokeWidth": 4, "opacity": 0.9, "duration": 0.5 },
+    "pointer": { "size": 1.5, "smoothing": 0.8, "hideWhenIdle": false, "idleDelay": 3, "clickBounce": true, "clickBounceStyle": "spring", "clickBounceAmount": 0.6 },
     "captions": { "size": "small", "position": "bottom", "appearance": "contrastPanel" }
   },
   "cases": [
     {
       "name": "default-sections-keep-framing-crops-and-switches",
       "expected": {
-        "applied": ["background", "screen", "camera", "marks", "clicks", "captions"],
+        "applied": ["background", "screen", "camera", "marks", "clicks", "pointer", "captions"],
         "skipped": [],
         "values": {
           "canvas.background.style": "gradient", "canvas.background.primary": "#0B1F3A", "canvas.background.secondary": "#1D4ED8",
@@ -40,6 +42,9 @@
           "camera.borderColor": "#FFFFFF", "camera.shadow": 0.3, "camera.cutout": "none",
           "overlays.clicks.enabled": false, "overlays.clicks.color": "#F97316", "overlays.clicks.size": 48,
           "overlays.clicks.strokeWidth": 4, "overlays.clicks.opacity": 0.9, "overlays.clicks.duration": 0.5,
+          "overlays.cursor.enabled": false, "overlays.cursor.size": 1.5, "overlays.cursor.smoothing": 0.8,
+          "overlays.cursor.hideWhenIdle": false, "overlays.cursor.idleDelay": 3, "overlays.cursor.clickBounce": true,
+          "overlays.cursor.clickBounceStyle": "spring", "overlays.cursor.clickBounceAmount": 0.6,
           "overlays.captions.enabled": true, "overlays.captions.size": "small", "overlays.captions.position": "bottom",
           "overlays.captions.appearance": "contrastPanel"
         },
@@ -92,7 +97,8 @@
           "markDefaults": {
             "line": { "fill": "#22C55E" },
             "pointer": { "fill": "#FFD500", "fillOpacity": 0.85 },
-            "callout": { "fill": "#0B1F3A", "calloutShape": "thought" }
+            "callout": { "fill": "#0B1F3A", "calloutShape": "thought" },
+            "fadeIn": 0.5
           }
         }
       },
@@ -103,9 +109,9 @@
         "values": {
           "canvas.markDefaults.line.fill": "#22C55E", "canvas.markDefaults.pointer.fill": "#FFD500",
           "canvas.markDefaults.pointer.fillOpacity": 0.85, "canvas.markDefaults.callout.fill": "#0B1F3A",
-          "canvas.markDefaults.callout.calloutShape": "thought", "canvas.padding": 0.1
+          "canvas.markDefaults.callout.calloutShape": "thought", "canvas.markDefaults.fadeIn": 0.5, "canvas.padding": 0.1
         },
-        "absent": ["canvas.markDefaults.arrow"]
+        "absent": ["canvas.markDefaults.arrow", "canvas.markDefaults.fadeOut"]
       }
     },
     {
@@ -155,6 +161,51 @@
         "applied": ["screen"],
         "skipped": [],
         "values": { "overlays.clicks.style": "burst" },
+        "absent": []
+      }
+    },
+    {
+      "name": "pointer-only-keeps-whether-the-pointer-is-shown",
+      "sections": ["pointer"],
+      "expected": {
+        "applied": ["pointer"],
+        "skipped": [],
+        "values": {
+          "overlays.cursor.enabled": false, "overlays.cursor.size": 1.5, "overlays.cursor.smoothing": 0.8,
+          "overlays.cursor.hideWhenIdle": false, "overlays.cursor.idleDelay": 3, "overlays.cursor.clickBounce": true,
+          "overlays.cursor.clickBounceStyle": "spring", "overlays.cursor.clickBounceAmount": 0.6,
+          "overlays.clicks.size": 10, "screen.cornerRadius": 0.05
+        },
+        "absent": []
+      }
+    },
+    {
+      "name": "a-style-without-a-pointer-resets-the-pointer-to-defaults",
+      "projectPatch": { "overlays": { "cursor": { "enabled": true } } },
+      "style": {},
+      "sections": ["pointer"],
+      "expected": {
+        "applied": ["pointer"],
+        "skipped": [],
+        "values": {
+          "overlays.cursor.enabled": true, "overlays.cursor.size": 1, "overlays.cursor.smoothing": 0.5,
+          "overlays.cursor.hideWhenIdle": false, "overlays.cursor.idleDelay": 2
+        },
+        "absent": ["overlays.cursor.clickBounce", "overlays.cursor.clickBounceStyle", "overlays.cursor.clickBounceAmount"]
+      }
+    },
+    {
+      "name": "the-pointer-stays-when-the-pointer-is-not-applied",
+      "sections": ["clicks"],
+      "expected": {
+        "applied": ["clicks"],
+        "skipped": [],
+        "values": {
+          "overlays.cursor.enabled": false, "overlays.cursor.size": 2, "overlays.cursor.smoothing": 0.1,
+          "overlays.cursor.hideWhenIdle": true, "overlays.cursor.idleDelay": 5, "overlays.cursor.clickBounce": true,
+          "overlays.cursor.clickBounceStyle": "press", "overlays.cursor.clickBounceAmount": 0.2,
+          "overlays.clicks.size": 48
+        },
         "absent": []
       }
     }

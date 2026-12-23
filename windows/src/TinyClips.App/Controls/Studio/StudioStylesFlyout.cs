@@ -407,7 +407,7 @@ internal sealed class StudioStylesFlyout : IDisposable
         buttons.Children.Add(cancel);
         var panel = new StackPanel { Width = FlyoutWidth, Spacing = 10 };
         panel.Children.Add(Heading("Save current look as style"));
-        panel.Children.Add(Caption("Saves the look of this project: background, frame, screen card, camera, new marks, click highlights and captions."));
+        panel.Children.Add(Caption("Saves the look of this project: background, frame, screen card, camera, new marks, click highlights, pointer and captions."));
         panel.Children.Add(name);
         panel.Children.Add(error);
         panel.Children.Add(buttons);

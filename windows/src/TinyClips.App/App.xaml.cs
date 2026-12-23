@@ -1916,7 +1916,7 @@ public partial class App : Application
                         return;
                     }
 
-                    ApplyRecordingSetup(type, recordingSetup, settings, segment?.Request.Segment.Recording);
+                    ApplyRecordingSetup(type, recordingSetup, settings, isStudioRecording, segment?.Request.Segment.Recording);
                 }
 
                 // The pre-warm below and the start after the countdown get this same value: the
@@ -3167,18 +3167,26 @@ public partial class App : Application
 
     /// <summary>
     /// Saves the choices made in recording setup as the next recording's defaults. What a plan
-    /// segment chose for itself is used for this recording only, so it is not saved. A setup that
-    /// offered no mouse click choice, as a Studio recording's does not, leaves that default alone.
+    /// segment chose for itself is used for this recording only, so it is not saved. A Studio
+    /// recording's click choice is Studio's own default, not the video one.
     /// </summary>
     private static void ApplyRecordingSetup(
         CaptureType type,
         RecordingSetupResult setup,
         ICaptureSettings settings,
+        bool isStudioRecording,
         StudioPlanRecording? sessionOnly = null)
     {
         if (setup.ShowMouseClicks is { } showMouseClicks)
         {
-            settings.SetShowMouseClickVisuals(showMouseClicks, type);
+            if (isStudioRecording)
+            {
+                settings.StudioShowClickHighlights = showMouseClicks;
+            }
+            else
+            {
+                settings.SetShowMouseClickVisuals(showMouseClicks, type);
+            }
         }
 
         if (type != CaptureType.Video)

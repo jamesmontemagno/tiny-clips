@@ -2706,8 +2706,9 @@ class CaptureManager: ObservableObject {
                 corner: settings.webcamCorner,
                 size: settings.webcamSize
             ),
-            mouseClicksEnabled: settings.shouldShowMouseClickVisuals(for: .video),
-            timeLimitMinutes: settings.videoRecordingTimeLimitMinutes,
+            mouseClicksEnabled: pendingVideoIsForStudio
+                ? settings.studioShowClickHighlights
+                : settings.shouldShowMouseClickVisuals(for: .video),
             countdownEnabled: settings.videoCountdownEnabled,
             countdownDuration: settings.videoCountdownDuration,
             studioModeEnabled: pendingVideoIsForStudio,
@@ -4650,6 +4651,9 @@ class CaptureManager: ObservableObject {
 
                 switch type {
                 case .video:
+                    if self.pendingVideoIsForStudio {
+                        CaptureSettings.shared.studioShowClickHighlights = mouseClicksEnabled
+                    }
                     self.beginVideoRecording(
                         target: target,
                         systemAudio: systemAudio,

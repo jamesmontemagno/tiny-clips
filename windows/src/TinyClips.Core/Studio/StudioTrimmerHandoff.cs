@@ -8,6 +8,12 @@ public sealed record StudioTrimmerHandoff(
     string VideoPath, StudioMediaFileIdentity Source, VideoTrimSnapshot Selection,
     double Playhead, double FrameDuration, double PreviewSpeed)
 {
+    /// <summary>
+    /// The moments marked while recording, in the time of <see cref="VideoPath"/>. The draft keeps
+    /// them as its recording's marks; the trimmer's selection hides but never drops them.
+    /// </summary>
+    public IReadOnlyList<double> Moments { get; init; } = [];
+
     public double InitialSourceTime => Playhead >= Selection.End
         ? Math.Max(Selection.Start, VideoTrimRange.StepFrame(Selection.End, FrameDuration, -1, Selection.Duration))
         : Math.Max(Selection.Start, Playhead);
@@ -107,7 +113,13 @@ public sealed partial class StudioProjectStore
                 var project = BuildFlatProject(paths.ProjectId, NormalizePath(handoff.VideoPath),
                     video with { Duration = handoff.Selection.Duration }, appVersion);
                 project.Sources.ExtensionData["mediaKind"] = JsonSerializer.SerializeToElement("flatVideo");
-                var screen = project.Sources.Screen with { RotationDegrees = video.RotationDegrees };
+                var moments = RecordingMoments.Playable(
+                    handoff.Moments, project.Sources.Screen.Duration, 1 / project.Sources.Screen.FrameRate);
+                var screen = project.Sources.Screen with
+                {
+                    RotationDegrees = video.RotationDegrees,
+                    Moments = moments.Count == 0 ? null : [.. moments],
+                };
                 if (copy is not null)
                 {
                     screen = screen with { External = false, File = Path.GetFileName(copy) };

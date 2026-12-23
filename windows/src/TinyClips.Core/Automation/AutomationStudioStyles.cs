@@ -10,7 +10,7 @@ public sealed record AutomationStyleApplyOutcome(
 /// <summary>The studio.style.* agent commands' JSON, validation and catalog rules, free of any window.</summary>
 public static class AutomationStudioStyles
 {
-    private static readonly string[] StyleParts = ["canvas", "screen", "camera", "clicks", "captions"];
+    private static readonly string[] StyleParts = ["canvas", "screen", "camera", "clicks", "pointer", "captions"];
 
     private static readonly Dictionary<string, string[]> MarkDefaultColors = new(StringComparer.Ordinal)
     {
@@ -113,7 +113,7 @@ public static class AutomationStudioStyles
             : parameters["replace"] is JsonValue value && value.TryGetValue(out bool replace) ? replace
             : throw Invalid("replace must be true or false.");
 
-    /// <summary>A style from the parts of the style parameter: canvas, screen, camera, clicks and captions.</summary>
+    /// <summary>A style from the parts of the style parameter: canvas, screen, camera, clicks, pointer and captions.</summary>
     public static StudioStyle StyleFromParts(string name, JsonObject? parts)
     {
         if (parts is null)
@@ -125,7 +125,7 @@ public static class AutomationStudioStyles
         {
             if (!StyleParts.Contains(key, StringComparer.Ordinal))
             {
-                throw Invalid($"style.{key} is not part of a style. Use canvas, screen, camera, clicks, or captions.");
+                throw Invalid($"style.{key} is not part of a style. Use canvas, screen, camera, clicks, pointer, or captions.");
             }
         }
 
@@ -309,7 +309,7 @@ public static class AutomationStudioStyles
 
     /// <summary>
     /// Checks <c>canvas.markDefaults</c> in a patch: the known kinds hold <c>#RRGGBB</c> colors and 0 to 1
-    /// opacities, or null to clear one value. Unknown kinds and properties pass through like the rest of the canvas.
+    /// opacities, and fadeIn and fadeOut 0 to 3 seconds, or null to clear one value. Unknown kinds and properties pass through like the rest of the canvas.
     /// </summary>
     public static void ValidateMarkDefaults(JsonObject patch)
     {
@@ -350,6 +350,16 @@ public static class AutomationStudioStyles
                 && !(shape is JsonValue shapeValue && shapeValue.TryGetValue(out string? shapeText) && shapeText is "rectangle" or "oval" or "thought"))
             {
                 throw Invalid("canvas.markDefaults.callout.calloutShape must be rectangle, oval or thought.");
+            }
+        }
+
+        foreach (var key in new[] { "fadeIn", "fadeOut" }.Where(marks.ContainsKey))
+        {
+            if (marks[key] is not null
+                && !(marks[key] is JsonValue fade && fade.GetValueKind() == System.Text.Json.JsonValueKind.Number && fade.TryGetValue(out double seconds)
+                    && double.IsFinite(seconds) && seconds is >= 0 and <= StudioAnnotationFade.MaximumSeconds))
+            {
+                throw Invalid($"canvas.markDefaults.{key} must be a number from 0 to 3.");
             }
         }
     }

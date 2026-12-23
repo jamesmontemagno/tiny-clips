@@ -156,7 +156,18 @@ enum StyleSummary {
         }
         if style.canvas.aspect != .auto { parts.append(StudioEditorModel.aspectName(style.canvas.aspect)) }
         parts.append("\(StudioEditorModel.shapeName(style.camera.shape)) camera")
+        if let pointer = pointerText(style.pointer) { parts.append(pointer) }
         return parts.joined(separator: " · ")
+    }
+
+    /// Named only when it is not the built-in pointer: "150% pointer", "Bouncing pointer" or
+    /// "150% bouncing pointer".
+    private static func pointerText(_ pointer: StudioStyle.Pointer) -> String? {
+        let resized = pointer.size != StudioStyle.Pointer().size
+        guard resized || pointer.clickBounce else { return nil }
+        let size = resized ? StudioPointerSizeScale.text(for: pointer.size) + " " : ""
+        if pointer.clickBounce { return resized ? size + "bouncing pointer" : "Bouncing pointer" }
+        return size + "pointer"
     }
 
     private static func pixels(_ value: CGFloat) -> Int? {

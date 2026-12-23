@@ -1078,6 +1078,10 @@ final class StudioProjectStore {
             }
             project.sources.extra["mediaKind"] = .string("flatVideo")
             project.sources.screen.duration = handoff.plan.duration
+            let moments = RecordingMoments.playable(
+                handoff.moments, videoEnd: project.sources.screen.duration, frame: 1 / project.sources.screen.frameRate
+            )
+            project.sources.screen.moments = moments.isEmpty ? nil : moments
             project.edits = handoff.edits(useSelectedSpeed: useSelectedSpeed)
             project.audio.muted = handoff.plan.removesAudio
             try Task.checkCancellation()

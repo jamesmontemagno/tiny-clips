@@ -258,7 +258,9 @@ final class StudioViewModel: ObservableObject {
     @Published private(set) var playhead: Double = 0 {
         didSet { followPlayheadIntoScene() }
     }
-    @Published private(set) var isPlaying = false
+    @Published private(set) var isPlaying = false {
+        didSet { if isPlaying != oldValue { syncUnfadedAnnotation() } }
+    }
     @Published private(set) var narrationPlayer: AVPlayer?
     @Published private(set) var narrationCountdown: Int?
     @Published private(set) var narrationLevel = 0.0
@@ -289,7 +291,9 @@ final class StudioViewModel: ObservableObject {
     @Published private(set) var selectedSpeedIndex: Int?
 
     /// The annotation the inspector shows, as its place in the project's annotations, or nil.
-    @Published private(set) var selectedAnnotationIndex: Int?
+    @Published private(set) var selectedAnnotationIndex: Int? {
+        didSet { if selectedAnnotationIndex != oldValue { syncUnfadedAnnotation() } }
+    }
     @Published private(set) var annotationClipboardChangeCount = NSPasteboard.general.changeCount
     @Published private(set) var annotationClipboardNotice: String?
 
@@ -1390,7 +1394,15 @@ final class StudioViewModel: ObservableObject {
 
     private func updateTimeline(_ map: StudioTimelineMap?, for manifest: StudioProject) {
         timelineMap = map
-        markedMoments = map?.moments(in: manifest.mediaSources ?? []) ?? []
+        if let map {
+            markedMoments = map.moments(in: manifest.mediaSources ?? [])
+        } else if manifest.schemaVersion < 2 {
+            let screen = manifest.sources.screen
+            markedMoments = StudioTimelineMap.moments(
+                of: screen, timeMap: StudioTimeMap(sourceDuration: screen.duration, edits: manifest.edits))
+        } else {
+            markedMoments = []
+        }
         if isReviewingChapters {
             let updated = StudioPlanChapters(manifest: manifest, map: map)
             if updated != chapterReview { chapterReview = updated }
@@ -4006,6 +4018,28 @@ final class StudioViewModel: ObservableObject {
         editAnnotationGesture(at: index) { $0.setAnnotationMediaOpacity(at: index, to: opacity) }
     }
 
+    /// How long the selected annotation fades in, in seconds; 0 is no fade. A slider drags it on
+    /// the gesture path, and a switch sets it in one edit.
+    func setSelectedAnnotationFadeIn(_ seconds: Double) {
+        guard let index = selectedAnnotationIndex else { return }
+        editAnnotationGesture(at: index) { $0.setAnnotationFadeIn(at: index, to: seconds) }
+    }
+
+    func setSelectedAnnotationFadeOut(_ seconds: Double) {
+        guard let index = selectedAnnotationIndex else { return }
+        editAnnotationGesture(at: index) { $0.setAnnotationFadeOut(at: index, to: seconds) }
+    }
+
+    /// How long a fade switched on in the inspector lasts: the project's default for new marks
+    /// when it has one, or half a second.
+    var newAnnotationFadeIn: Double {
+        StudioMarkDefaults.clampedFade(project?.canvas.markDefaults.fadeIn) ?? StudioAnnotationFade.defaultLength
+    }
+
+    var newAnnotationFadeOut: Double {
+        StudioMarkDefaults.clampedFade(project?.canvas.markDefaults.fadeOut) ?? StudioAnnotationFade.defaultLength
+    }
+
     /// The length of the selected video annotation's file, when one is selected.
     var selectedVideoDuration: Double? {
         guard let index = selectedAnnotationIndex else { return nil }
@@ -5735,6 +5769,7 @@ final class StudioViewModel: ObservableObject {
             let newPaths = pendingPlaybackPaths
             pendingPlaybackPaths = nil
             // A slider drag does not rebuild the composition for each new video annotation timing.
+            playback.setUnfadedAnnotation(unfadedAnnotation)
             let item = try await playback.apply(project: model.previewProject, paths: newPaths, renderSize: newSize,
                                                 holdingVideoOverlayTiming: isInGesture)
             guard !isTornDown else { return }
@@ -5811,6 +5846,20 @@ final class StudioViewModel: ObservableObject {
     }
 
     // MARK: - Private: Playback
+
+    /// While paused, the selected annotation is drawn without its fades, so it can be seen and
+    /// edited at any playhead. Playing, and every export, fade it (section 6.10).
+    private var unfadedAnnotation: StudioUnfadedAnnotation? {
+        guard !isPlaying, let index = selectedAnnotationIndex, annotations.indices.contains(index) else { return nil }
+        return StudioUnfadedAnnotation(clipID: selectedClipID, index: index, id: annotations[index].id)
+    }
+
+    /// Tells the player which annotation to draw without its fades, and redraws the paused frame
+    /// when that changed. An edit tells it again before it redraws.
+    private func syncUnfadedAnnotation() {
+        guard let playback, playback.setUnfadedAnnotation(unfadedAnnotation), !isPlaying else { return }
+        playback.forceRedraw()
+    }
 
     private func makePlayback(for model: StudioEditorModel, paths: StudioProjectPaths) -> StudioPlayback {
         let size = Self.renderSize(for: model.manifest, longSide: Self.previewLongSide)

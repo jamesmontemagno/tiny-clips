@@ -51,8 +51,28 @@ public sealed partial class StudioAnnotationLane : StudioRangeLane
 
     protected override StudioLaneBlock CreateBlock() => new StudioAnnotationBlock(this);
 
-    protected override void ShowItem(StudioLaneBlock block, int index, double width, bool isSelected) =>
-        ((StudioAnnotationBlock)block).Update(index, ViewModel.Annotations[index], width, isSelected);
+    protected override void ShowItem(StudioLaneBlock block, int index, double width, bool isSelected)
+    {
+        var annotation = ViewModel.Annotations[index];
+        Show(block, index, width, (annotation.Start, annotation.End), isSelected);
+    }
+
+    // A block drawn for a range that is still being dragged keeps its words until the drag ends,
+    // and draws its fades for the range it shows.
+    private protected override void ShowDraftItem(StudioLaneBlock block, int index, double width, (double Start, double End) draft, bool isSelected) =>
+        Show(block, index, width, draft, isSelected);
+
+    private void Show(StudioLaneBlock block, int index, double width, (double Start, double End) range, bool isSelected)
+    {
+        var annotation = ViewModel.Annotations[index];
+        var annotationBlock = (StudioAnnotationBlock)block;
+        annotationBlock.Update(index, annotation, width, isSelected);
+        var (fadeIn, fadeOut) = StudioAnnotationFade.Lengths(annotation with { Start = range.Start, End = range.End });
+        var left = Canvas.GetLeft(block);
+        annotationBlock.ShowFades(
+            fadeIn > 0 ? Math.Clamp(GetX(range.Start + fadeIn) - left, 0, width) : 0,
+            fadeOut > 0 ? Math.Clamp(left + width - GetX(range.End - fadeOut), 0, width) : 0);
+    }
 
     private protected override (double Start, double End)? PreviewTiming(int index, StudioLaneBlockPart part, double time) =>
         StudioEditorModel.AnnotationTiming(ViewModel.Annotations[index], part, time, Duration);

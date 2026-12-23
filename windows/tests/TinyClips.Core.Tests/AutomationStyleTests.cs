@@ -206,7 +206,7 @@ public sealed class AutomationStyleTests : IDisposable
         var outcome = AutomationStudioStyles.Apply(project, Red(), AutomationStudioStyles.ParseSections(null));
         Assert.Equal([StudioStyleSection.Background, StudioStyleSection.Marks], outcome.Applied);
         Assert.Equal(
-            [StudioStyleSection.Screen, StudioStyleSection.Camera, StudioStyleSection.Clicks, StudioStyleSection.Captions],
+            [StudioStyleSection.Screen, StudioStyleSection.Camera, StudioStyleSection.Clicks, StudioStyleSection.Pointer, StudioStyleSection.Captions],
             outcome.Skipped.Select(skip => skip.Section));
         Assert.All(outcome.Skipped, skip => Assert.Equal(StudioStyleSkipReasons.MultiClip, skip.Reason));
         Assert.Equal("#AA0000", outcome.Project.Canvas.Background.Primary);
@@ -245,6 +245,31 @@ public sealed class AutomationStyleTests : IDisposable
         Assert.Equal((10d, 2d), (captured.Clicks.Size, captured.Clicks.Duration));
     }
 
+    [Fact]
+    public void Pointer_IsAStylePart_ReadLikeAFileAndCapturedWithoutWhetherItIsShown()
+    {
+        var style = AutomationStudioStyles.StyleFromParts("Pointer", Json("""
+            { "pointer": { "size": 40, "smoothing": 0.25, "hideWhenIdle": true, "clickBounce": true, "clickBounceStyle": "wobble", "clickBounceAmount": 0.6 } }
+            """));
+        Assert.Equal(
+            new StudioStylePointer { Size = 10, Smoothing = 0.25, HideWhenIdle = true, ClickBounce = true, ClickBounceStyle = StudioClickBounceStyle.Pop, ClickBounceAmount = 0.6 },
+            style.Pointer);
+        Assert.Equal("invalid_params", Code(() => AutomationStudioStyles.StyleFromParts("n", Json("""{ "pointer": { "clickBounce": "yes" } }"""))));
+
+        var project = StudioProjectJson.ReadProject("""
+            { "id": "p", "overlays": { "cursor": { "enabled": false, "size": 2, "idleDelay": 4, "clickBounce": true, "clickBounceStyle": "press" } },
+              "sources": { "screen": { "width": 640, "height": 480, "duration": 8 } } }
+            """);
+        var captured = AutomationStudioStyles.CaptureStyle(project);
+        Assert.Equal((2d, 4d, true, StudioClickBounceStyle.Press), (captured.Pointer.Size, captured.Pointer.IdleDelay, captured.Pointer.ClickBounce, captured.Pointer.ClickBounceStyle));
+
+        var outcome = AutomationStudioStyles.Apply(project, style, [StudioStyleSection.Pointer]);
+        Assert.Equal([StudioStyleSection.Pointer], outcome.Applied);
+        Assert.False(outcome.Project.Overlays.Cursor.Enabled);
+        Assert.Equal((10d, StudioClickBounceStyle.Pop, 2d), (outcome.Project.Overlays.Cursor.Size, outcome.Project.Overlays.Cursor.ClickBounceStyle, outcome.Project.Overlays.Cursor.IdleDelay));
+        Assert.Equal([StudioStyleSection.Pointer], AutomationStudioStyles.ParseSections(JsonNode.Parse("""["pointer"]""")));
+    }
+
     // -- canvas.markDefaults ----------------------------------------------------------------
 
     [Theory]
@@ -258,9 +283,22 @@ public sealed class AutomationStyleTests : IDisposable
     [InlineData("""{ "canvas": { "markDefaults": { "callout": { "calloutShape": "hexagon" } } } }""")]
     [InlineData("""{ "canvas": { "markDefaults": { "callout": { "calloutShape": 2 } } } }""")]
     [InlineData("""{ "canvas": { "markDefaults": [] } }""")]
+    [InlineData("""{ "canvas": { "markDefaults": { "fadeIn": 3.5 } } }""")]
+    [InlineData("""{ "canvas": { "markDefaults": { "fadeOut": -0.5 } } }""")]
+    [InlineData("""{ "canvas": { "markDefaults": { "fadeIn": "slow" } } }""")]
     public void MarkDefaults_RejectInvalidValues(string patch)
     {
         Assert.Equal("invalid_params", Code(() => AutomationStudioStyles.ValidateMarkDefaults(Json(patch))));
+    }
+
+    [Fact]
+    public void MarkDefaults_AcceptFadesFromZeroToThreeOrNull_AndAStyleKeepsThem()
+    {
+        AutomationStudioStyles.ValidateMarkDefaults(Json("""{ "canvas": { "markDefaults": { "fadeIn": 0, "fadeOut": 3 } } }"""));
+        AutomationStudioStyles.ValidateMarkDefaults(Json("""{ "canvas": { "markDefaults": { "fadeIn": null, "fadeOut": 0.5 } } }"""));
+
+        var style = AutomationStudioStyles.StyleFromParts("Fades", Json("""{ "canvas": { "markDefaults": { "fadeIn": 0.5, "fadeOut": 0 } } }"""));
+        Assert.Equal((0.5, null), (style.Canvas.MarkDefaults!.FadeIn, style.Canvas.MarkDefaults.FadeOut));
     }
 
     [Fact]
