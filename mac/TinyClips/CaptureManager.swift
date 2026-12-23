@@ -2709,6 +2709,7 @@ class CaptureManager: ObservableObject {
             mouseClicksEnabled: pendingVideoIsForStudio
                 ? settings.studioShowClickHighlights
                 : settings.shouldShowMouseClickVisuals(for: .video),
+            timeLimitMinutes: settings.videoRecordingTimeLimitMinutes,
             countdownEnabled: settings.videoCountdownEnabled,
             countdownDuration: settings.videoCountdownDuration,
             studioModeEnabled: pendingVideoIsForStudio,
