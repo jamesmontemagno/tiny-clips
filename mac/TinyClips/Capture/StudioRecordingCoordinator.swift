@@ -16,6 +16,7 @@ final class StudioRecordingCoordinator {
     private let store: StudioProjectStore
     private var captureRegion: CaptureRegion
     private let captureKind: StudioCaptureKind
+    private let windowID: CGWindowID?
     private let initialCameraCorner: StudioAnchor
     private let clickVisualsEnabled: Bool
     private let configuredFrameRate: Double
@@ -41,6 +42,7 @@ final class StudioRecordingCoordinator {
         store: StudioProjectStore = .shared,
         captureRegion: CaptureRegion,
         captureKind: StudioCaptureKind,
+        windowID: CGWindowID? = nil,
         initialCameraCorner: StudioAnchor,
         clickVisualsEnabled: Bool,
         frameRate: Int,
@@ -49,6 +51,7 @@ final class StudioRecordingCoordinator {
         self.store = store
         self.captureRegion = captureRegion
         self.captureKind = captureKind
+        self.windowID = windowID
         self.initialCameraCorner = initialCameraCorner
         self.clickVisualsEnabled = clickVisualsEnabled
         self.configuredFrameRate = Double(frameRate)
@@ -336,15 +339,19 @@ final class StudioRecordingCoordinator {
     private func sampleCursor(timeProvider: () -> CMTime?, isPaused: () -> Bool) {
         guard !isPaused(),
               let time = timeProvider()?.seconds,
-              time.isFinite,
-              let point = sourcePoint(forGlobalPoint: NSEvent.mouseLocation)
-        else {
+              time.isFinite else { return }
+        let location = NSEvent.mouseLocation
+        let frame = windowID.flatMap { RecordingWindowGeometry.frame(at: location, windowID: $0) }
+        guard let point = sourcePoint(forGlobalPoint: location, windowFrame: frame) else {
+            if windowID != nil, cursorSamples.last?.hidden != true {
+                cursorSamples.append(.init(t: max(0, time), point: cursorSamples.last?.point ?? .zero, hidden: true))
+            }
             return
         }
         let moved = cursorSamples.last?.point != point
         let shape = drawsPointer ? cursorShapes.currentShapeID(pointerMoved: moved) : nil
         // A resting cursor adds nothing: samples are steps, so the last one still applies.
-        if let last = cursorSamples.last, !moved, last.shape == shape {
+        if let last = cursorSamples.last, !moved, last.shape == shape, last.hidden != true {
             return
         }
         cursorSamples.append(StudioCaptureCursorSampleInput(t: max(0, time), point: point, shape: shape))
@@ -352,7 +359,7 @@ final class StudioRecordingCoordinator {
 
     private func studioClickSamples(from events: [MouseClickEvent]) -> [StudioCaptureClickSample] {
         events.compactMap { event in
-            guard let point = sourcePoint(forGlobalPoint: event.globalLocation) else {
+            guard let point = sourcePoint(forGlobalPoint: event.globalLocation, windowFrame: event.windowFrame) else {
                 return nil
             }
             return StudioCaptureClickSample(t: event.timeOffset, point: point, button: event.button)
@@ -369,7 +376,11 @@ final class StudioRecordingCoordinator {
 
     /// Converts a global AppKit point (bottom-left origin) to points inside the captured rectangle
     /// (top-left origin). The result may lie outside the rectangle.
-    private func sourcePoint(forGlobalPoint globalPoint: CGPoint) -> CGPoint? {
+    private func sourcePoint(forGlobalPoint globalPoint: CGPoint, windowFrame: CGRect?) -> CGPoint? {
+        if windowID != nil {
+            guard let windowFrame else { return nil }
+            return RecordingWindowGeometry.point(globalPoint, in: windowFrame, outputSize: captureRegion.sourceRect.size)
+        }
         guard let screen = NSScreen.screens.first(where: { screen in
             guard let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else {
                 return false
@@ -379,7 +390,6 @@ final class StudioRecordingCoordinator {
             return nil
         }
 
-        // All recording targets, including windows, capture a fixed crop of a display.
         return StudioCaptureEvents.sourcePoint(
             forGlobalPoint: globalPoint,
             screenFrame: screen.frame,

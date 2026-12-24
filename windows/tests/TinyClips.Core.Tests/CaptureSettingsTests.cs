@@ -6,6 +6,22 @@ namespace TinyClips.Core.Tests;
 
 public sealed class CaptureSettingsTests
 {
+    [Theory]
+    [InlineData(false, ScreenshotPreviewMode.Never)]
+    [InlineData(true, ScreenshotPreviewMode.Always)]
+    public void ScreenshotPreview_MigratesExplicitChoicesButDefaultsAndResetsToWhenNoEditor(bool enabled, ScreenshotPreviewMode expected)
+    {
+        var store = new TestSettingsService();
+        Assert.Equal(ScreenshotPreviewMode.WhenNoEditor, new CaptureSettings(store).ScreenshotPreviewMode);
+        store.Set("showScreenshotPreview", enabled);
+        var settings = new CaptureSettings(store);
+        Assert.Equal(expected, settings.ScreenshotPreviewMode);
+        settings.ScreenshotPreviewMode = ScreenshotPreviewMode.Always;
+        Assert.Equal(ScreenshotPreviewMode.Always, new CaptureSettings(store).ScreenshotPreviewMode);
+        settings.ResetToDefaults();
+        Assert.Equal(ScreenshotPreviewMode.WhenNoEditor, new CaptureSettings(store).ScreenshotPreviewMode);
+    }
+
     [Fact]
     public void IncludeTinyClipsNotifiesOnlyActualChangesIncludingReset()
     {

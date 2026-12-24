@@ -209,6 +209,20 @@ final class GifTrimmerTimingTests: XCTestCase {
         XCTAssertNotEqual(try pixels(actual.frames[2]), try pixels(baseline.frames[2]))
     }
 
+    func testWindowClickRemainsAlignedInADownscaledGIF() throws {
+        let source = try makeData()
+        let frame = CGRect(x: -100, y: 100, width: 64, height: 32)
+        let region = CaptureRegion(sourceRect: frame, displayID: 1, scaleFactor: 2)
+        let click = MouseClickEvent(timeOffset: 0, globalLocation: CGPoint(x: -52, y: 124),
+                                    button: .left, windowFrame: frame)
+        let style = MouseClickOverlayStyle(colorHex: "#FF0000", size: 16, strokeWidth: 4, opacity: 1, duration: 0.2)
+        let gif = try MouseClickOverlayProcessor.overlayOnGif(gifData: source, region: region, events: [click], style: style)
+        let ring = CGRect(x: 42, y: 2, width: 12, height: 12)
+        let before = try XCTUnwrap(source.frames[0].cropping(to: ring))
+        let after = try XCTUnwrap(gif.frames[0].cropping(to: ring))
+        XCTAssertNotEqual(try pixels(before), try pixels(after))
+    }
+
     private func pixels(_ image: CGImage) throws -> Data {
         var data = Data(count: image.width * image.height * 4)
         try data.withUnsafeMutableBytes { bytes in

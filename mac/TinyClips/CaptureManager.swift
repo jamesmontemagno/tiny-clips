@@ -210,7 +210,7 @@ struct ScreenshotCaptureRequest {
 
 @MainActor
 final class ScreenshotOutputSuccess {
-    private var recorded = false
+    private(set) var recorded = false
     private let record: () -> Void
 
     init(record: @escaping () -> Void) {
@@ -892,7 +892,6 @@ class CaptureManager: ObservableObject {
     @Published private var screenshotPickerPanel: CapturePickerPanel?
     private var screenshotPickerPosition: NSPoint?
     @Published private var recordingPickerPanel: CapturePickerPanel?
-    private var recordingPickerPosition: NSPoint?
     private var shouldReturnToPickerAfterRecording = false
     @Published private var startPanel: StartRecordingPanel?
     private var studioStartPanel: StudioStartPanel?
@@ -1315,8 +1314,8 @@ class CaptureManager: ObservableObject {
     }
 
     private func dismissScreenshotPicker() {
-        if let panel = screenshotPickerPanel {
-            screenshotPickerPosition = panel.frame.origin
+        if let origin = screenshotPickerPanel?.movedOrigin {
+            screenshotPickerPosition = origin
         }
         screenshotPickerPanel?.dismiss()
         screenshotPickerPanel = nil
@@ -1606,8 +1605,8 @@ class CaptureManager: ObservableObject {
         let imageScaleFactor = scrollingCaptureScaleFactor
         let displayID = scrollingCaptureDisplayID
         let request = scrollingScreenshotRequest
-        if let panel = scrollingCapturePanel {
-            scrollingCapturePanelPosition = panel.frame.origin
+        if let origin = scrollingCapturePanel?.movedOrigin {
+            scrollingCapturePanelPosition = origin
         }
         scrollingCapturePanel?.dismiss()
         scrollingCapturePanel = nil
@@ -1838,6 +1837,9 @@ class CaptureManager: ObservableObject {
             openEditor: request.policy.openEditor
         )
         guard remainingPolicy.destination != nil else {
+            if savedInRecovery || copiedInRecovery {
+                showScreenshotPreview(sourceURL: sourceURL, isTemporary: temporaryFile != nil, frame: frame)
+            }
             temporaryFile?.discard()
             return false
         }
@@ -2269,15 +2271,16 @@ class CaptureManager: ObservableObject {
             onPresentationSuccess: { [weak self] in
                 frame.outputSuccess.recordOnce()
                 frame.image = nil
-                self?.showScreenshotPreview(sourceURL: sourceURL, isTemporary: temporaryFile != nil, frame: frame)
+                self?.showScreenshotPreview(sourceURL: sourceURL, isTemporary: temporaryFile != nil, frame: frame, editorOpened: true)
             }
         )
         return true
     }
 
-    private func showScreenshotPreview(sourceURL: URL, isTemporary: Bool, frame: ScreenshotRecoveryFrame) {
+    private func showScreenshotPreview(sourceURL: URL, isTemporary: Bool, frame: ScreenshotRecoveryFrame, editorOpened: Bool = false) {
         let settings = CaptureSettings.shared
-        guard settings.showScreenshotPreview, !frame.previewPresented, !isRecording, scrollingCaptureSession == nil else {
+        guard settings.screenshotPreviewMode.shouldShow(editorOpened: editorOpened),
+              !frame.previewPresented, !isRecording, scrollingCaptureSession == nil else {
             return
         }
         frame.previewPresented = true
@@ -2383,12 +2386,16 @@ class CaptureManager: ObservableObject {
                     return true
                 }
             case .saveAs:
-                if saveScreenshotRecoveryCopy(sourceURL: sourceURL, format: format, frame: frame) != nil {
+                if let saved = saveScreenshotRecoveryCopy(sourceURL: sourceURL, format: format, frame: frame) {
                     temporaryFile?.discard()
+                    showScreenshotPreview(sourceURL: saved, isTemporary: false, frame: frame)
                     return false
                 }
             case .keep:
                 if keepScreenshotForRecovery(temporaryFile) {
+                    if frame.outputSuccess.recorded {
+                        showScreenshotPreview(sourceURL: sourceURL, isTemporary: temporaryFile != nil, frame: frame)
+                    }
                     return false
                 }
             case .discard:
@@ -2592,6 +2599,13 @@ class CaptureManager: ObservableObject {
         return try await session.run()
     }
 
+    private static func automationRecordingFailure(_ error: Error) -> AutomationError {
+        if case CaptureError.windowUnavailable = error {
+            return AutomationError(.notFound, error.localizedDescription)
+        }
+        return error as? AutomationError ?? AutomationError(.internal, error.localizedDescription)
+    }
+
     private func finishStudioSegment(_ result: Result<StudioProject?, Error>) {
         guard let receiver = studioSegmentReceiver else { return }
         studioSegmentReceiver = nil
@@ -2604,7 +2618,7 @@ class CaptureManager: ObservableObject {
             continuation.resume(with: result)
         case .automation:
             if case .failure(let error) = result {
-                automationRecordingError = error as? AutomationError ?? AutomationError(.internal, error.localizedDescription)
+                automationRecordingError = Self.automationRecordingFailure(error)
             }
         }
     }
@@ -2690,11 +2704,7 @@ class CaptureManager: ObservableObject {
         let settings = CaptureSettings.shared
         pendingVideoIsForStudio = forStudio
         shouldReturnToPickerAfterRecording = false
-        if target.studioCaptureKind != .display && settings.showRegionIndicator {
-            let panel = RegionIndicatorPanel(region: target.region)
-            panel.show()
-            regionIndicatorPanel = panel
-        }
+        showRecordingOutline(for: target)
 
         let microphones = devices.microphone ? MicrophoneDeviceCatalog.availableOptions() : []
         let microphoneID = settings.selectedMicrophoneID.isEmpty
@@ -2746,11 +2756,7 @@ class CaptureManager: ObservableObject {
 
         let settings = CaptureSettings.shared
         shouldReturnToPickerAfterRecording = false
-        if target.studioCaptureKind != .display && settings.showRegionIndicator {
-            let panel = RegionIndicatorPanel(region: target.region)
-            panel.show()
-            regionIndicatorPanel = panel
-        }
+        showRecordingOutline(for: target)
         activeRecordingWasStartedByAutomation = true
         // Agents stop GIFs themselves; Manual still ends at the capacity limit.
         beginGifRecording(
@@ -2787,10 +2793,10 @@ class CaptureManager: ObservableObject {
             )
         case .window(let windowID):
             let window = try await AutomationCaptureEnvironment.window(windowID)
-            guard let region = captureRegion(for: window) else {
+            guard let target = CaptureTarget(window: window) else {
                 throw AutomationError(.notFound, "That window is not on a capturable display.")
             }
-            return CaptureTarget(region: region, studioCaptureKind: .window)
+            return target
         case .windowArea(let windowID):
             let window = try await AutomationCaptureEnvironment.window(windowID)
             guard let selection = WindowAreaCaptureResolver.resolve(window: window) else {
@@ -2842,6 +2848,7 @@ class CaptureManager: ObservableObject {
                         studioCoordinator = try StudioRecordingCoordinator(
                             captureRegion: target.region,
                             captureKind: target.studioCaptureKind,
+                            windowID: target.window?.windowID,
                             initialCameraCorner: StudioRecordingCoordinator.studioAnchor(from: webcamSelection.corner),
                             clickVisualsEnabled: mouseClicksEnabled,
                             frameRate: settings.videoFrameRate,
@@ -2983,7 +2990,7 @@ class CaptureManager: ObservableObject {
                         automationDevices: automationDevices
                     )
                     self.activeMouseClickCaptureEnabledOverride = isStudioRecording || mouseClicksEnabled
-                    self.startMouseClickMonitoringIfNeeded(for: .video, region: target.region)
+                    self.startMouseClickMonitoringIfNeeded(for: .video, target: target)
                     studioCoordinator?.startCursorSampling(
                         timeProvider: { recorder.currentTimelineTimeIfStarted() },
                         isPaused: { [weak self = self] in self?.isRecordingPaused ?? true }
@@ -3094,8 +3101,7 @@ class CaptureManager: ObservableObject {
                     // A stop, discard or restart already owns cleanup for this recorder.
                     guard self.activeRecordingSessionID == sessionID else { return }
                     if automationDevices != nil {
-                        self.automationRecordingError = error as? AutomationError
-                            ?? AutomationError(.internal, error.localizedDescription)
+                        self.automationRecordingError = Self.automationRecordingFailure(error)
                     }
                     self.endIdleSleepAssertion()
                     self.isRecordingSetupInProgress = true
@@ -3110,7 +3116,7 @@ class CaptureManager: ObservableObject {
                     self.activeRecordingWasStartedByAutomation = false
                     self.dismissRegionIndicator()
                     self.dismissTeleprompter()
-                    self.dismissStopPanel(keepingPosition: true)
+                    self.dismissStopPanel()
                     self.videoRecorder = nil
                     self.webcamRecorder = nil
                     self.studioRecordingCoordinator = nil
@@ -3211,7 +3217,7 @@ class CaptureManager: ObservableObject {
                     self.gifWriter = writer
                     self.activeRecordingRequest = .gif(target: target, mouseClicksEnabled: mouseClicksEnabled, duration: duration)
                     self.activeMouseClickCaptureEnabledOverride = mouseClicksEnabled
-                    self.startMouseClickMonitoringIfNeeded(for: .gif, region: target.region)
+                    self.startMouseClickMonitoringIfNeeded(for: .gif, target: target)
 
                     try await writer.start(target: target, duration: duration)
                     guard self.gifWriter === writer, self.activeRecordingSessionID == sessionID else { return }
@@ -3241,6 +3247,9 @@ class CaptureManager: ObservableObject {
                     self.endIdleSleepAssertion()
                     await writer.cancel()
                     guard self.activeRecordingSessionID == sessionID, self.gifWriter === writer else { return }
+                    if self.activeRecordingWasStartedByAutomation {
+                        self.automationRecordingError = Self.automationRecordingFailure(error)
+                    }
                     _ = self.stopMouseClickMonitoring()
                     self.activeMouseClickCaptureEnabledOverride = nil
                     self.applyRecordingTrigger(.abandon)
@@ -3486,9 +3495,9 @@ class CaptureManager: ObservableObject {
         if forAutomation {
             activeRecordingWasStartedByAutomation = true
         }
+        automationRecordingError = nil
         switch request {
         case let .video(target, systemAudio, microphone, selectedMicrophoneID, webcamSelection, mouseClicksEnabled, timeLimitMinutes, studioModeEnabled, recordShortcuts, _):
-            automationRecordingError = nil
             automationStudioTake = nil
             if let segment = automationStudioTakeSegment {
                 automationStudioTakeSegment = (segmentID: segment.segmentID, takeID: nil)
@@ -4611,9 +4620,7 @@ class CaptureManager: ObservableObject {
         let panel = StartRecordingPanel(
             captureType: pendingRecordingType ?? .video,
             forStudio: pendingVideoIsForStudio,
-            windowAreaSummary: pendingRecordingTarget?.windowAreaSelection.map {
-                $0.wasClipped ? "Window area · fixed · clipped to display" : "Window area · fixed"
-            },
+            target: pendingRecordingTarget,
             segment: pendingVideoIsForStudio ? studioSegmentSetup : nil,
             gifCapacity: pendingGifCapacity(),
             gifNotice: gifNotice,
@@ -4682,14 +4689,13 @@ class CaptureManager: ObservableObject {
                 self?.scheduleStoreReviewWhenCaptureIsIdle()
             }
         )
-        panel.show()
+        panel.show(at: recordPanelPosition)
         self.startPanel = panel
     }
 
     private func dismissStartPanel() {
-        // Save the panel position before dismissing
-        if let panel = startPanel {
-            recordPanelPosition = panel.frame.origin
+        if let origin = startPanel?.movedOrigin {
+            recordPanelPosition = origin
         }
         startPanel?.dismiss()
         startPanel = nil
@@ -4711,7 +4717,7 @@ class CaptureManager: ObservableObject {
     /// first frame. If ScreenCaptureKit cannot name it, the take offers no Mark moment instead.
     private func prepareStopPanelExclusionIfNeeded(sessionID: UInt64) async -> SCWindow? {
         guard canMarkRecordingMoments, CaptureSettings.shared.includeTinyClipsInCapture else { return nil }
-        dismissStopPanel(keepingPosition: true)
+        dismissStopPanel()
         let panel = makeStopPanel()
         stopPanel = panel
         panel.prepareHidden(at: recordPanelPosition)
@@ -4729,7 +4735,7 @@ class CaptureManager: ObservableObject {
         }
 
         if stopPanel === panel {
-            dismissStopPanel(keepingPosition: true)
+            dismissStopPanel()
             canMarkRecordingMoments = false
         }
         debugRecordingLifecycle("Mark moment was turned off because ScreenCaptureKit could not exclude the stop panel")
@@ -4763,12 +4769,12 @@ class CaptureManager: ObservableObject {
         return panel
     }
 
-    private func dismissStopPanel(keepingPosition: Bool = false) {
+    private func dismissStopPanel() {
+        if let panel = stopPanel, !panel.ignoresMouseEvents, let origin = panel.movedOrigin {
+            recordPanelPosition = origin
+        }
         stopPanel?.close()
         stopPanel = nil
-        if !keepingPosition {
-            recordPanelPosition = nil
-        }
     }
 
     private func prepareTeleprompterIfNeeded(region: CaptureRegion, sessionID: UInt64) async -> SCWindow? {
@@ -5111,13 +5117,13 @@ class CaptureManager: ObservableObject {
                 self?.scheduleStoreReviewWhenCaptureIsIdle()
             }
         )
-        panel.show(at: recordingPickerPosition)
+        panel.show(at: recordPanelPosition)
         self.recordingPickerPanel = panel
     }
 
     private func dismissRecordingPicker() {
-        if let panel = recordingPickerPanel {
-            recordingPickerPosition = panel.frame.origin
+        if let origin = recordingPickerPanel?.movedOrigin {
+            recordPanelPosition = origin
         }
         recordingPickerPanel?.dismiss()
         recordingPickerPanel = nil
@@ -5167,13 +5173,15 @@ class CaptureManager: ObservableObject {
 
         dismissRegionIndicator()
 
-        if mode != .screen, CaptureSettings.shared.showRegionIndicator {
-            let panel = RegionIndicatorPanel(region: target.region)
-            panel.show()
-            regionIndicatorPanel = panel
-        }
-
+        showRecordingOutline(for: target)
         showStartPanel()
+    }
+
+    private func showRecordingOutline(for target: CaptureTarget) {
+        guard target.showsRegionOutline, CaptureSettings.shared.showRegionIndicator else { return }
+        let panel = RegionIndicatorPanel(region: target.region)
+        panel.show()
+        regionIndicatorPanel = panel
     }
 
     private func chooseCaptureTarget(for mode: CapturePickerMode, cursorScreen: NSScreen?) async -> CaptureTarget? {
@@ -5187,12 +5195,12 @@ class CaptureManager: ObservableObject {
             guard let region = CaptureRegion.fullScreen(for: screen) else { return nil }
             return CaptureTarget(region: region, studioCaptureKind: .display)
         case .window:
-            guard let window = await WindowSelector.selectWindow(),
-                  let region = captureRegion(for: window)
-            else {
+            guard let window = await WindowSelector.selectWindow() else { return nil }
+            guard let target = CaptureTarget(window: window) else {
+                SaveService.shared.showError(CaptureError.windowUnavailable.localizedDescription)
                 return nil
             }
-            return CaptureTarget(region: region, studioCaptureKind: .window)
+            return target
         case .windowArea:
             guard let window = await WindowSelector.selectWindowArea(),
                   let selection = WindowAreaCaptureResolver.resolve(window: window)
@@ -5355,48 +5363,6 @@ class CaptureManager: ObservableObject {
         )
     }
 
-    private func captureRegion(for window: SCWindow) -> CaptureRegion? {
-        let screens = NSScreen.screens
-        let windowRect = appKitRect(fromSCFrame: window.frame, screens: screens)
-        let windowCenter = NSPoint(x: windowRect.midX, y: windowRect.midY)
-
-        guard let screen = screens.first(where: { $0.frame.contains(windowCenter) })
-            ?? screens.first(where: { $0.frame.intersects(windowRect) })
-        else {
-            return nil
-        }
-
-        guard let displayID = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID else {
-            return nil
-        }
-
-        let clippedWindowRect = windowRect.intersection(screen.frame)
-        guard !clippedWindowRect.isNull, !clippedWindowRect.isEmpty else {
-            return nil
-        }
-
-        let localX = clippedWindowRect.minX - screen.frame.minX
-        let localY = screen.frame.maxY - clippedWindowRect.maxY
-
-        return CaptureRegion(
-            sourceRect: CGRect(x: localX, y: localY, width: clippedWindowRect.width, height: clippedWindowRect.height),
-            displayID: displayID,
-            scaleFactor: screen.backingScaleFactor
-        ).pixelAligned()
-    }
-
-    private func appKitRect(fromSCFrame scFrame: CGRect, screens: [NSScreen]) -> CGRect {
-        let primaryScreenTop = CaptureCoordinateMath.primaryDisplayHeight(
-            forDisplayFrames: screens.map(\.frame)
-        )
-        return CGRect(
-            x: scFrame.minX,
-            y: primaryScreenTop - scFrame.maxY,
-            width: scFrame.width,
-            height: scFrame.height
-        )
-    }
-
     private func pickScreen(frozenFrames: [CGDirectDisplayID: FrozenDisplayFrame]? = nil) async -> NSScreen? {
         let screen = await withCheckedContinuation { (continuation: CheckedContinuation<NSScreen?, Never>) in
             let picker = ScreenPickerWindow(frozenFrames: frozenFrames) { screen in
@@ -5450,7 +5416,7 @@ class CaptureManager: ObservableObject {
         studioRecordingCoordinator?.updateCaptureRegion(region)
     }
 
-    private func startMouseClickMonitoringIfNeeded(for type: CaptureType, region: CaptureRegion) {
+    private func startMouseClickMonitoringIfNeeded(for type: CaptureType, target: CaptureTarget) {
         guard shouldCaptureMouseClicks(for: type) else {
             _ = stopMouseClickMonitoring()
             return
@@ -5458,7 +5424,7 @@ class CaptureManager: ObservableObject {
 
         _ = stopMouseClickMonitoring()
 
-        let monitor = MouseClickMonitor()
+        let monitor = MouseClickMonitor(windowID: target.window?.windowID)
         // Studio stores clicks on the recording timeline, and drops the ones made while paused or
         // before the first frame because nothing in the video corresponds to them.
         var timelineTimeProvider: (() -> TimeInterval?)?
@@ -5479,7 +5445,7 @@ class CaptureManager: ObservableObject {
         }
         monitor.start(timelineTimeProvider: timelineTimeProvider)
         mouseClickMonitor = monitor
-        activeMouseClickRegion = region
+        activeMouseClickRegion = target.region
         activeMouseClickCaptureType = type
     }
 

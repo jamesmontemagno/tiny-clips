@@ -32,11 +32,142 @@ private final class CapturePickerState: ObservableObject {
     }
 }
 
+// MARK: - Floating capture bars
+
+@MainActor
+class CaptureBarPanel: NSPanel {
+    private var initialOrigin: NSPoint?
+
+    // Leave each bar centered until the user moves it. A wider replacement may need
+    // to shift inward temporarily without overwriting the user's preferred position.
+    var movedOrigin: NSPoint? {
+        guard let initialOrigin, frame.origin != initialOrigin else { return nil }
+        return frame.origin
+    }
+
+    func place(at position: NSPoint?) {
+        let savedScreen = position.flatMap { point in NSScreen.screens.first { $0.frame.contains(point) } }
+        guard let screen = savedScreen ?? NSScreen.main else { return }
+        let preferred = position ?? NSPoint(x: screen.frame.midX - frame.width / 2, y: screen.frame.maxY - frame.height - 60)
+        setFrameOrigin(Self.fittingOrigin(preferred, size: frame.size, in: screen.visibleFrame))
+        initialOrigin = frame.origin
+    }
+
+    nonisolated static func fittingOrigin(_ origin: NSPoint, size: NSSize, in work: NSRect) -> NSPoint {
+        NSPoint(x: max(work.minX, min(origin.x, work.maxX - size.width)),
+                y: max(work.minY, min(origin.y, work.maxY - size.height)))
+    }
+}
+
+struct CaptureBarChrome: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        content
+            .padding(.leading, 34)
+            .padding(.trailing, 14)
+            .padding(.vertical, 8)
+            .overlay(alignment: .leading) {
+                CapturePanelDragArea().frame(width: 32)
+            }
+            .background {
+                RoundedRectangle(cornerRadius: 10)
+                    .fill(colorScheme == .dark ? Color.black.opacity(0.8) : Color.white.opacity(0.9))
+                    .shadow(color: .black.opacity(0.15), radius: 8, x: 0, y: 2)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 10)
+                            .strokeBorder(.primary.opacity(0.15), lineWidth: 0.5)
+                    }
+                    .overlay { CapturePanelDragArea(showsGrip: false) }
+            }
+    }
+}
+
+struct CapturePanelDragArea: NSViewRepresentable {
+    var showsGrip = true
+
+    func makeNSView(context: Context) -> NSView {
+        let view = DragView()
+        if showsGrip { view.showGrip() }
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {}
+
+    private final class DragView: NSView {
+        private var showsGrip = false
+        private var grabOffset: NSPoint?
+
+        func showGrip() {
+            showsGrip = true
+            toolTip = String(localized: "Drag to move panel")
+            setAccessibilityElement(true)
+            setAccessibilityRole(.handle)
+            setAccessibilityLabel(String(localized: "Move panel"))
+            setAccessibilityCustomActions([
+                moveAction("Move to top left", left: true, top: true),
+                moveAction("Move to top right", left: false, top: true),
+                moveAction("Move to bottom left", left: true, top: false),
+                moveAction("Move to bottom right", left: false, top: false)
+            ])
+        }
+
+        private func moveAction(_ name: String.LocalizationValue, left: Bool, top: Bool) -> NSAccessibilityCustomAction {
+            NSAccessibilityCustomAction(name: String(localized: name)) { [weak self] in
+                guard let window = self?.window, let work = window.screen?.visibleFrame else { return false }
+                let corner = NSPoint(x: left ? work.minX : work.maxX, y: top ? work.maxY : work.minY)
+                window.setFrameOrigin(CaptureBarPanel.fittingOrigin(corner, size: window.frame.size, in: work))
+                return true
+            }
+        }
+
+        override func draw(_ dirtyRect: NSRect) {
+            guard showsGrip else { return }
+            NSColor.secondaryLabelColor.setFill()
+            for x in [-3, 3] {
+                for y in [-6, 0, 6] {
+                    NSBezierPath(ovalIn: NSRect(x: bounds.midX + CGFloat(x) - 1.5, y: bounds.midY + CGFloat(y) - 1.5,
+                                                width: 3, height: 3)).fill()
+                }
+            }
+        }
+
+        override func resetCursorRects() {
+            if showsGrip { addCursorRect(bounds, cursor: grabOffset == nil ? .openHand : .closedHand) }
+        }
+
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override var mouseDownCanMoveWindow: Bool { false }
+
+        override func mouseDown(with event: NSEvent) {
+            grabOffset = event.locationInWindow
+            window?.invalidateCursorRects(for: self)
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let window, let grabOffset else { return }
+            let mouse = event.cgEvent?.unflippedLocation ?? window.convertPoint(toScreen: event.locationInWindow)
+            window.setFrameOrigin(NSPoint(x: mouse.x - grabOffset.x, y: mouse.y - grabOffset.y))
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            grabOffset = nil
+            guard let window else { return }
+            window.invalidateCursorRects(for: self)
+            // Allow crossing displays mid-drag, but keep Stop reachable on the destination display.
+            let mouse = window.convertPoint(toScreen: event.locationInWindow)
+            if let work = NSScreen.screens.first(where: { $0.frame.contains(mouse) })?.visibleFrame,
+               !work.contains(window.frame) {
+                window.setFrameOrigin(CaptureBarPanel.fittingOrigin(window.frame.origin, size: window.frame.size, in: work))
+            }
+        }
+    }
+}
 
 // MARK: - Panel
 
 @MainActor
-class CapturePickerPanel: NSPanel {
+class CapturePickerPanel: CaptureBarPanel {
     private var didComplete = false
     private var globalMonitor: Any?
     private var onCapture: ((CapturePickerMode, Bool, Int, Int) -> Void)?
@@ -109,13 +240,7 @@ class CapturePickerPanel: NSPanel {
     }
 
     func show(at position: NSPoint? = nil) {
-        if let position {
-            setFrameOrigin(position)
-        } else if let screen = NSScreen.main {
-            let x = screen.frame.midX - frame.width / 2
-            let y = screen.frame.maxY - frame.height - 60
-            setFrameOrigin(NSPoint(x: x, y: y))
-        }
+        place(at: position)
         makeKeyAndOrderFront(nil)
         NSApp.activate()
         installKeyboardMonitors()
@@ -173,7 +298,7 @@ class CapturePickerPanel: NSPanel {
             return true
         case "w":
             finishCapture(
-                mode: intent.captureType == .screenshot ? .window : .windowArea,
+                mode: .window,
                 countdownEnabled: state.countdownEnabled,
                 countdownDuration: state.countdownDuration,
                 videoTimeLimitMinutes: state.videoTimeLimitMinutes
@@ -226,7 +351,6 @@ class CapturePickerPanel: NSPanel {
 // MARK: - View
 
 private struct CapturePickerView: View {
-    @Environment(\.colorScheme) private var colorScheme
     let intent: CapturePickerIntent
     @ObservedObject var state: CapturePickerState
 
@@ -276,6 +400,7 @@ private struct CapturePickerView: View {
             .foregroundStyle(.secondary)
             .accessibilityElement(children: .combine)
             .accessibilityLabel("\(modeLabel) mode")
+            .allowsHitTesting(false)
 
             Divider()
                 .frame(height: 20)
@@ -316,49 +441,7 @@ private struct CapturePickerView: View {
             .keyboardShortcut("s", modifiers: [])
             .accessibilityHint("Starts full screen capture.")
 
-            if intent.captureType == .screenshot {
-                HStack(spacing: 2) {
-                    windowButton(
-                        mode: .window,
-                        title: "Window",
-                        help: "Select a window (W)",
-                        hint: "Captures only the selected window. Separate dialogs or menus may be omitted."
-                    )
-                    Menu {
-                        Button("Window only") {
-                            onCapture(.window, state.countdownEnabled, state.countdownDuration, state.videoTimeLimitMinutes)
-                        }
-                        .accessibilityHint("Captures only the selected window. Separate dialogs and menus may be omitted.")
-
-                        Button("Window area") {
-                            onCapture(.windowArea, state.countdownEnabled, state.countdownDuration, state.videoTimeLimitMinutes)
-                        }
-                        .accessibilityHint("Captures visible content inside the fixed, display-clipped window bounds, including unrelated overlays.")
-                    } label: {
-                        Image(systemName: "chevron.down")
-                            .font(.system(size: 9, weight: .semibold))
-                            .foregroundStyle(.primary)
-                            .frame(width: 20, height: 30)
-                            .background(.primary.opacity(0.1))
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
-                    }
-                    // A borderless menu draws an image-only label at full size and adds its own arrow.
-                    .menuStyle(.button)
-                    .buttonStyle(.plain)
-                    .menuIndicator(.hidden)
-                    .fixedSize()
-                    .help("Choose Window only or Window area")
-                    .accessibilityLabel("Window capture options")
-                    .accessibilityHint("Window area is fixed and includes anything visible inside the selected window bounds.")
-                }
-            } else {
-                windowButton(
-                    mode: .windowArea,
-                    title: "Window area",
-                    help: "Select a fixed window area (W)",
-                    hint: "Captures a fixed display area matching the selected window's visible bounds. Visible overlays are included (W)."
-                )
-            }
+            windowOptions
 
             if intent.captureType == .screenshot && !state.isReplacement {
                 Button { onCapture(.scrolling, false, 0, 0) } label: {
@@ -477,39 +560,54 @@ private struct CapturePickerView: View {
             .accessibilityLabel("Cancel capture")
             .accessibilityHint("Closes the capture picker.")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .modifier(CaptureBarChrome())
         .fixedSize()
-        .background {
-            RoundedRectangle(cornerRadius: 10)
-                .fill(colorScheme == .dark ? Color.black.opacity(0.8) : Color.white.opacity(0.9))
-                .shadow(color: .black.opacity(0.15), radius: 8, x: 0, y: 2)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(.primary.opacity(0.15), lineWidth: 0.5)
-                }
-        }
     }
 
-    private func windowButton(mode: CapturePickerMode, title: String, help: String, hint: String) -> some View {
-        Button {
-            onCapture(mode, state.countdownEnabled, state.countdownDuration, state.videoTimeLimitMinutes)
-        } label: {
-            HStack(spacing: 5) {
-                Image(systemName: "macwindow")
-                    .font(.system(size: 12))
-                Text(title)
+    private var windowOptions: some View {
+        let windowHint = "Capture only the selected window. Separate dialogs and menus may be omitted."
+        let areaHint = "Capture a fixed screen area inside the window bounds, including visible overlays."
+        return HStack(spacing: 0) {
+            Button {
+                onCapture(.window, state.countdownEnabled, state.countdownDuration, state.videoTimeLimitMinutes)
+            } label: {
+                Label("Window", systemImage: "macwindow")
                     .font(.system(size: 13, weight: .medium))
+                    .padding(.horizontal, 12)
+                    .frame(height: 30)
+                    .contentShape(Rectangle())
             }
-            .foregroundStyle(.primary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 7)
-            .background(.primary.opacity(0.1))
-            .clipShape(RoundedRectangle(cornerRadius: 6))
+            .buttonStyle(.plain)
+            .help("Window only (W)")
+            .keyboardShortcut("w", modifiers: [])
+            .accessibilityHint(windowHint)
+
+            Divider().frame(height: 18)
+            Menu {
+                Button("Window only", systemImage: "macwindow") {
+                    onCapture(.window, state.countdownEnabled, state.countdownDuration, state.videoTimeLimitMinutes)
+                }
+                .help(windowHint)
+                .accessibilityHint(windowHint)
+                Button("Window area", systemImage: "viewfinder.rectangular") {
+                    onCapture(.windowArea, state.countdownEnabled, state.countdownDuration, state.videoTimeLimitMinutes)
+                }
+                .help(areaHint)
+                .accessibilityHint(areaHint)
+            } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 10, weight: .semibold))
+                    .frame(width: 26, height: 30)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Choose Window only or Window area")
+            .accessibilityLabel("Window capture options")
+            .accessibilityHint(areaHint)
         }
-        .buttonStyle(.plain)
-        .help(help)
-        .keyboardShortcut("w", modifiers: [])
-        .accessibilityHint(hint)
+        .background(.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
     }
 }

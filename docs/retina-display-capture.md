@@ -157,7 +157,7 @@ Control, whose region commands already accept exact physical-pixel rectangles.
 |--------|--------|-------------|
 | Region selector drag | View → window → screen → display-local | Converted to Y-down |
 | Full screen | `(0, 0, screen.frame.width, screen.frame.height)` | Already display-local |
-| Window capture | `SCWindow.frame` converted to display-local | Y-flipped from AppKit |
+| Window only | Window backing surface | No display offset in the stream; pointer coordinates use the live window bounds |
 | Window area | Visible window bounds clipped to the display with largest overlap | Fixed display-local region; overlays inside the area remain visible |
 
 ## Screenshot Capture
@@ -194,9 +194,17 @@ config.height = Int((sourceRect.height * scaleFactor).rounded())        // pixel
 config.scalesToFit = false
 ```
 
+### Window recordings
+
+**Window only** uses a desktop-independent window filter for video, GIF, and Studio. At start or
+restart the app checks that the selected window and its owner are still available. The output
+uses the full window size and the filter's pixel scale. The stream leaves `sourceRect` unset,
+ignores shadows and display clipping, and follows the window without recording other windows.
+Pointer and click positions are relative to the window at the time of the event, not at Stop.
+
 ### Window-area capture
 
-Window area is distinct from the isolated window screenshot: it selects the display with the
+Window area is distinct from isolated window capture: it selects the display with the
 largest overlap, clips the visible window bounds to that display, and captures that fixed
 display-local region from the live screen after the picker closes. The crop can contain unrelated
 windows, menus, or other visible overlays inside its bounds, and does not move if the selected

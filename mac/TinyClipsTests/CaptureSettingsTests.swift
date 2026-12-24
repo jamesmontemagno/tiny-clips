@@ -28,6 +28,25 @@ final class CaptureSettingsTests: XCTestCase {
         XCTAssertEqual(CaptureSettings.imageFormat(from: "invalid"), .jpeg)
     }
 
+    func testScreenshotPreviewFollowsEditorPresentationUnlessOverridden() {
+        let settings = CaptureSettings(defaults: defaults)
+        XCTAssertTrue(settings.screenshotPreviewMode.shouldShow(editorOpened: false))
+        XCTAssertFalse(settings.screenshotPreviewMode.shouldShow(editorOpened: true))
+
+        for enabled in [false, true] {
+            defaults.set(enabled, forKey: "showScreenshotPreview")
+            let migrated = CaptureSettings(defaults: defaults)
+            XCTAssertEqual(migrated.screenshotPreviewMode.shouldShow(editorOpened: true), enabled)
+            XCTAssertEqual(migrated.screenshotPreviewMode.shouldShow(editorOpened: false), enabled)
+            migrated.screenshotPreviewMode = .whenNoEditor
+            defaults.set(enabled, forKey: "showScreenshotPreview")
+            XCTAssertEqual(CaptureSettings(defaults: defaults).screenshotPreviewMode, .whenNoEditor)
+            migrated.screenshotPreviewMode = .always
+            migrated.resetPreferences()
+            XCTAssertEqual(CaptureSettings(defaults: defaults).screenshotPreviewMode, .whenNoEditor)
+        }
+    }
+
     func testTeleprompterSpeedDefaultsToTwentyAndPreservesSavedValues() {
         let settings = CaptureSettings(defaults: defaults)
         XCTAssertEqual(settings.teleprompterScrollSpeed, 20)

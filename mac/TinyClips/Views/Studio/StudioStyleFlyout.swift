@@ -34,27 +34,13 @@ struct StudioStylesButton: View {
         return Button {
             isPresented = true
         } label: {
-            HStack(spacing: 6) {
-                Label("Styles", systemImage: StudioSymbol.styles)
-                    .labelStyle(.titleAndIcon)
-                Text(styleName)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: 120, alignment: .leading)
-                if modified { Text("Modified").font(.caption).foregroundStyle(.secondary) }
-                Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-            }
-            .contentShape(Rectangle())
+            EditorStylesLabel(modified: modified)
         }
         .disabled(!isUsable)
         .accessibilityLabel("Styles")
         .accessibilityValue("\(styleName)\(modified ? ", modified" : "")")
         .help(isUsable
-              ? "Apply a saved style to this project, or save its look as a style."
+              ? "Style: \(styleName)\(modified ? " (modified)" : ""). Apply a saved style or save this project's look."
               : "Styles aren't available while the project is opening, saving or exporting.")
         .onChange(of: isUsable) { _, usable in
             if !usable { isPresented = false }

@@ -221,16 +221,20 @@
                     Description="Drag the thumbnail to share it. Pin keeps it visible until you close or unpin it."
                     Header="Show floating preview"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE91B;}">
-                    <ToggleSwitch
-                        AutomationProperties.AutomationId="ShowScreenshotPreviewToggle"
+                    <ComboBox
+                        AutomationProperties.AutomationId="ScreenshotPreviewModeComboBox"
                         AutomationProperties.Name="Show floating preview"
-                        IsOn="{x:Bind ViewModel.ShowScreenshotPreview, Mode=TwoWay}" />
+                        SelectedIndex="{x:Bind ViewModel.ScreenshotPreviewModeIndex, Mode=TwoWay}">
+                        <ComboBoxItem Content="When no editor opens" />
+                        <ComboBoxItem Content="Always" />
+                        <ComboBoxItem Content="Never" />
+                    </ComboBox>
                 </controls:SettingsCard>
                 <controls:SettingsCard
                     Description="The timer pauses while you use the preview."
                     Header="Dismiss after (seconds)"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE121;}"
-                    IsEnabled="{x:Bind ViewModel.ShowScreenshotPreview, Mode=OneWay}">
+                    IsEnabled="{x:Bind ViewModel.ScreenshotPreviewTimeoutEnabled, Mode=OneWay}">
                     <NumberBox
                         AutomationProperties.AutomationId="ScreenshotPreviewTimeoutNumberBox"
                         AutomationProperties.Name="Dismiss after (seconds)"

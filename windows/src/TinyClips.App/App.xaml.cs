@@ -2527,7 +2527,7 @@ public partial class App : Application
         {
             ScreenshotTemporaryFileLease? previewSource = null;
             var settings = Services.GetRequiredService<ICaptureSettings>();
-            Action<ScreenshotTemporaryFileLease>? retainPreviewSource = settings.ShowScreenshotPreview && !state.PreviewPresented
+            Action<ScreenshotTemporaryFileLease>? retainPreviewSource = settings.ScreenshotPreviewMode != ScreenshotPreviewMode.Never && !state.PreviewPresented
                 ? source => previewSource = source.Retain()
                 : null;
             var (result, editor) = await RouteScreenshotAsync(state, selection, retainPreviewSource);
@@ -2542,13 +2542,7 @@ public partial class App : Application
             state.AnalyticsRecorded |= result.AnalyticsRecorded;
             state.Progress.RecordResult(selection, result);
             var editorIsOpen = result.Editor == ScreenshotEditorOutcome.Loaded && editor is { IsClosed: false };
-            if (!state.PreviewPresented && result.HasOutput && result.Path is not null &&
-                (result.IsPermanent || source is not null))
-            {
-                state.PreviewPresented = true;
-                _ = PresentScreenshotPreviewAsync(
-                    result, editor, state.FitsEditor, source, state.CapturedHMonitor);
-            }
+            ShowScreenshotPreview(state, result, editor, source);
             if (state.Progress.RequiresRecovery(result, editorIsOpen, editor?.HasPermanentSave == true))
             {
                 LogScreenshotRoutingFailures(result);
@@ -2738,6 +2732,8 @@ public partial class App : Application
         }
         void PresentRecoverySave(string path)
         {
+            if (state.LastResult is { } result)
+                ShowScreenshotPreview(state, result with { IsPermanent = true, Path = path }, state.Editor, null);
             if (Services.GetRequiredService<ICaptureSettings>().ShowInExplorer) RevealInExplorer(path);
             ShowSaveToast(path);
         }
@@ -6077,7 +6073,7 @@ public partial class App : Application
             _settingsWindow.ViewModel.ClipsLibrarySettingsChanged += () => _clipsManagerWindow?.ReloadSettings();
             _settingsWindow.ViewModel.ScreenshotPreviewChanged += () =>
             {
-                if (!Services.GetRequiredService<ICaptureSettings>().ShowScreenshotPreview)
+                if (Services.GetRequiredService<ICaptureSettings>().ScreenshotPreviewMode == ScreenshotPreviewMode.Never)
                     DismissScreenshotPreviews();
             };
             _settingsWindow.ViewModel.ThemeChanged += ApplyTrayTheme;

@@ -17,7 +17,7 @@ class CountdownWindow: NSPanel {
         self.countdownState = CountdownState(remaining: initialRemaining)
         self.onCancel = onCancel
         self.completion = completion
-        let size = NSSize(width: 120, height: 152)
+        let size = NSSize(width: 120, height: 120)
         super.init(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -126,41 +126,35 @@ private final class CountdownState: ObservableObject {
 
 private struct CountdownView: View {
     @ObservedObject var state: CountdownState
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @State private var isHovered = false
     let cancel: () -> Void
 
     var body: some View {
-        let remaining = state.remaining
-
-        VStack(spacing: 0) {
-            countdown(remaining)
-            Button("Cancel", action: cancel)
-                .keyboardShortcut(.cancelAction)
-                .accessibilityLabel("Cancel capture")
-                .frame(height: 32)
+        Button(action: cancel) {
+            VStack(spacing: 2) {
+                Text("\(state.remaining)")
+                    .font(.system(size: 46, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .contentTransition(.numericText(countsDown: true))
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state.remaining)
+                Label("Cancel", systemImage: "escape")
+                    .font(.system(size: 11, weight: .medium))
+                    .opacity(isHovered ? 1 : 0.85)
+            }
+            .foregroundStyle(.white)
+            .frame(width: 112, height: 112)
+            .background(.black.opacity(reduceTransparency ? 1 : 0.82), in: Circle())
+            .overlay { Circle().strokeBorder(.white.opacity(isHovered ? 0.7 : 0.25), lineWidth: 1.5) }
+            .contentShape(Circle())
         }
-    }
-
-    private func countdown(_ remaining: Int) -> some View {
-        ZStack {
-            Circle()
-                .fill(.black.opacity(0.75))
-                .frame(width: 100, height: 100)
-                .overlay {
-                    Circle()
-                        .strokeBorder(.white.opacity(0.3), lineWidth: 2)
-                }
-
-            Text("\(remaining)")
-                .font(.system(size: 48, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
-                .contentTransition(.numericText())
-                .scaleEffect(remaining == 1 ? 1.25 : 1)
-                .opacity(remaining == 1 ? 1 : 0.92)
-                .animation(.spring(response: 0.28, dampingFraction: 0.72), value: remaining)
-                .accessibilityLabel("Countdown")
-                .accessibilityValue("\(remaining) seconds")
-        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .keyboardShortcut(.cancelAction)
+        .help("Cancel capture (Esc)")
+        .accessibilityLabel("Cancel capture")
+        .accessibilityValue("Countdown: \(state.remaining) seconds")
         .frame(width: 120, height: 120)
-        .transition(.opacity.combined(with: .scale(scale: 0.92)))
     }
 }

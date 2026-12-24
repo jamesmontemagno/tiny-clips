@@ -28,6 +28,12 @@ public sealed class CaptureSettings : ICaptureSettings
             _settings.Set("studioPreviewEnabled", true);
         }
 
+        if (_settings.Get("screenshotPreviewMode", string.Empty).Length == 0 &&
+            _settings.Get<bool?>("showScreenshotPreview", null) is { } enabled)
+        {
+            ScreenshotPreviewMode = enabled ? ScreenshotPreviewMode.Always : ScreenshotPreviewMode.Never;
+        }
+
         MigrateLegacySaveDirectory();
         MigrateScreenshotEditorDefaultTool();
     }
@@ -719,10 +725,10 @@ public sealed class CaptureSettings : ICaptureSettings
         set => _settings.Set("screenshotScale", value);
     }
 
-    public bool ShowScreenshotPreview
+    public ScreenshotPreviewMode ScreenshotPreviewMode
     {
-        get => _settings.Get("showScreenshotPreview", true);
-        set => _settings.Set("showScreenshotPreview", value);
+        get => _settings.Get("screenshotPreviewMode", ScreenshotPreviewMode.WhenNoEditor);
+        set => _settings.Set("screenshotPreviewMode", value.ToString());
     }
 
     public int ScreenshotPreviewTimeout
@@ -1209,7 +1215,7 @@ public sealed class CaptureSettings : ICaptureSettings
         ShowGifCapturePickerAfterCapture = false;
         ScreenshotFormat = "jpg";
         ScreenshotScale = 100;
-        ShowScreenshotPreview = true;
+        ScreenshotPreviewMode = ScreenshotPreviewMode.WhenNoEditor;
         ScreenshotPreviewTimeout = 10;
         JpegQuality = 0.85;
         VideoCountdownEnabled = true;

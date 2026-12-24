@@ -550,25 +550,11 @@ private struct ScreenshotLookPicker: View {
             defaultStyle = editor.defaultLookPreview()
             isPresented = true
         } label: {
-            HStack(spacing: 6) {
-                Label("Styles", systemImage: "paintpalette")
-                    .labelStyle(.titleAndIcon)
-                Text(styleName)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .frame(maxWidth: 140, alignment: .leading)
-                if modified { Text("Modified").font(.caption).foregroundStyle(.secondary) }
-                Image(systemName: "chevron.down")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-            }
-            .contentShape(Rectangle())
+            EditorStylesLabel(modified: modified)
         }
         .accessibilityLabel("Styles")
         .accessibilityValue("\(styleName)\(modified ? ", modified" : "")")
-        .help("Choose a style for the canvas and your next mark.")
+        .help("Style: \(styleName)\(modified ? " (modified)" : ""). Choose a style for the canvas and your next mark.")
         .popover(isPresented: $isPresented, arrowEdge: .bottom) {
             VStack(alignment: .leading, spacing: 10) {
                 picker
@@ -878,7 +864,7 @@ struct ScreenshotEditorView: View {
     @ObservedObject private var lifecycle: ScreenshotEditorLifecycle
     private var isSaving: Bool { lifecycle.isSaving }
     private var lastSavedURL: URL? { lifecycle.lastSavedURL }
-    @State private var splitVisibility: NavigationSplitViewVisibility = .automatic
+    @State private var showsInspector = true
     @State private var activePopover: EditorPopover?
     @State private var showExitConfirmation = false
     @State private var closePrompt: ScreenshotEditorClosePrompt = .discardChanges
@@ -924,6 +910,32 @@ struct ScreenshotEditorView: View {
     private var propertyInspector: some View {
         ScreenshotPropertyInspector(viewModel: viewModel, selectedTextDraft: $selectedTextDraft,
                                     isEmojiTextEntryFocused: $isEmojiTextEntryFocused, textFocus: $isAnnotationTextFocused)
+    }
+}
+
+private struct ScreenshotRailSymbol: View {
+    let tool: EditTool
+    let shape: ShapeKind
+    let isSelected: Bool
+    let size: CGFloat
+    @State private var isHovered = false
+
+    var body: some View {
+        let background = RoundedRectangle(cornerRadius: 9)
+        Image(systemName: tool == .shape ? shape.symbolName : tool.rawValue)
+            .font(.system(size: 16, weight: isSelected ? .semibold : .regular))
+            .frame(width: size, height: size)
+            .overlay(alignment: .bottomTrailing) {
+                if tool == .shape {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 8, weight: .bold))
+                        .padding(4)
+                }
+            }
+            .background(isSelected ? Color.accentColor.opacity(0.18) : Color.primary.opacity(isHovered ? 0.08 : 0), in: background)
+            .overlay { if isSelected { background.strokeBorder(Color.accentColor, lineWidth: 1.5) } }
+            .contentShape(background)
+            .onHover { isHovered = $0 }
     }
 }
 
@@ -1492,6 +1504,7 @@ extension ScreenshotEditorView {
             applyCrop: applyCrop,
             findSensitiveText: findSensitivePatterns,
             findNameOrPhrase: showPhraseSearch,
+            showsToolOptions: $showsInspector,
             zoomIn: zoomIn,
             zoomOut: zoomOut,
             fitZoom: fitZoom,
@@ -1514,13 +1527,16 @@ extension ScreenshotEditorView {
     }
 
     private var editorContent: some View {
-        NavigationSplitView(columnVisibility: $splitVisibility) {
-            sidebar
-                .navigationSplitViewColumnWidth(min: 200, ideal: 280, max: 380)
-        } detail: {
+        HStack(spacing: 0) {
+            toolRail
+            Divider()
+            if showsInspector {
+                inspector
+                Divider()
+            }
             canvasPane
         }
-        .navigationSplitViewStyle(.balanced)
+        .onChange(of: viewModel.selectedTool) { _, _ in showsInspector = true }
         .disabled(lifecycle.isFinishing)
         .onAppear {
             lifecycle.attach(viewModel)
@@ -1587,6 +1603,16 @@ extension ScreenshotEditorView {
             Text("This removes all annotations from the screenshot.")
         }
         .toolbar {
+            ToolbarItem(placement: .navigation) {
+                Button {
+                    showsInspector.toggle()
+                } label: {
+                    Label(showsInspector ? "Hide tool options" : "Show tool options", systemImage: "sidebar.left")
+                        .labelStyle(.iconOnly)
+                }
+                .keyboardShortcut("s", modifiers: [.control, .command])
+                .help(showsInspector ? "Hide tool options" : "Show tool options")
+            }
             ToolbarItem(placement: .primaryAction) {
                 ScreenshotLookPicker(editor: viewModel, isPresented: $isLookPickerPresented)
                     .disabled(viewModel.isEditingText || isAnnotationTextFocused || isEmojiTextEntryFocused)
@@ -1786,53 +1812,59 @@ extension ScreenshotEditorView {
         }
     }
 
-    private var sidebar: some View {
-        List {
-            Section("Tools") {
-                toolGrid
-                    .listRowInsets(EdgeInsets(top: 2, leading: 2, bottom: 4, trailing: 2))
-            }
-
-            if viewModel.selectedTool == .blur {
-                Section("Sensitive text") {
-                    sensitiveTextControls
-                        .listRowInsets(EdgeInsets(top: 2, leading: 4, bottom: 4, trailing: 4))
+    private var inspector: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(viewModel.inspectorTool.label)
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer()
+                if viewModel.showsAnyStyleControls {
+                    Text(viewModel.editableSelectionIndex == nil ? "Tool defaults" : "Selection style")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 }
             }
-
-            if viewModel.selectedTool == .crop {
-                Section("Crop") {
-                    cropControls
-                        .listRowInsets(EdgeInsets(top: 2, leading: 4, bottom: 4, trailing: 4))
+            .padding(.horizontal, 12)
+            .frame(height: 44)
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    if viewModel.selectedTool == .blur {
+                        sensitiveTextControls
+                        Divider()
+                    }
+                    if viewModel.selectedTool == .crop {
+                        cropControls
+                    } else if viewModel.selectedTool == .background || viewModel.showsAnyStyleControls {
+                        propertyInspector
+                    } else {
+                        Text("Select a mark on the image to edit its style or drag it to move it.")
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
+                .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 16)
             }
-
-            if viewModel.showsAnyStyleControls {
-                Section(viewModel.editableSelectionIndex == nil ? "Tool defaults" : "Selection style") {
-                    propertyInspector
-                        .listRowInsets(EdgeInsets(top: 2, leading: 4, bottom: 4, trailing: 4))
-                }
-            }
-
-            if viewModel.selectedTool == .background {
-                Section("Background") {
-                    propertyInspector
-                        .listRowInsets(EdgeInsets(top: 2, leading: 4, bottom: 4, trailing: 4))
-                }
-            }
+            .id(viewModel.selectedTool.toolbarTool)
         }
-        .listStyle(.sidebar)
+        .frame(width: 235)
+        .background(Color(nsColor: .controlBackgroundColor))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Tool options")
     }
 
     private func findSensitivePatterns() {
-        splitVisibility = .all
+        showsInspector = true
         viewModel.selectedTool = .blur
         viewModel.cancelSensitiveText()
         viewModel.findSensitiveText()
     }
 
     private func showPhraseSearch() {
-        splitVisibility = .all
+        showsInspector = true
         viewModel.selectedTool = .blur
         if viewModel.redactionPhrase == nil { viewModel.setRedactionPhrase("") }
         isPhraseFocused = true
@@ -1935,8 +1967,10 @@ extension ScreenshotEditorView {
                 .background(viewModel.selectedSensitiveTextID == suggestion.id ? Color.accentColor.opacity(0.12) : .clear)
             }
             if !viewModel.sensitiveTextSuggestions.isEmpty {
-                Button("Apply approved redactions (\(viewModel.approvedSensitiveTextCount))", action: viewModel.applyApprovedSensitiveText)
+                Button("Apply redactions (\(viewModel.approvedSensitiveTextCount))", action: viewModel.applyApprovedSensitiveText)
                     .disabled(viewModel.approvedSensitiveTextCount == 0 || !viewModel.canFindSensitiveText)
+                    .help("Apply only the approved redactions")
+                    .accessibilityLabel("Apply approved redactions")
                     .accessibilityValue("\(viewModel.approvedSensitiveTextCount) approved")
                     .accessibilityHint("Adds opaque black redactions to approved regions in one undoable step. Unapproved suggestions are cleared.")
             }
@@ -1962,20 +1996,39 @@ extension ScreenshotEditorView {
         )
     }
 
-    private var toolGrid: some View {
-        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 3), spacing: 4) {
-            ForEach(EditTool.toolbarTools, id: \.self) { tool in
-                toolButton(tool)
+    private var toolRail: some View {
+        GeometryReader { geometry in
+            ScrollView(.vertical) {
+                VStack(spacing: 2) {
+                    ForEach(EditTool.toolbarTools, id: \.self) { tool in
+                        if tool == .shape || tool == .blur {
+                            Divider().frame(width: 24).padding(.vertical, 4)
+                        }
+                        toolButton(tool, size: geometry.size.height < 600 ? 34 : 40)
+                    }
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
             }
+            .scrollBounceBehavior(.basedOnSize)
         }
+        .frame(width: 58)
+        .background(.regularMaterial)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Screenshot tools")
     }
 
-    private func toolButton(_ tool: EditTool) -> some View {
+    private func toolButton(_ tool: EditTool, size: CGFloat) -> some View {
         let isSelected = viewModel.selectedTool.toolbarTool == tool
         let isShape = tool == .shape
         let label = isShape ? "Shape: \(viewModel.toolbarShapeKind.label)" : "\(tool.label) tool"
         let value = isSelected ? "Selected" : "Not selected"
         let tile = Button {
+            if isSelected && !showsInspector {
+                showsInspector = true
+                return
+            }
+            showsInspector = true
             if isShape {
                 // The toolbar picks what to draw next; only the inspector changes a selected shape.
                 if isSelected { viewModel.clearAnnotationSelection() } else { viewModel.selectShapeTool() }
@@ -1984,13 +2037,14 @@ extension ScreenshotEditorView {
                 viewModel.selectedTool = tool
             }
         } label: {
-            ScreenshotToolTile(tool: tool, shape: viewModel.toolbarShapeKind, isSelected: isSelected, title: tool.label)
+            ScreenshotRailSymbol(tool: tool, shape: viewModel.toolbarShapeKind, isSelected: isSelected, size: size)
         }
         .buttonStyle(.plain)
         .help(isShape ? "Draw a shape. Click to choose rectangle, ellipse, star, and more." : tool.label)
         .accessibilityLabel(label)
         .accessibilityValue(value)
-        .accessibilityHint(isShape ? "Opens a list of shapes to choose from" : "")
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityHint(isShape && (showsInspector || !isSelected) ? "Choose a shape" : "Show tool options")
         return tile.popover(isPresented: shapePickerBinding(for: tool), arrowEdge: .trailing) {
             shapePicker
         }
@@ -2391,7 +2445,7 @@ extension ScreenshotPropertyInspector {
                         }
                     }
 
-                    HStack(spacing: 4) {
+                    HStack(spacing: 3) {
                         ForEach(inspectorTool == .callout ? [TextBoxPreset.solid, .outline, .dark, .light] : [.plain, .solid, .outline, .dark, .light]) { preset in
                             let resolved = viewModel.resolvedTextPreset(preset)
                             let selected = viewModel.textBoxStyleForInspector().preset == preset
@@ -2426,9 +2480,12 @@ extension ScreenshotPropertyInspector {
                     }
                 }
 
-                Picker("Font", selection: textFontFamilyBinding) {
-                    ForEach(viewModel.availableTextFontFamilies, id: \.self) { family in
-                        Text(family).tag(family)
+                HStack {
+                    Text("Font").accessibilityHidden(true)
+                    InspectorMenuPicker(label: "Font", selection: textFontFamilyBinding, value: textFontFamilyBinding.wrappedValue) {
+                        ForEach(viewModel.availableTextFontFamilies, id: \.self) { family in
+                            Text(family).tag(family)
+                        }
                     }
                 }
 
@@ -2774,7 +2831,7 @@ extension ScreenshotPropertyInspector {
     }
     private var backgroundControls: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Picker("Background style", selection: Binding(
+            Picker("Style", selection: Binding(
                 get: { viewModel.backgroundStyleSelection },
                 set: { viewModel.setBackgroundStyle($0) }
             )) {
@@ -2784,6 +2841,7 @@ extension ScreenshotPropertyInspector {
                 Text(viewModel.isStyleDraft ? "Keep backdrop" : "Image").tag(ExportBackgroundStyle.wallpaper)
             }
             .pickerStyle(.menu)
+            .accessibilityLabel("Background style")
 
             if viewModel.isStyleDraft && viewModel.backgroundStyleSelection == .wallpaper {
                 Text("Keep the current backdrop. The sample uses a neutral color.")
@@ -2906,7 +2964,7 @@ extension ScreenshotPropertyInspector {
 
 extension ScreenshotEditorView {
     private var exportControls: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             if let outputResolution = viewModel.outputResolutionText {
                 Button {
                     isScalePopoverPresented = true

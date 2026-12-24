@@ -2320,6 +2320,9 @@ let annotationColorPresets: [AnnotationColorPreset] = [
 
 /// Whether two colors are the same in 8 bits of sRGB, which is what a saved color keeps of them.
 func annotationColorsEqual(_ lhs: Color, _ rhs: Color) -> Bool {
+    // Screenshot styles resolve SwiftUI colors independently of the current appearance.
+    // Studio's AppKit hex conversion can round a component to a different byte.
+    if ScreenshotLookColor(lhs) == ScreenshotLookColor(rhs) { return true }
     guard let left = NSColor(lhs).usingColorSpace(.sRGB),
           let right = NSColor(rhs).usingColorSpace(.sRGB) else {
         return false

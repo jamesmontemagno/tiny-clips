@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import AVFoundation
 
-class StartRecordingPanel: NSPanel {
+class StartRecordingPanel: CaptureBarPanel {
     struct MicrophoneSelection {
         let enabled: Bool
         let deviceID: String
@@ -43,7 +43,7 @@ class StartRecordingPanel: NSPanel {
     convenience init(
         captureType: CaptureType,
         forStudio: Bool = false,
-        windowAreaSummary: String? = nil,
+        target: CaptureTarget? = nil,
         segment: SegmentSetup? = nil,
         gifCapacity: GifCapacity? = nil,
         gifNotice: String? = nil,
@@ -112,7 +112,7 @@ class StartRecordingPanel: NSPanel {
             mouseClicksEnabled: captureType == .video && forStudio
                 ? settings.studioShowClickHighlights
                 : settings.shouldShowMouseClickVisuals(for: captureType),
-            windowAreaSummary: windowAreaSummary,
+            target: target,
             isStudioRecording: captureType == .video && forStudio,
             segmentCue: segment?.cue,
             segmentNotices: segment?.notices ?? [],
@@ -148,13 +148,7 @@ class StartRecordingPanel: NSPanel {
     }
 
     func show(at position: NSPoint? = nil) {
-        if let position {
-            setFrameOrigin(position)
-        } else if let screen = NSScreen.main {
-            let x = screen.frame.midX - frame.width / 2
-            let y = screen.frame.maxY - frame.height - 60
-            setFrameOrigin(NSPoint(x: x, y: y))
-        }
+        place(at: position)
         if allowsKeyFocus {
             makeKeyAndOrderFront(nil)
             NSApp.activate()
@@ -173,7 +167,6 @@ class StartRecordingPanel: NSPanel {
 }
 
 private struct StartRecordingView: View {
-    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var microphonePreview: MicrophoneSetupMonitor
 
     let captureType: CaptureType
@@ -190,7 +183,7 @@ private struct StartRecordingView: View {
     /// What the recording starts with. A Studio recording never draws clicks into its video, so
     /// there this is whether the project starts with click highlights on.
     @State var mouseClicksEnabled: Bool
-    let windowAreaSummary: String?
+    let target: CaptureTarget?
     /// The recording was started with Studio Recording and opens in Tiny Clips Studio. Chosen
     /// in the menu, not here: the panel only says so.
     let isStudioRecording: Bool
@@ -212,6 +205,7 @@ private struct StartRecordingView: View {
     @State private var pendingMicrophoneEnable = false
     @State private var pendingWebcamEnable = false
     @State private var gifDuration: GifTakeDuration = .manual
+    @State private var showsGifInfo = false
     @State private var recordShortcuts = false
     @State private var shortcutPermissionMissing = false
 
@@ -292,15 +286,6 @@ private struct StartRecordingView: View {
                     .accessibilityLabel("Recording \(segmentCue)")
                     .accessibilityAddTraits(.isHeader)
             }
-            if let gifCapacityNote {
-                Label(gifCapacityNote, systemImage: "info.circle")
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .lineLimit(3)
-                    .frame(width: 440, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel(gifCapacityNote)
-            }
             ForEach(segmentNotices, id: \.self) { notice in
                 Label(notice, systemImage: "exclamationmark.triangle.fill")
                     .font(.system(size: 11))
@@ -312,8 +297,7 @@ private struct StartRecordingView: View {
             }
             controls
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .modifier(CaptureBarChrome())
         .fixedSize()
         .onAppear {
             updateMicrophonePreview()
@@ -338,15 +322,6 @@ private struct StartRecordingView: View {
             if let window = notification.object as? NSWindow, isSetupWindow(window) {
                 reapplyShortcutPermissionOnReturn()
             }
-        }
-        .background {
-            RoundedRectangle(cornerRadius: 10)
-                .fill(colorScheme == .dark ? Color.black.opacity(0.8) : Color.white.opacity(0.9))
-                .shadow(color: .black.opacity(0.15), radius: 8, x: 0, y: 2)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(.primary.opacity(0.15), lineWidth: 0.5)
-                }
         }
     }
 
@@ -448,6 +423,25 @@ private struct StartRecordingView: View {
                 .accessibilityLabel("GIF length")
                 .accessibilityValue(gifDurationSpokenLabel(gifDuration))
                 .accessibilityHint("Choose Manual, 5 seconds, or 10 seconds.")
+
+                if let gifCapacityNote {
+                    Button { showsGifInfo.toggle() } label: {
+                        Image(systemName: gifCapacity.canRecord && gifNotice == nil ? "info.circle" : "exclamationmark.circle")
+                            .font(.system(size: 14, weight: .medium))
+                            .frame(width: 24, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(gifCapacityNote)
+                    .accessibilityLabel("GIF recording limit")
+                    .accessibilityValue(gifCapacityNote)
+                    .popover(isPresented: $showsGifInfo) {
+                        Text(gifCapacityNote)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(width: 250, alignment: .leading)
+                            .padding(14)
+                    }
+                }
             }
 
             // Mouse click visuals toggle (Pro only). A Studio recording keeps clicks as a layer
@@ -486,15 +480,16 @@ private struct StartRecordingView: View {
                     .accessibilityLabel("Studio recording")
             }
 
-            if let windowAreaSummary {
-                Label(windowAreaSummary, systemImage: "macwindow")
+            if let area = target?.windowAreaSelection {
+                Label(area.wasClipped ? "Window area · clipped" : "Window area · fixed", systemImage: "viewfinder.rectangular")
                     .font(.system(size: 11, weight: .medium))
-                    .lineLimit(1)
-                    .frame(maxWidth: 180)
-                    .help("The display area is fixed at the selected window bounds. Visible overlays inside it are included.")
-                    .accessibilityLabel("Window area recording target")
-                    .accessibilityValue(windowAreaSummary)
-                    .accessibilityHint("The fixed display area includes anything visible inside the selected window bounds.")
+                    .help("The area is fixed to one display and includes visible overlays.")
+                    .accessibilityHint("The area is fixed to one display and includes visible overlays.")
+            } else if let window = target?.window {
+                Label("Window only", systemImage: "macwindow")
+                    .font(.system(size: 11, weight: .medium))
+                    .help(window.title ?? "Follows the selected window and excludes other windows.")
+                    .accessibilityValue(window.title ?? "Selected window")
             }
 
             Divider()

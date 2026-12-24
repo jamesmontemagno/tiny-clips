@@ -114,7 +114,7 @@ struct MenuBarContentView: View {
 
         folderActions
 
-        if settings.showScreenshotPreview, !screenshotPreviews.previewIDs.isEmpty {
+        if settings.screenshotPreviewMode != .never, !screenshotPreviews.previewIDs.isEmpty {
             Menu("Focus Screenshot Preview", systemImage: "photo") {
                 ForEach(Array(screenshotPreviews.previewIDs.enumerated()), id: \.element) { index, id in
                     Button {

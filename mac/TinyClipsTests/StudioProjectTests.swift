@@ -1903,8 +1903,8 @@ final class StudioProjectTests: XCTestCase {
         let folder = directoryURL.appendingPathComponent(validID)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         store.beginUse(id: validID)
-        withExtendedLifetime(store.acquireExportLease(id: validID)) {
-            withExtendedLifetime(store.acquireExportLease(id: validID)) {
+        try withExtendedLifetime(store.acquireExportLease(id: validID)) { () throws -> Void in
+            try withExtendedLifetime(store.acquireExportLease(id: validID)) { () throws -> Void in
                 store.endUse(id: validID)
                 XCTAssertTrue(try store.cleanup(inUseProjectIDs: []).isEmpty)
             }

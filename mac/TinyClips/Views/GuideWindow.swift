@@ -211,7 +211,7 @@ private struct GuideWindowView: View {
         VStack(alignment: .leading, spacing: 20) {
             sectionCard(title: "Make a recording", icon: "record.circle") {
                 steps([
-                    "Choose Record Video or Record GIF from the menu bar. Choose a region, screen, or Window area and an optional countdown. The fixed area includes visible overlays inside the selected window bounds.",
+                    "Choose Record Video, Record GIF, or Studio Recording. Pick Region, Screen, or Window. Window (W) follows only the selected window. Open its menu and choose Window area to record a fixed part of the screen, including visible overlays.",
                     "Confirm your recording options, then click Record. Use video for audio and camera; choose GIF for a short silent loop.",
                     "Use the floating controls to pause/resume or stop. An assigned Stop Recording shortcut is global only while recording.",
                     "If a trimmer opens, drag the range handles around the part to keep and save the result."

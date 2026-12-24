@@ -20,6 +20,7 @@ struct ScreenshotEditorCommandActions {
     let applyCrop: () -> Void
     let findSensitiveText: () -> Void
     let findNameOrPhrase: () -> Void
+    let showsToolOptions: Binding<Bool>
     let zoomIn: () -> Void
     let zoomOut: () -> Void
     let fitZoom: () -> Void
@@ -162,6 +163,11 @@ private struct ScreenshotEditorMenuCommands: Commands {
         }
 
         CommandGroup(after: .toolbar) {
+            if let editor {
+                Toggle("Show Tool Options", isOn: editor.showsToolOptions)
+                    .keyboardShortcut("s", modifiers: [.control, .command])
+            }
+
             Button("Apply Crop") {
                 editor?.applyCrop()
             }
@@ -359,9 +365,9 @@ private struct ScreenshotEditorSceneRoot: View {
                 }
             } else {
                 Color(NSColor.windowBackgroundColor)
-                    .frame(minWidth: 700, minHeight: 520)
             }
         }
+        .frame(minWidth: 700, minHeight: 520)
         .background {
             if let sessionID {
                 ScreenshotEditorWindowObserver(sessionID: sessionID)

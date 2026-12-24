@@ -25,6 +25,39 @@ final class CaptureMathTests: XCTestCase {
         XCTAssertEqual(PrecisionColorFormat.hsl.string(red: 0, green: 0, blue: 0), "hsl(0, 0%, 0%)")
     }
 
+    func testCaptureBarRestoresMovedPositionUntilLargerControlsNeedRoom() {
+        let work = NSRect(x: -1280, y: 120, width: 1280, height: 700)
+        let moved = NSPoint(x: -300, y: 760)
+        let live = NSSize(width: 250, height: 44)
+        XCTAssertEqual(CaptureBarPanel.fittingOrigin(moved, size: live, in: work), moved)
+        XCTAssertEqual(CaptureBarPanel.fittingOrigin(moved, size: NSSize(width: 640, height: 80), in: work),
+                       NSPoint(x: -640, y: 740))
+        XCTAssertEqual(CaptureBarPanel.fittingOrigin(moved, size: live, in: NSRect(x: 0, y: 0, width: 1440, height: 900)),
+                       NSPoint(x: 0, y: 760))
+    }
+
+    func testWindowRecordingUsesWholeBackingSurfaceInsteadOfDisplayOffset() {
+        let region = CaptureRegion(sourceRect: CGRect(x: -150, y: 98, width: 800, height: 400), displayID: 1, scaleFactor: 2)
+        let window = region.makeStreamConfig(windowOnly: true)
+        XCTAssertTrue(window.sourceRect.isEmpty)
+        XCTAssertEqual(window.width, 1600)
+        XCTAssertEqual(window.height, 800)
+        XCTAssertTrue(window.ignoreGlobalClipSingleWindow)
+        XCTAssertFalse(window.includeChildWindows)
+        XCTAssertEqual(region.makeStreamConfig().sourceRect, region.sourceRect)
+    }
+
+    func testWindowPointerFollowsMovedAndResizedWindowInsteadOfOriginalScreenArea() {
+        let size = CGSize(width: 800, height: 400)
+        let moved = CGRect(x: -960, y: 150, width: 400, height: 200)
+        XCTAssertEqual(RecordingWindowGeometry.point(CGPoint(x: -860, y: 300), in: moved, outputSize: size),
+                       CGPoint(x: 200, y: 100))
+        let narrow = CGRect(x: -960, y: 150, width: 200, height: 200)
+        XCTAssertEqual(RecordingWindowGeometry.point(CGPoint(x: narrow.midX, y: narrow.midY), in: narrow, outputSize: size),
+                       CGPoint(x: 200, y: 200))
+        XCTAssertNil(RecordingWindowGeometry.point(CGPoint(x: 100, y: 300), in: moved, outputSize: size))
+    }
+
     func testPrecisionMeasurementLocatesRegionInFrozenPixelsAndListsEveryValue() throws {
         let region = CaptureRegion(sourceRect: CGRect(x: 10, y: 10, width: 3, height: 4), displayID: 7, scaleFactor: 2)
         let measurement = region.precisionMeasurement(contentOrigin: CGPoint(x: 4, y: 6))

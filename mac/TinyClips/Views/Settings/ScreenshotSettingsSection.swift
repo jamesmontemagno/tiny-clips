@@ -114,11 +114,16 @@ struct ScreenshotSettingsSection: View {
 
         SettingsFormSection("Floating Preview", icon: "photo.on.rectangle",
                             footer: "Drag the thumbnail to share it. Pin keeps it visible until you close or unpin it.") {
-            SettingsToggleRow(title: "Show floating preview", isOn: $settings.showScreenshotPreview)
-                .onChange(of: settings.showScreenshotPreview) { _, enabled in
-                    if !enabled { ScreenshotPreviewStack.shared.dismissAll() }
-                }
-            if settings.showScreenshotPreview {
+            Picker("Show floating preview", selection: $settings.screenshotPreviewMode) {
+                Text("When no editor opens").tag(ScreenshotPreviewMode.whenNoEditor)
+                Text("Always").tag(ScreenshotPreviewMode.always)
+                Text("Never").tag(ScreenshotPreviewMode.never)
+            }
+            .settingsSearchAnchor("Show floating preview")
+            .onChange(of: settings.screenshotPreviewMode) { _, mode in
+                if mode == .never { ScreenshotPreviewStack.shared.dismissAll() }
+            }
+            if settings.screenshotPreviewMode != .never {
                 SettingsSliderRow(
                     title: "Dismiss after",
                     value: $settings.screenshotPreviewTimeout.doubleValue,

@@ -81,14 +81,15 @@ struct StudioAudioInspector<Original: View>: View {
     var body: some View {
         StudioAddNarration(viewModel: viewModel)
         if !viewModel.narration.isEmpty {
-            Picker("Edit sound", selection: Binding(get: { viewModel.selectedNarration?.id ?? "" }, set: {
-                viewModel.selectSound(narrationID: $0.isEmpty ? nil : $0)
-            })) {
+            InspectorMenuPicker(label: "Edit sound", selection: Binding(
+                get: { viewModel.selectedNarration?.id ?? "" },
+                set: { viewModel.selectSound(narrationID: $0.isEmpty ? nil : $0) }
+            ), value: viewModel.selectedNarration.map(narrationLabel) ?? "Original audio") {
                 Text("Original audio").tag("")
                 ForEach(viewModel.narration) { clip in
-                    Text("\(clip.title) · \(StudioEditorModel.formattedTime(clip.projectStart))\(clip.muted ? " · Muted" : "")\(clip.projectEnd > viewModel.videoDuration ? " · Past end" : "")").tag(clip.id)
+                    Text(narrationLabel(clip)).tag(clip.id)
                 }
-            }.labelsHidden().accessibilityLabel("Edit sound")
+            }
         }
         if let clip = viewModel.selectedNarration {
             narrationControls(clip).id(clip.id)
@@ -171,6 +172,10 @@ struct StudioAudioInspector<Original: View>: View {
     /// One slider drag is one undo step.
     private func gestureChanged(_ isEditing: Bool) {
         if isEditing { viewModel.beginGesture() } else { viewModel.endGesture() }
+    }
+
+    private func narrationLabel(_ clip: StudioAudioClip) -> String {
+        "\(clip.title) · \(StudioEditorModel.formattedTime(clip.projectStart))\(clip.muted ? " · Muted" : "")\(clip.projectEnd > viewModel.videoDuration ? " · Past end" : "")"
     }
 
     private func narrationControls(_ clip: StudioAudioClip) -> some View {

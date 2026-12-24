@@ -14,6 +14,33 @@ In [Xcode](../CONTRIBUTING.md#project-setup), run **TinyClips** (Cmd-R). Allow s
 - **Video** and **GIF:** enable **Open trimmer after recording** and **Save immediately**.
 - **Settings → Styles → Screenshot → New style:** set a gradient, a tapered orange arrow, a blue rectangle and a bold oval callout. Switch between shapes and callouts to check that each keeps its own settings. Save the style.
 
+## Capture and editor checks
+
+1. With **Settings → Screenshot → Show floating preview** set to **When no editor opens**,
+   save a screenshot with the editor on, then off. Expect a thumbnail only on the second take.
+   **Always** also shows it alongside the editor; **Never** dismisses previews. Repeat with
+   clipboard-only and scrolling captures. Temporary captures must not appear in Recent or Library.
+2. In the screenshot editor, shrink the window and select each tool on the left. Hide the options
+   with the sidebar button or Control-Command-S and reopen them by clicking a tool. Check **Styles**, **Save**, and
+   the zoom controls in light and dark mode. In Studio, click both halves of **Export**.
+   At each editor's minimum window size, try **Show scroll bars → Always** in macOS Appearance
+   settings. Check the Background swatches, Text and Redact choices, and Studio's Zoom and
+   expanded Caption style controls. The last choice and each button label should fit without
+   horizontal scrolling. Choose a long font name in the screenshot editor and a long narration
+   name in Studio's Audio panel. Both should wrap, and the menu should still identify the
+   selected item. Restore the original scrollbar preference.
+3. For GIF, video, and Studio, use **W** on a sample window. Move it and overlap it with another
+   sample window. Only the selected window should appear. Repeat with **Window → Window area**:
+   expect the original screen bounds, including overlaps. Close the target during countdown and
+   verify that Window only never falls back to the display. Cancel by clicking the badge or
+   pressing Esc. For a large GIF area, hover over or click the info icon beside the duration.
+4. Drag the six-dot grip on the capture picker, then on the setup and live recording bars.
+   Try the first drag after clicking another app. Check that menus, shortcuts, Pause, and Stop
+   still work and that starting or restarting a take keeps the moved position. Move the bar to
+   a second display, disconnect it, and reopen the picker: all controls should be reachable.
+   Try scrolling capture and a camera-only take, too. With VoiceOver, use the **Move panel**
+   handle's actions to move to a corner. Moving controls should not move the capture target.
+
 ## Precision tools
 
 In the menu bar, **Clips Library** is directly above **Open Capture Folder**. Check **Open Studio

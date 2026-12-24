@@ -1,6 +1,25 @@
 import AppKit
 import SwiftUI
 
+struct EditorStylesLabel: View {
+    let modified: Bool
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "paintpalette")
+            Text("Styles")
+            if modified {
+                Circle().fill(.tint).frame(width: 6, height: 6)
+            }
+            Image(systemName: "chevron.down")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+        }
+        .fixedSize()
+        .contentShape(Rectangle())
+    }
+}
+
 struct ScreenshotLookPreview: View {
     let style: ScreenshotLookStyle
 
@@ -317,6 +336,34 @@ private struct ColorPreviewSwatch: View {
             }
             .overlay(RoundedRectangle(cornerRadius: 4).stroke(.separator, lineWidth: 1))
             .frame(width: 22, height: 16)
+    }
+}
+
+/// Native pop-up pickers truncate long selections instead of wrapping them.
+struct InspectorMenuPicker<Options: View>: View {
+    let label: String
+    let selection: Binding<String>
+    let value: String
+    @ViewBuilder let options: () -> Options
+
+    var body: some View {
+        Menu {
+            Picker(label, selection: selection, content: options)
+                .pickerStyle(.inline)
+        } label: {
+            HStack {
+                Text(value)
+                    .lineLimit(nil)
+                    .multilineTextAlignment(.leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Image(systemName: "chevron.up.chevron.down").imageScale(.small)
+            }
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .accessibilityLabel(label)
+        .accessibilityValue(value)
     }
 }
 

@@ -249,6 +249,17 @@ private struct StudioTakeNoticeView: View {
 private struct StudioHeaderView: View {
     @ObservedObject var viewModel: StudioViewModel
     private enum PaneControl: Hashable { case plan, both }
+
+    private struct ExportInk: ShapeStyle {
+        func resolve(in environment: EnvironmentValues) -> Color {
+            guard environment.isEnabled else { return .primary }
+            let accent = Color.accentColor.resolve(in: environment)
+            let luminance = 0.2126 * accent.linearRed + 0.7152 * accent.linearGreen + 0.0722 * accent.linearBlue
+            // Black has better contrast than white above this relative luminance.
+            return luminance > 0.179 ? .black : .white
+        }
+    }
+
     @FocusState private var focusedControl: PaneControl?
     @State private var demoKit: StudioDemoKitSnapshot?
 
@@ -298,19 +309,26 @@ private struct StudioHeaderView: View {
 
             // A prominent Export button with a menu beside it for Demo Kit. A Menu with a primary
             // action does not take the prominent style, so the two are separate controls.
-            HStack(spacing: 4) {
+            HStack(spacing: 0) {
                 Button {
                     viewModel.export()
                 } label: {
                     Label("Export", systemImage: "square.and.arrow.up")
+                        .font(.body.weight(.medium))
+                        .padding(.horizontal, 12)
+                        .frame(height: 28)
+                        .contentShape(Rectangle())
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.plain)
                 .help(viewModel.exportHelp)
                 .popover(isPresented: exportOptionsBinding, arrowEdge: .bottom) {
                     if let options = viewModel.makeExportOptions() {
                         StudioExportOptionsView(options: options, viewModel: viewModel)
                     }
                 }
+
+                Rectangle().opacity(0.35).frame(width: 1, height: 18)
+                    .accessibilityHidden(true)
 
                 Menu {
                     Button("Export Video…") { viewModel.export() }
@@ -329,10 +347,13 @@ private struct StudioHeaderView: View {
                         .disabled(viewModel.isInGesture)
                 } label: {
                     Image(systemName: "chevron.down")
+                        .font(.system(size: 11, weight: .semibold))
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
                 }
                 .menuStyle(.button)
                 .menuIndicator(.hidden)
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.plain)
                 .fixedSize()
                 .help("Export the video or its audio, make a GIF, or make a Demo Kit")
                 .accessibilityLabel("More export options")
@@ -342,6 +363,10 @@ private struct StudioHeaderView: View {
                     }
                 }
             }
+            .fixedSize()
+            .foregroundStyle(ExportInk())
+            .background(viewModel.canExport ? Color.accentColor : Color.secondary.opacity(0.14),
+                        in: RoundedRectangle(cornerRadius: 8))
             .disabled(!viewModel.canExport)
             .sheet(isPresented: Binding(
                 get: { demoKit != nil },
@@ -778,7 +803,7 @@ private struct StudioInspectorView: View {
     private static let shapes: [StudioCameraShape] = [.circle, .roundedRectangle, .squircle, .rectangle]
     private static let cutouts: [StudioCameraCutout] = [.none, .blur, .remove]
     private static let anchors: [StudioAnchor] = [.topLeft, .topRight, .bottomLeft, .bottomRight]
-    private static let swatchColumns = Array(repeating: GridItem(.fixed(22), spacing: 7), count: 10)
+    private static let swatchColumns = Array(repeating: GridItem(.flexible(minimum: 19), spacing: 4), count: 10)
 
     var body: some View {
         HStack(spacing: 0) {
@@ -786,7 +811,7 @@ private struct StudioInspectorView: View {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(panel.title)
                         .font(.headline)
-                        .padding(.horizontal, 16)
+                        .padding(.horizontal, StudioInspectorMetrics.contentInset)
                         .padding(.top, 14)
                         .padding(.bottom, 12)
                         .accessibilityAddTraits(.isHeader)
@@ -1942,11 +1967,8 @@ private struct StudioSquircle: Shape {
 // MARK: - Inspector Rail
 
 enum StudioInspectorMetrics {
-    /// Wide enough for two choice tiles side by side, or a three-part segmented picker beside
-    /// its label, between the panel's margins. A segmented picker must fit at its ideal width:
-    /// given less, it is laid out at one width and then the other, and the panel jumps.
-    static let panelWidth: CGFloat = 328
-    static let contentInset: CGFloat = 16
+    static let panelWidth: CGFloat = 279
+    static let contentInset: CGFloat = 12
     static let contentWidth: CGFloat = panelWidth - 2 * contentInset
     /// Wide enough for the longest panel name, Background, under its symbol.
     static let railWidth: CGFloat = 72

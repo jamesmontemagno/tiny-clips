@@ -193,7 +193,7 @@ private final class WebcamPreviewView: NSView {
     }
 }
 
-class StopRecordingPanel: NSPanel {
+class StopRecordingPanel: CaptureBarPanel {
     override var canBecomeKey: Bool { true }
 
     convenience init(
@@ -250,20 +250,9 @@ class StopRecordingPanel: NSPanel {
         ignoresMouseEvents = true
         orderFront(nil)
     }
-
-    private func place(at position: NSPoint?) {
-        if let position {
-            setFrameOrigin(position)
-        } else if let screen = NSScreen.main {
-            let x = screen.frame.midX - frame.width / 2
-            let y = screen.frame.maxY - frame.height - 60
-            setFrameOrigin(NSPoint(x: x, y: y))
-        }
-    }
 }
 
 private struct StopRecordingView: View {
-    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var settings = CaptureSettings.shared
 
     @ObservedObject var captureManager: CaptureManager
@@ -282,6 +271,7 @@ private struct StopRecordingView: View {
             Circle()
                 .fill(.red)
                 .frame(width: 10, height: 10)
+                .allowsHitTesting(false)
 
             ZStack(alignment: .leading) {
                 Text("0:00:00")
@@ -295,6 +285,7 @@ private struct StopRecordingView: View {
             .monospacedDigit()
             .foregroundStyle(.primary)
             .font(.system(size: 13, weight: .medium))
+            .allowsHitTesting(false)
 
             if let gifRemainingLabel = captureManager.gifClock?.remainingLabel {
                 Text(gifRemainingLabel)
@@ -304,6 +295,7 @@ private struct StopRecordingView: View {
                     .fixedSize()
                     .accessibilityLabel("GIF time remaining")
                     .accessibilityValue(gifRemainingLabel)
+                    .allowsHitTesting(false)
             }
             if let segmentCue = captureManager.activeStudioSegment?.cue {
                 Text(segmentCue)
@@ -368,17 +360,7 @@ private struct StopRecordingView: View {
             .accessibilityLabel("Stop recording")
             .accessibilityHint("Stops the current recording.")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background {
-            RoundedRectangle(cornerRadius: 10)
-                .fill(colorScheme == .dark ? Color.black.opacity(0.8) : Color.white.opacity(0.9))
-                .shadow(color: .black.opacity(0.15), radius: 8, x: 0, y: 2)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(.primary.opacity(0.15), lineWidth: 0.5)
-                }
-        }
+        .modifier(CaptureBarChrome())
         .onReceive(timer) { _ in
             guard captureManager.gifClock == nil, !captureManager.isRecordingPaused else { return }
             elapsed = Date().timeIntervalSince(startDate)

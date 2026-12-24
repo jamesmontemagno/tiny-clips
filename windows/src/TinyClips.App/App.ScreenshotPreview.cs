@@ -40,14 +40,22 @@ public partial class App
         return button;
     }
 
-    private async Task PresentScreenshotPreviewAsync(ScreenshotRoutingResult result, ScreenshotEditorWindow? editor,
+    private void ShowScreenshotPreview(ScreenshotPresentationState state, ScreenshotRoutingResult result,
+        ScreenshotEditorWindow? editor, ScreenshotTemporaryFileLease? source)
+    {
+        var settings = Services.GetRequiredService<ICaptureSettings>();
+        if (_isExiting || state.PreviewPresented || !result.ShouldShowPreview(settings.ScreenshotPreviewMode) ||
+            result.Path is not { } path || (!result.IsPermanent && source is null))
+            return;
+
+        state.PreviewPresented = true;
+        _ = PresentScreenshotPreviewAsync(result, path, editor, state.FitsEditor, source, state.CapturedHMonitor);
+    }
+
+    private async Task PresentScreenshotPreviewAsync(ScreenshotRoutingResult result, string path, ScreenshotEditorWindow? editor,
         bool canAnnotate, ScreenshotTemporaryFileLease? source, nint? capturedHMonitor)
     {
         var settings = Services.GetRequiredService<ICaptureSettings>();
-        if (_isExiting || !settings.ShowScreenshotPreview || !result.HasOutput || result.Path is not { } path ||
-            (!result.IsPermanent && source is null))
-            return;
-
         var existingEditor = editor is null ? null : new WeakReference<ScreenshotEditorWindow>(editor);
         ScreenshotPreviewWindow? preview = null;
         ScreenshotTemporaryFileLease? lease = null;
@@ -64,7 +72,7 @@ public partial class App
             // Queue before thumbnail decoding so an older preview can never evict a newer one.
             await _screenshotPreviewPreparation.WaitAsync();
             preparing = true;
-            if (_isExiting || !settings.ShowScreenshotPreview)
+            if (_isExiting || !result.ShouldShowPreview(settings.ScreenshotPreviewMode))
             {
                 lease?.Dispose();
                 return;
@@ -73,7 +81,7 @@ public partial class App
                 canAnnotate ? AnnotateAsync : null, SaveOrShowAsync);
             var target = preview.PreparePosition(monitor);
             await preview.PrepareAsync();
-            if (_isExiting || !settings.ShowScreenshotPreview)
+            if (_isExiting || !result.ShouldShowPreview(settings.ScreenshotPreviewMode))
             {
                 preview.Dismiss();
                 return;

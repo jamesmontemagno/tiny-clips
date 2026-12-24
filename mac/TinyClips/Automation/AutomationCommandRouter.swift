@@ -651,7 +651,10 @@ final class AutomationCommandRouter {
         let manager = try captureManager()
         try requireIdle(manager)
         try requireScreenRecordingPermission()
-        let target = try await manager.resolveAutomationCaptureTarget(AutomationCaptureTargets.parse(params))
+        var request = try AutomationCaptureTargets.parse(params)
+        // Scrolling stitches visible display pixels, not a window's off-screen backing surface.
+        if case .window(let id) = request { request = .windowArea(windowID: id) }
+        let target = try await manager.resolveAutomationCaptureTarget(request)
         try await manager.startAutomationScrollingCapture(region: target.region)
         return ["started": true]
     }

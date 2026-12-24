@@ -16,14 +16,14 @@ video (MP4), and animated GIFs of a selected screen region — on **macOS** and 
 
 ## Features
 
-- **Screenshot** — Select a region, screen, or window and capture a PNG screenshot
+- **Screenshot** — Select a region, screen, or window and capture a PNG screenshot. In Screenshot settings, choose when the floating preview appears: **When no editor opens** (default), **Always**, or **Never**.
 - **Precision Tools** — **Pick Color** copies HEX and shows nearby shades with copy actions for HEX, RGB and HSL. Measure a region or read QR codes and barcodes locally. Results are interactive only, not saved as clips or exposed to agents.
 - **Floating screenshot preview** — Drag the thumbnail into another app, or copy, annotate, pin, or close it. Reveal a saved screenshot in Finder or use **Save As** to export an unsaved copy without adding it to Library or Recent. For keyboard access, choose a thumbnail under **Focus Screenshot Preview** in the menu bar. Set the timeout or turn the preview off under **Settings → Screenshot**.
 - **Screenshot editor** — Choose **Save** for Save and Save As. Use **More** to open the folder, pin the edited image, replace the image or delete the original screenshot.
 - **Video Recording** — Record to MP4 with hardware-accelerated H.264 encoding
 - **GIF Recording** — Record a screen region as an animated GIF
 - **GIF editor** — Trim by frame, change output speed, or crop the whole loop. **Preview Loop Join** plays the end into the start without changing the trim, and **Final Frame Hold** keeps the last image visible longer. Saving edits creates a new copy and keeps the original. Set a **File Size Limit** in KB or MB to fit a copy strictly below it. Compare **Edited** and **Fitted** at **1:1** without changing the file you save. **File size** shows the fitted result; hover for the exact byte count. Fitting is off by default and available in the native editors only. [Timing, fitting and save behavior](docs/macos-gif-timing.md)
-- **Capture Picker** — Choose **Region**, **Screen**, or **Window** before any capture. When asked which display to capture, use the screen previews to recognize the one you want. The previews aren't saved.
+- **Capture Picker** — Choose **Region**, **Screen**, or **Window** before any capture. **Window** (W) captures only the selected window. Its menu also offers **Window area** for a fixed screen crop that includes visible overlays. When asked which display to capture, use the screen previews to recognize the one you want. The previews aren't saved.
 - **Editor & Trimmers** — Post-capture screenshot editor plus video and GIF trimmers. In the editor, choose **Magnify** and click a detail to highlight it with a circular lens. Drag to move it, pull its rim handle to resize, and adjust **Zoom**, **Size**, or **Glass optics** in the inspector. Unlike view zoom, the lens stays in the saved or copied image. The video trimmer shows a compact waveform, sets In and Out with **I** and **O**, and states what the save produces before you press it. Saved recordings get a new copy with the original kept; failed saves stay open with **Retry**.
 - **[Screenshot Styles](#screenshot-styles)** — Preview and save canvas and markup settings, then switch styles without repainting existing marks.
 - **[Studio Styles](#studio-styles)** — Save a video's background, frame, screen, camera, click and caption looks, and the colors new annotations get, then apply them to any project.
@@ -209,8 +209,8 @@ On macOS and Windows, choose **Redact → Find sensitive text** to scan the appl
 your device. It suggests email addresses, formatted phone numbers, IPv4/IPv6 addresses,
 likely payment card numbers, and common API keys or tokens. Use **Find name or phrase**
 for specific text. Approve matches individually or choose **Approve all remaining**;
-dismissed matches stay excluded. Nothing changes until **Apply approved redactions**
-adds solid black masks in one undoable step. OCR and pattern matching can miss text, so
+dismissed matches stay excluded. Choose **Apply redactions** on macOS or **Apply approved
+redactions** on Windows to mask only approved matches in solid black in one undoable step. OCR and pattern matching can miss text, so
 inspect the entire image before copying or saving. Suggestions are only available in the editor.
 
 Both apps use the same matching rules, but the operating systems can recognize different text

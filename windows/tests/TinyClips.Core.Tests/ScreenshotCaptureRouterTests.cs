@@ -56,6 +56,9 @@ public sealed class ScreenshotCaptureRouterTests : IDisposable
         Assert.True(result.HasOutput);
         Assert.Equal(selection.SaveToDisk, result.IsPermanent);
         Assert.Equal(selection.SaveToDisk && !selection.OpenEditor, result.ShouldPresentSavedResult);
+        Assert.Equal(!selection.OpenEditor, result.ShouldShowPreview(ScreenshotPreviewMode.WhenNoEditor));
+        Assert.True(result.ShouldShowPreview(ScreenshotPreviewMode.Always));
+        Assert.False(result.ShouldShowPreview(ScreenshotPreviewMode.Never));
         Assert.Equal(selection.CopyToClipboard, result.Copied);
         Assert.Equal(selection.OpenEditor ? ScreenshotEditorOutcome.Loaded : ScreenshotEditorOutcome.NotRequested, result.Editor);
         Assert.Equal(selection.SaveToDisk ? 1 : 0, _storage.GenerateCalls);
@@ -104,6 +107,7 @@ public sealed class ScreenshotCaptureRouterTests : IDisposable
         }
 
         Assert.False(editorCalled);
+        Assert.Equal(selection.SaveToDisk || selection.CopyToClipboard, result.ShouldShowPreview(ScreenshotPreviewMode.WhenNoEditor));
         Assert.Equal(selection.OpenEditor, result.EditorUnavailable);
         Assert.Equal(selection.SaveToDisk, Directory.Exists(_settings.ScreenshotSaveDirectory));
         Assert.Equal(selection.SaveToDisk ? 1 : 0, _storage.GenerateCalls);

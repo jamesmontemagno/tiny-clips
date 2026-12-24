@@ -567,7 +567,10 @@ public sealed partial class SettingsViewModel : ObservableObject
     private double _screenshotScale;
 
     [ObservableProperty]
-    private bool _showScreenshotPreview;
+    [NotifyPropertyChangedFor(nameof(ScreenshotPreviewTimeoutEnabled))]
+    private int _screenshotPreviewModeIndex;
+
+    public bool ScreenshotPreviewTimeoutEnabled => ScreenshotPreviewModeIndex != (int)ScreenshotPreviewMode.Never;
 
     [ObservableProperty]
     private double _screenshotPreviewTimeout;
@@ -1508,7 +1511,7 @@ public sealed partial class SettingsViewModel : ObservableObject
                     _ => 1,
                 };
                 ScreenshotScale = _settings.ScreenshotScale;
-                ShowScreenshotPreview = _settings.ShowScreenshotPreview;
+                ScreenshotPreviewModeIndex = (int)_settings.ScreenshotPreviewMode;
                 ScreenshotPreviewTimeout = _settings.ScreenshotPreviewTimeout;
                 JpegQuality = _settings.JpegQuality;
                 ScreenshotCountdownEnabled = _settings.ScreenshotCountdownEnabled;
@@ -1970,9 +1973,14 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     partial void OnScreenshotScaleChanged(double value) => Persist(SettingsSectionKind.Screenshot, () => _settings.ScreenshotScale = (int)Math.Round(value));
 
-    partial void OnShowScreenshotPreviewChanged(bool value) => Persist(SettingsSectionKind.Screenshot, () =>
+    partial void OnScreenshotPreviewModeIndexChanged(int value) => Persist(SettingsSectionKind.Screenshot, () =>
     {
-        _settings.ShowScreenshotPreview = value;
+        if (!Enum.IsDefined((ScreenshotPreviewMode)value))
+        {
+            ScreenshotPreviewModeIndex = (int)_settings.ScreenshotPreviewMode;
+            return;
+        }
+        _settings.ScreenshotPreviewMode = (ScreenshotPreviewMode)value;
         ScreenshotPreviewChanged?.Invoke();
     });
 

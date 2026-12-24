@@ -730,7 +730,10 @@ struct StudioAnnotationInspectorSection: View {
                 set: { viewModel.setSelectedAnnotationCalloutStyle($0) }
             )) {
                 ForEach(StudioCalloutStyle.allCases) { style in
-                    Text(style.label).tag(style)
+                    Image(systemName: style == .plain ? "textformat" : style.shape.symbolName)
+                        .accessibilityLabel(style.label)
+                        .help(style == .plain ? "No callout" : style.label)
+                        .tag(style)
                 }
             }
             .pickerStyle(.segmented)
@@ -874,14 +877,17 @@ struct StudioAnnotationInspectorSection: View {
     private func redactAppearance(_ annotation: StudioAnnotation) -> some View {
         let colors = StudioAnnotationGeometry.effectiveColors(annotation)
         return VStack(alignment: .leading, spacing: 10) {
-            Picker("Style", selection: Binding(get: { annotation.redactStyle }, set: { viewModel.setSelectedAnnotationRedactStyle($0) })) {
-                Text("Blur").tag(StudioRedactStyle.blur)
-                Text("Pixelate").tag(StudioRedactStyle.pixelate)
-                Text("Solid").tag(StudioRedactStyle.solid)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Style").accessibilityHidden(true)
+                Picker("Redaction style", selection: Binding(get: { annotation.redactStyle }, set: { viewModel.setSelectedAnnotationRedactStyle($0) })) {
+                    Text("Blur").tag(StudioRedactStyle.blur)
+                    Text("Pixelate").tag(StudioRedactStyle.pixelate)
+                    Text("Solid").tag(StudioRedactStyle.solid)
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .help("How the redaction hides what is under it")
             }
-            .pickerStyle(.segmented)
-            .help("How the redaction hides what is under it")
-            .accessibilityLabel("Redaction style")
             if annotation.redactStyle == .solid {
                 SwatchColorPicker(
                     label: "Color",
@@ -891,14 +897,17 @@ struct StudioAnnotationInspectorSection: View {
                     onClosed: { viewModel.endAnnotationColorChoice() }
                 )
             } else {
-                Picker("Strength", selection: Binding(get: { annotation.redactLevel }, set: { viewModel.setSelectedAnnotationRedactLevel($0) })) {
-                    Text("Light").tag(StudioRedactLevel.light)
-                    Text("Medium").tag(StudioRedactLevel.medium)
-                    Text("Heavy").tag(StudioRedactLevel.heavy)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Strength").accessibilityHidden(true)
+                    Picker("Redaction strength", selection: Binding(get: { annotation.redactLevel }, set: { viewModel.setSelectedAnnotationRedactLevel($0) })) {
+                        Text("Light").tag(StudioRedactLevel.light)
+                        Text("Medium").tag(StudioRedactLevel.medium)
+                        Text("Heavy").tag(StudioRedactLevel.heavy)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .help("How strongly the redaction hides what is under it")
                 }
-                .pickerStyle(.segmented)
-                .help("How strongly the redaction hides what is under it")
-                .accessibilityLabel("Redaction strength")
             }
             note(Self.redactionNote)
         }

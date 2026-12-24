@@ -45,7 +45,8 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
 - **Floating screenshot preview** — drag the thumbnail into another app, or copy, annotate, pin, or close it.
   Show a saved screenshot in File Explorer or use **Save As** to export an unsaved copy without adding it
   to Library or Recent. Choose a thumbnail under **Focus screenshot preview** in the tray for keyboard access.
-  Set the timeout or turn the preview off under **Settings → Screenshot**. Scrolling screenshots above the
+  Under **Settings → Screenshot**, set the timeout and choose **When no editor opens** (default),
+  **Always**, or **Never**. Scrolling screenshots above the
   Windows editor's 16,384-pixel dimension limit can still be shared from the preview after a successful
   save or copy, but cannot be annotated there.
 - **Freeze before selecting** — an off-by-default Screenshot setting that runs the countdown first,

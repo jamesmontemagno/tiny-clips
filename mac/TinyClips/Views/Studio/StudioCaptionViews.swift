@@ -631,7 +631,7 @@ struct StudioCaptionsInspectorSection: View {
                         viewModel.exportCaptions(.vtt)
                     }
                 } label: {
-                    Label("Export subtitles", systemImage: StudioSymbol.exportCaptions)
+                    Label(viewModel.usesFinishedCaptions ? "Export subtitles" : "Export", systemImage: StudioSymbol.exportCaptions)
                 }
                 .frame(maxWidth: .infinity)
                 .disabled(!viewModel.canExportCaptions)
@@ -677,10 +677,11 @@ struct StudioCaptionsInspectorSection: View {
                 .disabled(!viewModel.isEditable)
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Look")
-                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
-                    GridRow {
+                VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text("Size")
                             .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
                         Picker("Size", selection: Binding(
                             get: { overlay.size },
                             set: { viewModel.setCaptionSize($0) }
@@ -692,9 +693,10 @@ struct StudioCaptionsInspectorSection: View {
                         .labelsHidden()
                         .pickerStyle(.segmented)
                     }
-                    GridRow {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text("Position")
                             .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
                         Picker("Position", selection: Binding(
                             get: { overlay.position },
                             set: { viewModel.setCaptionPosition($0) }
@@ -855,6 +857,7 @@ struct StudioCaptionsInspectorSection: View {
                         .help("Open the next caption with a problem, to edit it")
                         .accessibilityHint("Opens the next caption the checks found a problem in")
                     }
+                    .labelStyle(.titleOnly)
                     .disabled(!viewModel.isEditable)
                 }
             }
@@ -1148,7 +1151,7 @@ private struct StudioCaptionLookButton: View {
                     }
                 }
                 .frame(height: StudioCaptionLookTile.size.height)
-                .frame(maxWidth: .infinity)
+                .frame(minWidth: 0, maxWidth: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 Text(name)
                     .font(.caption)

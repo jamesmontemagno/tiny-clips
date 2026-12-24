@@ -462,7 +462,7 @@ final class StudioEditorPlanTests: XCTestCase {
         let expected = StudioEditableState(project: live)
         let removal = try StudioPlanEditing.deleteTake(live, segmentID: "intro", takeID: "take-intro-1")
         XCTAssertEqual(removal.removedSourceIDs, ["intro-1-source"])
-        withExtendedLifetime(store.acquireExportLease(id: fixture.id)) {
+        try withExtendedLifetime(store.acquireExportLease(id: fixture.id)) { () throws -> Void in
             XCTAssertThrowsError(try store.deleteLibraryProject(id: fixture.id)) {
                 XCTAssertEqual($0 as? StudioLibraryActionError, .inUse)
             }
