@@ -271,7 +271,12 @@ private struct ScreenshotPreviewCard: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            ScreenshotPreviewDragImage(image: image, url: url, drag: drag)
+            Image(nsImage: image)
+                .resizable()
+                .scaledToFit()
+                .overlay {
+                    ScreenshotPreviewDragSource(image: image, url: url, drag: drag)
+                }
                 .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
                 .background(.quaternary)
                 .clipShape(RoundedRectangle(cornerRadius: 7))
@@ -335,16 +340,13 @@ private struct ScreenshotPreviewCard: View {
     }
 }
 
-private struct ScreenshotPreviewDragImage: NSViewRepresentable {
+private struct ScreenshotPreviewDragSource: NSViewRepresentable {
     let image: NSImage
     let url: URL
     let drag: (Bool) -> Void
 
     func makeNSView(context: Context) -> DragView {
         let view = DragView()
-        view.imageScaling = .scaleProportionallyUpOrDown
-        view.setAccessibilityRole(.image)
-        view.setAccessibilityLabel("Screenshot thumbnail")
         return view
     }
 
@@ -354,7 +356,8 @@ private struct ScreenshotPreviewDragImage: NSViewRepresentable {
         view.drag = drag
     }
 
-    final class DragView: NSImageView, NSDraggingSource {
+    final class DragView: NSView, NSDraggingSource {
+        var image: NSImage?
         var url: URL?
         var drag: ((Bool) -> Void)?
         private var dragWindow: NSWindow?
@@ -368,10 +371,7 @@ private struct ScreenshotPreviewDragImage: NSViewRepresentable {
                 return
             }
             let item = NSDraggingItem(pasteboardWriter: url as NSURL)
-            let scale = min(bounds.width / image.size.width, bounds.height / image.size.height)
-            let size = NSSize(width: image.size.width * scale, height: image.size.height * scale)
-            item.setDraggingFrame(NSRect(x: bounds.midX - size.width / 2, y: bounds.midY - size.height / 2,
-                                         width: size.width, height: size.height), contents: image)
+            item.setDraggingFrame(bounds, contents: image)
             dragWindow = window
             drag?(true)
             beginDraggingSession(with: [item], event: event, source: self)

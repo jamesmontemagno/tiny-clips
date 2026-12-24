@@ -1784,8 +1784,11 @@ class CaptureManager: ObservableObject {
     private func waitForScreenshotCountdown(duration: Int, screen: NSScreen?) async -> Bool {
         defer { countdownWindow = nil }
         return await withCheckedContinuation { continuation in
-            let cancel: (() -> Void)? = isCapturingReplacement ? { continuation.resume(returning: false) } : nil
-            let window = CountdownWindow(duration: duration, onCancel: cancel) { continuation.resume(returning: true) }
+            let window = CountdownWindow(duration: duration, onCancel: {
+                continuation.resume(returning: false)
+            }) {
+                continuation.resume(returning: true)
+            }
             countdownWindow = window
             window.show(on: screen)
         }
@@ -3518,10 +3521,6 @@ class CaptureManager: ObservableObject {
     func discardRecording() {
         if isStudioSegmentCountdown {
             countdownWindow?.cancel()
-            countdownWindow = nil
-            applyRecordingTrigger(.abandon)
-            dismissRegionIndicator()
-            finishStudioSegment(.success(nil))
             return
         }
         guard isRecording, !isDiscardingRecording, let sessionID = activeRecordingSessionID else { return }
@@ -4313,10 +4312,6 @@ class CaptureManager: ObservableObject {
         dismissScreenshotPicker()
         dismissRecordingPicker()
         dismissStartPanel()
-        if countdownWindow != nil, recordingLifecycle.phase == .countdown {
-            // A cancelled countdown never starts its take.
-            applyRecordingTrigger(.abandon)
-        }
         countdownWindow?.cancel()
         countdownWindow = nil
         dismissWebcamPreview()
@@ -4977,10 +4972,14 @@ class CaptureManager: ObservableObject {
             action()
             return
         }
-        let onCancel: (() -> Void)? = studioSegmentReceiver == nil ? nil : { [weak self] in
-            self?.discardRecording()
-        }
-        let window = CountdownWindow(duration: duration, onCancel: onCancel) { [weak self] in
+        let window = CountdownWindow(duration: duration, onCancel: { [weak self] in
+            guard let self else { return }
+            self.countdownWindow = nil
+            self.applyRecordingTrigger(.abandon)
+            self.dismissRegionIndicator()
+            self.finishStudioSegment(.success(nil))
+            self.notifyStoreReviewCaptureWorkBecameIdle()
+        }) { [weak self] in
             self?.countdownWindow = nil
             action()
         }
