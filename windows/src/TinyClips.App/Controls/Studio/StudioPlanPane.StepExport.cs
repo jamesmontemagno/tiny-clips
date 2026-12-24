@@ -496,6 +496,7 @@ public sealed partial class StudioPlanPane
             UpdateEstimate();
         };
         cancel.Click += (_, _) => flyout.Hide();
+        Func<Task>? exportAfterClose = null;
         export.Click += (_, _) =>
         {
             var chosen = narration.ToArray();
@@ -517,9 +518,9 @@ public sealed partial class StudioPlanPane
                 return;
             }
             preview?.Pause();
+            exportAfterClose = () => ViewModel.ExportSegmentAsync(reviewed, chosen, options, mix, omit,
+                isHighlightMovie ? highlight : null, selection);
             flyout.Hide();
-            Later(async () => await ViewModel.ExportSegmentAsync(reviewed, chosen, options, mix, omit,
-                isHighlightMovie ? highlight : null, selection));
         };
 
         ShowRange();
@@ -531,6 +532,8 @@ public sealed partial class StudioPlanPane
                 previewCancel.Cancel();
                 previewCancel.Dispose();
                 _ = ClosePreviewAsync();
+                // Hide starts the animation. Only Closed releases the window's prompt guard.
+                if (exportAfterClose is not null) Later(exportAfterClose);
                 if (finished is not null) Later(() => finished(reviewedLoop));
             }))
         {

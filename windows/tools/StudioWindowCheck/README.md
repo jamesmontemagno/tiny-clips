@@ -554,7 +554,8 @@ Someone may be working on the machine while the tool runs, so:
   the screen and camera frames of the trimmed range where the layout puts them, and one frame is
   compared with the preview's picture of it at a grid of points. Then an export whose name is
   taken by another file while it runs (`Checks\ExportName.cs`): see "An export whose name is
-  taken".
+  taken". **Export step** then opens the destination picker once for a planned segment and
+  once more when retried after cancellation.
 - `close`: the question on a project without a saved project folder ("Keep this recording?")
   and each of its answers (Keep as draft, Cancel, Delete recording), the draft opened again, an
   exported project without a saved folder (the same question), and a project saved as a
@@ -1284,10 +1285,10 @@ focus waits until the question has been answered.
   that after the question has opened. Once the window has done what it had waiting, **the
   focus** has to be on one of the question's answers. The tool then waits until the export
   has ended behind the question, the app has been told of the video, and the window has
-  again done what it had waiting: the focus has to be on one of the question's own answers
-  still, and nothing in the window itself may have been given it in all that time.
+  again done what it had waiting. The dialog must now say **The export has ended.** with
+  focus on its only action, **Back to Studio**. Nothing underneath may have received focus.
 - **The close button**, pressed again then: the window and the one question have to stay.
-- **Keep exporting**, which is the answer that leaves the window: the question goes and the
+- **Back to Studio**: the question goes and the
   window stays, and **the focus that waited** for the answer has to be on Export. The close
   button then asks the draft question, because the recording has been exported but has no
   saved project folder, and Keep as draft closes the window.

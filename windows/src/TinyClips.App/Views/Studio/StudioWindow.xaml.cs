@@ -940,11 +940,31 @@ public sealed partial class StudioWindow : Window
             CloseButtonText = "Keep exporting",
             DefaultButton = ContentDialogButton.Close,
         };
+        AutomationProperties.SetAutomationId(dialog, "StudioExportCloseDialog");
 
-        if (await ShowPromptAsync(dialog) == ContentDialogResult.Primary && !_isClosed)
+        void OnExportChanged(object? sender, PropertyChangedEventArgs args)
         {
-            // Closing the session stops the export.
-            CloseWithoutAsking();
+            if (_isClosed || ViewModel.IsExporting || !dialog.IsPrimaryButtonEnabled) return;
+
+            // Keep the dialog and its keyboard focus, even if the export failed or was cancelled.
+            dialog.Title = "The export has ended.";
+            dialog.Content = "Your edits are kept.";
+            dialog.CloseButtonText = "Back to Studio";
+            dialog.IsPrimaryButtonEnabled = false;
+            dialog.PrimaryButtonText = string.Empty;
+        }
+
+        ViewModel.PropertyChanged += OnExportChanged;
+        try
+        {
+            if (await ShowPromptAsync(dialog) == ContentDialogResult.Primary && !_isClosed && ViewModel.IsExporting)
+            {
+                CloseWithoutAsking();
+            }
+        }
+        finally
+        {
+            ViewModel.PropertyChanged -= OnExportChanged;
         }
     }
 

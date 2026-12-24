@@ -69,7 +69,7 @@ internal sealed partial class WindowChecks
     {
         try
         {
-            return [.. editor.Root.FindAll(ControlTypeNames.Window).Where(window => window.Find("PrimaryButton") is not null)];
+            return [.. editor.Root.FindAll(ControlTypeNames.Window).Where(IsQuestion)];
         }
         catch (Exception)
         {

@@ -79,6 +79,7 @@ own `CHANGELOG.md` at the repository root.
 - Update checks and **Update now** wait until no capture is being set up, recording, or saving, and starting a capture cancels a check that is still running. Installing also waits until editors and Studio are closed, because updating closes Tiny Clips.
 
 ### Fixed
+- **Export step** now opens Save As after the preview closes, including when you cancel the picker and try again. If an export ends while Studio is asking whether to stop it, the dialog now offers only **Back to Studio**.
 - Studio runs one export at a time. Starting a video, audio, step or highlight export while another export's options or file picker is still open no longer starts a second export beside it.
 - Screenshot **Save As** no longer permits Tiny Clips temporary storage as a destination, so an unsaved recovery copy cannot be released before a permanent save.
 - Studio style catalog write failures are reported as recoverable style errors instead of escaping as app crashes.
