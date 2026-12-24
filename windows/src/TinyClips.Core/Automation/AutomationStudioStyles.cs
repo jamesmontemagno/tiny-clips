@@ -311,9 +311,13 @@ public static class AutomationStudioStyles
 
     private static void ValidateMarkGradients(JsonObject marks)
     {
-        foreach (var kind in new[] { "arrow", "line", "shape" })
+        foreach (var (kind, node) in marks)
         {
-            if (marks[kind] is not JsonObject values || values["style"] is not { } style) continue;
+            if (node is not JsonObject values) continue;
+            var hasStroke = kind is "arrow" or "line" or "shape";
+            AnnotationGradient.ReadInput(values, "strokeGradient", $"canvas.markDefaults.{kind}", hasStroke, Invalid, canClear: true);
+            AnnotationGradient.ReadInput(values, "fillGradient", $"canvas.markDefaults.{kind}", kind == "shape", Invalid, canClear: true);
+            if (!hasStroke || values["style"] is not { } style) continue;
             if (style is not JsonValue preset || !preset.TryGetValue(out string? name) || StrokeGradients.Parse(name) is null)
                 throw Invalid($"canvas.markDefaults.{kind}.style must be lagoon, berry or sunrise.");
         }

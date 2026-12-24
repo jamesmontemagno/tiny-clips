@@ -47,8 +47,8 @@ struct ScreenshotLookPreview: View {
 
     private func ink(_ marks: ScreenshotLookMarks, from start: UnitPoint, to end: UnitPoint) -> AnyShapeStyle {
         guard let gradient = marks.gradient else { return AnyShapeStyle(marks.ink.color) }
-        return AnyShapeStyle(LinearGradient(colors: gradient.colors(opacity: NSColor(marks.ink.color).alphaComponent),
-                                            startPoint: start, endPoint: end))
+        return AnyShapeStyle(gradient.preview(size: CGSize(width: 16, height: 14), opacity: NSColor(marks.ink.color).alphaComponent,
+                                              from: start, to: end))
     }
 
     var body: some View {
@@ -66,7 +66,8 @@ struct ScreenshotLookPreview: View {
                 .padding(1 + min(6, style.canvas.padding / 10))
             HStack(spacing: 4) {
                 RoundedRectangle(cornerRadius: 2)
-                    .fill(shape.fill.color)
+                    .fill(shape.fillGradient.map { AnyShapeStyle($0.preview(size: CGSize(width: 16, height: 14), opacity: NSColor(shape.fill.color).alphaComponent)) }
+                          ?? AnyShapeStyle(shape.fill.color))
                     .overlay { RoundedRectangle(cornerRadius: 2).strokeBorder(ink(shape, from: .topLeading, to: .bottomTrailing), lineWidth: min(4, max(1, shape.width / 3))) }
                     .frame(width: 16, height: 14)
                 ZStack {
@@ -328,13 +329,12 @@ private struct AnnotationColorSwatch: View {
 
 private struct ColorPreviewSwatch: View {
     let color: Color
-    var gradient: StrokeGradient?
+    var gradient: MarkGradient?
     var isTransparent: Bool = false
 
     private var paint: AnyShapeStyle {
         if let gradient {
-            return AnyShapeStyle(LinearGradient(colors: gradient.colors(opacity: NSColor(color).alphaComponent),
-                                                startPoint: .leading, endPoint: .trailing))
+            return AnyShapeStyle(gradient.preview(size: CGSize(width: 22, height: 16), opacity: NSColor(color).alphaComponent))
         }
         return isTransparent ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(color)
     }
@@ -386,7 +386,8 @@ struct SwatchColorPicker: View {
     let label: String
     @Binding var color: Color
     var supportsOpacity: Bool = true
-    var gradient: Binding<StrokeGradient?>?
+    var gradient: Binding<MarkGradient?>?
+    var onGradientEditing: (Bool) -> Void = { _ in }
     var allowsTransparent: Bool = false
     /// What to call the color when the caller knows better than the presets do.
     var colorName: String? = nil
@@ -402,7 +403,7 @@ struct SwatchColorPicker: View {
     }
 
     private var currentColorName: String {
-        if let preset = gradient?.wrappedValue { return preset.rawValue.capitalized }
+        if let paint = gradient?.wrappedValue { return paint.preset?.rawValue.capitalized ?? "Gradient" }
         if let colorName {
             return colorName
         }
@@ -416,12 +417,12 @@ struct SwatchColorPicker: View {
     }
 
     var body: some View {
-        HStack {
+        HStack(spacing: 4) {
             Text(label)
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
-            Spacer()
+            Spacer(minLength: 0)
 
             Button {
                 isPresented.toggle()
@@ -431,6 +432,7 @@ struct SwatchColorPicker: View {
                     Text(currentColorName)
                         .font(.caption)
                         .lineLimit(1)
+                        .fixedSize(horizontal: gradient != nil, vertical: false)
                     Image(systemName: "chevron.down")
                         .font(.system(size: 9, weight: .semibold))
                         .foregroundStyle(.secondary)
@@ -439,7 +441,7 @@ struct SwatchColorPicker: View {
             .buttonStyle(.bordered)
             .controlSize(.small)
             .accessibilityLabel(label.lowercased().hasSuffix("color") ? label : "\(label) color")
-            .accessibilityValue(gradient?.wrappedValue == nil ? currentColorName : "\(currentColorName) gradient")
+            .accessibilityValue(gradient?.wrappedValue?.preset == nil ? currentColorName : "\(currentColorName) gradient")
             .accessibilityHint("Opens color options")
             .popover(isPresented: $isPresented, arrowEdge: .bottom) {
                 popoverContent
@@ -485,14 +487,13 @@ struct SwatchColorPicker: View {
                 Divider()
                 HStack(spacing: 6) {
                     ForEach(StrokeGradient.allCases, id: \.self) { preset in
-                        let selected = gradient.wrappedValue == preset
+                        let selected = gradient.wrappedValue == preset.paint
                         Button {
-                            gradient.wrappedValue = preset
-                            isPresented = false
+                            gradient.wrappedValue = preset.paint
                         } label: {
                             VStack(spacing: 4) {
                                 RoundedRectangle(cornerRadius: 5)
-                                    .fill(LinearGradient(colors: preset.colors(), startPoint: .leading, endPoint: .trailing))
+                                    .fill(LinearGradient(colors: preset.paint.colors(), startPoint: .leading, endPoint: .trailing))
                                     .frame(height: 20)
                                     .padding(3)
                                     .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(
@@ -508,12 +509,23 @@ struct SwatchColorPicker: View {
                         .accessibilityAddTraits(selected ? [.isSelected] : [])
                     }
                 }
+                if let paint = Binding(gradient) {
+                    MarkGradientEditor(label: label, paint: paint, onEditingChanged: onGradientEditing)
+                } else {
+                    Button("Custom gradient…") {
+                        let first = isClear ? MarkGradient.lagoon.start : StudioViewModel.hexString(for: color)
+                        gradient.wrappedValue = MarkGradient(start: first, end: MarkGradient.lagoon.end)
+                    }
+                    .controlSize(.small)
+                    .frame(maxWidth: .infinity)
+                    .accessibilityLabel("Custom \(label.lowercased()) gradient")
+                }
             }
 
             Divider()
 
             HStack {
-                Text("Custom")
+                Text(gradient == nil ? "Custom" : "Custom solid")
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -525,6 +537,106 @@ struct SwatchColorPicker: View {
         }
         .padding(12)
         .frame(width: 208)
+    }
+}
+
+struct MarkGradientEditor: View {
+    let label: String
+    @Binding var paint: MarkGradient
+    var onEditingChanged: (Bool) -> Void
+    @State private var isDraggingStop = false
+
+    private var angleText: String {
+        paint.angle.map { "\($0.formatted(.number.precision(.fractionLength(0...2))))°" } ?? "Auto"
+    }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack {
+                stop("From", at: \.start)
+                Spacer(minLength: 4)
+                Button {
+                    paint = MarkGradient(start: paint.end, end: paint.start, angle: paint.angle)
+                } label: {
+                    Image(systemName: "arrow.left.arrow.right")
+                }
+                .buttonStyle(.borderless)
+                .help("Swap gradient colors")
+                .accessibilityLabel("Swap \(label) gradient colors")
+                Spacer(minLength: 4)
+                stop("To", at: \.end)
+            }
+            RoundedRectangle(cornerRadius: 4)
+                .fill(paint.preview(size: CGSize(width: 184, height: 18)))
+                .frame(height: 18)
+                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(.separator))
+                .accessibilityHidden(true)
+            HStack(spacing: 4) {
+                Text("Angle")
+                Spacer()
+                TextField("Auto", value: Binding<Double?>(
+                    get: { paint.angle },
+                    set: { paint.angle = $0.map { min(360, max(0, $0)) } }
+                ), format: .number.precision(.fractionLength(0...2)))
+                    .multilineTextAlignment(.trailing)
+                    .monospacedDigit()
+                    .frame(width: 58)
+                    .accessibilityLabel("\(label) gradient angle in degrees")
+                    .help("Enter 0 to 360 degrees, or clear for Auto")
+                Text("°").accessibilityHidden(true)
+                Button { paint.angle = nil } label: { Image(systemName: "arrow.counterclockwise") }
+                    .buttonStyle(.borderless)
+                    .disabled(paint.angle == nil)
+                    .help("Auto: follow the shape diagonal or the direction of the arrow or line")
+                    .accessibilityLabel("Reset \(label) gradient angle to Auto")
+            }
+            Slider(value: Binding(get: { paint.angle ?? 45 }, set: { paint.angle = $0.rounded() }),
+                   in: 0...360, step: 1, onEditingChanged: onEditingChanged)
+                .help("Clockwise from left to right, before rotating the mark")
+                .accessibilityLabel("\(label) gradient angle")
+                .accessibilityValue(angleText)
+        }
+        .controlSize(.small)
+        .font(.caption)
+        .task(id: isDraggingStop) {
+            guard isDraggingStop else { return }
+            // NSColorPanel streams changes but doesn't send the well a final mouse-up.
+            repeat {
+                try? await Task.sleep(for: .milliseconds(16))
+                guard !Task.isCancelled else { return }
+            } while NSEvent.pressedMouseButtons & 1 != 0
+            endStopDrag()
+        }
+        .onDisappear(perform: endStopDrag)
+    }
+
+    private func endStopDrag() {
+        guard isDraggingStop else { return }
+        isDraggingStop = false
+        onEditingChanged(false)
+    }
+
+    private func stop(_ title: String, at key: WritableKeyPath<MarkGradient, String>) -> some View {
+        HStack(spacing: 4) {
+            Text(title).accessibilityHidden(true)
+            ColorPicker(title, selection: Binding(
+                get: { Color(studioHex: paint[keyPath: key]) },
+                set: { color in
+                    let hex = StudioViewModel.hexString(for: color)
+                    guard hex != paint[keyPath: key] else { return }
+                    let event = NSApp.currentEvent?.type
+                    if !isDraggingStop, event == .leftMouseDragged || event == .leftMouseDown {
+                        isDraggingStop = true
+                        onEditingChanged(true)
+                    }
+                    paint[keyPath: key] = hex
+                }
+            ), supportsOpacity: false)
+                .labelsHidden()
+                .accessibilityLabel("\(label) gradient \(title.lowercased()) color")
+                .accessibilityValue(paint[keyPath: key])
+                .help(paint[keyPath: key])
+        }
     }
 }
 

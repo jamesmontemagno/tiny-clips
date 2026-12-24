@@ -804,15 +804,24 @@ internal sealed partial class EditorController : IDisposable
 
     public StrokeGradient? CurrentGradient => SelectedAnnotation is { } selected ? selected.Gradient : Stroke.Gradient;
 
+    public AnnotationGradient? CurrentStrokeGradient => SelectedAnnotation is { } selected ? selected.StrokeGradient : Stroke.StrokeGradient;
+    public AnnotationGradient? CurrentFillGradient => SelectedAnnotation is { } selected ? selected.FillGradient : Stroke.FillGradient;
+
+    public void SetStrokeGradient(AnnotationGradient gradient)
+    {
+        if (!(SelectedAnnotation?.Tool ?? Tool).UsesGradient() || CurrentStrokeGradient == gradient) return;
+        SetStrokePaint(SelectedAnnotation?.Color ?? StrokeColor, null, gradient);
+    }
+
     public void SetStrokeGradient(StrokeGradient gradient)
     {
-        if (!(SelectedAnnotation?.Tool ?? Tool).UsesGradient() || CurrentGradient == gradient) return;
+        if (!(SelectedAnnotation?.Tool ?? Tool).UsesGradient() || (CurrentGradient == gradient && CurrentStrokeGradient is null)) return;
         SetStrokePaint(SelectedAnnotation?.Color ?? StrokeColor, gradient);
     }
 
     public void SetStrokeColor(Color color) => SetStrokePaint(color, null);
 
-    private void SetStrokePaint(Color color, StrokeGradient? gradient)
+    private void SetStrokePaint(Color color, StrokeGradient? gradient, AnnotationGradient? custom = null)
     {
         if (SelectedAnnotation is { Tool: EditTool.Text or EditTool.Callout } selectedText)
         {
@@ -827,6 +836,7 @@ internal sealed partial class EditorController : IDisposable
         {
             SelectedAnnotation.Color = color;
             SelectedAnnotation.Gradient = gradient;
+            SelectedAnnotation.StrokeGradient = custom;
             MarkDirty();
             AnnotationVisualInvalidated?.Invoke(this, SelectedAnnotation);
             return;
@@ -836,13 +846,13 @@ internal sealed partial class EditorController : IDisposable
         else if (Tool == EditTool.Counter)
             SetTools(_tools with { Counter = _tools.Counter with { Ink = color } });
         else
-            SetStroke(Stroke with { Ink = color, Gradient = gradient });
+            SetStroke(Stroke with { Ink = color, Gradient = gradient, StrokeGradient = custom });
     }
 
     public void SetStrokeOpacity(double opacity)
     {
         var source = SelectedAnnotation?.Color ?? (Tool == EditTool.Text ? TextColorDefault : StrokeColor);
-        SetStrokePaint(AnnotationColorMath.WithOpacity(source, opacity), CurrentGradient);
+        SetStrokePaint(AnnotationColorMath.WithOpacity(source, opacity), CurrentGradient, CurrentStrokeGradient);
     }
 
     public void SetNumberColor(Color color)
@@ -1009,7 +1019,7 @@ internal sealed partial class EditorController : IDisposable
     public void SetFillEnabled(bool enabled)
     {
         if (SelectedAnnotation is { } fillable && fillable.Tool.UsesFill(fillable.Shape))
-            SetFillColor(enabled ? CurrentFillColor() : Colors.Transparent);
+            SetFillPaint(enabled ? CurrentFillColor() : Colors.Transparent, CurrentFillGradient);
         else
         {
             if (Stroke.Fill.HasValue) SetStroke(Stroke with { HasFill = enabled });
@@ -1021,24 +1031,36 @@ internal sealed partial class EditorController : IDisposable
             ? ann.FillColor.A > 0 ? ann.FillColor : ann.LastVisibleFill ?? FillColor
             : FillColor;
 
-    public void SetFillColor(Color color)
+    public void SetFillColor(Color color) => SetFillPaint(color, null);
+
+    public void SetFillGradient(AnnotationGradient gradient)
+    {
+        if (!(SelectedAnnotation?.Tool ?? Tool).UsesFill(SelectedAnnotation?.Shape ?? CurrentShapeKind)) return;
+        if (CurrentFillGradient == gradient) return;
+        var visible = SelectedAnnotation?.FillColor ?? Stroke.VisibleFill;
+        // Start an empty fill at full opacity; editing an existing gradient keeps even 0%.
+        SetFillPaint(visible.A > 0 || CurrentFillGradient is not null ? visible : gradient.Stops().Start, gradient);
+    }
+
+    private void SetFillPaint(Color color, AnnotationGradient? gradient)
     {
         if (SelectedAnnotation is { } ann && ann.Tool.UsesFill(ann.Shape))
         {
             if (ann.FillColor.A > 0) ann.LastVisibleFill = ann.FillColor;
             ann.FillColor = color.A > 0 ? color : Colors.Transparent;
+            ann.FillGradient = gradient;
             MarkDirty();
             AnnotationVisualInvalidated?.Invoke(this, ann);
         }
         else
         {
-            if (Stroke.Fill.HasValue) SetStroke(Stroke with { HasFill = color.A > 0, Fill = color.A > 0 ? color : Stroke.Fill });
+            if (Stroke.Fill.HasValue) SetStroke(Stroke with { HasFill = color.A > 0, Fill = color.A > 0 ? color : Stroke.Fill, FillGradient = gradient });
         }
     }
 
     public void SetFillOpacity(double opacity)
     {
-        SetFillColor(AnnotationColorMath.WithOpacity(CurrentFillColor(), opacity));
+        SetFillPaint(AnnotationColorMath.WithOpacity(CurrentFillColor(), opacity), CurrentFillGradient);
     }
 
     public void SetFontFamily(string font)
@@ -3342,13 +3364,17 @@ internal sealed partial class EditorController : IDisposable
         ds.DrawImage(body);
     }
 
-    private static ICanvasBrush StrokePaint(CanvasDrawingSession ds, AnnotationSnapshot ann, Color color)
+    private static ICanvasBrush StrokePaint(CanvasDrawingSession ds, AnnotationSnapshot ann, Color color) =>
+        MarkPaint(ds, ann, color, ann.StrokeGradient ?? ann.Gradient?.Expand());
+
+    private static ICanvasBrush MarkPaint(CanvasDrawingSession ds, AnnotationSnapshot ann, Color color, AnnotationGradient? gradient)
     {
-        if (ann.Gradient is not { } preset) return new CanvasSolidColorBrush(ds, color);
+        if (gradient is null) return new CanvasSolidColorBrush(ds, color);
         var bounds = NormalizedBounds(ann);
         var (start, end) = ann.Tool.UsesOutline() ? Segment(ann)
             : (new Vector2((float)bounds.X, (float)bounds.Y), new Vector2((float)bounds.Right, (float)bounds.Bottom));
-        var stops = preset.Stops();
+        (start, end) = AnnotationGradient.VectorAxis(start, end, gradient.Angle, ann.Tool.UsesOutline() ? ann.Thickness : 0);
+        var stops = gradient.Stops();
         return new CanvasLinearGradientBrush(ds, stops.Start, stops.End)
         {
             StartPoint = start, EndPoint = end, Opacity = color.A / 255f,
@@ -3365,8 +3391,9 @@ internal sealed partial class EditorController : IDisposable
                 var radius = (float)ShapeGeometry.ClampCornerRadius(ann.CornerRadius, b.Width, b.Height);
                 if (ann.FillColor.A > 0)
                 {
-                    if (radius > 0) ds.FillRoundedRectangle(b, radius, radius, ann.FillColor);
-                    else ds.FillRectangle((float)b.X, (float)b.Y, (float)b.Width, (float)b.Height, ann.FillColor);
+                    using var fill = MarkPaint(ds, ann, ann.FillColor, ann.FillGradient);
+                    if (radius > 0) ds.FillRoundedRectangle(b, radius, radius, fill);
+                    else ds.FillRectangle((float)b.X, (float)b.Y, (float)b.Width, (float)b.Height, fill);
                 }
                 var ring = StrokeAlignmentGeometry.RectangleRing(
                     new RectD(b.X, b.Y, b.Width, b.Height), thickness, ann.StrokeAlignment, ann.LineJoin);
@@ -3400,7 +3427,8 @@ internal sealed partial class EditorController : IDisposable
                 }
                 if (ann.FillColor.A > 0)
                 {
-                    ds.FillGeometry(geometry, ann.FillColor);
+                    using var fill = MarkPaint(ds, ann, ann.FillColor, ann.FillGradient);
+                    ds.FillGeometry(geometry, fill);
                 }
                 DrawAlignedGeometryStroke(ds, geometry, ink, thickness, ann.StrokeAlignment, ann.LineJoin);
                 break;
@@ -3410,12 +3438,13 @@ internal sealed partial class EditorController : IDisposable
                 var b = NormalizedBounds(ann);
                 if (ann.FillColor.A > 0)
                 {
+                    using var fill = MarkPaint(ds, ann, ann.FillColor, ann.FillGradient);
                     ds.FillEllipse(
                         (float)(b.X + b.Width / 2),
                         (float)(b.Y + b.Height / 2),
                         (float)(b.Width / 2),
                         (float)(b.Height / 2),
-                        ann.FillColor);
+                        fill);
                 }
                 using var ink = StrokePaint(ds, ann, color);
                 DrawAlignedEllipseStroke(ds, b, ink, thickness, ann.StrokeAlignment);

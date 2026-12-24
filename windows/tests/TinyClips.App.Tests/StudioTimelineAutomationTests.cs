@@ -30,6 +30,47 @@ public sealed class StudioTimelineAutomationTests : IDisposable
     public void Dispose() => _root.Delete(recursive: true);
 
     [Fact]
+    public void AnnotationPatchKeepsTwoGradientsAndAllowsClearingOne()
+    {
+        var patch = JsonNode.Parse("""
+            {"overlays":{"annotations":[{"kind":"star","start":0,"end":0.5,"style":"lagoon",
+              "strokeGradient":{"start":"#123456","end":"#654321","angle":360},
+              "fillGradient":{"start":"#FFFF00","end":"#123456","angle":null}}]}}
+            """)!.AsObject();
+        var project = StudioTimelineAutomation.PatchProject(_store.Load(_id), patch);
+        var item = Assert.Single(project.Overlays.Annotations);
+        Assert.Equal(360d, item.StrokeGradient!.Angle);
+        Assert.Null(item.FillGradient!.Angle);
+        Assert.Equal(0.35, item.ShapeFillOpacity);
+        patch["overlays"]!["annotations"]![0]!["strokeGradient"] = null;
+        var after = Assert.Single(StudioTimelineAutomation.PatchProject(project, patch).Overlays.Annotations);
+        Assert.Null(after.StrokeGradient);
+        Assert.Equal(StudioAnnotationStyle.Lagoon, after.Style);
+        Assert.Equal(item.FillGradient, after.FillGradient);
+    }
+
+    [Fact]
+    public void MarkGradientPatchReplacesAngleWithAutoWithoutDisturbingTheOtherPaint()
+    {
+        static JsonObject Patch(string shape) => new()
+        {
+            ["canvas"] = new JsonObject { ["markDefaults"] = new JsonObject { ["shape"] = JsonNode.Parse(shape) } },
+        };
+        var project = StudioTimelineAutomation.PatchProject(_store.Load(_id), Patch("""
+            {"strokeGradient":{"start":"#123456","end":"#654321","angle":90},
+             "fillGradient":{"start":"#FFFFFF","end":"#ABCDEF","angle":180}}
+            """));
+        var changed = StudioTimelineAutomation.PatchProject(project, Patch("""{"strokeGradient":{"start":"#FF0000","end":"#0000FF"}}"""));
+        var shape = changed.Canvas.MarkDefaults!.Shape!;
+        Assert.Equal("#FF0000", shape.StrokeGradient!.Start);
+        Assert.Null(shape.StrokeGradient.Angle);
+        Assert.Equal(project.Canvas.MarkDefaults!.Shape!.FillGradient, shape.FillGradient);
+        var cleared = StudioTimelineAutomation.PatchProject(changed, Patch("""{"fillGradient":null}"""));
+        Assert.Null(cleared.Canvas.MarkDefaults!.Shape!.FillGradient);
+        Assert.Equal(shape.StrokeGradient, cleared.Canvas.MarkDefaults.Shape.StrokeGradient);
+    }
+
+    [Fact]
     public async Task RecordingEditsUseTheClipAndTheWholeManifestRevision()
     {
         var draft = _store.Load(CreateTake(_store.Load(_id)));

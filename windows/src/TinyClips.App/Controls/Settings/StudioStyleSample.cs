@@ -11,6 +11,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using TinyClips.App.Controls.Studio;
 using TinyClips.Core.Studio;
+using TinyClips.Core.Editing;
 using TinyClips.Core.Studio.Rendering;
 using Windows.Foundation;
 using Windows.UI;
@@ -325,6 +326,7 @@ public sealed partial class StudioStyleSample : UserControl
     {
         var color = StudioStyleVisuals.ParseColor(mark.Fill, Black);
         var alpha = mark.Opacity * opacity;
+        (start, end) = AnnotationGradient.VectorAxis(start, end, mark.GradientAngle, mark.IsStroke ? mark.Stroke : 0);
         return mark.GradientEnd is { } stop
             ? new CanvasLinearGradientBrush(session, color, StudioStyleVisuals.ParseColor(stop, color))
                 { StartPoint = start, EndPoint = end, Opacity = (float)alpha }
@@ -361,12 +363,16 @@ public sealed partial class StudioStyleSample : UserControl
     private static void DrawShape(CanvasDrawingSession session, StudioResolvedAnnotation shape)
     {
         var rect = ToRect(shape.Rect);
+        var start = new Vector2((float)rect.X, (float)rect.Y);
+        var end = new Vector2((float)rect.Right, (float)rect.Bottom);
         if (shape.ShapeFill.Length > 0)
         {
-            session.FillRectangle(rect, WithOpacity(StudioStyleVisuals.ParseColor(shape.ShapeFill, Black), shape.ShapeFillOpacity * shape.Opacity));
+            var inside = shape with { Fill = shape.ShapeFill, GradientEnd = shape.FillGradient?.End, GradientAngle = shape.FillGradient?.Angle };
+            using var fill = MarkInk(session, inside, start, end, shape.ShapeFillOpacity);
+            session.FillRectangle(rect, fill);
         }
 
-        using var color = MarkInk(session, shape, new Vector2((float)rect.X, (float)rect.Y), new Vector2((float)rect.Right, (float)rect.Bottom));
+        using var color = MarkInk(session, shape, start, end);
         session.DrawRectangle(rect, color, (float)shape.Stroke);
     }
 

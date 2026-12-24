@@ -104,12 +104,19 @@ Colors and fades the Annotate tools give a **new** annotation. It is also a prop
   A valid `fill` takes precedence. Otherwise the new annotation uses that preset with no custom
   `fill`. Unknown presets and wrong types read as unset. A line with neither a color nor a gradient
   inherits the arrow's ink; setting either on the line overrides inheritance.
+- `arrow`, `line` and `shape` also accept `strokeGradient`, overriding `fill` and `style`.
+  `shape.fillGradient` replaces the interior RGB (`shapeFill`), not `shapeFillOpacity`.
+  For either use e.g. `{ "start": "#123456", "end": "#FF7812", "angle": 90 }`. Both
+  stops must be `#RRGGBB`. Angle is clockwise before annotation rotation (0 to 360 degrees;
+  0 right, 90 down). Omit it or use null to follow the mark's diagonal or tail to tip.
+  Malformed gradients read as unset. See [project format](studio-project-format.md) for the axis.
 - When an annotation is **added** (a tool, a key, or an agent that adds through the editor model):
   `arrow` for an arrow; `line` (or `arrow` when it has none) for a line; `pointer` for a mouse pointer,
   where `fill` is the cursor's fill and `fillOpacity` its opacity; `shape` for rectangle, ellipse, star,
-  triangle, diamond, polygon and heart; only the stroke (`fill` or `style`) for checkmark and xmark;
+  triangle, diamond, polygon and heart; only the stroke for checkmark and xmark;
   `callout` for a callout, with `calloutShape`; `text` for a text box. Set properties become the new
-  annotation's `fill`, `style`, `textColor`, `shapeFill`, `shapeFillOpacity`, `fillOpacity` and `calloutShape`.
+  annotation's `fill`, `style`, `strokeGradient`, `textColor`, `shapeFill`, `fillGradient`,
+  `shapeFillOpacity`, `fillOpacity` and `calloutShape`.
   Redactions, emoji and lenses ignore the colors. `fadeIn` and `fadeOut` become the new annotation's own
   for every kind but a redaction, emoji, lenses, images and videos included. Existing annotations, duplicates and pasted annotations are
   never changed. Editing `style` on an annotation clears its custom colors, as it does today.
@@ -233,10 +240,10 @@ color is ARGB, with alpha), then maps them with the rules below. Fixtures:
 |---|---|---|---|
 | `canvas.background` | canvas backdrop | Solid: `solid` with the color. Gradient: `gradient` from the primary to the secondary at the same direction (same convention: 0 is left to right, 90 top to bottom). Both colors must have alpha 255. | Exact |
 | `canvas.aspect` | frame preset | Original is `auto`; Square, 4:3, 16:9, 3:4 and 9:16 map to the matching enumeration. | Exact |
-| `canvas.markDefaults.arrow` | arrow ink | `style` for a gradient, otherwise the RGB of the ink as `fill`. | Exact |
-| `canvas.markDefaults.line` | line ink | `style` for a gradient, otherwise the RGB of the ink as `fill`. | Exact |
+| `canvas.markDefaults.arrow` | arrow ink | `strokeGradient` for a custom gradient, `style` for a preset, otherwise ink RGB as `fill`. | Exact |
+| `canvas.markDefaults.line` | line ink | Same rules as arrow ink. | Exact |
 | `canvas.markDefaults.pointer` | mouse pointer | `fill` is the RGB of the pointer's fill and `fillOpacity` is its opacity, clamped 0 to 1 and rounded to two decimals. The outline and shadow are not brought over. | Exact |
-| `canvas.markDefaults.shape` | rectangle stroke | `style` is the gradient, otherwise `fill` is the solid ink. `shapeFill` and `shapeFillOpacity` are the fill's RGB and alpha/255 when the fill's alpha is above 0, otherwise not set. | Exact |
+| `canvas.markDefaults.shape` | rectangle | Outline follows the arrow rules. Copy `fillGradient` if present. Keep `shapeFill` and `shapeFillOpacity` (RGB and alpha/255) for a gradient or nontransparent fill. | Exact |
 | `canvas.markDefaults.callout` | rectangle callout label | `fill` is the box fill and `textColor` the label's text color, only when the box fill's alpha is above 0. | Exact |
 | `canvas.markDefaults.text` | plain text label | Same as callout, and `fillOpacity` is the box fill's alpha/255. | Exact |
 | `canvas.padding` | padding in pixels | `round(px / 1080, 4)`, clamped 0 to 0.4. | Approximate |

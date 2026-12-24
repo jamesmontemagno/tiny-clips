@@ -476,7 +476,8 @@ internal sealed class StudioTimelineAutomation(
     {
         foreach (var (key, value) in patch)
         {
-            if (value is JsonObject patchObject && target[key] is JsonObject targetObject)
+            // A gradient is one paint; an omitted angle resets to Auto rather than inheriting the old angle.
+            if (key is not ("strokeGradient" or "fillGradient") && value is JsonObject patchObject && target[key] is JsonObject targetObject)
                 MergeEditableFields(patchObject, targetObject);
             else
                 target[key] = value?.DeepClone();

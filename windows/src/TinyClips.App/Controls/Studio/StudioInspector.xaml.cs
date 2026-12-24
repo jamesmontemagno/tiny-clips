@@ -16,6 +16,7 @@ using TinyClips.Core.Studio.Editing;
 using Windows.Foundation;
 using Windows.System;
 using Windows.UI;
+using static TinyClips.Core.Editing.StrokeGradients;
 using ShapeIcon = TinyClips.App.ScreenshotEditor.ShapeIcon;
 using ShapeKind = TinyClips.Core.Editing.ShapeKind;
 using ShapeOptions = TinyClips.Core.Editing.ShapeOptions;
@@ -101,6 +102,10 @@ public sealed partial class StudioInspector : UserControl
         AddSwatches(GradientSwatches, StudioSwatch.Gradient);
         AddCaptionLooks();
         AddClickStyles();
+        AnnotationFillColorPicker.GradientChanged += (_, preset) => ViewModel.SetAnnotationStyle(preset.StudioStyle());
+        AnnotationFillColorPicker.CustomGradientChanged += (_, gradient) => ViewModel.SetAnnotationStrokeGradient(gradient);
+        AnnotationShapeFillColorPicker.GradientChanged += (_, preset) => ViewModel.SetAnnotationFillGradient(preset.Expand());
+        AnnotationShapeFillColorPicker.CustomGradientChanged += (_, gradient) => ViewModel.SetAnnotationFillGradient(gradient);
         AddShapeChoices();
         AddTextChoices();
         AddPointerChoices();
@@ -1393,6 +1398,8 @@ public sealed partial class StudioInspector : UserControl
 
     private void SyncAnnotationStyleChips()
     {
+        AnnotationFillColorPicker.ShowGradients(ViewModel.CanEditStrokeGradient, ViewModel.AnnotationStrokePreset, ViewModel.AnnotationStrokeGradient);
+        AnnotationShapeFillColorPicker.ShowFillGradients(ViewModel.HasAnnotationShapeFill, ViewModel.AnnotationFillGradient);
         var chosen = ViewModel.HasCustomAnnotationColors ? -1 : ViewModel.AnnotationStyleIndex;
         // A box shows its letters on its fill, and the other kinds the glyph of their tool.
         var glyph = ViewModel.HasAnnotationTextColor ? null : ViewModel.AnnotationChipGlyph ?? StudioGlyphs.AddArrow;

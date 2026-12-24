@@ -486,13 +486,35 @@ public sealed partial class StudioSceneRenderer
         }
 
         _brush.Color = ParseColor(annotation.Fill, White);
-        using var stops = annotation.GradientEnd is { } last && start != end
-            ? _context.CreateGradientStopCollection(new[] { new GradientStop(0, _brush.Color), new GradientStop(1, ParseColor(last, White)) })
-            : null;
-        using var gradient = stops is null ? null : _context.CreateLinearGradientBrush(new LinearGradientBrushProperties(start, end), stops);
+        using var gradient = MakeGradient(annotation.GradientEnd, annotation.GradientAngle, start, end,
+            annotation.IsStroke ? annotation.Stroke : 0);
         ID2D1Brush ink = gradient is null ? _brush : gradient;
         if (stroke > 0) _context.DrawGeometry(geometry, ink, stroke, GetRoundStroke());
         else _context.FillGeometry(geometry, ink);
+    }
+
+    // The first stop (and alpha for both stops) is the solid brush, also the degenerate-axis fallback.
+    private ID2D1LinearGradientBrush? MakeGradient(string? last, double? angle, Vector2 start, Vector2 end, double strokeWidth = 0)
+    {
+        if (last is null) return null;
+        (start, end) = Ink.AnnotationGradient.VectorAxis(start, end, angle, strokeWidth);
+        if (start == end) return null;
+        var first = _brush.Color;
+        var second = ParseColor(last, White);
+        using var stops = _context.CreateGradientStopCollection(new[]
+        {
+            new GradientStop(0, first), new GradientStop(1, new Color4(second.R, second.G, second.B, first.A)),
+        });
+        return _context.CreateLinearGradientBrush(new LinearGradientBrushProperties(start, end), stops);
+    }
+
+    private ID2D1LinearGradientBrush? PrepareShapeFill(in StudioResolvedAnnotation shape)
+    {
+        var color = ParseColor(shape.ShapeFill, White);
+        _brush.Color = new Color4(color.R, color.G, color.B, (float)shape.ShapeFillOpacity);
+        var rect = shape.Rect;
+        return MakeGradient(shape.FillGradient?.End, shape.FillGradient?.Angle,
+            new((float)rect.X, (float)rect.Y), new((float)(rect.X + rect.Width), (float)(rect.Y + rect.Height)));
     }
 
     private void DrawInk(in StudioResolvedAnnotation annotation, ID2D1Geometry geometry, StudioFrameRect bounds, float stroke = 0) =>
@@ -792,15 +814,15 @@ public sealed partial class StudioSceneRenderer
         {
             if (shape.ShapeFill.Length > 0 && shape.ShapeFillOpacity > 0)
             {
-                var inside = ParseColor(shape.ShapeFill, White);
-                _brush.Color = new Color4(inside.R, inside.G, inside.B, (float)shape.ShapeFillOpacity);
+                using var gradient = PrepareShapeFill(shape);
+                ID2D1Brush fill = gradient is null ? _brush : gradient;
                 if (isEllipse)
                 {
-                    _context.FillEllipse(ellipse, _brush);
+                    _context.FillEllipse(ellipse, fill);
                 }
                 else
                 {
-                    _context.FillRoundedRectangle(rounded, _brush);
+                    _context.FillRoundedRectangle(rounded, fill);
                 }
             }
 
@@ -882,9 +904,9 @@ public sealed partial class StudioSceneRenderer
         {
             if (outline.IsClosed && shape.ShapeFill.Length > 0 && shape.ShapeFillOpacity > 0)
             {
-                var inside = ParseColor(shape.ShapeFill, White);
-                _brush.Color = new Color4(inside.R, inside.G, inside.B, (float)shape.ShapeFillOpacity);
-                _context.FillGeometry(geometry, _brush);
+                using var gradient = PrepareShapeFill(shape);
+                ID2D1Brush fill = gradient is null ? _brush : gradient;
+                _context.FillGeometry(geometry, fill);
             }
 
             if (stroke > 0 && shape.HasEffect)

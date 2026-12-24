@@ -1021,13 +1021,15 @@ struct StudioMarkDefaults: Codable, Equatable, Sendable {
     struct Arrow: Codable, Equatable, Sendable {
         var fill: String?
         var style: StrokeGradient?
+        var strokeGradient: MarkGradient?
         var extra: [String: StudioJSONValue] = [:]
 
-        var isEmpty: Bool { fill == nil && style == nil && extra.isEmpty }
+        var isEmpty: Bool { fill == nil && style == nil && strokeGradient == nil && extra.isEmpty }
 
-        init(fill: String? = nil, style: StrokeGradient? = nil, extra: [String: StudioJSONValue] = [:]) {
+        init(fill: String? = nil, style: StrokeGradient? = nil, strokeGradient: MarkGradient? = nil, extra: [String: StudioJSONValue] = [:]) {
             self.fill = StudioMarkDefaults.normalizedColor(fill)
             self.style = style
+            self.strokeGradient = strokeGradient
             self.extra = extra
         }
 
@@ -1035,7 +1037,8 @@ struct StudioMarkDefaults: Codable, Equatable, Sendable {
             let container = try decoder.container(keyedBy: StudioJSONKey.self)
             fill = StudioMarkDefaults.color(container, "fill")
             style = try? container.decodeIfPresent(StrokeGradient.self, forKey: StudioJSONKey("style"))
-            extra = try StudioJSON.decodeExtra(from: container, excluding: ["fill", "style"])
+            strokeGradient = try? container.decodeIfPresent(MarkGradient.self, forKey: StudioJSONKey("strokeGradient"))
+            extra = try StudioJSON.decodeExtra(from: container, excluding: ["fill", "style", "strokeGradient"])
         }
 
         func encode(to encoder: Encoder) throws {
@@ -1043,6 +1046,7 @@ struct StudioMarkDefaults: Codable, Equatable, Sendable {
             try StudioJSON.encodeExtra(extra, to: &container)
             try container.encodeIfPresent(StudioMarkDefaults.normalizedColor(fill), forKey: StudioJSONKey("fill"))
             try container.encodeIfPresent(style, forKey: StudioJSONKey("style"))
+            try container.encodeIfPresent(strokeGradient, forKey: StudioJSONKey("strokeGradient"))
         }
     }
 
@@ -1081,16 +1085,20 @@ struct StudioMarkDefaults: Codable, Equatable, Sendable {
     struct Shape: Codable, Equatable, Sendable {
         var fill: String?
         var style: StrokeGradient?
+        var strokeGradient: MarkGradient?
         var shapeFill: String?
+        var fillGradient: MarkGradient?
         var shapeFillOpacity: Double?
         var extra: [String: StudioJSONValue] = [:]
 
-        var isEmpty: Bool { fill == nil && style == nil && shapeFill == nil && shapeFillOpacity == nil && extra.isEmpty }
+        var isEmpty: Bool { fill == nil && style == nil && strokeGradient == nil && shapeFill == nil && fillGradient == nil && shapeFillOpacity == nil && extra.isEmpty }
 
-        init(fill: String? = nil, style: StrokeGradient? = nil, shapeFill: String? = nil, shapeFillOpacity: Double? = nil, extra: [String: StudioJSONValue] = [:]) {
+        init(fill: String? = nil, style: StrokeGradient? = nil, strokeGradient: MarkGradient? = nil, shapeFill: String? = nil, fillGradient: MarkGradient? = nil, shapeFillOpacity: Double? = nil, extra: [String: StudioJSONValue] = [:]) {
             self.fill = StudioMarkDefaults.normalizedColor(fill)
             self.style = style
+            self.strokeGradient = strokeGradient
             self.shapeFill = StudioMarkDefaults.normalizedColor(shapeFill)
+            self.fillGradient = fillGradient
             self.shapeFillOpacity = StudioMarkDefaults.clampedOpacity(shapeFillOpacity)
             self.extra = extra
         }
@@ -1099,9 +1107,11 @@ struct StudioMarkDefaults: Codable, Equatable, Sendable {
             let container = try decoder.container(keyedBy: StudioJSONKey.self)
             fill = StudioMarkDefaults.color(container, "fill")
             style = try? container.decodeIfPresent(StrokeGradient.self, forKey: StudioJSONKey("style"))
+            strokeGradient = try? container.decodeIfPresent(MarkGradient.self, forKey: StudioJSONKey("strokeGradient"))
             shapeFill = StudioMarkDefaults.color(container, "shapeFill")
+            fillGradient = try? container.decodeIfPresent(MarkGradient.self, forKey: StudioJSONKey("fillGradient"))
             shapeFillOpacity = StudioMarkDefaults.opacity(container, "shapeFillOpacity")
-            extra = try StudioJSON.decodeExtra(from: container, excluding: ["fill", "style", "shapeFill", "shapeFillOpacity"])
+            extra = try StudioJSON.decodeExtra(from: container, excluding: ["fill", "style", "strokeGradient", "shapeFill", "fillGradient", "shapeFillOpacity"])
         }
 
         func encode(to encoder: Encoder) throws {
@@ -1109,7 +1119,9 @@ struct StudioMarkDefaults: Codable, Equatable, Sendable {
             try StudioJSON.encodeExtra(extra, to: &container)
             try container.encodeIfPresent(StudioMarkDefaults.normalizedColor(fill), forKey: StudioJSONKey("fill"))
             try container.encodeIfPresent(style, forKey: StudioJSONKey("style"))
+            try container.encodeIfPresent(strokeGradient, forKey: StudioJSONKey("strokeGradient"))
             try container.encodeIfPresent(StudioMarkDefaults.normalizedColor(shapeFill), forKey: StudioJSONKey("shapeFill"))
+            try container.encodeIfPresent(fillGradient, forKey: StudioJSONKey("fillGradient"))
             try container.encodeIfPresent(StudioMarkDefaults.clampedOpacity(shapeFillOpacity), forKey: StudioJSONKey("shapeFillOpacity"))
         }
     }

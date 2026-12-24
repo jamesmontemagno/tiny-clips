@@ -113,10 +113,10 @@ public sealed record StudioMarkDefaults
     {
         switch (annotation.Kind)
         {
-            case StudioAnnotationKinds.Line when Line?.Fill is not null || Line?.Style is not null:
-                return ApplyInk(annotation, Line.Fill, Line.Style);
+            case StudioAnnotationKinds.Line when Line is { HasInk: true }:
+                return ApplyInk(annotation, Line.Fill, Line.Style, Line.StrokeGradient);
             case StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Line when Arrow is { } arrow:
-                return ApplyInk(annotation, arrow.Fill, arrow.Style);
+                return ApplyInk(annotation, arrow.Fill, arrow.Style, arrow.StrokeGradient);
             case StudioAnnotationKinds.Pointer when Pointer is { } pointer:
                 return annotation with { Fill = pointer.Fill ?? annotation.Fill, FillOpacity = pointer.FillOpacity ?? annotation.FillOpacity };
             case StudioAnnotationKinds.Callout when Callout is { } callout:
@@ -134,21 +134,23 @@ public sealed record StudioMarkDefaults
                     FillOpacity = text.FillOpacity ?? annotation.FillOpacity,
                 };
             case StudioAnnotationKinds.Checkmark or StudioAnnotationKinds.XMark when Shape is { } stroke:
-                return ApplyInk(annotation, stroke.Fill, stroke.Style);
+                return ApplyInk(annotation, stroke.Fill, stroke.Style, stroke.StrokeGradient);
             default:
                 return StudioAnnotationKinds.IsFillable(annotation.Kind) && Shape is { } shape
-                    ? ApplyInk(annotation, shape.Fill, shape.Style) with
+                    ? ApplyInk(annotation, shape.Fill, shape.Style, shape.StrokeGradient) with
                     {
                         ShapeFill = shape.ShapeFill ?? annotation.ShapeFill,
+                        FillGradient = shape.FillGradient ?? (shape.ShapeFill is null ? annotation.FillGradient : null),
                         ShapeFillOpacity = shape.ShapeFillOpacity ?? annotation.ShapeFillOpacity,
                     }
                     : annotation;
         }
     }
 
-    private static StudioAnnotation ApplyInk(StudioAnnotation annotation, string? fill, StrokeGradient? style) =>
-        fill is not null ? annotation with { Fill = fill }
-        : style is { } gradient ? annotation with { Fill = "", Style = gradient.StudioStyle() }
+    private static StudioAnnotation ApplyInk(StudioAnnotation annotation, string? fill, StrokeGradient? style, AnnotationGradient? custom) =>
+        custom is not null ? annotation with { StrokeGradient = custom, Fill = fill ?? "", Style = style?.StudioStyle() ?? annotation.Style }
+        : fill is not null ? annotation with { Fill = fill, StrokeGradient = null }
+        : style is { } gradient ? annotation with { Fill = "", StrokeGradient = null, Style = gradient.StudioStyle() }
         : annotation;
 
     /// <summary>Uppercase <c>#RRGGBB</c> for a six-digit color in either case, or null for anything else, including a color with an alpha channel.</summary>
@@ -181,7 +183,7 @@ public sealed record StudioMarkDefaults
         }
 
         var normalized = value with { Fill = NormalizeColor(value.Fill) };
-        return normalized.Fill is null && normalized.ExtensionData.Count == 0 && normalized.Style is null ? null : normalized;
+        return normalized.Fill is null && normalized.ExtensionData.Count == 0 && normalized.Style is null && normalized.StrokeGradient is null ? null : normalized;
     }
 
     private static StudioLineMarkDefaults? Normalize(StudioLineMarkDefaults? value)
@@ -192,7 +194,7 @@ public sealed record StudioMarkDefaults
         }
 
         var normalized = value with { Fill = NormalizeColor(value.Fill) };
-        return normalized.Fill is null && normalized.ExtensionData.Count == 0 && normalized.Style is null ? null : normalized;
+        return normalized.Fill is null && normalized.ExtensionData.Count == 0 && normalized.Style is null && normalized.StrokeGradient is null ? null : normalized;
     }
 
     private static StudioPointerMarkDefaults? Normalize(StudioPointerMarkDefaults? value)
@@ -220,6 +222,7 @@ public sealed record StudioMarkDefaults
             ShapeFillOpacity = NormalizeOpacity(value.ShapeFillOpacity),
         };
         return normalized.Fill is null && normalized.Style is null && normalized.ShapeFill is null && normalized.ShapeFillOpacity is null
+            && normalized.StrokeGradient is null && normalized.FillGradient is null
             && normalized.ExtensionData.Count == 0
             ? null
             : normalized;
@@ -263,6 +266,9 @@ public sealed record StudioMarkDefaults
 
 public sealed record StudioArrowMarkDefaults
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AnnotationGradient? StrokeGradient { get; init; }
+
     [JsonConverter(typeof(StudioMarkGradientJsonConverter))]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StrokeGradient? Style { get; init; }
@@ -277,6 +283,12 @@ public sealed record StudioArrowMarkDefaults
 
 public sealed record StudioLineMarkDefaults
 {
+    [JsonIgnore]
+    public bool HasInk => StrokeGradient is not null || Fill is not null || Style is not null;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AnnotationGradient? StrokeGradient { get; init; }
+
     [JsonConverter(typeof(StudioMarkGradientJsonConverter))]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StrokeGradient? Style { get; init; }
@@ -305,6 +317,12 @@ public sealed record StudioPointerMarkDefaults
 
 public sealed record StudioShapeMarkDefaults
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AnnotationGradient? FillGradient { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AnnotationGradient? StrokeGradient { get; init; }
+
     [JsonConverter(typeof(StudioMarkGradientJsonConverter))]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StrokeGradient? Style { get; init; }

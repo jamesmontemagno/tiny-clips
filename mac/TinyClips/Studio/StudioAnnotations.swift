@@ -21,12 +21,44 @@ enum StrokeGradient: String, Codable, CaseIterable, Sendable {
         }
     }
 
+    var paint: MarkGradient { MarkGradient(start: stops.start, end: stops.end) }
+
     var studioStyle: StudioAnnotationStyle {
         switch self {
         case .lagoon: return .lagoon
         case .berry: return .berry
         case .sunrise: return .sunrise
         }
+    }
+}
+
+/// No angle follows the mark's geometry (diagonal, or tail to tip).
+struct MarkGradient: Codable, Equatable, Sendable {
+    var start: String
+    var end: String
+    var angle: Double?
+
+    static let lagoon = StrokeGradient.lagoon.paint
+    static let berry = StrokeGradient.berry.paint
+    static let sunrise = StrokeGradient.sunrise.paint
+
+    var preset: StrokeGradient? { StrokeGradient.allCases.first { $0.paint == self } }
+    var custom: Self? { preset == nil ? self : nil }
+    var cacheKey: String { "\(start):\(end):\(angle.map { String($0) } ?? "auto")" }
+}
+
+extension MarkGradient {
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        let first = try fields.decode(String.self, forKey: .start)
+        let last = try fields.decode(String.self, forKey: .end)
+        angle = try fields.decodeIfPresent(Double.self, forKey: .angle)
+        guard let a = StudioAnnotationGeometry.customColor(first), let b = StudioAnnotationGeometry.customColor(last),
+              angle.map({ (0...360).contains($0) }) ?? true else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Invalid mark gradient."))
+        }
+        start = a
+        end = b
     }
 }
 
@@ -196,6 +228,8 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
     var text: String
     var style: StudioAnnotationStyle
     var size: StudioAnnotationSize
+    var strokeGradient: MarkGradient?
+    var fillGradient: MarkGradient?
     /// `#RRGGBB` in place of the style's colors. Anything else leaves the style's.
     var fill: String
     var textColor: String
@@ -205,6 +239,15 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
     var scale: Double
     var rotation: Double
     var arrowBend: Double = 0
+
+    var hasGradientStroke: Bool { StudioAnnotationKind.isStroke(kind) || StudioAnnotationKind.isShape(kind) }
+
+    var inkGradient: MarkGradient? {
+        guard hasGradientStroke else { return nil }
+        if let strokeGradient { return strokeGradient }
+        guard StudioAnnotationGeometry.customColor(fill) == nil else { return nil }
+        return StrokeGradient(rawValue: style.rawValue)?.paint
+    }
 
     var resolvedArrowBend: Double {
         kind == StudioAnnotationKind.arrow ? StudioCanvasMath.clamped(arrowBend, -1, 1) : 0
@@ -273,9 +316,9 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         }
         switch kind {
         case StudioAnnotationKind.arrow, StudioAnnotationKind.line:
-            let ink = kind == StudioAnnotationKind.line && (defaults.line.fill != nil || defaults.line.style != nil)
+            let ink = kind == StudioAnnotationKind.line && (defaults.line.fill != nil || defaults.line.style != nil || defaults.line.strokeGradient != nil)
                 ? defaults.line : defaults.arrow
-            applyInk(fill: ink.fill, style: ink.style)
+            applyInk(fill: ink.fill, style: ink.style, gradient: ink.strokeGradient)
         case StudioAnnotationKind.pointer:
             if let color = defaults.pointer.fill { fill = color }
             if let opacity = defaults.pointer.fillOpacity { fillOpacity = opacity }
@@ -288,17 +331,19 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
             if let color = defaults.text.textColor { textColor = color }
             if let opacity = defaults.text.fillOpacity { fillOpacity = opacity }
         case StudioAnnotationKind.checkmark, StudioAnnotationKind.xmark:
-            applyInk(fill: defaults.shape.fill, style: defaults.shape.style)
+            applyInk(fill: defaults.shape.fill, style: defaults.shape.style, gradient: defaults.shape.strokeGradient)
         case _ where StudioAnnotationKind.isShape(kind):
-            applyInk(fill: defaults.shape.fill, style: defaults.shape.style)
+            applyInk(fill: defaults.shape.fill, style: defaults.shape.style, gradient: defaults.shape.strokeGradient)
             if let color = defaults.shape.shapeFill { shapeFill = color }
+            fillGradient = defaults.shape.fillGradient
             if let opacity = defaults.shape.shapeFillOpacity { shapeFillOpacity = opacity }
         default:
             break
         }
     }
 
-    private mutating func applyInk(fill: String?, style: StrokeGradient?) {
+    private mutating func applyInk(fill: String?, style: StrokeGradient?, gradient: MarkGradient?) {
+        strokeGradient = gradient
         if let fill {
             self.fill = fill
         } else if let style {
@@ -422,6 +467,8 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         height = try container.decodeDouble("height", default: Self.defaultHeight)
         cornerRadius = try container.decodeDouble("cornerRadius", default: 0)
         shapeFill = try container.decodeString("shapeFill", default: "")
+        fillGradient = try? container.decodeIfPresent(MarkGradient.self, forKey: StudioJSONKey("fillGradient"))
+        strokeGradient = try? container.decodeIfPresent(MarkGradient.self, forKey: StudioJSONKey("strokeGradient"))
         shapeFillOpacity = try container.decodeDouble("shapeFillOpacity", default: Self.defaultShapeFillOpacity)
         redactStyle = try container.decodeEnum("redactStyle", default: .blur)
         redactLevel = try container.decodeEnum("redactLevel", default: .medium)
@@ -449,7 +496,7 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
             "zoom", "diameter", "glassOptics", "mediaSourceId", "mediaOpacity", "mediaStart", "mediaLoop", "starPoints", "starInnerRatio", "polygonSides", "fillOpacity",
             "pointerStyle", "calloutShape", "fadeIn", "fadeOut", "arrowBend",
             "id", "kind", "attach", "start", "end", "x", "y", "offsetX", "offsetY", "text", "style", "size", "fill", "textColor", "scale",
-            "width", "height", "cornerRadius", "shapeFill", "shapeFillOpacity", "redactStyle", "redactLevel", "shadow", "rotation",
+            "width", "height", "cornerRadius", "shapeFill", "strokeGradient", "fillGradient", "shapeFillOpacity", "redactStyle", "redactLevel", "shadow", "rotation",
         ])
     }
 
@@ -477,6 +524,8 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         try container.encode(height, forKey: StudioJSONKey("height"))
         try container.encode(cornerRadius, forKey: StudioJSONKey("cornerRadius"))
         try container.encode(shapeFill, forKey: StudioJSONKey("shapeFill"))
+        try container.encodeIfPresent(fillGradient, forKey: StudioJSONKey("fillGradient"))
+        try container.encodeIfPresent(strokeGradient, forKey: StudioJSONKey("strokeGradient"))
         try container.encode(shapeFillOpacity, forKey: StudioJSONKey("shapeFillOpacity"))
         try container.encode(redactStyle, forKey: StudioJSONKey("redactStyle"))
         try container.encode(redactLevel, forKey: StudioJSONKey("redactLevel"))
@@ -527,6 +576,10 @@ struct StudioResolvedAnnotation: Equatable, Sendable {
     var halfWidth: Double = 0
     var arrowBend: Double = 0
     var effect: StudioAnnotationStyle?
+    var strokeGradient: MarkGradient?
+    var fillGradient: MarkGradient?
+    var inkGradient: MarkGradient? { strokeGradient ?? effect.flatMap { StrokeGradient(rawValue: $0.rawValue)?.paint } }
+    var hasEffect: Bool { effect != nil || strokeGradient != nil }
     var rim: Double { effect?.outline == nil ? 0 : max(stroke * 0.35, font * 0.11) }
     /// False when the head is as long as the arrow, which is then its head alone.
     var hasShaft = false
@@ -1180,11 +1233,17 @@ enum StudioAnnotationGeometry {
     ) -> StudioResolvedAnnotation? {
         guard var resolved = resolveUnrotated(annotation, index: index, frame: frame, time: time, canvasWidth: canvasWidth, canvasHeight: canvasHeight) else { return nil }
         if annotation.kind != StudioAnnotationKind.magnify { resolved.rotation = normalizeRotation(annotation.rotation) }
-        if annotation.style.gradientEnd != nil || annotation.style.outline != nil,
-           customColor(annotation.fill) == nil,
-           StudioAnnotationKind.isShape(annotation.kind) || StudioAnnotationKind.isStroke(annotation.kind)
-            || annotation.kind == StudioAnnotationKind.text || annotation.kind == StudioAnnotationKind.callout {
+        if annotation.hasGradientStroke, let paint = annotation.strokeGradient {
+            resolved.fill = paint.start
+            resolved.strokeGradient = paint
+        } else if annotation.style.gradientEnd != nil || annotation.style.outline != nil,
+                  customColor(annotation.fill) == nil,
+                  annotation.hasGradientStroke || annotation.kind == StudioAnnotationKind.text || annotation.kind == StudioAnnotationKind.callout {
             resolved.effect = annotation.style
+        }
+        if StudioAnnotationKind.isFillable(annotation.kind), let inside = annotation.fillGradient {
+            resolved.fillGradient = inside
+            resolved.shapeFill = inside.start
         }
         if fades { resolved.opacity *= StudioAnnotationFade.factor(annotation, time: time) }
         return resolved
@@ -1566,7 +1625,8 @@ enum StudioAnnotationGeometry {
             return (customColor(annotation.fill) ?? pointerFill, customColor(annotation.textColor) ?? pointerOutline)
         }
         let style = colors(annotation.style)
-        return (customColor(annotation.fill) ?? style.fill, customColor(annotation.textColor) ?? style.text)
+        let gradient = annotation.hasGradientStroke ? annotation.strokeGradient : nil
+        return (gradient?.start ?? customColor(annotation.fill) ?? style.fill, customColor(annotation.textColor) ?? style.text)
     }
 
     /// `text` in capitals when it is `#RRGGBB`. Nil for anything else, which leaves the style's color.
@@ -2013,15 +2073,34 @@ extension StudioEditorModel {
     mutating func setAnnotationStyle(at index: Int, to style: StudioAnnotationStyle) -> StudioAnnotationEditResult {
         editAnnotation(at: index) {
             $0.style = style
+            $0.strokeGradient = nil
             $0.fill = ""
             $0.textColor = ""
+        }
+    }
+
+    mutating func setAnnotationGradient(at index: Int, to paint: MarkGradient?, inside: Bool) -> StudioAnnotationEditResult {
+        editAnnotation(at: index) { mark in
+            if inside {
+                guard StudioAnnotationKind.isFillable(mark.kind) else { return }
+                mark.fillGradient = paint
+                mark.shapeFill = paint?.start ?? ""
+            } else if mark.hasGradientStroke {
+                mark.strokeGradient = paint?.custom
+                if let preset = paint?.preset {
+                    mark.style = preset.studioStyle
+                    mark.fill = ""
+                } else {
+                    mark.fill = paint?.start ?? StudioAnnotationGeometry.effectiveColors(mark).fill
+                }
+            }
         }
     }
 
     /// The color of an arrow or a box, as `#RRGGBB`. A color picker hands over many on its way to
     /// the one that is meant, which are one undo step, as text being typed is.
     mutating func setAnnotationFill(at index: Int, to color: String) -> StudioAnnotationEditResult {
-        setAnnotationColor(at: index, part: 0, to: color) { $0.fill = $1 }
+        setAnnotationColor(at: index, part: 0, to: color) { $0.fill = $1; $0.strokeGradient = nil }
     }
 
     /// The color of the text of a box, as `#RRGGBB`, in the same way.
@@ -2040,7 +2119,8 @@ extension StudioEditorModel {
         // The color it already has: a picker that says what it shows must not turn a style into a custom color.
         let effective = StudioAnnotationGeometry.effectiveColors(before)
         let current = part == 0 ? effective.fill : part == 1 ? effective.text : before.shapeFill.uppercased()
-        guard color != current else { return annotationUnchanged(index) }
+        let replacesGradient = part == 0 ? before.inkGradient != nil : part == 2 && before.fillGradient != nil
+        guard color != current || replacesGradient else { return annotationUnchanged(index) }
         var after = before
         apply(&after, color)
         let marker = index * 3 + part
@@ -2105,9 +2185,9 @@ extension StudioEditorModel {
               StudioAnnotationKind.isFillable(project.overlays.annotations[index].kind) else { return annotationUnchanged(index) }
         if color.isEmpty {
             endAnnotationColorChoice()
-            return editAnnotation(at: index) { $0.shapeFill = "" }
+            return editAnnotation(at: index) { $0.shapeFill = ""; $0.fillGradient = nil }
         }
-        return setAnnotationColor(at: index, part: 2, to: color) { $0.shapeFill = $1 }
+        return setAnnotationColor(at: index, part: 2, to: color) { $0.shapeFill = $1; $0.fillGradient = nil }
     }
 
     mutating func setAnnotationShapeFillOpacity(at index: Int, to opacity: Double) -> StudioAnnotationEditResult {

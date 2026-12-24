@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Windows.UI;
 
@@ -16,7 +17,7 @@ public sealed class ScreenshotStylePaletteException(string message) : Exception(
 public static class ScreenshotStylePalette
 {
     private static readonly string[] CanvasKeys = ["backdrop", "primary", "secondary", "direction", "padding", "corners", "shadow", "frame"];
-    private static readonly string[] MarksKeys = ["ink", "style", "width", "fill", "outline", "outlineWidth", "numeral", "text"];
+    private static readonly string[] MarksKeys = ["ink", "style", "strokeGradient", "fillGradient", "width", "fill", "outline", "outlineWidth", "numeral", "text"];
     private static readonly string[] TextKeys = ["foreground", "boxFill", "boxBorder"];
 
     private static readonly (string Name, ExportFramePreset Preset)[] Frames =
@@ -66,18 +67,27 @@ public static class ScreenshotStylePalette
                 ?? throw new ScreenshotStylePaletteException("marks.style must be lagoon, berry or sunrise.");
         }
 
+        AnnotationGradient? ReadGradient(string key) => AnnotationGradient.ReadInput(marks, key, "marks", true,
+            message => new ScreenshotStylePaletteException(message));
+        var strokeGradient = ReadGradient("strokeGradient");
+        var fillGradient = ReadGradient("fillGradient");
+        var fill = ReadNullableColor(marks, "fill", "marks.fill", fillGradient is null ? DefaultFill : null)
+            ?? fillGradient?.Stops().Start ?? default;
         var look = new ScreenshotLookStyle(
             ExpandCanvas(canvas),
             ScreenshotLookTools.Default.WithPaint(new ScreenshotLookMarks(
                 ReadColor(marks, "ink", "marks.ink", DefaultInk),
                 ReadNumber(marks, "width", "marks.width", 7, 1, 40),
-                ReadNullableColor(marks, "fill", "marks.fill", DefaultFill) ?? default,
+                fill,
                 ReadColor(marks, "outline", "marks.outline", White),
                 ReadNumber(marks, "outlineWidth", "marks.outlineWidth", 2, 0, 20),
                 ReadColor(marks, "numeral", "marks.numeral", White),
                 ReadNullableColor(text, "foreground", "marks.text.foreground", null),
                 ReadNullableColor(text, "boxFill", "marks.text.boxFill", null),
-                ReadNullableColor(text, "boxBorder", "marks.text.boxBorder", null)) { Gradient = gradient }));
+                ReadNullableColor(text, "boxBorder", "marks.text.boxBorder", null))
+            {
+                Gradient = gradient, StrokeGradient = strokeGradient, FillGradient = fillGradient,
+            }));
         if (!look.IsValid)
         {
             throw new ScreenshotStylePaletteException("The style has values outside the allowed ranges.");
@@ -128,7 +138,14 @@ public static class ScreenshotStylePalette
                 ["boxBorder"] = box.Overrides.HasFlag(TextStyleOverrides.Border) ? Hex(box.BorderColor) : null,
             },
         };
-        if (tools.Strokes.Rectangle.Gradient is { } gradient) marks["style"] = gradient.Name();
+        var rectangle = tools.Strokes.Rectangle;
+        if (rectangle.Gradient is { } gradient) marks["style"] = gradient.Name();
+        if (rectangle.StrokeGradient is { } strokeGradient) marks["strokeGradient"] = JsonSerializer.SerializeToNode(strokeGradient);
+        if (rectangle.FillGradient is { } fillGradient)
+        {
+            marks["fillGradient"] = JsonSerializer.SerializeToNode(fillGradient);
+            marks["fill"] = Hex(fill); // A transparent gradient is not an omitted (opaque) fill.
+        }
         return new JsonObject { ["canvas"] = canvasNode, ["marks"] = marks };
     }
 

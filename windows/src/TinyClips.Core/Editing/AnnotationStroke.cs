@@ -25,13 +25,22 @@ public static class StrokeGradients
         _ => throw new ArgumentOutOfRangeException(nameof(gradient)),
     };
 
-    public static (Color Start, Color End) Stops(this StrokeGradient gradient)
+    public static StrokeGradient? Preset(this StudioAnnotationStyle style) => style switch
     {
-        var style = gradient.StudioStyle();
-        static Color ColorOf(string? hex) => ScreenshotStylePalette.TryParseColor(hex, true, out var color)
-            ? color : throw new InvalidOperationException("Invalid gradient stop: " + hex);
-        return (ColorOf(StudioAnnotationGeometry.GetStyleColors(style).Fill), ColorOf(StudioAnnotationGeometry.GetStyleEffect(style).GradientEnd));
-    }
+        StudioAnnotationStyle.Lagoon => StrokeGradient.Lagoon,
+        StudioAnnotationStyle.Berry => StrokeGradient.Berry,
+        StudioAnnotationStyle.Sunrise => StrokeGradient.Sunrise,
+        _ => null,
+    };
+
+    // Cache the immutable definitions: preview repositions these brushes on every drag sample.
+    private static readonly Dictionary<StrokeGradient, AnnotationGradient> Presets = Enum.GetValues<StrokeGradient>()
+        .ToDictionary(g => g, g => new AnnotationGradient(StudioAnnotationGeometry.GetStyleColors(g.StudioStyle()).Fill,
+            StudioAnnotationGeometry.GetStyleEffect(g.StudioStyle()).GradientEnd!));
+
+    public static AnnotationGradient Expand(this StrokeGradient gradient) => Presets[gradient];
+
+    public static (Color Start, Color End) Stops(this StrokeGradient gradient) => gradient.Expand().Stops();
 }
 
 /// <summary>How an open stroke ends. Matches the macOS <c>StrokeCap</c> raw values.</summary>

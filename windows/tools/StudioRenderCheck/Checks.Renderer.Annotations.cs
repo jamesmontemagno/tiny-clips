@@ -23,6 +23,43 @@ internal static partial class RendererChecks
         context.Expect(picture.Pixel(px, py).Distance(plain.Pixel(px, py)) <= AnnotationColorTolerance, $"{what}: the picture changed at ({x:0.#}, {y:0.#})");
     }
 
+    private static void AnnotationGradients(CheckContext context, RenderBench bench)
+    {
+        // 1920 × 1080. Deliberately conflicting solid and style. Rotation turns the horizontal
+        // stroke vertical, and the vertical fill runs from the right side to the left.
+        var project = bench.Base(StudioLayout.Screen);
+        var shape = new StudioAnnotation
+        {
+            Kind = StudioAnnotationKinds.Rectangle, Attach = StudioAnnotationAttach.Frame,
+            Start = 0, End = 9, X = 0.5, Y = 0.5, Width = 0.2, Height = 0.2, Rotation = 90,
+            Fill = "#00FF00", Style = StudioAnnotationStyle.Berry, StrokeGradient = new("#FF0000", "#0000FF", 0),
+            ShapeFill = "#0000FF", FillGradient = new("#00FF00", "#000000", 90), ShapeFillOpacity = 1,
+        };
+        foreach (var kind in new[] { StudioAnnotationKinds.Rectangle, StudioAnnotationKinds.Ellipse, StudioAnnotationKinds.Diamond })
+        {
+            var scene = WithAnnotations(project, shape with { Kind = kind });
+            var preview = bench.Render(scene, time: 1, quality: StudioRenderQuality.Preview);
+            var export = bench.Render(scene, time: 1, quality: StudioRenderQuality.Export);
+            context.Expect(preview.Pixel(960, 348).R > 230 && preview.Pixel(960, 732).B > 230, kind + " rotated stroke");
+            context.Expect(preview.Pixel(1040, 540).G > preview.Pixel(880, 540).G + 110, kind + " rotated fill");
+            foreach (var (x, y) in new[] { (960, 348), (960, 732), (1040, 540), (880, 540) })
+                ExpectUnchanged(context, export, preview, x, y, kind + " preview/export paint");
+        }
+
+        foreach (var kind in new[] { StudioAnnotationKinds.Line, StudioAnnotationKinds.Arrow })
+        {
+            var level = new StudioAnnotation
+            {
+                Kind = kind, Attach = StudioAnnotationAttach.Frame, Start = 0, End = 9,
+                X = 0.5, Y = 0.5, OffsetX = 0.2, OffsetY = 0, StrokeGradient = new("#FF0000", "#0000FF"),
+            };
+            var auto = bench.Render(WithAnnotations(project, level), time: 1);
+            context.Expect(auto.Pixel(1165, 540).R > auto.Pixel(980, 540).R + 110, kind + " Auto follows tail to tip");
+            var across = bench.Render(WithAnnotations(project, level with { StrokeGradient = new("#FF0000", "#0000FF", 90) }), time: 1);
+            context.Expect(across.Pixel(1060, 537).R > across.Pixel(1060, 542).R + 50, kind + " vertical gradient across thickness");
+        }
+    }
+
     private static void AnnotationMagnify(CheckContext context, RenderBench bench)
     {
         const int width = 1280, height = 720;

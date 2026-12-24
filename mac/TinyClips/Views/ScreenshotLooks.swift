@@ -19,7 +19,8 @@ struct ScreenshotLookStyle: Codable, Equatable {
         case .stroke(let key):
             if let stroke = tools.strokes[key] {
                 paint.ink = stroke.ink
-                paint.gradient = stroke.gradient
+                paint.gradient = stroke.paint
+                paint.fillGradient = stroke.fillGradient
                 paint.width = stroke.width
                 paint.fill = stroke.fill
                 paint.outline = stroke.outline
@@ -105,7 +106,8 @@ struct ScreenshotLookCanvas: Codable, Equatable {
 
 struct ScreenshotLookMarks: Equatable {
     var ink: ScreenshotLookColor
-    var gradient: StrokeGradient?
+    var gradient: MarkGradient?
+    var fillGradient: MarkGradient?
     var width: CGFloat
     var fill: ScreenshotLookColor
     var outline: ScreenshotLookColor
@@ -154,9 +156,11 @@ struct ScreenshotLookMarks: Equatable {
             let outlineChanged = outlined && (mark.outlineWidth != outlineWidth
                 || (outlineWidth > 0 && ScreenshotLookColor(mark.outlineColor) != outline))
             let gradient = mark.tool.usesGradient ? self.gradient : nil
-            guard mark.gradient != gradient || ScreenshotLookColor(mark.color) != ink || mark.lineWidth != width || fillChanged || outlineChanged else { return nil }
+            let fillGradient = mark.isFillableShape ? self.fillGradient : nil
+            guard mark.gradient != gradient || mark.fillGradient != fillGradient || ScreenshotLookColor(mark.color) != ink || mark.lineWidth != width || fillChanged || outlineChanged else { return nil }
             result.color = ink.color
             result.gradient = gradient
+            result.fillGradient = fillGradient
             result.lineWidth = width
             if mark.isFillableShape { result.fillColor = fill.color }
             if outlined {
@@ -203,6 +207,9 @@ struct ScreenshotToolStyles: Codable, Equatable {
     struct Stroke: Codable, Equatable {
         var ink: ScreenshotLookColor
         var gradient: StrokeGradient?
+        var strokeGradient: MarkGradient?
+        var fillGradient: MarkGradient?
+        var paint: MarkGradient? { strokeGradient ?? gradient?.paint }
         var width: CGFloat
         var fill: ScreenshotLookColor
         var outline: ScreenshotLookColor
@@ -309,8 +316,11 @@ struct ScreenshotToolStyles: Codable, Equatable {
         for key in Self.strokeKeys {
             let previous = strokes[key]
             let outlined = key == "arrow" || key == "line"
-            strokes[key] = Stroke(ink: marks.ink, gradient: key == EditTool.pencil.settingID ? nil : marks.gradient, width: marks.width,
-                                  fill: ShapeKind(rawValue: key)?.isClosed == true ? marks.fill : .init(.clear),
+            let gradient = key == EditTool.pencil.settingID ? nil : marks.gradient
+            let closed = ShapeKind(rawValue: key)?.isClosed == true
+            strokes[key] = Stroke(ink: marks.ink, gradient: gradient?.preset, strokeGradient: gradient?.custom,
+                                  fillGradient: closed ? marks.fillGradient : nil, width: marks.width,
+                                  fill: closed ? marks.fill : .init(.clear),
                                   outline: marks.outline, outlineWidth: outlined ? marks.outlineWidth : 0,
                                   alignment: previous?.alignment ?? (outlined ? .outside : .center),
                                   start: previous?.start ?? .round, end: previous?.end ?? .round, join: previous?.join ?? .round)
@@ -332,7 +342,7 @@ struct ScreenshotToolStyles: Codable, Equatable {
 
     var isValid: Bool {
         Set(strokes.keys) == Set(Self.strokeKeys) && strokes.values.allSatisfy(\.isValid)
-            && strokes[EditTool.pencil.settingID]?.gradient == nil
+            && strokes[EditTool.pencil.settingID]?.paint == nil
             && Set(labels.keys) == Set(Self.labelKeys) && labels.values.allSatisfy(\.isValid)
             && ShapeGeometry.cornerRadiusRange.contains(shapes.cornerRadius)
             && ShapeGeometry.starPointsRange.contains(shapes.starPoints)
@@ -393,6 +403,8 @@ struct ScreenshotDefaultToolPreferences {
             }
             update(\.ink)
             update(\.gradient)
+            update(\.strokeGradient)
+            update(\.fillGradient)
             update(\.width)
             update(\.fill)
             update(\.outline)

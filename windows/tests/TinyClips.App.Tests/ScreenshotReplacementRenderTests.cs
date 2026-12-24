@@ -34,6 +34,41 @@ public sealed class ScreenshotReplacementRenderTests
         Assert.Equal(new byte[] { 0, 213, 255, 255 }, Pixel(70, 90));
     }
 
+    [Theory]
+    [InlineData("rectangle", "arrow")]
+    [InlineData("ellipse", "line")]
+    [InlineData("diamond", "line")]
+    public async Task CustomStrokeAndTranslucentFillRotateTogetherAndLevelStrokesUseTheirFullThickness(string shape, string stroke)
+    {
+        const int width = 400, height = 200;
+        var input = System.Text.Json.Nodes.JsonNode.Parse($$$"""
+            [{"type":"{{{shape}}}","style":"lagoon","lineWidth":10,"fillColor":"#80112233",
+              "bounds":{"x":20,"y":60,"width":120,"height":80},
+              "strokeGradient":{"start":"#FF0000","end":"#0000FF","angle":0},
+              "fillGradient":{"start":"#00FF00","end":"#000000","angle":90}},
+             {"type":"{{{stroke}}}","color":"#80FF0000","lineWidth":20,
+              "bounds":{"x":170,"y":90,"width":200,"height":0},"points":[{"x":370,"y":90},{"x":170,"y":90}],
+              "strokeGradient":{"start":"#FF0000","end":"#0000FF","angle":90}}]
+            """);
+        var marks = TinyClips.Core.Automation.AutomationAnnotationParser.Parse(input, width, height);
+        marks[0].Rotation = 90;
+        var pixels = Enumerable.Repeat((byte)255, width * height * 4).ToArray();
+        using var rendered = await EditorController.RenderAnnotationsAsync(pixels, width, height,
+            marks.Select(mark => mark.CaptureSnapshot()).ToImmutableArray(), TestContext.Current.CancellationToken);
+        rendered.CopyToBuffer(pixels.AsBuffer());
+        (int B, int G, int R) Pixel(int x, int y)
+        {
+            var offset = (y * width + x) * 4;
+            return (pixels[offset], pixels[offset + 1], pixels[offset + 2]);
+        }
+        Assert.True(Pixel(80, 40).R > 230 && Pixel(80, 160).B > 230);
+        Assert.True(Pixel(105, 100).G > Pixel(55, 100).G + 45);
+        Assert.InRange(Pixel(105, 100).R, 125, 130);
+        Assert.InRange(Pixel(310, 90).G, 125, 130);
+        Assert.True(Pixel(310, 83).R > Pixel(310, 96).R + 45);
+        Assert.True(Pixel(310, 96).B > Pixel(310, 83).B + 45);
+    }
+
     [Fact]
     public async Task MovedFieldMustBeCoveredAtItsNewPositionBeforeTheLensSamplesIt()
     {

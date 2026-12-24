@@ -1131,7 +1131,8 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
 
         let rect = bitmap.rect(area.rect)
         let key = [
-            "area", area.kind, area.fill, area.effect?.rawValue ?? "", area.shapeFill, bitmap.key(area.shapeFillOpacity),
+            "area", area.kind, area.fill, area.effect?.rawValue ?? "", area.strokeGradient?.cacheKey ?? "",
+            area.shapeFill, area.fillGradient?.cacheKey ?? "", bitmap.key(area.shapeFillOpacity),
             "\(Int(bitmap.width))x\(Int(bitmap.height))",
             bitmap.key(Double(rect.minX)), bitmap.key(Double(rect.minY)), bitmap.key(Double(rect.width)), bitmap.key(Double(rect.height)),
             bitmap.key(area.stroke), bitmap.key(area.radius),
@@ -1162,11 +1163,11 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             }
             if !isOpenShape, !area.shapeFill.isEmpty, area.shapeFillOpacity > 0,
                let inside = Self.annotationColor(area.shapeFill).copy(alpha: CGFloat(area.shapeFillOpacity)) {
-                context.setFillColor(inside)
                 context.addPath(path)
-                context.fillPath()
+                Self.paintPath(in: context, color: inside, gradient: area.fillGradient,
+                               from: CGPoint(x: rect.minX, y: rect.maxY), to: CGPoint(x: rect.maxX, y: rect.minY))
             }
-            if area.stroke > 0, area.effect != nil {
+            if area.stroke > 0, area.hasEffect {
                 Self.drawInk(area, in: context, path: path, stroke: CGFloat(area.stroke),
                              from: CGPoint(x: rect.minX, y: rect.maxY), to: CGPoint(x: rect.maxX, y: rect.minY))
             } else if area.stroke > 0 {
@@ -1276,11 +1277,19 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             context.strokePath()
         }
         context.addPath(stroke == 0 ? path : path.copy(strokingWithWidth: stroke, lineCap: .round, lineJoin: .round, miterLimit: 10))
-        let color = annotationColor(annotation.fill)
-        if let last = annotation.effect?.gradientEnd, start != end,
-           let gradient = CGGradient(colorsSpace: color.colorSpace, colors: [color, annotationColor(last)] as CFArray, locations: nil) {
+        paintPath(in: context, color: annotationColor(annotation.fill), gradient: annotation.inkGradient,
+                  from: start, to: end, thickness: StudioAnnotationKind.isStroke(annotation.kind) ? annotation.stroke : 0)
+    }
+
+    private static func paintPath(in context: CGContext, color: CGColor, gradient: MarkGradient?,
+                                  from start: CGPoint, to end: CGPoint, thickness: CGFloat = 0) {
+        if let gradient, start != end, let last = annotationColor(gradient.end).copy(alpha: color.alpha),
+           let ramp = CGGradient(colorsSpace: color.colorSpace, colors: [color, last] as CFArray, locations: nil) {
+            let (a, b) = gradient.endpoints(from: start, to: end, thickness: thickness, flipped: true)
+            context.saveGState()
             context.clip()
-            context.drawLinearGradient(gradient, start: start, end: end, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+            context.drawLinearGradient(ramp, start: a, end: b, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+            context.restoreGState()
         } else {
             context.setFillColor(color)
             context.fillPath()
@@ -1288,7 +1297,7 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
     }
 
     private func arrowImage(_ arrow: StudioResolvedAnnotation, renderSize: CGSize) -> CIImage? {
-        let hasOutlinePath = arrow.arrowBend != 0 || arrow.effect != nil
+        let hasOutlinePath = arrow.arrowBend != 0 || arrow.hasEffect
         let bounds = StudioAnnotationGeometry.arrowBounds(tail: arrow.tail, tip: arrow.anchor, bend: arrow.arrowBend)
         let reach = hasOutlinePath ? arrow.stroke * 3.5 : arrow.stroke + arrow.halfWidth
         guard let bitmap = AnnotationBitmap(
@@ -1309,7 +1318,7 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             "arrow", arrow.fill, "\(Int(bitmap.width))x\(Int(bitmap.height))",
             bitmap.key(Double(tip.x)), bitmap.key(Double(tip.y)), bitmap.key(Double(tail.x)), bitmap.key(Double(tail.y)),
             bitmap.key(arrow.stroke), bitmap.key(arrow.halfWidth), bitmap.key(Double(headBase.x)), bitmap.key(Double(headBase.y)),
-            "\(arrow.hasShaft)", "\(arrow.arrowBend)", arrow.effect?.rawValue ?? "",
+            "\(arrow.hasShaft)", "\(arrow.arrowBend)", arrow.effect?.rawValue ?? "", arrow.strokeGradient?.cacheKey ?? "",
         ].joined(separator: "|")
         let image = StudioCompositorImageCache.shared.image(for: key, in: .annotation) {
             guard let context = bitmap.makeContext() else { return nil }
@@ -1371,11 +1380,11 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
         let key = [
             "line", line.fill, "\(Int(bitmap.width))x\(Int(bitmap.height))",
             bitmap.key(Double(start.x)), bitmap.key(Double(start.y)), bitmap.key(Double(end.x)), bitmap.key(Double(end.y)),
-            bitmap.key(line.stroke), line.effect?.rawValue ?? "",
+            bitmap.key(line.stroke), line.effect?.rawValue ?? "", line.strokeGradient?.cacheKey ?? "",
         ].joined(separator: "|")
         let image = StudioCompositorImageCache.shared.image(for: key, in: .annotation) {
             guard let context = bitmap.makeContext() else { return nil }
-            if line.effect != nil {
+            if line.hasEffect {
                 let path = CGMutablePath()
                 path.move(to: start)
                 path.addLine(to: end)

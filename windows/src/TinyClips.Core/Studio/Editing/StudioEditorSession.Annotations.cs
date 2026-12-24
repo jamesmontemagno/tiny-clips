@@ -1,3 +1,4 @@
+using TinyClips.Core.Editing;
 using TinyClips.Core.Studio.Preview;
 using TinyClips.Core.Studio.Rendering;
 namespace TinyClips.Core.Studio.Editing;
@@ -305,6 +306,12 @@ public sealed partial class StudioEditorSession
             ApplyAnnotationDrag(index, move);
         }
     }
+
+    public StudioAnnotationEditResult SetAnnotationStrokeGradient(int index, AnnotationGradient gradient) =>
+        EditAnnotation(index, model => model.SetAnnotationStrokeGradient(index, gradient));
+
+    public StudioAnnotationEditResult SetAnnotationFillGradient(int index, AnnotationGradient gradient) =>
+        EditAnnotation(index, model => model.SetAnnotationFillGradient(index, gradient));
 
     public StudioAnnotationEditResult SetAnnotationShapeFill(int index, string color) =>
         EditAnnotation(index, model => model.SetAnnotationShapeFill(index, color));

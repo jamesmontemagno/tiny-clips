@@ -237,6 +237,8 @@ The recorder saves only display labels and their playable ranges as existing `ti
 | `diameter` | number | 0.3 | 0.05 to 1 | `magnify` only: fraction of the shorter **canvas** side for either attachment |
 | `glassOptics` | bool | true | | `magnify` only: refraction, color fringe and highlight at the rim. Both modes have a soft shadow |
 | `style` | enum | `red` | | Solid, gradient or outlined preset (section 6.10) |
+| `strokeGradient` | object | absent | | `{start, end, angle?}` overrides the stroke of shapes, arrows and lines (section 6.10) |
+| `fillGradient` | object | absent | | Independent gradient inside a closed shape (section 6.10) |
 | `arrowBend` | number | 0 | −1 to 1 | Signed midpoint displacement relative to the arrow length; omitted at zero, ignored on other kinds |
 | `size` | enum | `medium` | | `small`, `medium`, or `large` (section 6.10) |
 | `fill` | string | `""` | | `#RRGGBB` in place of the style's fill, in either case. Anything else, an empty text included, leaves the style's. A pointer has no style: its fill is white when this is empty |
@@ -754,13 +756,30 @@ offset = (clamp(offsetX, -1, 1) * m, clamp(offsetY, -1, 1) * m)
 
 **Preset effects.** Without a custom `fill`, gradients run from tail to tip on arrows and lines, or diagonally from top left to bottom right across a shape or text/callout box. An outline adds a contrasting rim (35% of stroke width or 11% of font size). A shape's interior fill and the text color remain independent. Redactions never receive either effect. Older readers treat an unrecognized style as `red` and ignore `arrowBend`.
 
-**New-mark gradients (v1 through v4).** At project scope, `canvas.markDefaults.arrow.style`,
-`line.style` and `shape.style` can be `lagoon`, `berry` or `sunrise`. A valid `fill` in that
-kind wins; otherwise new marks copy the preset to their annotation `style` with no custom
-`fill`. A line with neither inherits the arrow's ink. The `shapeFill` and its opacity are
-independent of the gradient. For example, `"markDefaults":{"shape":{"style":"berry"}}`
-sets new outlines, not existing annotations. In v4 each added mark keeps its own style on
-its timeline clip. This is optional data, not a schema upgrade.
+**Custom gradients (v1 through v4).** `strokeGradient` replaces `fill` and any preset effect
+on a shape outline, arrow body or line. `fillGradient` replaces `shapeFill` only on a closed
+shape, keeping `shapeFillOpacity` (default 0.35). Both are optional and independent.
+For example, a heart can have these fields:
+
+```json
+"strokeGradient": { "start": "#6027B9", "end": "#C51D63", "angle": 0 },
+"fillGradient": { "start": "#FF896E", "end": "#FFDF54", "angle": 90 },
+"shapeFillOpacity": 0.8
+```
+
+Both stops are `#RRGGBB`. Missing or null `angle` uses the preset axis (shape diagonal or
+stroke tail to tip). An explicit angle is 0 to 360 degrees clockwise in local pixels **before**
+annotation rotation: 0 left to right, 90 top to bottom. For unit direction `d = (cos θ, sin θ)`
+the endpoints are `center ± d × (|d.x| × width + |d.y| × height) / 2`. Use the shape's rect
+or the rectangle between the stroke endpoints, with each stroke extent at least the stroke
+thickness. Extend the end colors outside that span. Ignore a malformed gradient as a whole.
+
+**New-mark gradients.** Under `canvas.markDefaults`, `arrow`, `line` and `shape` accept
+`strokeGradient` and `shape` also accepts `fillGradient`. Without `strokeGradient`, a valid
+`fill` overrides `style` (`lagoon`, `berry` or `sunrise`). A line without any of the three
+inherits the arrow's ink. A checkmark or X mark takes only the shape outline. Defaults never
+change existing marks. In v4 each added mark keeps its own gradients on its timeline clip.
+These are optional fields, not a schema upgrade.
 
 **Arrow.** With `arrowBend = b`, the quadratic Bézier control point is the chord midpoint plus `2b × (dy, −dx)`, where `(dx, dy) = anchor − tail` in canvas pixels before rotation. The draggable handle is halfway along the curve at `t = 0.5`. Nonzero bends and preset effects use the screenshot editor's round-ended filled arrow outline, with a tangent-aligned head sized relative to stroke width rather than a fixed pixel minimum. Straight, solid arrows retain the original geometry:
 

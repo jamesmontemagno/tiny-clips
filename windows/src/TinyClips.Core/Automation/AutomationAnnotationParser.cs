@@ -31,7 +31,7 @@ public static class AutomationAnnotationParser
         "type", "bounds", "points", "text", "color", "textColor", "fillColor", "lineWidth",
         "fontSize", "redactionLevel", "redactionStyle", "emoji", "pointerStyle", "opacity", "shadow",
         "pointerWidth", "cornerRadius", "padding", "calloutShape", "zoom", "glassOptics",
-        "starPoints", "starInnerRatio", "polygonSides", "style",
+        "starPoints", "starInnerRatio", "polygonSides", "style", "strokeGradient", "fillGradient",
     };
 
     private static readonly string[] RectKeys = ["x", "y", "width", "height"];
@@ -154,7 +154,9 @@ public static class AutomationAnnotationParser
         var points = ParsePoints(obj["points"], $"{path}.points");
         var color = OptionalColor(obj, "color", path) ?? DefaultColor;
         var textColor = OptionalColor(obj, "textColor", path);
-        var fillColor = OptionalColor(obj, "fillColor", path);
+        var strokeGradient = AnnotationGradient.ReadInput(obj, "strokeGradient", path, tool.UsesGradient(), Invalid);
+        var fillGradient = AnnotationGradient.ReadInput(obj, "fillGradient", path, tool.UsesFill(shapeKind), Invalid);
+        var fillColor = OptionalColor(obj, "fillColor", path) ?? fillGradient?.Stops().Start;
         var lineWidth = OptionalNumber(obj, "lineWidth", path, 0, MaximumLineWidth) ?? DefaultLineWidth;
         var fontSize = OptionalNumber(obj, "fontSize", path, 1, MaximumFontSize);
         var pointerWidth = OptionalNumber(obj, "pointerWidth", path, 0, 500);
@@ -233,6 +235,8 @@ public static class AutomationAnnotationParser
             Bounds = bounds,
             Color = color,
             Thickness = lineWidth,
+            StrokeGradient = strokeGradient,
+            FillGradient = fillGradient,
         };
         if (obj.ContainsKey("style"))
         {

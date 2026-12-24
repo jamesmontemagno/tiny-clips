@@ -187,6 +187,16 @@ public class ContractTests
             : """{"name":"Sunrise","style":{"marks":{"style":"sunrise"}}}""")!.AsObject();
         Assert.Null(Contract.Validate(command, args));
         var mark = args["annotations"]?[0] ?? args["style"]!["marks"]!;
+        mark["strokeGradient"] = JsonNode.Parse("""{"start":"#112233","end":"#AABBCC","angle":32.5}""");
+        mark["fillGradient"] = JsonNode.Parse("""{"start":"#FF0000","end":"#0000FF"}""");
+        Assert.Null(Contract.Validate(command, args));
+        mark["fillGradient"]!["angle"] = 361.0;
+        Assert.Contains("fillGradient.angle", Contract.Validate(command, args));
+        mark["fillGradient"]!["angle"] = null;
+        mark["strokeGradient"]!.AsObject().Remove("end");
+        Assert.Contains("strokeGradient.end", Contract.Validate(command, args));
+        mark["strokeGradient"]!["end"] = "#AABBCC";
+        Assert.Null(Contract.Validate(command, args));
         mark["style"] = "unknown";
         Assert.NotNull(Contract.Validate(command, args));
         foreach (var platform in new[] { "macos", "windows" })

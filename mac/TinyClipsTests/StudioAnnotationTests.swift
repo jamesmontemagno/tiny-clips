@@ -1769,7 +1769,12 @@ final class StudioAnnotationTests: XCTestCase {
         XCTAssertTrue(state.applyAnnotationSample { $0.setAnnotationScale(at: 0, to: 1.5) })
         XCTAssertFalse(state.applyAnnotationSample { $0.setAnnotationScale(at: 0, to: 1.5) })
         XCTAssertTrue(state.applyAnnotationSample { $0.setAnnotationShapeFillOpacity(at: 0, to: 0.65) })
-        XCTAssertEqual(notifications, 2)
+        var paint = MarkGradient.berry
+        paint.angle = 215
+        XCTAssertTrue(state.applyAnnotationSample { $0.setAnnotationGradient(at: 0, to: paint, inside: true) })
+        XCTAssertFalse(state.applyAnnotationSample { $0.setAnnotationGradient(at: 0, to: paint, inside: true) })
+        XCTAssertEqual(state.model?.previewProject.overlays.annotations[0].fillGradient, paint)
+        XCTAssertEqual(notifications, 3)
         var edited = try XCTUnwrap(state.model)
         edited.commitEditingGroup()
         let after = edited.previewProject.overlays.annotations[0]
@@ -2158,6 +2163,26 @@ final class StudioAnnotationDrawingTests: XCTestCase {
         let outlined = compositor.drawAnnotations([curved], over: background, renderSize: size)
         assertColor(outlined, 600, 250, [44, 33, 92], "the midpoint fades once")
         assertColor(outlined, 600, 258, [128, 128, 128], "white rim beyond the curve")
+    }
+
+    func testChangingJustAGradientAngleRepaintsTheStudioBitmap() {
+        var shape = area("rectangle", fill: "#FF0000", rect: StudioRect(x: 200, y: 200, width: 300, height: 120))
+        shape.stroke = 10
+        shape.strokeGradient = MarkGradient(start: shape.fill, end: "#0000FF", angle: 0)
+        shape.shapeFill = "#00FF00"
+        shape.fillGradient = MarkGradient(start: shape.shapeFill, end: "#000000", angle: 90)
+        shape.shapeFillOpacity = 0.5
+        let first = compositor.drawAnnotations([shape], over: background, renderSize: size)
+        assertColor(first, 200, 260, red, "first outline stop")
+        XCTAssertGreaterThan(pixels(first, x: 350, y: 210)[0][1], 110)
+        XCTAssertLessThan(pixels(first, x: 350, y: 310)[0][1], 16)
+        shape.fillGradient?.angle = 270
+        let flipped = compositor.drawAnnotations([shape], over: background, renderSize: size)
+        assertColor(flipped, 200, 260, red, "unchanged outline")
+        XCTAssertGreaterThan(pixels(flipped, x: 350, y: 310)[0][1], 110)
+        shape.strokeGradient?.angle = 180
+        let reversed = compositor.drawAnnotations([shape], over: background, renderSize: size)
+        assertColor(reversed, 200, 260, [0, 0, 255], "reversed outline")
     }
 
     func testAFadedAnnotationLetsThroughWhatIsUnderIt() {

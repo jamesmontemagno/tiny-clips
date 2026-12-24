@@ -39,6 +39,8 @@ public sealed record ScreenshotLookMarks(
     Color? Foreground, Color? BoxFill, Color? BoxBorder)
 {
     public StrokeGradient? Gradient { get; init; }
+    public AnnotationGradient? StrokeGradient { get; init; }
+    public AnnotationGradient? FillGradient { get; init; }
 
     public (TextBoxStyle Style, Color Color) TextPaint(TextBoxStyle box, CalloutShape? shape, double fontSize)
     {
@@ -79,7 +81,10 @@ public sealed record ScreenshotLookMarks(
                 var fillable = mark.Tool.UsesFill(mark.Shape);
                 var outlined = mark.Tool.UsesOutline();
                 var gradient = mark.Tool.UsesGradient() ? Gradient : null;
-                if (mark.Gradient == gradient && mark.Color == Ink && mark.Thickness == Width
+                var strokeGradient = mark.Tool.UsesGradient() ? StrokeGradient : null;
+                var fillGradient = fillable ? FillGradient : null;
+                if (mark.StrokeGradient == strokeGradient && mark.FillGradient == fillGradient
+                    && mark.Gradient == gradient && mark.Color == Ink && mark.Thickness == Width
                     && (!fillable || mark.FillColor == Fill || (mark.FillColor.A == 0 && Fill.A == 0))
                     && (!outlined || (mark.OutlineWidth == OutlineWidth && (OutlineWidth == 0 || mark.OutlineColor == Outline))))
                     return false;
@@ -87,6 +92,8 @@ public sealed record ScreenshotLookMarks(
                 {
                     mark.Color = Ink;
                     mark.Gradient = gradient;
+                    mark.StrokeGradient = strokeGradient;
+                    mark.FillGradient = fillGradient;
                     mark.Thickness = Width;
                     if (fillable) mark.FillColor = Fill;
                     if (outlined)

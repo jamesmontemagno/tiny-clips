@@ -150,6 +150,8 @@ public static class AutomationStudioTimeline
         foreach (var item in items.OfType<JsonObject>())
         {
             var kind = item["kind"] is JsonValue value && value.TryGetValue<string>(out var name) ? name : StudioAnnotationKinds.Arrow;
+            Editing.AnnotationGradient.ReadInput(item, "strokeGradient", "annotation", StudioAnnotationKinds.CanUseStrokeGradient(kind), Invalid, canClear: true);
+            Editing.AnnotationGradient.ReadInput(item, "fillGradient", "annotation", StudioAnnotationKinds.IsFillable(kind), Invalid, canClear: true);
             if (!StudioAnnotationKinds.IsKnown(kind)) continue;
             ValidateShapeOptions(item, kind);
             if (!item.ContainsKey("zoom") && !item.ContainsKey("diameter") && !item.ContainsKey("glassOptics")) continue;

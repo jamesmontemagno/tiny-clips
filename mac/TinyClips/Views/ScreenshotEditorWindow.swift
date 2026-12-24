@@ -1034,11 +1034,7 @@ struct ScreenshotPropertyInspector: View {
             get: {
                 viewModel.selectedShapeFillColor() ?? viewModel.selectedFillColor
             },
-            set: { newValue in
-                if !viewModel.updateSelectedShapeFillColor(newValue) {
-                    viewModel.selectedFillColor = newValue
-                }
-            }
+            set: { viewModel.setShapeFill($0) }
         )
     }
 
@@ -1064,11 +1060,12 @@ struct ScreenshotPropertyInspector: View {
                 AnnotationColorOpacity.percent(for: fillColorBinding.wrappedValue)
             },
             set: { newValue in
-                fillColorBinding.wrappedValue = AnnotationColorOpacity.applying(
+                let color = AnnotationColorOpacity.applying(
                     newValue,
                     to: fillColorBinding.wrappedValue,
                     fallback: Color(nsColor: NSColor(srgbRed: 1, green: 0.835, blue: 0, alpha: 1))
                 )
+                viewModel.setShapeFill(color, gradient: viewModel.inspectorFillGradient)
             }
         )
     }
@@ -2579,12 +2576,13 @@ extension ScreenshotPropertyInspector {
             if viewModel.showsLineWidthControl, let primaryColorLabel {
                 SwatchColorPicker(label: primaryColorLabel, color: primaryColorBinding,
                                   gradient: viewModel.inspectorTool.usesGradient
-                                    ? Binding(get: { viewModel.inspectorGradient }, set: viewModel.setStrokeGradient) : nil)
+                                    ? Binding(get: { viewModel.inspectorGradient }, set: viewModel.setStrokeGradient) : nil,
+                                  onGradientEditing: viewModel.setAdjustingSelectedPaint)
                 if viewModel.showsOutlineControls || viewModel.inspectorGradient != nil {
                     opacitySlider(
                         viewModel.showsOutlineControls ? "Fill opacity" : "Stroke opacity",
                         value: primaryFillOpacityBinding,
-                        onEditingChanged: viewModel.setAdjustingSelectedFillOpacity
+                        onEditingChanged: viewModel.setAdjustingSelectedPaint
                     )
                 }
             }
@@ -2621,11 +2619,13 @@ extension ScreenshotPropertyInspector {
             }
 
             if showsFillColorPicker {
-                SwatchColorPicker(label: "Fill", color: fillColorBinding, supportsOpacity: true, allowsTransparent: true)
+                SwatchColorPicker(label: "Fill", color: fillColorBinding,
+                                  gradient: Binding(get: { viewModel.inspectorFillGradient }, set: viewModel.setFillGradient),
+                                  onGradientEditing: viewModel.setAdjustingSelectedPaint, allowsTransparent: true)
                 opacitySlider(
                     "Fill opacity",
                     value: shapeFillOpacityBinding,
-                    onEditingChanged: viewModel.setAdjustingSelectedFillOpacity
+                    onEditingChanged: viewModel.setAdjustingSelectedPaint
                 )
             }
 
@@ -2633,7 +2633,7 @@ extension ScreenshotPropertyInspector {
                 opacitySlider(
                     "Badge opacity",
                     value: primaryFillOpacityBinding,
-                    onEditingChanged: viewModel.setAdjustingSelectedFillOpacity
+                    onEditingChanged: viewModel.setAdjustingSelectedPaint
                 )
             }
 

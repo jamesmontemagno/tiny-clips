@@ -693,6 +693,21 @@ struct StudioAnnotationInspectorSection: View {
         )
     }
 
+    private func gradientBinding(_ annotation: StudioAnnotation, inside: Bool = false) -> Binding<MarkGradient?>? {
+        guard annotation.hasGradientStroke else { return nil }
+        return Binding(
+            get: { inside ? viewModel.selectedAnnotation?.fillGradient : viewModel.selectedAnnotation?.inkGradient },
+            set: { paint in
+                guard annotation.id == viewModel.selectedAnnotation?.id else { return }
+                viewModel.setSelectedAnnotationGradient(paint, inside: inside)
+            }
+        )
+    }
+
+    private func editingGradient(_ editing: Bool) {
+        if editing { viewModel.beginGesture() } else { viewModel.endGesture() }
+    }
+
     private func appearance(_ annotation: StudioAnnotation) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             styleChips(annotation)
@@ -701,6 +716,7 @@ struct StudioAnnotationInspectorSection: View {
                 label: annotation.kind == StudioAnnotationKind.arrow ? "Color" : "Fill",
                 color: Binding(get: { Self.color(colors.fill) }, set: { viewModel.setSelectedAnnotationFill($0) }),
                 supportsOpacity: false,
+                gradient: gradientBinding(annotation), onGradientEditing: editingGradient,
                 colorName: Self.styleName(colors.fill),
                 onClosed: { viewModel.endAnnotationColorChoice() }
             )
@@ -799,6 +815,7 @@ struct StudioAnnotationInspectorSection: View {
                 label: "Color",
                 color: Binding(get: { Self.color(colors.fill) }, set: { viewModel.setSelectedAnnotationFill($0) }),
                 supportsOpacity: false,
+                gradient: gradientBinding(annotation), onGradientEditing: editingGradient,
                 colorName: Self.styleName(colors.fill),
                 onClosed: { viewModel.endAnnotationColorChoice() }
             )
@@ -814,7 +831,7 @@ struct StudioAnnotationInspectorSection: View {
     /// A rectangle, an ellipse, or another shape: its outline, its own options, and what fills its inside.
     private func shapeAppearance(_ annotation: StudioAnnotation) -> some View {
         let colors = StudioAnnotationGeometry.effectiveColors(annotation)
-        let insideFill = StudioAnnotationGeometry.customColor(annotation.shapeFill)
+        let insideFill = annotation.fillGradient?.start ?? StudioAnnotationGeometry.customColor(annotation.shapeFill)
         let isFillable = StudioAnnotationKind.isFillable(annotation.kind)
         let starPoints = Double(ShapeGeometry.clampedStarPoints(annotation.starPoints))
         let starInnerRatio = Double(ShapeGeometry.clampedStarInnerRatio(annotation.starInnerRatio))
@@ -828,6 +845,7 @@ struct StudioAnnotationInspectorSection: View {
                 label: isFillable ? "Outline" : "Color",
                 color: Binding(get: { Self.color(colors.fill) }, set: { viewModel.setSelectedAnnotationFill($0) }),
                 supportsOpacity: false,
+                gradient: gradientBinding(annotation), onGradientEditing: editingGradient,
                 colorName: Self.styleName(colors.fill),
                 onClosed: { viewModel.endAnnotationColorChoice() }
             )
@@ -863,6 +881,7 @@ struct StudioAnnotationInspectorSection: View {
                     label: "Fill color",
                     color: Binding(get: { Self.color(insideFill) }, set: { viewModel.setSelectedAnnotationShapeFill($0) }),
                     supportsOpacity: false,
+                    gradient: gradientBinding(annotation, inside: true), onGradientEditing: editingGradient,
                     colorName: Self.styleName(insideFill),
                     onClosed: { viewModel.endAnnotationColorChoice() }
                 )
@@ -1075,7 +1094,7 @@ struct StudioAnnotationInspectorSection: View {
 
     /// The looks to start from, each showing what it gives. Choosing one takes back chosen colors.
     private func styleChips(_ annotation: StudioAnnotation) -> some View {
-        let isCustom = StudioAnnotationGeometry.customColor(annotation.fill) != nil
+        let isCustom = annotation.strokeGradient != nil || StudioAnnotationGeometry.customColor(annotation.fill) != nil
             || StudioAnnotationGeometry.customColor(annotation.textColor) != nil
         return VStack(alignment: .leading, spacing: 6) {
             HStack {

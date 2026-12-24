@@ -433,13 +433,14 @@ public static class StudioStyleFile
         var pointer = MarkPart(marks, "pointer");
         return StudioMarkDefaults.Normalize(new StudioMarkDefaults
         {
-            Arrow = arrow is { } a ? new StudioArrowMarkDefaults { Fill = MarkColor(a, "fill"), Style = MarkGradient(a) } : null,
-            Line = line is { } l ? new StudioLineMarkDefaults { Fill = MarkColor(l, "fill"), Style = MarkGradient(l) } : null,
+            Arrow = arrow is { } a ? new StudioArrowMarkDefaults { Fill = MarkColor(a, "fill"), Style = MarkGradient(a), StrokeGradient = MarkPaint(a, "strokeGradient") } : null,
+            Line = line is { } l ? new StudioLineMarkDefaults { Fill = MarkColor(l, "fill"), Style = MarkGradient(l), StrokeGradient = MarkPaint(l, "strokeGradient") } : null,
             Shape = shape is { } s
                 ? new StudioShapeMarkDefaults
                 {
-                    Fill = MarkColor(s, "fill"), Style = MarkGradient(s),
+                    Fill = MarkColor(s, "fill"), Style = MarkGradient(s), StrokeGradient = MarkPaint(s, "strokeGradient"),
                     ShapeFill = MarkColor(s, "shapeFill"),
+                    FillGradient = MarkPaint(s, "fillGradient"),
                     ShapeFillOpacity = MarkOpacity(s, "shapeFillOpacity"),
                 }
                 : null,
@@ -469,6 +470,16 @@ public static class StudioStyleFile
                 ? value
                 : null;
 
+    private static AnnotationGradient? MarkPaint(JsonElement mark, string name) =>
+        mark.TryGetProperty(name, out var value) ? AnnotationGradient.Read(value) : null;
+
+    private static void WritePaint(Utf8JsonWriter writer, string name, AnnotationGradient? gradient)
+    {
+        if (gradient is null) return;
+        writer.WritePropertyName(name);
+        JsonSerializer.Serialize(writer, gradient);
+    }
+
     private static void WriteMarkDefaults(Utf8JsonWriter writer, StudioMarkDefaults marks)
     {
         writer.WriteStartObject("markDefaults");
@@ -477,6 +488,7 @@ public static class StudioStyleFile
             writer.WriteStartObject("arrow");
             WriteOptionalString(writer, "fill", arrow.Fill);
             WriteOptionalString(writer, "style", arrow.Style?.Name());
+            WritePaint(writer, "strokeGradient", arrow.StrokeGradient);
             writer.WriteEndObject();
         }
 
@@ -485,6 +497,7 @@ public static class StudioStyleFile
             writer.WriteStartObject("line");
             WriteOptionalString(writer, "fill", line.Fill);
             WriteOptionalString(writer, "style", line.Style?.Name());
+            WritePaint(writer, "strokeGradient", line.StrokeGradient);
             writer.WriteEndObject();
         }
 
@@ -493,7 +506,9 @@ public static class StudioStyleFile
             writer.WriteStartObject("shape");
             WriteOptionalString(writer, "fill", shape.Fill);
             WriteOptionalString(writer, "style", shape.Style?.Name());
+            WritePaint(writer, "strokeGradient", shape.StrokeGradient);
             WriteOptionalString(writer, "shapeFill", shape.ShapeFill);
+            WritePaint(writer, "fillGradient", shape.FillGradient);
             WriteOptionalNumber(writer, "shapeFillOpacity", shape.ShapeFillOpacity);
             writer.WriteEndObject();
         }

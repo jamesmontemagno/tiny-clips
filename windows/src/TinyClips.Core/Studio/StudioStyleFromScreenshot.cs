@@ -32,7 +32,11 @@ public enum StudioScreenshotBackdrop { None, Solid, Gradient, Keep }
 public enum StudioScreenshotFrame { Original, Square, Landscape4X3, Landscape16X9, Portrait3X4, Portrait9X16 }
 
 /// <summary>A rectangle stroke: its ink, and its fill, which has an alpha of 0 when there is none.</summary>
-public sealed record StudioScreenshotShapeSwatch(StudioArgb Ink, StudioArgb Fill, StrokeGradient? Gradient = null);
+public sealed record StudioScreenshotShapeSwatch(StudioArgb Ink, StudioArgb Fill, StrokeGradient? Gradient = null)
+{
+    public AnnotationGradient? StrokeGradient { get; init; }
+    public AnnotationGradient? FillGradient { get; init; }
+}
 
 /// <summary>A label: the fill of its box, which has an alpha of 0 when there is none, and the color of its text.</summary>
 public sealed record StudioScreenshotLabelSwatch(StudioArgb BoxFill, StudioArgb Text);
@@ -56,8 +60,10 @@ public sealed record StudioScreenshotSwatches
     public StudioScreenshotFrame Frame { get; init; }
     public StudioArgb ArrowInk { get; init; }
     public StrokeGradient? ArrowGradient { get; init; }
+    public AnnotationGradient? ArrowStrokeGradient { get; init; }
     public StudioArgb LineInk { get; init; }
     public StrokeGradient? LineGradient { get; init; }
+    public AnnotationGradient? LineStrokeGradient { get; init; }
     public required StudioScreenshotShapeSwatch Shape { get; init; }
     public required StudioScreenshotLabelSwatch Callout { get; init; }
     public required StudioScreenshotLabelSwatch Text { get; init; }
@@ -125,10 +131,15 @@ public static class StudioStyleFromScreenshot
             },
             ArrowInk = StudioArgb.From(look.Tools.Strokes.Arrow.Ink),
             ArrowGradient = look.Tools.Strokes.Arrow.Gradient,
+            ArrowStrokeGradient = look.Tools.Strokes.Arrow.StrokeGradient,
             LineInk = StudioArgb.From(look.Tools.Strokes.Line.Ink),
             LineGradient = look.Tools.Strokes.Line.Gradient,
+            LineStrokeGradient = look.Tools.Strokes.Line.StrokeGradient,
             Pointer = new StudioScreenshotPointerSwatch(StudioArgb.From(look.Tools.Pointer.Fill), look.Tools.Pointer.Opacity),
-            Shape = new StudioScreenshotShapeSwatch(StudioArgb.From(rectangle.Ink), StudioArgb.From(rectangle.VisibleFill), rectangle.Gradient),
+            Shape = new StudioScreenshotShapeSwatch(StudioArgb.From(rectangle.Ink), StudioArgb.From(rectangle.VisibleFill), rectangle.Gradient)
+            {
+                StrokeGradient = rectangle.StrokeGradient, FillGradient = rectangle.FillGradient,
+            },
             Callout = new StudioScreenshotLabelSwatch(StudioArgb.From(callout.Box.BackgroundColor), StudioArgb.From(callout.Color)),
             Text = new StudioScreenshotLabelSwatch(StudioArgb.From(plain.Box.BackgroundColor), StudioArgb.From(plain.Color)),
         };
@@ -173,8 +184,16 @@ public static class StudioStyleFromScreenshot
         exact.Add("aspect");
         var marks = new StudioMarkDefaults
         {
-            Arrow = new StudioArrowMarkDefaults { Style = swatches.ArrowGradient, Fill = swatches.ArrowGradient is null ? swatches.ArrowInk.ToRgbHex() : null },
-            Line = new StudioLineMarkDefaults { Style = swatches.LineGradient, Fill = swatches.LineGradient is null ? swatches.LineInk.ToRgbHex() : null },
+            Arrow = new StudioArrowMarkDefaults
+            {
+                Style = swatches.ArrowGradient, StrokeGradient = swatches.ArrowStrokeGradient,
+                Fill = swatches.ArrowGradient is null && swatches.ArrowStrokeGradient is null ? swatches.ArrowInk.ToRgbHex() : null,
+            },
+            Line = new StudioLineMarkDefaults
+            {
+                Style = swatches.LineGradient, StrokeGradient = swatches.LineStrokeGradient,
+                Fill = swatches.LineGradient is null && swatches.LineStrokeGradient is null ? swatches.LineInk.ToRgbHex() : null,
+            },
             Pointer = new StudioPointerMarkDefaults
             {
                 Fill = swatches.Pointer.Fill.ToRgbHex(),
@@ -183,8 +202,16 @@ public static class StudioStyleFromScreenshot
         };
         exact.AddRange(["arrow", "line", "pointer"]);
 
-        var shape = new StudioShapeMarkDefaults { Style = swatches.Shape.Gradient, Fill = swatches.Shape.Gradient is null ? swatches.Shape.Ink.ToRgbHex() : null };
-        if (swatches.Shape.Fill.A > 0)
+        var shape = new StudioShapeMarkDefaults
+        {
+            Style = swatches.Shape.Gradient, StrokeGradient = swatches.Shape.StrokeGradient,
+            Fill = swatches.Shape.Gradient is null && swatches.Shape.StrokeGradient is null ? swatches.Shape.Ink.ToRgbHex() : null,
+        };
+        if (swatches.Shape.FillGradient is { } fillGradient)
+        {
+            shape = shape with { FillGradient = fillGradient, ShapeFillOpacity = Opacity(swatches.Shape.Fill.A) };
+        }
+        else if (swatches.Shape.Fill.A > 0)
         {
             shape = shape with { ShapeFill = swatches.Shape.Fill.ToRgbHex(), ShapeFillOpacity = Opacity(swatches.Shape.Fill.A) };
         }

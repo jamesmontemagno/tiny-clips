@@ -58,22 +58,25 @@ public sealed partial class EditorCanvas : UserControl
         public UIElement Primary = null!;
         public UIElement? Secondary;
         public SolidColorBrush? StrokeBrush;
-        private LinearGradientBrush? _gradient;
-        private StrokeGradient? _preset;
+        private (AnnotationGradient? Paint, LinearGradientBrush? Brush) _stroke;
+        private (AnnotationGradient? Paint, LinearGradientBrush? Brush) _fill;
 
-        public Brush Ink(Annotation ann, Point start, Point end)
+        public Brush Ink(Annotation ann, Point start, Point end, double strokeWidth = 0) =>
+            Paint(ref _stroke, ann.StrokeGradient ?? ann.Gradient?.Expand(),
+                ann.Tool.UsesOutline() ? FillBrush! : StrokeBrush!, start, end, strokeWidth);
+
+        public Brush Inside(Annotation ann, Point start, Point end) =>
+            Paint(ref _fill, ann.FillGradient, FillBrush!, start, end, 0);
+
+        private static Brush Paint(ref (AnnotationGradient? Paint, LinearGradientBrush? Brush) cached,
+            AnnotationGradient? gradient, SolidColorBrush solid, Point start, Point end, double strokeWidth)
         {
-            if (ann.Gradient is not { } preset) return ann.Tool.UsesOutline() ? FillBrush! : StrokeBrush!;
-            if (_gradient is null || _preset != preset)
-            {
-                _preset = preset;
-                _gradient = SwatchColorPicker.GradientBrush(preset);
-                _gradient.MappingMode = BrushMappingMode.Absolute;
-            }
-            _gradient.StartPoint = start;
-            _gradient.EndPoint = end;
-            _gradient.Opacity = ann.Color.A / 255.0;
-            return _gradient;
+            if (gradient is null) return solid;
+            if (cached.Paint != gradient) cached = (gradient, SwatchColorPicker.GradientBrush(gradient));
+            var brush = cached.Brush!;
+            SwatchColorPicker.PositionGradient(brush, gradient, new(start.X, start.Y), new(end.X, end.Y), strokeWidth);
+            brush.Opacity = solid.Color.A / 255.0;
+            return brush;
         }
 
         public SolidColorBrush? FillBrush;
@@ -1159,11 +1162,14 @@ public sealed partial class EditorCanvas : UserControl
         path.StrokeEndLineCap = PenLineCap.Round;
         visual.StrokeBrush!.Color = ann.Color;
         visual.FillBrush!.Color = closed ? ann.FillColor : Microsoft.UI.Colors.Transparent;
+        var start = new Point(bounds.X, bounds.Y);
+        var end = new Point(bounds.X + bounds.Width, bounds.Y + bounds.Height);
+        path.Fill = closed ? visual.Inside(ann, start, end) : visual.FillBrush;
 
         var ring = (ShapesPath)visual.Secondary!;
         if (closed)
         {
-            ring.Fill = visual.Ink(ann, new Point(bounds.X, bounds.Y), new Point(bounds.X + bounds.Width, bounds.Y + bounds.Height));
+            ring.Fill = visual.Ink(ann, start, end);
             using var shape = EditorController.CreateShapeGeometry(CanvasDevice.GetSharedDevice(), outline);
             using var area = EditorController.CreateAlignedStrokeArea(
                 shape, (float)thickness, ann.StrokeAlignment, ann.LineJoin, ShapeStrokeFlatteningTolerance);
@@ -1172,7 +1178,7 @@ public sealed partial class EditorCanvas : UserControl
         else
         {
             ring.Data = null;
-            path.Stroke = visual.Ink(ann, new Point(bounds.X, bounds.Y), new Point(bounds.X + bounds.Width, bounds.Y + bounds.Height));
+            path.Stroke = visual.Ink(ann, start, end);
         }
 
         foreach (var element in new[] { path, ring })
@@ -1268,6 +1274,7 @@ public sealed partial class EditorCanvas : UserControl
                 rect.Height = b.Height * scale;
                 visual.StrokeBrush!.Color = ann.Color;
                 visual.FillBrush!.Color = ann.FillColor;
+                rect.Fill = visual.Inside(ann, new Point(), new Point(rect.Width, rect.Height));
                 ApplyRotation(rect, ann.Rotation);
 
                 var bounds = new RectD(tl.X, tl.Y, b.Width * scale, b.Height * scale);
@@ -1306,7 +1313,9 @@ public sealed partial class EditorCanvas : UserControl
                 visual.StrokeBrush!.Color = ann.Color;
                 visual.FillBrush!.Color = ann.FillColor;
                 var local = new Point(tl.X - centerline.X, tl.Y - centerline.Y);
-                ellipse.Stroke = visual.Ink(ann, local, new Point(local.X + b.Width * scale, local.Y + b.Height * scale));
+                var end = new Point(local.X + b.Width * scale, local.Y + b.Height * scale);
+                ellipse.Stroke = visual.Ink(ann, local, end);
+                ellipse.Fill = visual.Inside(ann, local, end);
                 ApplyRotation(ellipse, ann.Rotation);
                 break;
             }
@@ -1548,7 +1557,7 @@ public sealed partial class EditorCanvas : UserControl
         visual.FillBrush!.Color = ann.Color;
         var body = (Polygon)visual.Primary;
         SetPoints(body, points);
-        body.Fill = visual.Ink(ann, start, end);
+        body.Fill = visual.Ink(ann, start, end, ann.Thickness * scale);
 
         var outline = (Polygon)visual.Secondary!;
         var hasOutline = ann.OutlineWidth > 0 && points.Count >= 3;

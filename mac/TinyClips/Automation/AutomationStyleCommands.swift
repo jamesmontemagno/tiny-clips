@@ -307,8 +307,13 @@ extension AutomationCommandRouter {
     ]
 
     private static func validateMarkGradients(_ marks: [String: Any]) throws {
-        for kind in ["arrow", "line", "shape"] {
-            guard let object = marks[kind] as? [String: Any], let value = object["style"], !(value is NSNull) else { continue }
+        for kind in markDefaultColorKeys.keys {
+            guard let object = marks[kind] as? [String: Any] else { continue }
+            let hasStroke = ["arrow", "line", "shape"].contains(kind)
+            let path = "canvas.markDefaults.\(kind)"
+            _ = try AutomationAnnotations.gradient(object, "strokeGradient", in: path, supported: hasStroke, canClear: true)
+            _ = try AutomationAnnotations.gradient(object, "fillGradient", in: path, supported: kind == "shape", canClear: true)
+            guard hasStroke, let value = object["style"], !(value is NSNull) else { continue }
             guard let name = value as? String, StrokeGradient(rawValue: name) != nil else {
                 throw AutomationError(.invalidParams, "canvas.markDefaults.\(kind).style must be lagoon, berry or sunrise.")
             }

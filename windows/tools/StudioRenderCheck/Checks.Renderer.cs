@@ -64,6 +64,7 @@ internal static partial class RendererChecks
                 await Check("annotation: callout shapes", context => AnnotationCalloutShapes(context, bench)).ConfigureAwait(false);
                 await Check("annotation: fades with the screen", context => AnnotationFades(context, bench)).ConfigureAwait(false);
                 await Check("annotation: rectangles and redactions", context => AnnotationAreas(context, bench)).ConfigureAwait(false);
+                await Check("annotation: gradient directions", context => AnnotationGradients(context, bench)).ConfigureAwait(false);
                 await Check("annotation: rotation and stationary redaction pixels", context => AnnotationRotation(context, bench)).ConfigureAwait(false);
                 await Check("annotation: live Magnify and masked sampling", context => AnnotationMagnify(context, bench)).ConfigureAwait(false);
                 await Check("annotation: emoji in color, with a shadow", context => AnnotationEmoji(context, bench)).ConfigureAwait(false);

@@ -419,14 +419,22 @@ public sealed partial class StudioEditorModel
 
     /// <summary>A style is a set of colors, so choosing one takes back the colors chosen by hand.</summary>
     public StudioAnnotationEditResult SetAnnotationStyle(int index, StudioAnnotationStyle style) =>
-        EditAnnotation(index, annotation => annotation with { Style = style, Fill = string.Empty, TextColor = string.Empty });
+        EditAnnotation(index, annotation => annotation with { Style = style, Fill = string.Empty, TextColor = string.Empty, StrokeGradient = null });
 
     /// <summary>
     /// The color of an arrow or a box, as <c>#RRGGBB</c>. A color picker hands over many on its way
     /// to the one that is meant, which are one undo step, as text being typed is.
     /// </summary>
     public StudioAnnotationEditResult SetAnnotationFill(int index, string color) =>
-        SetAnnotationColor(index, 0, color, static (annotation, value) => annotation with { Fill = value });
+        SetAnnotationColor(index, 0, color, static (annotation, value) => annotation with { Fill = value, StrokeGradient = null });
+
+    public StudioAnnotationEditResult SetAnnotationStrokeGradient(int index, AnnotationGradient gradient) =>
+        EditAnnotation(index, annotation => StudioAnnotationKinds.CanUseStrokeGradient(annotation.Kind)
+            ? annotation with { StrokeGradient = gradient, Fill = string.Empty } : annotation);
+
+    public StudioAnnotationEditResult SetAnnotationFillGradient(int index, AnnotationGradient gradient) =>
+        EditAnnotation(index, annotation => StudioAnnotationKinds.IsFillable(annotation.Kind)
+            ? annotation with { FillGradient = gradient, ShapeFill = string.Empty } : annotation);
 
     /// <summary>The color of the text of a box, as <c>#RRGGBB</c>, in the same way.</summary>
     public StudioAnnotationEditResult SetAnnotationTextColor(int index, string color) =>
@@ -434,15 +442,15 @@ public sealed partial class StudioEditorModel
 
     /// <summary>The color inside a rectangle or an ellipse, as <c>#RRGGBB</c>, in the same way. It fills the inside if it was empty.</summary>
     public StudioAnnotationEditResult SetAnnotationShapeFill(int index, string color) =>
-        SetAnnotationColor(index, 2, color, static (annotation, value) => annotation with { ShapeFill = value });
+        SetAnnotationColor(index, 2, color, static (annotation, value) => annotation with { ShapeFill = value, FillGradient = null });
 
     /// <summary>Fills the inside of a rectangle or an ellipse in the color of its outline, or empties it.</summary>
     public StudioAnnotationEditResult SetAnnotationShapeFilled(int index, bool isFilled) =>
         EditAnnotation(index, annotation => isFilled
-            ? StudioAnnotationGeometry.GetCustomColor(annotation.ShapeFill) is null
+            ? annotation.FillGradient is null && StudioAnnotationGeometry.GetCustomColor(annotation.ShapeFill) is null
                 ? annotation with { ShapeFill = StudioAnnotationGeometry.GetEffectiveColors(annotation).Fill }
                 : annotation
-            : annotation with { ShapeFill = string.Empty });
+            : annotation with { ShapeFill = string.Empty, FillGradient = null });
 
     /// <summary>How opaque the inside of a rectangle or an ellipse is.</summary>
     public StudioAnnotationEditResult SetAnnotationShapeFillOpacity(int index, double opacity) =>
@@ -594,19 +602,24 @@ public sealed partial class StudioEditorModel
         }
 
         // The color it already has: a picker that says what it shows must not turn a style into a custom color.
-        var effective = StudioAnnotationGeometry.GetEffectiveColors(Project.Overlays.Annotations[index]);
+        var annotation = Project.Overlays.Annotations[index];
+        var effective = StudioAnnotationGeometry.GetEffectiveColors(annotation);
         var current = part switch
         {
+            // Picking even the first stop as a solid must remove the gradient.
+            0 when annotation.StrokeGradient is not null || (annotation.Style.Preset() is not null
+                && StudioAnnotationKinds.CanUseStrokeGradient(annotation.Kind) && StudioAnnotationGeometry.GetCustomColor(annotation.Fill) is null) => null,
+            2 when annotation.FillGradient is not null => null,
             0 => effective.Fill,
             1 => effective.Text,
-            _ => StudioAnnotationGeometry.GetCustomColor(Project.Overlays.Annotations[index].ShapeFill),
+            _ => StudioAnnotationGeometry.GetCustomColor(annotation.ShapeFill),
         };
         if (value == current)
         {
             return AnnotationUnchanged(index);
         }
 
-        var after = apply(Project.Overlays.Annotations[index], value);
+        var after = apply(annotation, value);
         var marker = (index * 3) + part;
         StudioProject Changed(StudioProject project)
         {

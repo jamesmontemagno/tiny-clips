@@ -3,9 +3,31 @@ import SwiftUI
 
 let textSystemFontFamily = "System"
 
-extension StrokeGradient {
+extension MarkGradient {
     func colors(opacity: Double = 1) -> [Color] {
-        [Color(studioHex: stops.start).opacity(opacity), Color(studioHex: stops.end).opacity(opacity)]
+        [Color(studioHex: start).opacity(opacity), Color(studioHex: end).opacity(opacity)]
+    }
+
+    func endpoints(from first: CGPoint, to last: CGPoint, thickness: CGFloat = 0, flipped: Bool = false) -> (CGPoint, CGPoint) {
+        guard let angle else { return (first, last) }
+        let width = max(thickness, abs(last.x - first.x))
+        let height = max(thickness, abs(last.y - first.y))
+        let axis = ScreenshotGradientMath.endpoints(degrees: angle, width: width, height: height)
+        func point(_ p: UnitPoint) -> CGPoint {
+            CGPoint(x: (first.x + last.x) / 2 + (p.x - 0.5) * width,
+                    y: (first.y + last.y) / 2 + (flipped ? 0.5 - p.y : p.y - 0.5) * height)
+        }
+        return (point(axis.start), point(axis.end))
+    }
+
+    func shading(from first: CGPoint, to last: CGPoint, opacity: Double, thickness: CGFloat = 0) -> GraphicsContext.Shading {
+        let (a, b) = endpoints(from: first, to: last, thickness: thickness)
+        return .linearGradient(Gradient(colors: colors(opacity: opacity)), startPoint: a, endPoint: b)
+    }
+
+    func preview(size: CGSize, opacity: Double = 1, from first: UnitPoint = .topLeading, to last: UnitPoint = .bottomTrailing) -> LinearGradient {
+        let (a, b) = angle.map { ScreenshotGradientMath.endpoints(degrees: $0, width: size.width, height: size.height) } ?? (first, last)
+        return LinearGradient(colors: colors(opacity: opacity), startPoint: a, endPoint: b)
     }
 }
 
@@ -16,27 +38,29 @@ struct ScreenshotGradientPaint {
 }
 
 extension ScreenshotAnnotation {
-    private var inkOpacity: Double { NSColor(color).alphaComponent }
-
-    func shading(start: CGPoint, end: CGPoint) -> GraphicsContext.Shading {
-        guard let gradient else { return .color(color) }
-        return .linearGradient(Gradient(colors: gradient.colors(opacity: inkOpacity)), startPoint: start, endPoint: end)
+    func shading(start: CGPoint, end: CGPoint, thickness: CGFloat) -> GraphicsContext.Shading {
+        gradient?.shading(from: start, to: end, opacity: NSColor(color).alphaComponent, thickness: thickness) ?? .color(color)
     }
 
-    func shading(in rect: CGRect) -> GraphicsContext.Shading {
-        shading(start: CGPoint(x: rect.minX, y: rect.minY), end: CGPoint(x: rect.maxX, y: rect.maxY))
+    func shading(in rect: CGRect, inside: Bool = false) -> GraphicsContext.Shading {
+        let paint = inside ? fillGradient : gradient
+        let ink = inside ? fillColor : color
+        return paint?.shading(from: CGPoint(x: rect.minX, y: rect.minY), to: CGPoint(x: rect.maxX, y: rect.maxY),
+                              opacity: NSColor(ink).alphaComponent) ?? .color(ink)
     }
 
-    func gradientPaint(start: CGPoint, end: CGPoint) -> ScreenshotGradientPaint? {
-        guard let gradient else { return nil }
-        let colors = gradient.colors(opacity: inkOpacity).map { NSColor($0).cgColor }
+    func gradientPaint(start: CGPoint, end: CGPoint, inside: Bool = false) -> ScreenshotGradientPaint? {
+        guard let paint = inside ? fillGradient : gradient else { return nil }
+        let opacity = NSColor(inside ? fillColor : color).alphaComponent
+        let colors = paint.colors(opacity: opacity).map { NSColor($0).cgColor }
         let ramp = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors as CFArray, locations: nil)!
-        return ScreenshotGradientPaint(colors: ramp, start: start, end: end)
+        let (a, b) = paint.endpoints(from: start, to: end, thickness: tool.usesOutline ? lineWidth : 0, flipped: true)
+        return ScreenshotGradientPaint(colors: ramp, start: a, end: b)
     }
 
     // The export context is y-up, unlike the preview.
-    func gradientPaint(in rect: CGRect) -> ScreenshotGradientPaint? {
-        gradientPaint(start: CGPoint(x: rect.minX, y: rect.maxY), end: CGPoint(x: rect.maxX, y: rect.minY))
+    func gradientPaint(in rect: CGRect, inside: Bool = false) -> ScreenshotGradientPaint? {
+        gradientPaint(start: CGPoint(x: rect.minX, y: rect.maxY), end: CGPoint(x: rect.maxX, y: rect.minY), inside: inside)
     }
 }
 
@@ -1117,7 +1141,8 @@ struct ScreenshotAnnotation: Identifiable {
     var tool: EditTool
     var rect: CGRect
     var color: Color
-    var gradient: StrokeGradient?
+    var gradient: MarkGradient?
+    var fillGradient: MarkGradient?
     var textColor: Color = .white
     var fillColor: Color = .clear
     var lineWidth: CGFloat

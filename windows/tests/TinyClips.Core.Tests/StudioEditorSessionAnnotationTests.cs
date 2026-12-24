@@ -412,6 +412,8 @@ public sealed class StudioEditorSessionAnnotationTests : StudioEditorSessionTest
         Projects.Save(root with { Timeline = StudioTimelineEditing.Split(root.Timeline!, root.Timeline!.Clips[0].Id, 5)! });
         var session = await OpenAsync(id);
         session.AddAnnotationAtPlayhead(StudioAnnotationKinds.Rectangle);
+        session.SetAnnotationStrokeGradient(0, new("#123456", "#ABCDEF", 30));
+        session.SetAnnotationFillGradient(0, new("#00FF00", "#112233", 240));
         var start = session.SelectedAnnotation!;
         Log.Clear();
         Changes.Clear();

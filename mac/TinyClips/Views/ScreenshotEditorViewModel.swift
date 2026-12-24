@@ -23,7 +23,8 @@ private struct EditorLookAssociation {
 private struct EditorLookState {
     let association: EditorLookAssociation?
     let ink, fill, outline, numeral: Color
-    let gradient: StrokeGradient?
+    let gradient: MarkGradient?
+    let fillGradient: MarkGradient?
     let width, outlineWidth: CGFloat
     let textColor: Color?
     let box: TextBoxStyle
@@ -116,7 +117,8 @@ class ScreenshotEditorViewModel: ObservableObject {
         }
     }
     @Published var selectedColor: Color = .red { didSet { scheduleDefaultToolsSave() } }
-    @Published private(set) var strokeGradient: StrokeGradient? { didSet { scheduleDefaultToolsSave() } }
+    @Published private(set) var strokeGradient: MarkGradient? { didSet { scheduleDefaultToolsSave() } }
+    @Published private(set) var fillGradient: MarkGradient? { didSet { scheduleDefaultToolsSave() } }
     @Published var selectedFillColor: Color = .clear { didSet { scheduleDefaultToolsSave() } }
     /// New-annotation stroke width, in source-image pixels.
     @Published var lineWidth: CGFloat = 4 { didSet { scheduleDefaultToolsSave() } }
@@ -246,8 +248,8 @@ class ScreenshotEditorViewModel: ObservableObject {
     private var pencilPoints: [CGPoint] = []
     @Published private var isAdjustingSelectedLineWidth = false
     private var didRecordLineWidthAdjustment = false
-    @Published private var isAdjustingSelectedFillOpacity = false
-    private var didRecordFillOpacityAdjustment = false
+    @Published private var isAdjustingSelectedPaint = false
+    private var didRecordPaintAdjustment = false
     @Published private var isAdjustingSelectedArrowShape = false
     private var didRecordArrowShapeAdjustment = false
     private var isAdjustingLens = false
@@ -1269,7 +1271,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     var canApplyLook: Bool {
         originalImage != nil && !hasCropDraftChanges && !isAdjustingCropSelection && !isEditingText
             && canvasDrag == nil && currentAnnotation == nil && pendingDragHistoryState == nil
-            && !isGroupingTextStyleEdit && !isAdjustingSelectedLineWidth && !isAdjustingSelectedFillOpacity
+            && !isGroupingTextStyleEdit && !isAdjustingSelectedLineWidth && !isAdjustingSelectedPaint
             && !isAdjustingSelectedArrowShape && !isAdjustingPointer && !isAdjustingLens
     }
 
@@ -1278,7 +1280,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         let fill = ScreenshotLookColor(textBoxStyle.backgroundColor)
         let border = ScreenshotLookColor(textBoxStyle.borderColor)
         return ScreenshotLookMarks(
-            ink: ScreenshotLookColor(selectedColor), gradient: strokeGradient, width: lineWidth, fill: ScreenshotLookColor(selectedFillColor),
+            ink: ScreenshotLookColor(selectedColor), gradient: strokeGradient, fillGradient: fillGradient, width: lineWidth, fill: ScreenshotLookColor(selectedFillColor),
             outline: ScreenshotLookColor(outlineColor), outlineWidth: outlineWidth, numeral: ScreenshotLookColor(numberTextColor),
             foreground: defaultTextOverrides.contains(.foreground) ? defaultTextColor.map(ScreenshotLookColor.init) : nil,
             boxFill: box && !fill.isClear ? fill : nil,
@@ -1344,8 +1346,10 @@ class ScreenshotEditorViewModel: ObservableObject {
         switch workingRecipe == nil ? styleSlot : projectedSlot {
         case .stroke(let key):
             let outlined = key == "arrow" || key == "line"
+            let ink = key == EditTool.pencil.settingID ? nil : strokeGradient
             tools.strokes[key] = .init(ink: ScreenshotLookColor(selectedColor),
-                                       gradient: key == EditTool.pencil.settingID ? nil : strokeGradient, width: lineWidth,
+                                       gradient: ink?.preset, strokeGradient: ink?.custom,
+                                       fillGradient: ShapeKind(rawValue: key)?.isClosed == true ? fillGradient : nil, width: lineWidth,
                                        fill: ScreenshotLookColor(selectedFillColor), outline: ScreenshotLookColor(outlineColor),
                                        outlineWidth: outlineWidth, alignment: outlined ? outlineAlignment : strokeAlignment,
                                        start: startCap, end: endCap, join: lineJoin)
@@ -1369,7 +1373,8 @@ class ScreenshotEditorViewModel: ObservableObject {
         case .stroke(let key):
             guard let stroke = tools.strokes[key] else { return }
             selectedColor = stroke.ink.color
-            strokeGradient = stroke.gradient
+            strokeGradient = stroke.paint
+            fillGradient = stroke.fillGradient
             lineWidth = stroke.width
             selectedFillColor = stroke.fill.color
             outlineColor = stroke.outline.color
@@ -1619,7 +1624,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         }
         return EditorLookState(
             association: lookAssociation, ink: selectedColor, fill: selectedFillColor,
-            outline: outlineColor, numeral: numberTextColor, gradient: strokeGradient, width: lineWidth, outlineWidth: outlineWidth,
+            outline: outlineColor, numeral: numberTextColor, gradient: strokeGradient, fillGradient: fillGradient, width: lineWidth, outlineWidth: outlineWidth,
             textColor: defaultTextColor, box: textBoxStyle, overrides: defaultTextOverrides,
             background: backgroundStyle, primary: backgroundColor, secondary: backgroundSecondaryColor,
             direction: gradientDirectionDegrees,
@@ -1650,6 +1655,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         lookAssociation = state.association
         selectedColor = state.ink
         strokeGradient = state.gradient
+        fillGradient = state.fillGradient
         selectedFillColor = state.fill
         lineWidth = state.width
         outlineColor = state.outline
@@ -1946,16 +1952,16 @@ class ScreenshotEditorViewModel: ObservableObject {
         selectedShapeColor()
     }
 
-    var inspectorGradient: StrokeGradient? {
+    var inspectorGradient: MarkGradient? {
         guard inspectorTool.usesGradient else { return nil }
         if let index = selectedShapeIndex { return annotations[index].gradient }
         return strokeGradient
     }
 
-    func setStrokeGradient(_ gradient: StrokeGradient?) {
+    func setStrokeGradient(_ gradient: MarkGradient?) {
         guard inspectorTool.usesGradient, inspectorGradient != gradient else { return }
         if let index = selectedShapeIndex {
-            recordHistory()
+            recordPaintHistory()
             annotations[index].gradient = gradient
             markDirty()
         } else {
@@ -1975,10 +1981,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         guard let index = selectedShapeIndex else { return false }
         let gradient = keepingGradient ? annotations[index].gradient : nil
         guard gradient != annotations[index].gradient || !colorsEqual(annotations[index].color, color) else { return true }
-        if !isAdjustingSelectedFillOpacity || !didRecordFillOpacityAdjustment {
-            recordHistory()
-            didRecordFillOpacityAdjustment = isAdjustingSelectedFillOpacity
-        }
+        recordPaintHistory()
         annotations[index].color = color
         annotations[index].gradient = gradient
         markDirty()
@@ -1995,17 +1998,45 @@ class ScreenshotEditorViewModel: ObservableObject {
         return annotations[index].fillColor
     }
 
-    @discardableResult
-    func updateSelectedShapeFillColor(_ color: Color) -> Bool {
-        guard let index = selectedFillableShapeIndex else { return false }
-        guard !colorsEqual(annotations[index].fillColor, color) else { return true }
-        if !isAdjustingSelectedFillOpacity || !didRecordFillOpacityAdjustment {
-            recordHistory()
-            didRecordFillOpacityAdjustment = isAdjustingSelectedFillOpacity
+    var inspectorFillGradient: MarkGradient? {
+        if let index = selectedFillableShapeIndex { return annotations[index].fillGradient }
+        return fillGradient
+    }
+
+    func setFillGradient(_ gradient: MarkGradient?) {
+        let current = selectedShapeFillColor() ?? selectedFillColor
+        let color: Color
+        if let gradient, inspectorFillGradient == nil, ScreenshotLookColor(current).isClear {
+            color = Color(studioHex: gradient.start)
+        } else {
+            color = current
         }
+        setShapeFill(color, gradient: gradient)
+    }
+
+    func setShapeFill(_ color: Color, gradient: MarkGradient? = nil) {
+        if !updateSelectedShapeFillColor(color, gradient: gradient) {
+            selectedFillColor = color
+            fillGradient = gradient
+        }
+    }
+
+    @discardableResult
+    func updateSelectedShapeFillColor(_ color: Color, gradient: MarkGradient? = nil) -> Bool {
+        guard let index = selectedFillableShapeIndex else { return false }
+        guard annotations[index].fillGradient != gradient || !colorsEqual(annotations[index].fillColor, color) else { return true }
+        recordPaintHistory()
         annotations[index].fillColor = color
+        annotations[index].fillGradient = gradient
         markDirty()
         return true
+    }
+
+    private func recordPaintHistory() {
+        if !isAdjustingSelectedPaint || !didRecordPaintAdjustment {
+            recordHistory()
+            didRecordPaintAdjustment = isAdjustingSelectedPaint
+        }
     }
 
     func selectedShapeLineWidth() -> CGFloat? {
@@ -2290,9 +2321,9 @@ class ScreenshotEditorViewModel: ObservableObject {
         didRecordLineWidthAdjustment = false
     }
 
-    func setAdjustingSelectedFillOpacity(_ isAdjusting: Bool) {
-        isAdjustingSelectedFillOpacity = isAdjusting
-        didRecordFillOpacityAdjustment = false
+    func setAdjustingSelectedPaint(_ isAdjusting: Bool) {
+        isAdjustingSelectedPaint = isAdjusting
+        didRecordPaintAdjustment = false
     }
 
     private func selectedIndex(using uses: (EditTool) -> Bool) -> Int? {
@@ -2582,6 +2613,7 @@ class ScreenshotEditorViewModel: ObservableObject {
                 rect: rect,
                 color: selectedColor,
                 gradient: tool.usesGradient ? strokeGradient : nil,
+                fillGradient: tool == .rectangle || tool == .circle || (tool == .shape && shapeToolKind.isClosed) ? fillGradient : nil,
                 textColor: numberTextColor,
                 fillColor: selectedFillColor,
                 lineWidth: lineWidth,
@@ -4223,10 +4255,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             return false
         }
 
-        if !isAdjustingSelectedFillOpacity || !didRecordFillOpacityAdjustment {
-            recordHistory()
-            didRecordFillOpacityAdjustment = isAdjustingSelectedFillOpacity
-        }
+        recordPaintHistory()
         annotations[index].color = color
         markDirty()
         return true
@@ -4649,22 +4678,14 @@ class ScreenshotEditorViewModel: ObservableObject {
                 ctx.saveGState()
                 defer { ctx.restoreGState() }
                 let path = ShapeGeometry.path(for: .rectangle, in: rect, parameters: annotation.shapeParameters, flipped: true)
-                if annotation.fillColor != .clear {
-                    ctx.setFillColor(NSColor(annotation.fillColor).cgColor)
-                    ctx.addPath(path)
-                    ctx.fillPath()
-                }
+                fillShapeCG(path, annotation: annotation, rect: rect, in: ctx)
                 ctx.setLineJoin(annotation.lineJoin.cgLineJoin)
                 strokeAlignedCG(path, alignment: annotation.strokeAlignment, width: strokeWidth, gradient: annotation.gradientPaint(in: rect), in: ctx)
             }
 
         case .rectangle:
             withRotation(annotation, around: pixelRect, in: ctx) { rect in
-                if annotation.fillColor != .clear {
-                    let fillCGColor = NSColor(annotation.fillColor).cgColor
-                    ctx.setFillColor(fillCGColor)
-                    ctx.fill(rect)
-                }
+                fillShapeCG(CGPath(rect: rect, transform: nil), annotation: annotation, rect: rect, in: ctx)
 
                 let ring = RectStrokeRing(bounds: rect.standardized, width: strokeWidth, alignment: annotation.strokeAlignment, join: annotation.lineJoin)
                 ctx.setFillColor(cgColor)
@@ -4674,11 +4695,7 @@ class ScreenshotEditorViewModel: ObservableObject {
 
         case .circle:
             withRotation(annotation, around: pixelRect, in: ctx) { rect in
-                if annotation.fillColor != .clear {
-                    let fillCGColor = NSColor(annotation.fillColor).cgColor
-                    ctx.setFillColor(fillCGColor)
-                    ctx.fillEllipse(in: rect)
-                }
+                fillShapeCG(CGPath(ellipseIn: rect, transform: nil), annotation: annotation, rect: rect, in: ctx)
                 strokeAlignedCG(CGPath(ellipseIn: rect, transform: nil), alignment: annotation.strokeAlignment, width: strokeWidth, gradient: annotation.gradientPaint(in: rect), in: ctx)
             }
 
@@ -4690,11 +4707,7 @@ class ScreenshotEditorViewModel: ObservableObject {
                 let path = ShapeGeometry.path(for: kind, in: rect.standardized, parameters: annotation.shapeParameters, flipped: true)
                 ctx.setLineJoin(annotation.lineJoin.cgLineJoin)
                 if kind.isClosed {
-                    if annotation.fillColor != .clear {
-                        ctx.setFillColor(NSColor(annotation.fillColor).cgColor)
-                        ctx.addPath(path)
-                        ctx.fillPath()
-                    }
+                    fillShapeCG(path, annotation: annotation, rect: rect, in: ctx)
                     strokeAlignedCG(path, alignment: annotation.strokeAlignment, width: strokeWidth, gradient: annotation.gradientPaint(in: rect), in: ctx)
                 } else {
                     ctx.setLineCap(annotation.startCap.cgLineCap)
@@ -4973,6 +4986,13 @@ class ScreenshotEditorViewModel: ObservableObject {
         } else {
             ctx.strokePath()
         }
+    }
+
+    private func fillShapeCG(_ path: CGPath, annotation: ScreenshotAnnotation, rect: CGRect, in ctx: CGContext) {
+        guard annotation.fillColor != .clear else { return }
+        ctx.setFillColor(NSColor(annotation.fillColor).cgColor)
+        ctx.addPath(path)
+        fillInkCG(annotation.gradientPaint(in: rect, inside: true), in: ctx)
     }
 
     private func fillInkCG(_ paint: ScreenshotGradientPaint?, rule: CGPathFillRule = .winding, in ctx: CGContext) {

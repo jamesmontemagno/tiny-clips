@@ -1763,6 +1763,9 @@ final class AutomationCommandRouter {
             ("fillOpacity", [StudioAnnotationKind.text, StudioAnnotationKind.pointer, StudioAnnotationKind.line], "text, pointer and line"),
         ]
         let kind = item["kind"] as? String ?? StudioAnnotationKind.arrow
+        _ = try AutomationAnnotations.gradient(item, "strokeGradient", in: kind,
+                                               supported: StudioAnnotationKind.isShape(kind) || StudioAnnotationKind.isStroke(kind))
+        _ = try AutomationAnnotations.gradient(item, "fillGradient", in: kind, supported: StudioAnnotationKind.isFillable(kind))
         if StudioAnnotationKind.isKnown(kind), let value = item["arrowBend"] {
             guard let bend = AutomationValue.double(value), bend.isFinite, (-1...1).contains(bend) else {
                 throw AutomationError(.invalidParams, "arrowBend must be a number from -1 to 1.")

@@ -312,7 +312,7 @@ struct StudioStyle: Equatable, Sendable {
 }
 
 private extension StudioMarkDefaults.Arrow {
-    var styleOnly: Self { Self(fill: fill, style: style) }
+    var styleOnly: Self { Self(fill: fill, style: style, strokeGradient: strokeGradient) }
 }
 
 private extension StudioMarkDefaults.Pointer {
@@ -320,7 +320,7 @@ private extension StudioMarkDefaults.Pointer {
 }
 
 private extension StudioMarkDefaults.Shape {
-    var styleOnly: Self { Self(fill: fill, style: style, shapeFill: shapeFill, shapeFillOpacity: shapeFillOpacity) }
+    var styleOnly: Self { Self(fill: fill, style: style, strokeGradient: strokeGradient, shapeFill: shapeFill, fillGradient: fillGradient, shapeFillOpacity: shapeFillOpacity) }
 }
 
 private extension StudioMarkDefaults.Callout {

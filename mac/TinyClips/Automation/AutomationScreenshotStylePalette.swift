@@ -1,6 +1,14 @@
 import CoreGraphics
 import Foundation
 
+private extension MarkGradient {
+    var fields: [String: Any] {
+        var object: [String: Any] = ["start": start, "end": end]
+        if let angle { object["angle"] = angle }
+        return object
+    }
+}
+
 /// The palette `screenshot.style.save` accepts: the canvas and the shared mark paint of a
 /// screenshot style, and nothing about the geometry or typography of a tool.
 struct ScreenshotStylePalette: Equatable {
@@ -14,7 +22,8 @@ struct ScreenshotStylePalette: Equatable {
 
     struct Marks: Equatable {
         var ink: ScreenshotLookColor
-        var gradient: StrokeGradient?
+        var gradient: MarkGradient?
+        var fillGradient: MarkGradient?
         var width: Double
         var fill: ScreenshotLookColor
         var outline: ScreenshotLookColor
@@ -58,7 +67,7 @@ struct ScreenshotStylePalette: Equatable {
             ),
             marks: Marks(
                 ink: rectangle?.ink ?? tools.badge,
-                gradient: rectangle?.gradient,
+                gradient: rectangle?.paint, fillGradient: rectangle?.fillGradient,
                 width: Double(rectangle?.width ?? 4),
                 fill: rectangle?.fill ?? clear,
                 outline: arrow?.outline ?? clear,
@@ -81,7 +90,7 @@ struct ScreenshotStylePalette: Equatable {
         style.canvas.shadow = CGFloat(canvas.shadow)
         style.canvas.layout.frame = canvas.frame
         style.tools.applySharedPaint(ScreenshotLookMarks(
-            ink: marks.ink, gradient: marks.gradient, width: CGFloat(marks.width), fill: marks.fill,
+            ink: marks.ink, gradient: marks.gradient, fillGradient: marks.fillGradient, width: CGFloat(marks.width), fill: marks.fill,
             outline: marks.outline, outlineWidth: CGFloat(marks.outlineWidth), numeral: marks.numeral,
             foreground: marks.foreground, boxFill: marks.boxFill, boxBorder: marks.boxBorder
         ))
@@ -120,11 +129,13 @@ struct ScreenshotStylePalette: Equatable {
         text["boxBorder"] = marks.boxBorder.map { Self.hex($0) } ?? NSNull()
         var marksObject: [String: Any] = [
             "ink": Self.hex(marks.ink), "width": Self.number(marks.width),
-            "fill": marks.fill.isClear ? NSNull() : Self.hex(marks.fill),
+            "fill": marks.fill.isClear && marks.fillGradient == nil ? NSNull() : Self.hex(marks.fill),
             "outline": Self.hex(marks.outline), "outlineWidth": Self.number(marks.outlineWidth),
             "numeral": Self.hex(marks.numeral), "text": text,
         ]
-        marksObject["style"] = marks.gradient?.rawValue
+        marksObject["style"] = marks.gradient?.preset?.rawValue
+        marksObject["strokeGradient"] = marks.gradient?.custom?.fields
+        marksObject["fillGradient"] = marks.fillGradient?.fields
         return ["canvas": canvasObject, "marks": marksObject]
     }
 
@@ -216,12 +227,12 @@ extension ScreenshotStylePalette {
     }
 
     private static func parseMarks(_ object: [String: Any], into marks: inout Marks) throws {
-        try requireKeys(object, ["ink", "style", "width", "fill", "outline", "outlineWidth", "numeral", "text"], in: "style.marks")
+        try requireKeys(object, ["ink", "style", "strokeGradient", "fillGradient", "width", "fill", "outline", "outlineWidth", "numeral", "text"], in: "style.marks")
         if let value = object["style"] {
             guard let name = value as? String, let gradient = StrokeGradient(rawValue: name) else {
                 throw AutomationError(.invalidParams, "style.marks.style must be lagoon, berry or sunrise.")
             }
-            marks.gradient = gradient
+            marks.gradient = gradient.paint
         }
         if let value = try string(object, "ink", in: "style.marks") { marks.ink = try color(value, field: "style.marks.ink", allowAlpha: true) }
         if let value = try number(object, "width", in: "style.marks", range: 1...40) { marks.width = value }
@@ -229,6 +240,15 @@ extension ScreenshotStylePalette {
             marks.fill = ScreenshotLookColor(rawValue: 0)
         } else if let value = try string(object, "fill", in: "style.marks") {
             marks.fill = try color(value, field: "style.marks.fill", allowAlpha: true)
+        }
+        if let paint = try AutomationAnnotations.gradient(object, "strokeGradient", in: "style.marks") {
+            marks.gradient = paint
+        }
+        if let paint = try AutomationAnnotations.gradient(object, "fillGradient", in: "style.marks") {
+            marks.fillGradient = paint
+            if object["fill"] == nil || object["fill"] is NSNull {
+                marks.fill = try color(paint.start, field: "style.marks.fillGradient.start", allowAlpha: false)
+            }
         }
         if let value = try string(object, "outline", in: "style.marks") { marks.outline = try color(value, field: "style.marks.outline", allowAlpha: true) }
         if let value = try number(object, "outlineWidth", in: "style.marks", range: 0...20) { marks.outlineWidth = value }

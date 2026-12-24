@@ -39,6 +39,8 @@ public static class StudioAnnotationKinds
     /// <summary>Whether a kind is a stroke between two points: an arrow or a line.</summary>
     public static bool IsStroke(string? kind) => kind is Arrow or Line;
 
+    public static bool CanUseStrokeGradient(string? kind) => IsStroke(kind) || IsShape(kind);
+
     /// <summary>Whether a kind is an outlined shape stretched to its area: a rectangle, an ellipse, a star and the rest.</summary>
     public static bool IsShape(string? kind) => kind is Rectangle or Ellipse or Star or Triangle or Diamond or Polygon or Heart or Checkmark or XMark;
 
@@ -83,6 +85,8 @@ public readonly record struct StudioResolvedAnnotation(
     public bool IsArrow => Kind == StudioAnnotationKinds.Arrow;
     public double ArrowBend { get; init; }
     public string? GradientEnd { get; init; }
+    public double? GradientAngle { get; init; }
+    public AnnotationGradient? FillGradient { get; init; }
     public string? OutlineColor { get; init; }
     public bool HasEffect => GradientEnd is not null || OutlineColor is not null;
     public double Rim => OutlineColor is null ? 0 : Math.Max(Stroke * 0.35, Font * 0.11);
@@ -362,7 +366,11 @@ public static class StudioAnnotationGeometry
 
         if (annotation.Kind != StudioAnnotationKinds.Magnify)
             resolved = resolved with { Rotation = NormalizeRotation(annotation.Rotation) };
-        if (GetCustomColor(annotation.Fill) is null && (resolved.IsStroke || StudioAnnotationKinds.IsShape(annotation.Kind)
+        if (annotation.StrokeGradient is { } custom && StudioAnnotationKinds.CanUseStrokeGradient(annotation.Kind))
+        {
+            resolved = resolved with { GradientEnd = custom.End, GradientAngle = custom.Angle };
+        }
+        else if (GetCustomColor(annotation.Fill) is null && (resolved.IsStroke || StudioAnnotationKinds.IsShape(annotation.Kind)
             || annotation.Kind is StudioAnnotationKinds.Text or StudioAnnotationKinds.Callout))
         {
             var (gradient, outline) = GetStyleEffect(annotation.Style);
@@ -558,7 +566,9 @@ public static class StudioAnnotationGeometry
                 ? Math.Min(Math.Min(Math.Clamp(annotation.CornerRadius, 0, 0.5) * shortSide, rect.Width / 2), rect.Height / 2)
                 : radius,
             HasShadow = StudioAnnotationKinds.IsMedia(annotation.Kind) && annotation.Shadow,
-            ShapeFill = StudioAnnotationKinds.IsFillable(annotation.Kind) ? GetCustomColor(annotation.ShapeFill) ?? string.Empty : string.Empty,
+            FillGradient = StudioAnnotationKinds.IsFillable(annotation.Kind) ? annotation.FillGradient : null,
+            ShapeFill = StudioAnnotationKinds.IsFillable(annotation.Kind)
+                ? annotation.FillGradient?.Start ?? GetCustomColor(annotation.ShapeFill) ?? string.Empty : string.Empty,
             ShapeFillOpacity = Math.Clamp(annotation.ShapeFillOpacity, 0, 1),
             ShapeOptions = annotation.ShapeOptions,
         };
@@ -1232,7 +1242,8 @@ public static class StudioAnnotationGeometry
         }
 
         var style = GetStyleColors(annotation.Style);
-        return (GetCustomColor(annotation.Fill) ?? style.Fill, GetCustomColor(annotation.TextColor) ?? style.Text);
+        var gradient = StudioAnnotationKinds.CanUseStrokeGradient(annotation.Kind) ? annotation.StrokeGradient : null;
+        return (gradient?.Start ?? GetCustomColor(annotation.Fill) ?? style.Fill, GetCustomColor(annotation.TextColor) ?? style.Text);
     }
 
     /// <summary>The fill of a pointer that has none of its own.</summary>

@@ -37,6 +37,9 @@ public sealed partial class EditorInspector : UserControl
     {
         InitializeComponent();
         AnnotationColorPicker.GradientChanged += (_, preset) => _controller.SetStrokeGradient(preset);
+        AnnotationColorPicker.CustomGradientChanged += (_, gradient) => _controller.SetStrokeGradient(gradient);
+        FillColorPicker.GradientChanged += (_, preset) => SetFillGradient(preset.Expand());
+        FillColorPicker.CustomGradientChanged += (_, gradient) => SetFillGradient(gradient);
     }
 
     internal event EventHandler? BackgroundImageRequested;
@@ -430,7 +433,8 @@ public sealed partial class EditorInspector : UserControl
         var primaryColor = _controller.SelectedAnnotation?.Color ??
             (_controller.Tool == EditTool.Text ? _controller.TextColorDefault : _controller.StrokeColor);
         AnnotationColorPicker.Color = primaryColor;
-        AnnotationColorPicker.ShowGradients((_controller.SelectedAnnotation?.Tool ?? _controller.Tool).UsesGradient(), _controller.CurrentGradient);
+        var tool = _controller.SelectedAnnotation?.Tool ?? _controller.Tool;
+        AnnotationColorPicker.ShowGradients(tool.UsesGradient(), _controller.CurrentGradient, _controller.CurrentStrokeGradient);
         BadgeOpacitySlider.Value = AnnotationColorMath.Opacity(primaryColor) * 100;
         StrokeOpacitySlider.Value = AnnotationColorMath.Opacity(primaryColor) * 100;
 
@@ -438,6 +442,8 @@ public sealed partial class EditorInspector : UserControl
             ? fillable.FillColor
             : _controller.FillEnabled ? _controller.FillColor : Colors.Transparent;
         FillColorPicker.Color = fillColor.A > 0 ? fillColor : Colors.Transparent;
+        FillColorPicker.ShowFillGradients(tool.UsesFill(_controller.SelectedAnnotation?.Shape ?? _controller.CurrentShapeKind),
+            _controller.CurrentFillGradient);
         FillOpacitySlider.Value = fillColor.A > 0
             ? AnnotationColorMath.Opacity(fillColor) * 100
             : 0;
@@ -1187,6 +1193,13 @@ public sealed partial class EditorInspector : UserControl
 
         var enabled = FillCheck.IsChecked == true;
         _controller.SetFillEnabled(enabled);
+        SyncFillOpacityControls();
+        UpdateInspectorHeaders();
+    }
+
+    private void SetFillGradient(AnnotationGradient gradient)
+    {
+        _controller.SetFillGradient(gradient);
         SyncFillOpacityControls();
         UpdateInspectorHeaders();
     }

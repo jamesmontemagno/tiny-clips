@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using TinyClips.Core.Editing;
+using TinyClips.Core.Studio;
 using Windows.Foundation;
 using Color = Windows.UI.Color;
 
@@ -52,6 +53,7 @@ public sealed partial class SwatchColorPicker : UserControl
         RegisterPropertyChangedCallback(AutomationProperties.NameProperty, OnAutomationNameChanged);
         SyncAutomationName();
         BuildSwatches();
+        RegisterPropertyChangedCallback(AutomationProperties.AutomationIdProperty, (_, _) => SyncAutomationIds());
         SyncFromColor(Color);
     }
 
@@ -96,23 +98,42 @@ public sealed partial class SwatchColorPicker : UserControl
     public event EventHandler<Color>? ColorChanged;
 
     public event EventHandler<StrokeGradient>? GradientChanged;
+    public event EventHandler<AnnotationGradient>? CustomGradientChanged;
     public StrokeGradient? Gradient { get; private set; }
+    public AnnotationGradient? CustomGradient { get; private set; }
+    private AnnotationGradient? ActiveGradient => CustomGradient ?? Gradient?.Expand();
 
-    public void ShowGradients(bool enabled, StrokeGradient? gradient)
+    public void ShowFillGradients(bool enabled, AnnotationGradient? gradient)
+    {
+        // Fills store even a named preset as a pair of stops. Keep its name and selection ring.
+        if (enabled && gradient is not null)
+        {
+            foreach (var preset in Enum.GetValues<StrokeGradient>())
+            {
+                if (gradient != preset.Expand()) continue;
+                ShowGradients(true, preset);
+                return;
+            }
+        }
+        ShowGradients(enabled, null, gradient);
+    }
+
+    public void ShowGradients(bool enabled, StrokeGradient? gradient, AnnotationGradient? custom = null)
     {
         if (enabled && PART_Gradients.Children.Count == 0)
         {
             foreach (var preset in Enum.GetValues<StrokeGradient>())
             {
                 var content = new StackPanel { Spacing = 4 };
-                content.Children.Add(new Border { Background = GradientBrush(preset), Height = 20, CornerRadius = new CornerRadius(4) });
-                content.Children.Add(new TextBlock { Text = preset.ToString(), FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center });
+                content.Children.Add(new Border { Background = GradientBrush(preset.Expand()), Height = 20, CornerRadius = new CornerRadius(4) });
+                content.Children.Add(new TextBlock { Text = preset.ToString(), TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center });
                 var button = new Button
                 {
-                    Content = content, Tag = preset, MinWidth = 70, Padding = new Thickness(4),
+                    Content = content, Tag = preset, Width = 72, Padding = new Thickness(4),
                     HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 };
                 AutomationProperties.SetName(button, preset + " gradient");
+                ToolTipService.SetToolTip(button, preset + " gradient");
                 button.Click += (_, _) =>
                 {
                     ShowGradients(true, preset);
@@ -121,28 +142,163 @@ public sealed partial class SwatchColorPicker : UserControl
                 };
                 PART_Gradients.Children.Add(button);
             }
+            SyncAutomationIds();
         }
-        PART_Gradients.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
-        if (!enabled) gradient = null;
-        if (Gradient == gradient) return;
+        PART_EditGradient.Visibility = PART_Gradients.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+        if (!enabled) custom = null;
+        if (!enabled || custom is not null) gradient = null;
+        if (Gradient == gradient && CustomGradient == custom) return;
         Gradient = gradient;
+        CustomGradient = custom;
         SyncFromColor(Color);
     }
 
-    internal static LinearGradientBrush GradientBrush(StrokeGradient gradient, byte alpha = 255)
+    internal static LinearGradientBrush GradientBrush(AnnotationGradient gradient, byte alpha = 255)
     {
         var (start, end) = gradient.Stops();
+        var axis = AnnotationGradient.Axis(new(0, 0), new(1, 1), gradient.Angle ?? 0);
         return new LinearGradientBrush
         {
-            StartPoint = new Point(0, 0), EndPoint = new Point(1, 0), Opacity = alpha / 255.0,
+            StartPoint = new Point(axis.Start.X, axis.Start.Y), EndPoint = new Point(axis.End.X, axis.End.Y), Opacity = alpha / 255.0,
             GradientStops = { new GradientStop { Color = start }, new GradientStop { Color = end, Offset = 1 } },
         };
+    }
+
+    internal static void PositionGradient(LinearGradientBrush brush, AnnotationGradient gradient,
+        PointD start, PointD end, double strokeWidth = 0)
+    {
+        var axis = AnnotationGradient.Axis(start, end, gradient.Angle, strokeWidth);
+        if (brush.MappingMode != BrushMappingMode.Absolute) brush.MappingMode = BrushMappingMode.Absolute;
+        brush.StartPoint = new Point(axis.Start.X, axis.Start.Y);
+        brush.EndPoint = new Point(axis.End.X, axis.End.Y);
     }
 
     /// <summary>The options have closed, which is when one choice of a color has been made.</summary>
     public event EventHandler? ColorChoiceEnded;
 
-    private void OnOptionsClosed(object? sender, object e) => ColorChoiceEnded?.Invoke(this, EventArgs.Empty);
+    private void OnOptionsClosed(object? sender, object e)
+    {
+        PART_GradientEditor.Visibility = Visibility.Collapsed;
+        PART_GradientEditor.Content = null;
+        PART_Options.Visibility = Visibility.Visible;
+        ColorChoiceEnded?.Invoke(this, EventArgs.Empty);
+    }
+
+    // Stop pickers edit only this local draft. Applying makes one undoable change, not a
+    // full Studio edit on every sample from the color spectrum or number box.
+    private void OnEditGradient(object sender, RoutedEventArgs e)
+    {
+        var initial = ActiveGradient ?? (Color.A == 0 ? StrokeGradient.Lagoon.Expand()
+            : new AnnotationGradient(StudioArgb.From(Color).ToRgbHex(), StrokeGradient.Lagoon.Expand().End));
+        var stops = initial.Stops();
+        var panel = new StackPanel { Width = 224, Spacing = 8 };
+        var ramp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var swap = new Button { Content = new SymbolIcon(Symbol.Switch), Width = 36, Height = 32, Padding = new Thickness(0) };
+        Identify(swap, "Swap", "Swap gradient colors");
+        ToolTipService.SetToolTip(swap, "Swap gradient colors");
+        var preview = new Border { Width = panel.Width - swap.Width - ramp.Spacing, Height = 32, CornerRadius = new CornerRadius(4),
+            BorderThickness = new Thickness(1), BorderBrush = PART_CurrentSwatch.BorderBrush };
+        ramp.Children.Add(preview);
+        ramp.Children.Add(swap);
+        panel.Children.Add(ramp);
+
+        void Identify(FrameworkElement element, string id, string name)
+        {
+            AutomationProperties.SetAutomationId(element, PickerId + "Gradient" + id);
+            AutomationProperties.SetName(element, name);
+        }
+
+        SwatchColorPicker AddStop(string name, Color color)
+        {
+            var picker = new SwatchColorPicker { ColorNamer = c => StudioArgb.From(c).ToRgbHex(), Color = color };
+            picker.SyncFromColor(color);
+            Identify(picker, name, name + " gradient color");
+            panel.Children.Add(new TextBlock { Text = name });
+            panel.Children.Add(picker);
+            return picker;
+        }
+        var start = AddStop("Start", stops.Start);
+        var end = AddStop("End", stops.End);
+        var auto = new CheckBox { Content = "Auto direction", IsChecked = initial.Angle is null };
+        Identify(auto, "Auto", "Automatic gradient direction");
+        const string direction = "Top left to bottom right on shapes, tail to tip on arrows and lines.";
+        ToolTipService.SetToolTip(auto, direction);
+        AutomationProperties.SetHelpText(auto, direction);
+        panel.Children.Add(auto);
+        var angle = new NumberBox
+        {
+            Header = "Angle (0–360°)", Minimum = 0, Maximum = 360,
+            SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline,
+            Value = initial.Angle ?? 0, SmallChange = 1, LargeChange = 15,
+        };
+        Identify(angle, "Angle", "Gradient angle in degrees clockwise");
+        const string clockwise = "Clockwise: 0° goes right, 90° goes down.";
+        ToolTipService.SetToolTip(angle, clockwise);
+        AutomationProperties.SetHelpText(angle, clockwise);
+        panel.Children.Add(angle);
+        var apply = new Button { Content = "Apply", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+        Identify(apply, "Apply", "Apply gradient");
+        var cancel = new Button { Content = "Cancel" };
+        Identify(cancel, "Cancel", "Cancel gradient edit");
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
+        actions.Children.Add(cancel);
+        actions.Children.Add(apply);
+        panel.Children.Add(actions);
+
+        AnnotationGradient Draft() => new(StudioArgb.From(start.Color).ToRgbHex(), StudioArgb.From(end.Color).ToRgbHex(),
+            auto.IsChecked == true ? null : angle.Value);
+        void RefreshDraft()
+        {
+            angle.IsEnabled = auto.IsChecked != true;
+            apply.IsEnabled = !angle.IsEnabled || angle.Value is >= 0 and <= 360;
+            if (!apply.IsEnabled) return;
+            var draft = Draft();
+            var brush = GradientBrush(draft);
+            PositionGradient(brush, draft, default, new(preview.Width, preview.Height));
+            preview.Background = brush;
+        }
+        swap.Click += (_, _) =>
+        {
+            (start.Color, end.Color) = (end.Color, start.Color);
+            RefreshDraft();
+        };
+        start.ColorChanged += (_, _) => RefreshDraft();
+        end.ColorChanged += (_, _) => RefreshDraft();
+        auto.Checked += (_, _) => RefreshDraft();
+        auto.Unchecked += (_, _) => RefreshDraft();
+        angle.ValueChanged += (_, _) => RefreshDraft();
+        cancel.Click += (_, _) => PART_DropButton.Flyout.Hide();
+        apply.Click += (_, _) =>
+        {
+            var gradient = Draft();
+            if (gradient != ActiveGradient)
+            {
+                ShowGradients(true, null, gradient);
+                CustomGradientChanged?.Invoke(this, gradient);
+            }
+            PART_DropButton.Flyout.Hide();
+        };
+        RefreshDraft();
+        PART_Options.Visibility = Visibility.Collapsed;
+        panel.Loaded += (_, _) => start.PART_DropButton.Focus(FocusState.Programmatic);
+        PART_GradientEditor.Content = panel;
+        PART_GradientEditor.Visibility = Visibility.Visible;
+    }
+
+    private string PickerId => AutomationProperties.GetAutomationId(this);
+
+    private void SyncAutomationIds()
+    {
+        AutomationProperties.SetAutomationId(PART_DropButton, PickerId + "Open");
+        AutomationProperties.SetAutomationId(PART_CustomButton, PickerId + "CustomColor");
+        AutomationProperties.SetAutomationId(PART_Picker, PickerId + "Spectrum");
+        AutomationProperties.SetAutomationId(PART_EditGradient, PickerId + "EditGradient");
+        if (_transparentButton is not null) AutomationProperties.SetAutomationId(_transparentButton, PickerId + "None");
+        foreach (var button in _swatchButtons)
+            AutomationProperties.SetAutomationId(button, PickerId + ((ColorSwatchPreset)button.Tag).Name);
+        foreach (Button button in PART_Gradients.Children)
+            AutomationProperties.SetAutomationId(button, PickerId + button.Tag);
+    }
 
     private static void OnAutomationNameChanged(DependencyObject sender, DependencyProperty property) =>
         ((SwatchColorPicker)sender).SyncAutomationName();
@@ -222,6 +378,7 @@ public sealed partial class SwatchColorPicker : UserControl
             _swatchButtons.Add(button);
             PART_Swatches.Children.Add(button);
         }
+        SyncAutomationIds();
     }
 
     private void OnSwatchClick(object sender, RoutedEventArgs e)
@@ -250,6 +407,7 @@ public sealed partial class SwatchColorPicker : UserControl
     private void ApplyColor(Color color)
     {
         Gradient = null;
+        CustomGradient = null;
         if (!ColorsEqual(Color, color))
         {
             Color = color;
@@ -273,12 +431,18 @@ public sealed partial class SwatchColorPicker : UserControl
             PART_Picker.Color = color;
         }
 
-        PART_CurrentSwatch.Background = Gradient is { } preset ? GradientBrush(preset, color.A)
+        var gradient = ActiveGradient;
+        PART_CurrentSwatch.Background = gradient is not null ? GradientBrush(gradient, color.A)
             : new SolidColorBrush(transparent ? Colors.Transparent : color);
         PART_CustomSwatch.Background = new SolidColorBrush(transparent ? Colors.Transparent : color);
         PART_TransparentGlyph.Visibility = transparent ? Visibility.Visible : Visibility.Collapsed;
-        PART_ColorLabel.Text = Gradient?.ToString() ?? DescribeColor(color, transparent);
-        AutomationProperties.SetItemStatus(PART_DropButton, Gradient is null ? PART_ColorLabel.Text : Gradient + " gradient");
+        PART_EditGradient.Content = gradient is null ? "Custom gradient…" : "Edit gradient…";
+        PART_ColorLabel.Text = Gradient?.ToString() ?? (gradient is not null ? "Gradient" : DescribeColor(color, transparent));
+        var description = gradient is null ? PART_ColorLabel.Text
+            : $"{Gradient?.ToString() ?? "Custom"} gradient, {gradient.Start} to {gradient.End}, "
+                + (gradient.Angle is { } angle ? $"{angle}°" : "Auto");
+        AutomationProperties.SetItemStatus(PART_DropButton, description);
+        ToolTipService.SetToolTip(PART_DropButton, description);
 
         UpdateSelectionVisuals(color, transparent);
 
@@ -318,7 +482,7 @@ public sealed partial class SwatchColorPicker : UserControl
 
         if (_transparentButton is not null)
         {
-            var selected = transparent && AllowTransparent;
+            var selected = ActiveGradient is null && transparent && AllowTransparent;
             _transparentButton.BorderBrush = selected ? accent : Idle();
             _transparentButton.BorderThickness = new Thickness(selected ? 2 : 1);
         }
@@ -335,7 +499,7 @@ public sealed partial class SwatchColorPicker : UserControl
         {
             if (button.Tag is ColorSwatchPreset preset)
             {
-                var selected = Gradient is null && !transparent && ColorsEqual(preset.Color, color);
+                var selected = ActiveGradient is null && !transparent && ColorsEqual(preset.Color, color);
                 button.BorderBrush = selected ? accent : Idle();
                 button.BorderThickness = new Thickness(selected ? 2 : 1);
             }

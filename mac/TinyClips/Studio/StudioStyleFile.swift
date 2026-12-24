@@ -233,12 +233,12 @@ extension StudioStyle {
         let callout = fields.markPart("callout")
         let text = fields.markPart("text")
         return StudioMarkDefaults(
-            arrow: .init(fill: arrow.markColor("fill"), style: arrow.markGradient),
-            line: .init(fill: line.markColor("fill"), style: line.markGradient),
+            arrow: .init(fill: arrow.markColor("fill"), style: arrow.markGradient, strokeGradient: arrow.paint("strokeGradient")),
+            line: .init(fill: line.markColor("fill"), style: line.markGradient, strokeGradient: line.paint("strokeGradient")),
             pointer: .init(fill: pointer.markColor("fill"), fillOpacity: pointer.markNumber("fillOpacity")),
             shape: .init(
-                fill: shape.markColor("fill"), style: shape.markGradient,
-                shapeFill: shape.markColor("shapeFill"),
+                fill: shape.markColor("fill"), style: shape.markGradient, strokeGradient: shape.paint("strokeGradient"),
+                shapeFill: shape.markColor("shapeFill"), fillGradient: shape.paint("fillGradient"),
                 shapeFillOpacity: shape.markNumber("shapeFillOpacity")
             ),
             callout: .init(
@@ -319,6 +319,15 @@ extension StudioStyle {
         writer.endObject()
     }
 
+    private static func writePaint(_ name: String, _ paint: MarkGradient?, to writer: inout TemplateWriter) {
+        guard let paint else { return }
+        writer.beginObject(name)
+        writer.string("start", paint.start)
+        writer.string("end", paint.end)
+        if let angle = paint.angle { writer.raw("angle", TemplateWriter.number(angle)) }
+        writer.endObject()
+    }
+
     private static func writeMarkDefaults(_ marks: StudioMarkDefaults, to writer: inout TemplateWriter) {
         guard !marks.isEmpty else { return }
         writer.beginObject("markDefaults")
@@ -326,19 +335,23 @@ extension StudioStyle {
             writer.beginObject("arrow")
             writer.optional("fill", marks.arrow.fill)
             writer.optional("style", marks.arrow.style?.rawValue)
+            writePaint("strokeGradient", marks.arrow.strokeGradient, to: &writer)
             writer.endObject()
         }
         if !marks.line.isEmpty {
             writer.beginObject("line")
             writer.optional("fill", marks.line.fill)
             writer.optional("style", marks.line.style?.rawValue)
+            writePaint("strokeGradient", marks.line.strokeGradient, to: &writer)
             writer.endObject()
         }
         if !marks.shape.isEmpty {
             writer.beginObject("shape")
             writer.optional("fill", marks.shape.fill)
             writer.optional("style", marks.shape.style?.rawValue)
+            writePaint("strokeGradient", marks.shape.strokeGradient, to: &writer)
             writer.optional("shapeFill", marks.shape.shapeFill)
+            writePaint("fillGradient", marks.shape.fillGradient, to: &writer)
             if let opacity = marks.shape.shapeFillOpacity {
                 writer.raw("shapeFillOpacity", TemplateWriter.number(opacity))
             }
@@ -443,6 +456,14 @@ struct StudioStyleFields {
     func markColor(_ key: String) -> String? {
         guard case .string(let text)? = present(key) else { return nil }
         return StudioMarkDefaults.normalizedColor(text)
+    }
+
+    func paint(_ key: String) -> MarkGradient? {
+        let fields = markPart(key)
+        guard let start = fields.markColor("start"), let end = fields.markColor("end") else { return nil }
+        let angle = fields.markNumber("angle")
+        if fields.present("angle") != nil, !(angle.map { (0...360).contains($0) } ?? false) { return nil }
+        return MarkGradient(start: start, end: end, angle: angle)
     }
 
     var markGradient: StrokeGradient? {

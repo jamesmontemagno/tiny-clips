@@ -193,19 +193,19 @@ public sealed partial class EditorLooksPicker : UserControl
             : new SolidColorBrush(canvas.Primary ?? Color.FromArgb(32, 128, 128, 128));
         var sample = new Grid { Width = 70, Height = 30 };
         var width = Math.Clamp(rectangle.Width / 3, 1, 4);
-        Brush Ink(LookStroke stroke, Point end)
+        static Brush Paint(Color color, AnnotationGradient? gradient, PointD from, PointD to, double thickness = 0)
         {
-            if (stroke.Gradient is not { } preset) return new SolidColorBrush(stroke.Ink);
-            var brush = SwatchColorPicker.GradientBrush(preset, stroke.Ink.A);
-            brush.StartPoint = new Point(0, 1 - end.Y);
-            brush.EndPoint = end;
+            if (gradient is null) return new SolidColorBrush(color);
+            var brush = SwatchColorPicker.GradientBrush(gradient, color.A);
+            SwatchColorPicker.PositionGradient(brush, gradient, from, to, thickness);
             return brush;
         }
-        var ink = Ink(rectangle, new Point(1, 1));
         sample.Children.Add(new Rectangle
         {
             Width = 18, Height = 14, RadiusX = 2, RadiusY = 2, HorizontalAlignment = HorizontalAlignment.Left,
-            StrokeThickness = width, Stroke = ink, Fill = new SolidColorBrush(rectangle.VisibleFill),
+            StrokeThickness = width,
+            Stroke = Paint(rectangle.Ink, rectangle.StrokeGradient ?? rectangle.Gradient?.Expand(), default, new(18, 14)),
+            Fill = Paint(rectangle.VisibleFill, rectangle.FillGradient, default, new(18, 14)),
         });
         void Arrow(double thickness, Brush brush) => sample.Children.Add(new Polyline
         {
@@ -214,7 +214,7 @@ public sealed partial class EditorLooksPicker : UserControl
         });
         width = Math.Clamp(arrow.Width / 3, 1, 4);
         if (arrow.OutlineWidth > 0) Arrow(width + Math.Clamp(arrow.OutlineWidth / 2, 1, 3), new SolidColorBrush(arrow.Outline));
-        Arrow(width, Ink(arrow, new Point(1, 0)));
+        Arrow(width, Paint(arrow.Ink, arrow.StrokeGradient ?? arrow.Gradient?.Expand(), new(22, 19), new(33, 10), width));
         TextBlock Glyph(string text, Brush color) => new()
         {
             Text = text, FontSize = 10, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = color,

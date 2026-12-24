@@ -143,18 +143,18 @@ struct StudioStyleEditor: View {
         let defaults = $draft.style.canvas.markDefaults
         return SettingsFormSection("New marks", icon: "pencil.tip.crop.circle",
                                    footer: "Colors for marks you add from now on. A line with no color of its own takes the arrow's. Marks already in a project stay as they are.") {
-            inkRow("Arrow color", hex: defaults.arrow.fill, gradient: defaults.arrow.style, fallback: fallback.arrow?.resolved.fill)
-            inkRow("Line color", hex: defaults.line.fill, gradient: defaults.line.style,
+            inkRow("Arrow color", hex: defaults.arrow.fill, gradient: defaults.arrow.strokeGradient, preset: defaults.arrow.style, fallback: fallback.arrow?.resolved.fill)
+            inkRow("Line color", hex: defaults.line.fill, gradient: defaults.line.strokeGradient, preset: defaults.line.style,
                              fallback: defaults.arrow.wrappedValue.fill ?? fallback.line?.resolved.fill,
-                   inherited: defaults.arrow.wrappedValue.fill == nil ? defaults.arrow.wrappedValue.style : nil)
+                   inherited: defaults.arrow.wrappedValue.strokeGradient ?? (defaults.arrow.wrappedValue.fill == nil ? defaults.arrow.wrappedValue.style?.paint : nil))
             optionalColorRow("Pointer color", hex: defaults.pointer.fill, fallback: fallback.pointer?.resolved.fill)
             SettingsSliderRow(title: "Pointer opacity",
                               value: Binding(get: { draft.style.canvas.markDefaults.pointer.fillOpacity ?? 1 },
                                              set: { draft.style.canvas.markDefaults.pointer.fillOpacity = $0 }),
                               range: 0...1, step: 0.05,
                               valueText: percent(draft.style.canvas.markDefaults.pointer.fillOpacity ?? 1))
-            inkRow("Shape outline", hex: defaults.shape.fill, gradient: defaults.shape.style, fallback: fallback.shape?.resolved.fill)
-            optionalColorRow("Shape fill", hex: defaults.shape.shapeFill, fallback: fallback.shape?.resolved.fill)
+            inkRow("Shape outline", hex: defaults.shape.fill, gradient: defaults.shape.strokeGradient, preset: defaults.shape.style, fallback: fallback.shape?.resolved.fill)
+            inkRow("Shape fill", hex: defaults.shape.shapeFill, gradient: defaults.shape.fillGradient, fallback: nil)
             SettingsSliderRow(title: "Shape fill opacity",
                               value: Binding(get: { draft.style.canvas.markDefaults.shape.shapeFillOpacity ?? StudioAnnotation.defaultShapeFillOpacity },
                                              set: { draft.style.canvas.markDefaults.shape.shapeFillOpacity = $0 }),
@@ -295,18 +295,26 @@ struct StudioStyleEditor: View {
         ), supportsOpacity: false)
     }
 
-    private func inkRow(_ title: String, hex: Binding<String?>, gradient: Binding<StrokeGradient?>,
-                        fallback: String?, inherited: StrokeGradient? = nil) -> some View {
-        HStack(spacing: 8) {
+    private func inkRow(_ title: String, hex: Binding<String?>, gradient: Binding<MarkGradient?>,
+                        preset: Binding<StrokeGradient?>? = nil, fallback: String?, inherited: MarkGradient? = nil) -> some View {
+        let paint = Binding<MarkGradient?>(
+            get: { gradient.wrappedValue ?? (hex.wrappedValue == nil ? preset?.wrappedValue?.paint ?? inherited : nil) },
+            set: { value in
+                hex.wrappedValue = nil
+                preset?.wrappedValue = value?.preset
+                gradient.wrappedValue = preset == nil ? value : value?.custom
+            }
+        )
+        return HStack(spacing: 8) {
             SwatchColorPicker(label: title, color: Binding(
-                get: { Color(studioHex: hex.wrappedValue ?? fallback ?? "#000000") },
-                set: { hex.wrappedValue = StudioViewModel.hexString(for: $0); gradient.wrappedValue = nil }
-            ), supportsOpacity: false, gradient: Binding(
-                get: { hex.wrappedValue == nil ? gradient.wrappedValue ?? inherited : nil },
-                set: { gradient.wrappedValue = $0; hex.wrappedValue = nil }
-            ))
-            Button("Use default") { hex.wrappedValue = nil; gradient.wrappedValue = nil }
-                .disabled(hex.wrappedValue == nil && gradient.wrappedValue == nil)
+                get: { (paint.wrappedValue?.start ?? hex.wrappedValue ?? fallback).map { Color(studioHex: $0) } ?? .clear },
+                set: { color in
+                    paint.wrappedValue = nil
+                    hex.wrappedValue = color == .clear ? nil : StudioViewModel.hexString(for: color)
+                }
+            ), supportsOpacity: false, gradient: paint, allowsTransparent: preset == nil)
+            Button("Use default") { paint.wrappedValue = nil }
+                .disabled(hex.wrappedValue == nil && gradient.wrappedValue == nil && preset?.wrappedValue == nil)
                 .accessibilityLabel("Use default for \(title)")
         }
     }

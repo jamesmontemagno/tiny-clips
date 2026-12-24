@@ -1980,6 +1980,37 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testCustomStrokeAndFillAnglesRenderIndependentlyWithAlphaAndRotation() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        let size = CGSize(width: 400, height: 200)
+        let bounds = ["x": 100, "y": 60, "width": 160, "height": 80]
+        let outline: [String: Any] = ["start": "#FF0000", "end": "#0000FF", "angle": 0]
+        let inside: [String: Any] = ["start": "#00FF00", "end": "#000000", "angle": 90]
+        var mark: [String: Any] = ["type": "rectangle", "bounds": bounds, "lineWidth": 8, "style": "lagoon",
+                                   "strokeGradient": outline, "fillGradient": inside, "fillColor": "#80000000"]
+        editor.annotations = try AutomationAnnotations.parse([mark], imagePixelSize: size)
+        editor.annotations[0].rotation = .pi / 2
+        let image = try XCTUnwrap(editor.renderFinalImage(includesExportDecorations: false))
+        func pixel(_ x: Int, _ y: Int) throws -> NSColor {
+            try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+        }
+        XCTAssertGreaterThan(try pixel(180, 20).redComponent, 0.95)
+        XCTAssertGreaterThan(try pixel(180, 180).blueComponent, 0.95)
+        XCTAssertEqual(try pixel(150, 100).redComponent, 0.50, accuracy: 0.04)
+        XCTAssertGreaterThan(try pixel(210, 100).greenComponent, try pixel(150, 100).greenComponent + 0.3)
+        mark["fillColor"] = nil
+        XCTAssertEqual(NSColor(try AutomationAnnotations.parse([mark], imagePixelSize: size)[0].fillColor).alphaComponent, 1)
+        mark["type"] = "checkmark"
+        XCTAssertThrowsError(try AutomationAnnotations.parse([mark], imagePixelSize: size))
+        mark["fillGradient"] = nil
+        for bad: Any in [361, -1, true, "90"] {
+            mark["strokeGradient"] = ["start": "#ABCDEF", "end": "#FFFFFF", "angle": bad]
+            XCTAssertThrowsError(try AutomationAnnotations.parse([mark], imagePixelSize: size))
+        }
+    }
+
+    @MainActor
     func testScreenshotGradientSelectionSolidReplacementAndUndo() throws {
         let (editor, cleanup) = try makeEditor()
         defer { cleanup() }
@@ -1995,6 +2026,34 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         editor.undo()
         XCTAssertEqual(editor.annotations.first?.gradient, .sunrise)
         XCTAssertEqual(editor.lookStyle.tools.strokes["arrow"]?.gradient, .berry)
+    }
+
+    @MainActor
+    func testGradientFillFromNoneSurvivesOpacityAndAnUndoableAngleDrag() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        editor.selectedTool = .rectangle
+        editor.setStrokeGradient(.berry)
+        editor.setShapeFill(.clear)
+        editor.setFillGradient(.sunrise)
+        editor.handleDragEnd(start: CGPoint(x: 0.2, y: 0.1), end: CGPoint(x: 0.7, y: 0.8))
+        XCTAssertEqual(NSColor(try XCTUnwrap(editor.selectedShapeFillColor())).alphaComponent, 1)
+        editor.setShapeFill(.red.opacity(0.25), gradient: editor.inspectorFillGradient)
+        editor.setAdjustingSelectedPaint(true)
+        var gradient = MarkGradient.sunrise
+        for angle in [40.0, 51, 90] {
+            gradient.angle = angle
+            editor.setFillGradient(gradient)
+        }
+        editor.setAdjustingSelectedPaint(false)
+        XCTAssertEqual(editor.inspectorFillGradient?.angle, 90)
+        editor.undo()
+        XCTAssertEqual(editor.annotations.first?.fillGradient, .sunrise)
+        XCTAssertEqual(NSColor(try XCTUnwrap(editor.annotations.first?.fillColor)).alphaComponent, 0.25, accuracy: 0.005)
+        editor.selectedAnnotationIndex = 0
+        editor.setShapeFill(.clear)
+        XCTAssertNil(editor.annotations.first?.fillGradient)
+        XCTAssertEqual(editor.annotations.first?.gradient, .berry)
     }
 
     @MainActor
@@ -2109,14 +2168,14 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         editor.selectedTool = .move
         editor.selectedAnnotationIndex = 0
 
-        editor.setAdjustingSelectedFillOpacity(true)
+        editor.setAdjustingSelectedPaint(true)
         XCTAssertTrue(editor.updateSelectedShapeFillColor(
             AnnotationColorOpacity.applying(60, to: original)
         ))
         XCTAssertTrue(editor.updateSelectedShapeFillColor(
             AnnotationColorOpacity.applying(25, to: original)
         ))
-        editor.setAdjustingSelectedFillOpacity(false)
+        editor.setAdjustingSelectedPaint(false)
 
         XCTAssertEqual(
             AnnotationColorOpacity.percent(for: editor.annotations[0].fillColor),

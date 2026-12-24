@@ -19,6 +19,34 @@ public sealed class StudioEditorModelAnnotationTests
     private static StudioAnnotation[] List(StudioEditorModel model) => model.Project.Overlays.Annotations;
 
     [Fact]
+    public void GradientEditsUndoIndependentlyAndSwitchingToSolidOrPresetClearsOnlyItsPaint()
+    {
+        var model = Model();
+        model.AddAnnotation(StudioAnnotationKinds.Star, 10, null);
+        model.SetAnnotationStyle(0, StudioAnnotationStyle.Berry);
+        model.SetAnnotationStrokeGradient(0, new("#112233", "#AABBCC", 22.5));
+        model.SetAnnotationFillGradient(0, new("#123456", "#00FF00"));
+        var painted = List(model)[0];
+        model.Undo();
+        Assert.Null(List(model)[0].FillGradient);
+        Assert.Equal(painted.StrokeGradient, List(model)[0].StrokeGradient);
+        model.Redo();
+        Assert.Equal(painted, List(model)[0]);
+        model.SetAnnotationFill(0, "#112233"); // same RGB as the first stop, different paint
+        Assert.Null(List(model)[0].StrokeGradient);
+        Assert.Equal(painted.FillGradient, List(model)[0].FillGradient);
+        model.Undo();
+        model.SetAnnotationStyle(0, StudioAnnotationStyle.Berry);
+        Assert.Null(List(model)[0].StrokeGradient);
+        Assert.Equal(painted.FillGradient, List(model)[0].FillGradient);
+        model.SetAnnotationShapeFill(0, "#123456");
+        Assert.Null(List(model)[0].FillGradient);
+        model.Undo();
+        model.SetAnnotationShapeFilled(0, false);
+        Assert.Null(List(model)[0].FillGradient);
+    }
+
+    [Fact]
     public void Adding_PutsItOnTop_ForThreeSeconds_WithTheDefaultsOfItsKind()
     {
         var model = Model();

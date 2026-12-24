@@ -731,6 +731,35 @@ final class StudioStyleTests: XCTestCase {
         XCTAssertThrowsError(try AutomationCommandRouter.validateMarkDefaults(in: ["canvas": ["markDefaults": ["arrow": ["style": "other"]]]]))
     }
 
+    @MainActor
+    func testIndependentGradientsSurvivePaletteStyleAndV4Conversion() throws {
+        let base = ScreenshotStylePalette.builtIn
+        let stroke: [String: Any] = ["start": "#112233", "end": "#445566", "angle": 123.5]
+        let inside = ["start": "#FF00FF", "end": "#123ABC"]
+        let marks: [String: Any] = ["strokeGradient": stroke, "fillGradient": inside, "fill": "#12345680"]
+        let palette = try ScreenshotStylePalette.parse(["marks": marks], over: .project(base))
+        let look = palette.expand(over: base)
+        XCTAssertEqual(try ScreenshotStylePalette.parse(ScreenshotStylePalette.project(look).json, over: .project(base)), palette)
+        XCTAssertNil(look.tools.strokes["checkmark"]?.fillGradient)
+        let style = StudioStyleFromScreenshot.map(look).style
+        let file = try StudioStyleFile.read(StudioStyleFile(name: "Ink", style: style).write())
+        var project = try StudioJSON.makeDecoder().decode(StudioProject.self, from: Data(contentsOf: StudioPlanFixtures.url("../timeline/native-recording-v4.json")))
+        project.canvas.markDefaults = file.style.canvas.markDefaults
+        let defaults = try decodeProject(projectJSON(project)).canvas.markDefaults
+        var heart = StudioAnnotation(kind: "heart")
+        heart.applyMarkDefaults(defaults)
+        XCTAssertEqual(heart.inkGradient, MarkGradient(start: "#112233", end: "#445566", angle: 123.5))
+        XCTAssertEqual(heart.fillGradient, MarkGradient(start: "#FF00FF", end: "#123ABC"))
+        XCTAssertEqual(heart.shapeFillOpacity, 128.0 / 255, accuracy: 0.005)
+        XCTAssertEqual(defaults.arrow.strokeGradient, heart.strokeGradient)
+        XCTAssertEqual(defaults.line.strokeGradient, heart.strokeGradient)
+        XCTAssertEqual(try StudioJSON.makeDecoder().decode(StudioAnnotation.self, from: StudioJSON.makeEncoder().encode(heart)), heart)
+        XCTAssertNoThrow(try AutomationCommandRouter.validateAnnotationLenses(in: ["overlays": ["annotations": [["kind": "heart", "strokeGradient": stroke, "fillGradient": inside]]]]))
+        XCTAssertThrowsError(try AutomationCommandRouter.validateAnnotationLenses(in: ["overlays": ["annotations": [["kind": "redact", "strokeGradient": stroke]]]]))
+        XCTAssertThrowsError(try AutomationCommandRouter.validateMarkDefaults(in: ["canvas": ["markDefaults": ["line": ["fillGradient": inside]]]]))
+        XCTAssertThrowsError(try ScreenshotStylePalette.parse(["marks": ["strokeGradient": ["start": "#ABCDEF"]]], over: palette))
+    }
+
     func testANewLineTakesItsOwnColorOrTheArrowsAndANewPointerAndCalloutTakeTheirs() throws {
         var project = makeProject()
         project.canvas.markDefaults = StudioMarkDefaults(

@@ -737,7 +737,24 @@ public sealed partial class StudioViewModel
     /// <summary>Whether the selected annotation has a color chosen by hand, so that no style is what it looks like.</summary>
     public bool HasCustomAnnotationColors =>
         SelectedAnnotation is { } annotation
-        && (StudioAnnotationGeometry.GetCustomColor(annotation.Fill) is not null || StudioAnnotationGeometry.GetCustomColor(annotation.TextColor) is not null);
+        && (annotation.StrokeGradient is not null || StudioAnnotationGeometry.GetCustomColor(annotation.Fill) is not null
+            || StudioAnnotationGeometry.GetCustomColor(annotation.TextColor) is not null);
+
+    internal bool CanEditStrokeGradient => StudioAnnotationKinds.CanUseStrokeGradient(SelectedAnnotation?.Kind);
+    internal AnnotationGradient? AnnotationStrokeGradient => SelectedAnnotation?.StrokeGradient;
+    internal AnnotationGradient? AnnotationFillGradient => SelectedAnnotation?.FillGradient;
+    internal StrokeGradient? AnnotationStrokePreset => SelectedAnnotation is { } annotation
+        && StudioAnnotationGeometry.GetCustomColor(annotation.Fill) is null ? annotation.Style.Preset() : null;
+
+    public void SetAnnotationStrokeGradient(AnnotationGradient gradient)
+    {
+        if (SelectedAnnotationIndex is { } index) _session.SetAnnotationStrokeGradient(index, gradient);
+    }
+
+    public void SetAnnotationFillGradient(AnnotationGradient gradient)
+    {
+        if (SelectedAnnotationIndex is { } index) _session.SetAnnotationFillGradient(index, gradient);
+    }
 
     public Color AnnotationFillColor =>
         ParseBackgroundColor(SelectedAnnotation is { } annotation ? StudioAnnotationGeometry.GetEffectiveColors(annotation).Fill : "#FFFFFF");
@@ -764,7 +781,7 @@ public sealed partial class StudioViewModel
     /// <summary>Whether the inside of a rectangle or an ellipse is filled.</summary>
     public bool AnnotationShapeFilled
     {
-        get => StudioAnnotationGeometry.GetCustomColor(SelectedAnnotation?.ShapeFill) is not null;
+        get => AnnotationFillGradient is not null || StudioAnnotationGeometry.GetCustomColor(SelectedAnnotation?.ShapeFill) is not null;
         set
         {
             if (SelectedAnnotationIndex is { } index && value != AnnotationShapeFilled)
@@ -779,7 +796,7 @@ public sealed partial class StudioViewModel
     /// <summary>The color inside, or the outline's while the inside is empty: the color it would be filled with.</summary>
     public Color AnnotationShapeFillColor =>
         ParseBackgroundColor(SelectedAnnotation is { } annotation
-            ? StudioAnnotationGeometry.GetCustomColor(annotation.ShapeFill) ?? StudioAnnotationGeometry.GetEffectiveColors(annotation).Fill
+            ? annotation.FillGradient?.Start ?? StudioAnnotationGeometry.GetCustomColor(annotation.ShapeFill) ?? StudioAnnotationGeometry.GetEffectiveColors(annotation).Fill
             : "#FFFFFF");
 
     public void SetAnnotationShapeFillColor(Color color)

@@ -234,7 +234,11 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
     {
         var vm = await OpenAsync(CreateEditedProject(), _controls);
         vm.SelectAnnotation(2);
+        vm.SetAnnotationStrokeGradient(new("#FFFF00", "#123456", 180));
+        vm.SetAnnotationFillGradient(new("#0000FF", "#00FF00"));
         Pump();
+        Assert.True(vm.AnnotationShapeFilled);
+        Assert.True(vm.HasCustomAnnotationColors);
         var changes = new List<string?>();
         vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
         vm.BeginGesture();

@@ -4050,6 +4050,11 @@ final class StudioViewModel: ObservableObject {
         editAnnotation(at: index) { $0.setAnnotationFill(at: index, to: hex) }
     }
 
+    func setSelectedAnnotationGradient(_ paint: MarkGradient?, inside: Bool) {
+        guard let index = selectedAnnotationIndex else { return }
+        editAnnotationGesture(at: index) { $0.setAnnotationGradient(at: index, to: paint, inside: inside) }
+    }
+
     func setSelectedAnnotationTextColor(_ color: Color) {
         guard let index = selectedAnnotationIndex else { return }
         let hex = Self.hexString(for: color)

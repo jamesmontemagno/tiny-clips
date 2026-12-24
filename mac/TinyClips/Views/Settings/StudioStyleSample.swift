@@ -217,9 +217,9 @@ struct StudioStyleSample: View {
         let resolved = mark.resolved
         let fill = Color(studioHex: resolved.fill).opacity(resolved.opacity)
         func ink(_ start: CGPoint, _ end: CGPoint, opacity: Double = 1) -> GraphicsContext.Shading {
-            guard let stop = resolved.effect?.gradientEnd else { return .color(fill.opacity(opacity)) }
-            let colors = [fill.opacity(opacity), Color(studioHex: stop).opacity(resolved.opacity * opacity)]
-            return .linearGradient(Gradient(colors: colors), startPoint: start, endPoint: end)
+            guard let paint = resolved.inkGradient else { return .color(fill.opacity(opacity)) }
+            return paint.shading(from: start, to: end, opacity: resolved.opacity * opacity,
+                                 thickness: StudioAnnotationKind.isStroke(resolved.kind) ? resolved.stroke : 0)
         }
         switch resolved.kind {
         case StudioAnnotationKind.arrow:
@@ -281,10 +281,14 @@ struct StudioStyleSample: View {
             let path = resolved.kind == StudioAnnotationKind.ellipse
                 ? Path(ellipseIn: frame)
                 : Path(roundedRect: frame, cornerRadius: resolved.radius)
+            let end = CGPoint(x: frame.maxX, y: frame.maxY)
             if !resolved.shapeFill.isEmpty {
-                context.fill(path, with: .color(Color(studioHex: resolved.shapeFill).opacity(resolved.shapeFillOpacity * resolved.opacity)))
+                let opacity = resolved.shapeFillOpacity * resolved.opacity
+                let inside = resolved.fillGradient?.shading(from: frame.origin, to: end, opacity: opacity)
+                    ?? .color(Color(studioHex: resolved.shapeFill).opacity(opacity))
+                context.fill(path, with: inside)
             }
-            context.stroke(path, with: ink(frame.origin, CGPoint(x: frame.maxX, y: frame.maxY)), lineWidth: resolved.stroke)
+            context.stroke(path, with: ink(frame.origin, end), lineWidth: resolved.stroke)
         }
     }
 
