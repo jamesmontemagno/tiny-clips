@@ -79,6 +79,9 @@ own `CHANGELOG.md` at the repository root.
 - Update checks and **Update now** wait until no capture is being set up, recording, or saving, and starting a capture cancels a check that is still running. Installing also waits until editors and Studio are closed, because updating closes Tiny Clips.
 
 ### Fixed
+- The screenshot editor opens again in unpackaged Windows builds, including after scrolling captures.
+- Press **Esc** or choose **Cancel** on the video or GIF countdown to stop before recording starts.
+- A successful Studio export clears the previous export error without hiding unrelated warnings.
 - A new recording cannot take over while the previous GIF is encoding or a recording is being discarded. Agent scrolling captures stay busy until the screenshot finishes saving.
 - Cancelling a Studio export job or quitting Tiny Clips before publication removes the unfinished movie.
 - **Export step** now opens Save As after the preview closes, including when you cancel the picker and try again. If an export ends while Studio is asking whether to stop it, the dialog now offers only **Back to Studio**.

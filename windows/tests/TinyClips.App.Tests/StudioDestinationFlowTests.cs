@@ -27,11 +27,13 @@ public sealed class StudioDestinationFlowTests : StudioViewModelTestBase
         Assert.Equal(StudioExportOutcome.NotStarted, await viewModel.ExportAsync());
         viewModel.ChooseExportWithoutCaptionsOptions = _ => Task.FromResult(false);
         Assert.Equal(StudioExportOutcome.Cancelled, await viewModel.ExportAsync());
+        Assert.Equal(StudioFinishedCaptionTrack.ReviewMessage, viewModel.ErrorMessage);
         Assert.Equal(0, destinations);
         viewModel.ChooseExportWithoutCaptionsOptions = _ => Task.FromResult(true);
         var export = viewModel.ExportAsync();
         Pump();
         Assert.Equal(StudioExportOutcome.Exported, await export.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.False(viewModel.HasError);
         Assert.Equal(0, ordinary);
         Assert.Equal(1, destinations);
         Assert.True(File.Exists(output));
@@ -200,6 +202,42 @@ public sealed class StudioDestinationFlowTests : StudioViewModelTestBase
         model.Run(StudioShortcutAction.SaveProjectAs);
         Assert.Equal(1, save);
         Assert.Equal(1, saveAs);
+    }
+
+    [Fact]
+    public async Task AudioRetryClearsTheExportFailureButNotAnUnrelatedError()
+    {
+        var model = await OpenAsync(CreateProject());
+        Directory.CreateDirectory(VideosFolder);
+        var destination = Path.Combine(VideosFolder, "existing.m4a");
+        File.WriteAllText(destination, "original");
+        model.ChooseAudioExportOptions = _ => Task.FromResult(true);
+        model.ChooseAudioExportFile = (_, _, _) => Task.FromResult<string?>(destination);
+
+        Assert.Equal(StudioExportOutcome.NotStarted, await model.ExportAudioAsync());
+        Assert.Contains("never replaces", model.ErrorMessage, StringComparison.Ordinal);
+
+        await ExportToAsync("retry.m4a");
+        Assert.True(model.IsAudioExportedOpen);
+        Assert.False(model.HasError);
+
+        Assert.Equal(StudioExportOutcome.NotStarted, await model.ExportAudioAsync());
+        model.ShowError("The preview could not be shown.");
+        await ExportToAsync("another.m4a");
+        Assert.Equal("The preview could not be shown.", model.ErrorMessage);
+
+        async Task ExportToAsync(string name)
+        {
+            destination = Path.Combine(VideosFolder, name);
+            var export = model.ExportAudioAsync();
+            for (var turns = 0; turns < 200 && !export.IsCompleted; turns++)
+            {
+                Pump();
+                await Task.Delay(5, TestContext.Current.CancellationToken);
+            }
+            Assert.True(export.IsCompleted, "The audio export did not finish.");
+            Assert.Equal(StudioExportOutcome.Exported, await export);
+        }
     }
 
     [Fact]

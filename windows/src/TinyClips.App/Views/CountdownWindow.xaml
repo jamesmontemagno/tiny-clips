@@ -36,7 +36,7 @@
             Fill="{ThemeResource CountdownFill}"
             Stroke="{ThemeResource CountdownRim}"
             StrokeThickness="2" />
-        <Viewbox Width="72" Height="64" Stretch="Uniform">
+        <Viewbox x:Name="CountView" Width="72" Height="64" Stretch="Uniform">
             <Grid MinWidth="72" MinHeight="64">
                 <TextBlock
                     x:Name="CountText"
@@ -55,5 +55,25 @@
                 </TextBlock>
             </Grid>
         </Viewbox>
+        <Button
+            x:Name="CancelButton"
+            Width="62"
+            Height="28"
+            Margin="0,46,0,0"
+            Padding="0"
+            HorizontalAlignment="Center"
+            VerticalAlignment="Center"
+            AutomationProperties.AutomationId="CancelRecordingCountdownButton"
+            AutomationProperties.Name="Cancel recording countdown"
+            Content="Cancel"
+            FontSize="13"
+            Foreground="{ThemeResource CountdownText}"
+            Style="{StaticResource SubtleButtonStyle}"
+            ToolTipService.ToolTip="Cancel recording countdown (Esc)"
+            Visibility="Collapsed">
+            <Button.KeyboardAccelerators>
+                <KeyboardAccelerator Key="Escape" Modifiers="None" />
+            </Button.KeyboardAccelerators>
+        </Button>
     </Grid>
 </Window>

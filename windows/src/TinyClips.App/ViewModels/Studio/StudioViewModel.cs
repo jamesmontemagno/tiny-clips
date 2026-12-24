@@ -84,7 +84,7 @@ public sealed partial class StudioViewModel : ObservableObject
     private readonly TimeProvider _timeProvider;
     private StudioEditorLoadState _lastState = StudioEditorLoadState.Loading;
     private string _errorMessage = string.Empty;
-    private bool _isSaveErrorShown;
+    private StudioEditorErrorKind? _errorKind;
 
     public StudioViewModel(
         string projectId,
@@ -291,7 +291,7 @@ public sealed partial class StudioViewModel : ObservableObject
 
     public string ExportPercentText => StudioEditorText.GetPercentText(_session.ExportProgress);
 
-    /// <summary>The last thing that went wrong, shown until it is dismissed. Empty when nothing did.</summary>
+    /// <summary>The last error, until dismissed or resolved by a successful save or export.</summary>
     public string ErrorMessage
     {
         get => _errorMessage;
@@ -312,6 +312,7 @@ public sealed partial class StudioViewModel : ObservableObject
             // The message bar's close button turns this off.
             if (!value)
             {
+                _errorKind = null;
                 ErrorMessage = string.Empty;
             }
         }
@@ -656,7 +657,7 @@ public sealed partial class StudioViewModel : ObservableObject
         var omitCaptions = IsCaptionReviewRequired;
         if (omitCaptions && ChooseExportWithoutCaptionsOptions is null)
         {
-            ShowError(StudioFinishedCaptionTrack.ReviewMessage);
+            ShowExportError(StudioFinishedCaptionTrack.ReviewMessage);
             return StudioExportOutcome.NotStarted;
         }
 
@@ -674,7 +675,7 @@ public sealed partial class StudioViewModel : ObservableObject
                 var folder = saved is not null ? Path.GetDirectoryName(saved)! : _storage.OutputDirectory(CaptureType.Video);
                 if (saved is not null && !Directory.Exists(folder))
                 {
-                    ShowError("The project folder is unavailable. Choose another folder for this export.");
+                    ShowExportError("The project folder is unavailable. Choose another folder for this export.");
                     folder = _storage.OutputDirectory(CaptureType.Video);
                 }
 
@@ -689,7 +690,7 @@ public sealed partial class StudioViewModel : ObservableObject
                 CommitCaptionText();
                 if (finished != UsesFinishedCaptions || omitCaptions != IsCaptionReviewRequired)
                 {
-                    ShowError("The caption output changed. Choose the export options again.");
+                    ShowExportError("The caption output changed. Choose the export options again.");
                     return StudioExportOutcome.NotStarted;
                 }
 
@@ -697,7 +698,7 @@ public sealed partial class StudioViewModel : ObservableObject
             }
             catch (Exception ex)
             {
-                ShowError($"The export destination could not be chosen: {ex.Message}");
+                ShowExportError($"The export destination could not be chosen: {ex.Message}");
                 return StudioExportOutcome.Failed;
             }
 
@@ -969,6 +970,7 @@ public sealed partial class StudioViewModel : ObservableObject
 
     private void OnSessionExported(object? sender, StudioExportedEventArgs e)
     {
+        ClearExportError();
         Announce("Export finished.", "StudioExportFinished", StudioAnnouncementKind.Completed);
         Exported?.Invoke(this, e);
     }
@@ -977,27 +979,34 @@ public sealed partial class StudioViewModel : ObservableObject
 
     private void OnSessionErrorReported(object? sender, StudioEditorErrorEventArgs e)
     {
-        ShowError(e.Message);
-        _isSaveErrorShown = e.Kind == StudioEditorErrorKind.Save;
+        ShowError(e.Message, e.Kind);
         ErrorReported?.Invoke(this, e);
     }
 
     /// <summary>Shows a sentence in the window's message bar, which also reads it out.</summary>
-    public void ShowError(string message)
+    public void ShowError(string message) => ShowError(message, null);
+
+    private void ShowExportError(string message) => ShowError(message, StudioEditorErrorKind.Export);
+
+    private void ShowError(string message, StudioEditorErrorKind? kind)
     {
-        _isSaveErrorShown = false;
+        _errorKind = kind;
         ErrorMessage = message;
     }
 
-    /// <summary>
-    /// A message that the project could not be saved stops being true once a later save has
-    /// worked, so it is taken away then. Other messages stay until they are dismissed.
-    /// </summary>
+    private void ClearExportError()
+    {
+        if (_errorKind == StudioEditorErrorKind.Export)
+        {
+            HasError = false;
+        }
+    }
+
     private void ClearSaveErrorIfSaved()
     {
-        if (_isSaveErrorShown && !_session.HasUnsavedEdits)
+        if (_errorKind == StudioEditorErrorKind.Save && !_session.HasUnsavedEdits)
         {
-            _isSaveErrorShown = false;
+            _errorKind = null;
             _errorMessage = string.Empty;
         }
     }

@@ -26,6 +26,15 @@ public sealed class SettingsServiceTests
     }
 
     [Fact]
+    public void LargeTextForEditing_UnpackagedHostCanReadMissingEditorDefaults()
+    {
+        var settings = new SettingsService();
+        var key = $"editorDefaults-{Guid.NewGuid():N}";
+
+        Assert.Equal("defaults", settings.GetLargeTextForEditing(key, "defaults"));
+    }
+
+    [Fact]
     public void LargeText_RoundTripsThroughFileBackedStorage()
     {
         var directory = CreateTemporaryDirectory();

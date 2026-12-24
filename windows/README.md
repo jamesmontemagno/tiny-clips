@@ -18,7 +18,8 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   before any capture. When the picker asks which display to capture, it shows a snapshot of each screen
   before you choose. These previews aren't saved. Window area records a fixed crop of the selected window's visible screen bounds,
   including overlays within them; it can be clipped to one display and does not follow the window.
-  Video/GIF captures then show a pre-record setup panel before countdown.
+  Video/GIF captures then show a pre-record setup panel before countdown. During the interactive
+  recording countdown, press **Esc** or choose **Cancel** on the badge to return without starting a take.
 - **Screenshot** (PNG/JPEG/WebP, scale, JPEG/WebP quality) — full screen, a specific window, or a drag-selected **region**.
   The region selector shows a frozen snapshot and dims only outside the selection. Use the arrow
   keys to move its virtual crosshair one capture pixel (Shift+Arrow moves ten); press **Space**

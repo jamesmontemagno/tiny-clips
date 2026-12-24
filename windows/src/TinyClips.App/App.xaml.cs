@@ -2008,7 +2008,9 @@ public partial class App : Application
                         regionIndicator.Show(ToVirtualDesktopRegion(selection.Target, region));
                     }
 
-                    await CountdownWindow.RunAsync(pick.CountdownDuration, selection.Monitor, captureFlowCts.Token);
+                    await CountdownWindow.RunAsync(
+                        pick.CountdownDuration, selection.Monitor, captureFlowCts.Token,
+                        cancelRecording: ownsRecordingTake && automationSelection is null ? captureFlowCts.Cancel : null);
                 }
                 finally
                 {
@@ -2158,16 +2160,13 @@ public partial class App : Application
                 Services.GetRequiredService<IScrollingCaptureService>().Cancel();
                 FinishScrollingCapture(null);
             }
-            if (automationSelection is not null)
+            CloseRecordingRegionIndicator();
+            HideRecordingIndicatorIfNotRecording();
+            // Keep ownership until this countdown's pre-warm can no longer discard a retry.
+            if (ownsRecordingTake)
             {
                 await DiscardPreparedRecordersAsync(recorderPrepare);
             }
-            else
-            {
-                _ = DiscardPreparedRecordersAsync(recorderPrepare);
-            }
-            CloseRecordingRegionIndicator();
-            HideRecordingIndicatorIfNotRecording();
             _activeRecordingSelection = null;
             _activeRecordingType = null;
             _activeRecordingWasPickerInitiated = false;
@@ -2200,13 +2199,9 @@ public partial class App : Application
                 Services.GetRequiredService<IScrollingCaptureService>().Cancel();
                 FinishScrollingCapture(null);
             }
-            if (automationSelection is not null)
+            if (ownsRecordingTake)
             {
                 await DiscardPreparedRecordersAsync(recorderPrepare);
-            }
-            else
-            {
-                _ = DiscardPreparedRecordersAsync(recorderPrepare);
             }
             // A start the caller refused is reported by that caller, not as a failure to save.
             if (!studioStartRejected)

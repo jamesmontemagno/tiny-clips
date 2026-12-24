@@ -34,12 +34,22 @@ public sealed partial class CountdownWindow : Window
         MonitorInfo? monitor = null,
         CancellationToken cancellationToken = default,
         bool nonActivating = false,
-        bool alwaysExcluded = false)
+        bool alwaysExcluded = false,
+        Action? cancelRecording = null)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var window = new CountdownWindow(alwaysExcluded);
+        void OnCancel(object sender, RoutedEventArgs args) => cancelRecording?.Invoke();
         try
         {
+            if (cancelRecording is not null)
+            {
+                window.CountView.Height = 50;
+                window.CountView.Margin = new Thickness(0, 0, 0, 28);
+                window.CancelButton.Visibility = Visibility.Visible;
+                window.CancelButton.Click += OnCancel;
+            }
+
             if (nonActivating)
             {
                 window.AppWindow.Show(false);
@@ -57,6 +67,7 @@ public sealed partial class CountdownWindow : Window
         }
         finally
         {
+            window.CancelButton.Click -= OnCancel;
             window.Close();
         }
 

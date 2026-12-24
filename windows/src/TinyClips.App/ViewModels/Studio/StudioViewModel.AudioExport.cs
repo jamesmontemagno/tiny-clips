@@ -82,7 +82,7 @@ public sealed partial class StudioViewModel
                 var folder = saved is not null ? Path.GetDirectoryName(saved)! : _storage.OutputDirectory(CaptureType.Video);
                 if (saved is not null && !Directory.Exists(folder))
                 {
-                    ShowError("The project folder is unavailable. Choose another folder for this export.");
+                    ShowExportError("The project folder is unavailable. Choose another folder for this export.");
                     folder = _storage.OutputDirectory(CaptureType.Video);
                 }
 
@@ -98,7 +98,7 @@ public sealed partial class StudioViewModel
             }
             catch (Exception ex)
             {
-                ShowError($"The export destination could not be chosen: {ex.Message}");
+                ShowExportError($"The export destination could not be chosen: {ex.Message}");
                 return StudioExportOutcome.Failed;
             }
 
@@ -136,6 +136,7 @@ public sealed partial class StudioViewModel
     private void OnSessionAudioExported(object? sender, StudioExportedEventArgs e)
     {
         if (_session.IsClosed) return;
+        ClearExportError();
         _audioExportedPath = e.Path;
         RaiseAudioExported();
     }

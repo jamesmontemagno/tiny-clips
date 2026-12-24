@@ -599,7 +599,7 @@ public sealed partial class StudioViewModel
         if (SelectedHighlight is not { } item || !_exportFlow.IsIdle || !_session.CanExport) return StudioExportOutcome.NotStarted;
         if (item.NeedsReview)
         {
-            ShowError("Fix this highlight's In and Out to export it.");
+            ShowExportError("Fix this highlight's In and Out to export it.");
             return StudioExportOutcome.NotStarted;
         }
 
@@ -620,13 +620,13 @@ public sealed partial class StudioViewModel
                 target = StudioExportTarget.Capture(path);
                 if (target.Length.HasValue)
                 {
-                    ShowError("Choose a new filename: a highlight export can't replace an existing file.");
+                    ShowExportError("Choose a new filename: a highlight export can't replace an existing file.");
                     return StudioExportOutcome.NotStarted;
                 }
             }
             catch (Exception ex)
             {
-                ShowError($"The export destination could not be chosen: {ex.Message}");
+                ShowExportError($"The export destination could not be chosen: {ex.Message}");
                 return StudioExportOutcome.Failed;
             }
 

@@ -105,7 +105,7 @@ public sealed partial class StudioViewModel
         var step = reviewed;
         if (!IsUnchanged(step))
         {
-            ShowError("The step changed. Open Export step again to review it.");
+            ShowExportError("The step changed. Open Export step again to review it.");
             return StudioExportOutcome.NotStarted;
         }
         try
@@ -114,7 +114,7 @@ public sealed partial class StudioViewModel
         }
         catch (StudioProjectInvalidException ex)
         {
-            ShowError(ex.Message);
+            ShowExportError(ex.Message);
             return StudioExportOutcome.NotStarted;
         }
 
@@ -129,7 +129,7 @@ public sealed partial class StudioViewModel
                 var folder = saved is not null ? Path.GetDirectoryName(saved)! : _storage.OutputDirectory(CaptureType.Video);
                 if (saved is not null && !Directory.Exists(folder))
                 {
-                    ShowError("The project folder is unavailable. Choose another folder for this export.");
+                    ShowExportError("The project folder is unavailable. Choose another folder for this export.");
                     folder = _storage.OutputDirectory(CaptureType.Video);
                 }
 
@@ -145,13 +145,13 @@ public sealed partial class StudioViewModel
                 // A step must not replace an existing movie, such as the project's own export.
                 if (target.Length.HasValue)
                 {
-                    ShowError("Choose a new filename: a step export can't replace an existing file.");
+                    ShowExportError("Choose a new filename: a step export can't replace an existing file.");
                     return StudioExportOutcome.NotStarted;
                 }
             }
             catch (Exception ex)
             {
-                ShowError($"The export destination could not be chosen: {ex.Message}");
+                ShowExportError($"The export destination could not be chosen: {ex.Message}");
                 return StudioExportOutcome.Failed;
             }
 
@@ -159,7 +159,7 @@ public sealed partial class StudioViewModel
             CommitCaptionText();
             if (!IsUnchanged(step))
             {
-                ShowError("The step changed. Open Export step again to review it.");
+                ShowExportError("The step changed. Open Export step again to review it.");
                 return StudioExportOutcome.NotStarted;
             }
 
