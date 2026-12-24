@@ -521,8 +521,32 @@ private final class RecentCapturesPopoverPanel: NSPanel {
         contentView = hostingView
     }
 
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .scrollWheel, attachedSheet == nil,
+           let offset = RecentCaptureScrolling.horizontalOffset(
+               deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY,
+               precise: event.hasPreciseScrollingDeltas
+           ),
+           let scrollView = contentView?.hitTest(event.locationInWindow)?.enclosingScrollView {
+            let clip = scrollView.contentView
+            let target = clip.constrainBoundsRect(clip.bounds.offsetBy(dx: offset, dy: 0))
+            clip.scroll(to: target.origin)
+            scrollView.reflectScrolledClipView(clip)
+            return
+        }
+        super.sendEvent(event)
+    }
+
     override func cancelOperation(_ sender: Any?) {
         RecentCapturesPopoverController.shared.dismiss()
+    }
+}
+
+enum RecentCaptureScrolling {
+    static func horizontalOffset(deltaX: CGFloat, deltaY: CGFloat, precise: Bool) -> CGFloat? {
+        // Leave horizontal gestures to AppKit. Wheel deltas are in lines, precise deltas in points.
+        guard abs(deltaY) > abs(deltaX) else { return nil }
+        return -deltaY * (precise ? 1 : 32)
     }
 }
 

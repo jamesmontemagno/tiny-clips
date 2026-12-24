@@ -866,6 +866,17 @@ final class StudioProjectFolderTests: XCTestCase {
         XCTAssertTrue(presentation.accessibilityText.contains(presentation.date))
     }
 
+    func testRecentCapturesMapVerticalWheelInputButKeepHorizontalSwipesNative() throws {
+        let offset = RecentCaptureScrolling.horizontalOffset
+        let notch = try XCTUnwrap(offset(0, -1, false))
+        XCTAssertGreaterThan(notch, 1)
+        XCTAssertEqual(offset(0, 2, false), -2 * notch)
+        XCTAssertEqual(offset(0.5, -7.25, true), 7.25)
+        XCTAssertNil(offset(-8, 1, true))
+        XCTAssertNil(offset(1, 0, false))
+        XCTAssertNil(offset(0, 0, true))
+    }
+
     func testRecentCapturesSupportEveryConfiguredDisplayLimit() {
         let captures = (0..<40).map {
             RecentCaptureItem(

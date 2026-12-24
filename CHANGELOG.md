@@ -79,6 +79,7 @@ Try the new editors with the [Tiny Clips 3 Mac walkthrough](docs/tinyclips3-maco
 - **Crop in the macOS screenshot editor can now be changed later.** Applying a crop keeps the full screenshot, so you can open Crop again to widen, move, or remove it (Select All, then Apply). Annotations stay editable, and marks outside the crop are hidden rather than deleted. Undo steps through crops and edits in the order you made them. Copy and Save use the last applied crop, and **Expand canvas to fit annotations** is off while a crop is applied, without changing the setting.
 
 ### Fixed
+- Scroll up or down with a mouse wheel to browse **Recent Captures** in the Mac menu bar, even over a thumbnail's action buttons.
 - Pressing Esc during a screenshot or recording countdown cancels the capture immediately, without an editor confirmation prompt.
 - Floating screenshot previews fit the whole image without zooming in or cropping it.
 - Studio runs one export at a time. A step or highlight export no longer starts while the Export or Export Audio popover is open.
