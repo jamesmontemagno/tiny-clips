@@ -72,6 +72,8 @@ Try the new editors with the [Tiny Clips 3 Mac walkthrough](docs/tinyclips3-maco
 - **Crop in the macOS screenshot editor can now be changed later.** Applying a crop keeps the full screenshot, so you can open Crop again to widen, move, or remove it (Select All, then Apply). Annotations stay editable, and marks outside the crop are hidden rather than deleted. Undo steps through crops and edits in the order you made them. Copy and Save use the last applied crop, and **Expand canvas to fit annotations** is off while a crop is applied, without changing the setting.
 
 ### Fixed
+- Studio runs one export at a time. A step or highlight export no longer starts while the Export or Export Audio popover is open.
+- A Studio project that an agent is exporting can no longer be deleted or removed by storage cleanup before the render ends.
 - Screenshot previews stay anchored to the display where each capture was taken; adding or closing a preview no longer moves previews on other displays.
 - GIF exports keep every source frame while enforcing the minimum frame delay required for reliable playback.
 - Studio project round trips preserve unknown Highlight and anchor fields, normalize callout shapes across current and stashed clips, and apply the documented lenient defaults to malformed optional style fields.

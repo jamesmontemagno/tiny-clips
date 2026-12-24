@@ -21,7 +21,7 @@ final class AutomationCommandRouter {
         "library.delete", "library.export", "studio.projects.list", "studio.project.open", "studio.project.get", "studio.project.saveCopy",
         "studio.project.openFolder", "studio.project.delete",
         "studio.project.edit", "studio.zoom.suggest", "studio.export.options", "studio.export", "studio.export.audio",
-        "studio.export.frame",
+        "studio.export.frame", "studio.export.start", "studio.export.status", "studio.export.cancel",
         "studio.timeline.get", "studio.timeline.import", "studio.timeline.insert", "studio.timeline.move",
         "studio.timeline.split", "studio.timeline.trim", "studio.timeline.transition", "studio.timeline.remove", "studio.timeline.record", "studio.timeline.audio",
         "studio.annotation.media.add",
@@ -48,6 +48,7 @@ final class AutomationCommandRouter {
     private let templateStore: StudioPlanTemplateStore
     let studioStyles: StudioStyleCatalog
     let screenshotStyles: ScreenshotLookCatalog
+    private let exportJobs = AutomationExportJobs()
 
     init(
         controller: AutomationController,
@@ -175,6 +176,8 @@ final class AutomationCommandRouter {
         case "studio.zoom.suggest": return try suggestStudioZooms(params)
         case "studio.export.options": return try studioExportOptions(params)
         case "studio.export": return try await exportStudioProject(params)
+        case "studio.export.start": return try startStudioExportJob(params)
+        case "studio.export.status", "studio.export.cancel": return try studioExportJob(command, params)
         case "studio.export.audio": return try await exportStudioAudio(params)
         case "studio.export.frame": return try await exportStudioFrame(params)
         case "studio.captions.check": return try checkStudioCaptions(params)
@@ -245,14 +248,14 @@ final class AutomationCommandRouter {
     }
 
     static func recordingState(_ manager: CaptureManager) -> String {
-        if manager.isRecording { return manager.isRecordingPaused ? "paused" : "recording" }
-        if manager.isCountdownActive { return "countdown" }
-        if manager.isFinalizingRecording { return "processing" }
-        return "idle"
+        let state = manager.recordingLifecycle.phase.contractState
+        // A screenshot or scrolling capture countdown has no recording take.
+        if state == "idle", manager.isCountdownActive { return "countdown" }
+        return state
     }
 
     private static func isBusy(_ manager: CaptureManager) -> Bool {
-        manager.isRecording || manager.isFinalizingRecording || manager.isCaptureActionInProgress
+        manager.recordingLifecycle.phase != .idle || manager.isCaptureActionInProgress
     }
 
     private func openWindow(_ params: [String: Any]) throws -> [String: Any] {
@@ -655,7 +658,7 @@ final class AutomationCommandRouter {
 
     private func scrollingCaptureStatus() throws -> [String: Any] {
         let status = try captureManager().automationScrollingCaptureStatus
-        return ["active": status.active, "stopping": status.stopping, "frameCount": status.frameCount]
+        return ["state": status.state, "active": status.active, "stopping": status.stopping, "frameCount": status.frameCount]
     }
 
     private func cancelScrollingCapture() throws -> [String: Any] {
@@ -1277,7 +1280,34 @@ final class AutomationCommandRouter {
         ]
     }
 
+    /// An export whose parameters, project, and destination have been checked, and that renders
+    /// when `render` is called. The project counts as in use until the render ends.
+    private struct PreparedStudioExport {
+        let projectID: String
+        let outputPath: String
+        let render: AutomationExportJobs.Render
+    }
+
     private func exportStudioProject(_ params: [String: Any]) async throws -> [String: Any] {
+        try await prepareStudioExport(params).render { _ in }
+    }
+
+    /// `studio.export.start`: checks the export as `studio.export` does, then renders it as a job.
+    private func startStudioExportJob(_ params: [String: Any]) throws -> [String: Any] {
+        // Check first: preparing an export saves the project in an open editor.
+        guard !exportJobs.hasRunningJob else {
+            throw AutomationError(.busy, "Another Studio export job is running. Wait for it with studio.export.status, or cancel it.")
+        }
+        let export = try prepareStudioExport(params)
+        do {
+            return try exportJobs.start(projectID: export.projectID, outputPath: export.outputPath, render: export.render)
+        } catch {
+            StudioMaintenance.exportDidEnd(projectID: export.projectID)
+            throw error
+        }
+    }
+
+    private func prepareStudioExport(_ params: [String: Any]) throws -> PreparedStudioExport {
         let id = try Self.requiredString(params, "projectId")
         let planOnlyMessage = "This plan has nothing recorded yet. Record a segment of the plan before exporting."
         if (try? currentStudioProject(id))?.isPlanOnly == true { throw AutomationError(.invalidParams, planOnlyMessage) }
@@ -1329,36 +1359,51 @@ final class AutomationCommandRouter {
         let natural = StudioCanvasMath.naturalCanvas(project: movie)
         let size = StudioExportPresets.size(naturalWidth: natural.width, naturalHeight: natural.height, resolution: choice.resolution)
         let resolution = StudioExportPresets.effective(naturalWidth: natural.width, naturalHeight: natural.height, resolution: choice.resolution)
-        do {
-            let exported = try await StudioExporter.export(
-                project: movie,
-                events: events,
-                paths: paths,
-                outputURL: outputURL,
-                renderSize: CGSize(width: size.width, height: size.height),
-                codec: CaptureSettings.shared.videoCodec,
-                quality: choice.quality
-            )
-            // A step is not an export of the project's edit (studio-project-format.md section 17.7).
-            if step == nil { _ = try store.recordExport(id: id, path: outputURL.path) }
-            SaveService.shared.handleSavedFile(url: outputURL, type: .video)
-            var result: [String: Any] = [
-                "projectId": id,
-                "path": outputURL.path,
-                "resolution": resolution.rawValue,
-                "quality": choice.quality.rawValue,
-                "width": Int(size.width),
-                "height": Int(size.height),
-                "codec": exported.codec.rawValue,
-            ]
-            if let step {
-                result["segmentId"] = step.segmentID
-                result["narration"] = step.narrationIDs
+        let codec = CaptureSettings.shared.videoCodec
+        StudioMaintenance.exportDidBegin(projectID: id)
+        let render: AutomationExportJobs.Render = { progress in
+            defer { StudioMaintenance.exportDidEnd(projectID: id) }
+            do {
+                let exported = try await StudioExporter.export(
+                    project: movie,
+                    events: events,
+                    paths: paths,
+                    outputURL: outputURL,
+                    renderSize: CGSize(width: size.width, height: size.height),
+                    codec: codec,
+                    quality: choice.quality,
+                    onProgress: progress
+                )
+                // A step is not an export of the project's edit (studio-project-format.md section 17.7).
+                if step == nil { _ = try store.recordExport(id: id, path: outputURL.path) }
+                SaveService.shared.handleSavedFile(url: outputURL, type: .video)
+                var result: [String: Any] = [
+                    "projectId": id,
+                    "path": outputURL.path,
+                    "resolution": resolution.rawValue,
+                    "quality": choice.quality.rawValue,
+                    "width": Int(size.width),
+                    "height": Int(size.height),
+                    "codec": exported.codec.rawValue,
+                ]
+                if let step {
+                    result["segmentId"] = step.segmentID
+                    result["narration"] = step.narrationIDs
+                }
+                return result
+            } catch {
+                throw AutomationError(.internal, "Studio export failed: \(error.localizedDescription)")
             }
-            return result
-        } catch {
-            throw AutomationError(.internal, "Studio export failed: \(error.localizedDescription)")
         }
+        return PreparedStudioExport(projectID: id, outputPath: outputURL.path, render: render)
+    }
+
+    /// `studio.export.status` and `studio.export.cancel`.
+    private func studioExportJob(_ command: String, _ params: [String: Any]) throws -> [String: Any] {
+        let jobID = try Self.requiredString(params, "jobId")
+        return command == "studio.export.cancel"
+            ? try exportJobs.cancel(jobID: jobID)
+            : try exportJobs.status(jobID: jobID)
     }
 
     /// The format the extension of an audio export's path asks for. MP3 is written only on

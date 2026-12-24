@@ -687,12 +687,17 @@ private struct StudioSegmentLiveEnvironment {
 class CaptureManager: ObservableObject {
     static weak var current: CaptureManager?
 
-    @Published var isRecording = false {
+    /// The one owner of the video and GIF take's phase and session. `isRecording`,
+    /// `isRecordingPaused`, `isStoppingRecording`, and the session IDs are views of it.
+    @Published private(set) var recordingLifecycle = RecordingLifecycle() {
         didSet {
-            configureGlobalHotKeys()
+            if oldValue.isRecorderRunning != recordingLifecycle.isRecorderRunning {
+                configureGlobalHotKeys()
+            }
         }
     }
-    @Published var isRecordingPaused = false
+    var isRecording: Bool { recordingLifecycle.isRecorderRunning }
+    var isRecordingPaused: Bool { recordingLifecycle.phase == .paused }
     /// Interactive Studio recordings and ordinary videos that open in the trimmer.
     @Published private(set) var canMarkRecordingMoments = false
     /// Moments marked in this take, in seconds of playable recording time.
@@ -849,8 +854,10 @@ class CaptureManager: ObservableObject {
         )
     }
 
-    var automationScrollingCaptureStatus: (active: Bool, stopping: Bool, frameCount: Int) {
-        (scrollingCaptureSession != nil, isStoppingScrollingCapture, scrollingCaptureFrameCount)
+    /// `state` is the contract's scrolling capture state: idle, capturing, or stopping.
+    var automationScrollingCaptureStatus: (state: String, active: Bool, stopping: Bool, frameCount: Int) {
+        let state = scrollingCaptureSession == nil ? "idle" : isStoppingScrollingCapture ? "stopping" : "capturing"
+        return (state, scrollingCaptureSession != nil, isStoppingScrollingCapture, scrollingCaptureFrameCount)
     }
 
     var activeRecordingType: CaptureType? {
@@ -924,13 +931,13 @@ class CaptureManager: ObservableObject {
     @Published private(set) var gifClock: (elapsed: TimeInterval, remainingLabel: String)?
     private var gifLimitTimer: Timer?
     private var gifLimitWarningAnnounced = false
-    private var isStoppingRecording = false
+    private var isStoppingRecording: Bool { recordingLifecycle.phase == .finalizing }
     @Published private var isDiscardingRecording = false
     private var stopRecordingTask: Task<Void, Never>?
     private var videoAutoStopTask: Task<Void, Never>?
     private var recordingSessionCounter: UInt64 = 0
-    private var activeRecordingSessionID: UInt64?
-    private var finalizingSessionID: UInt64?
+    private var activeRecordingSessionID: UInt64? { recordingLifecycle.activeSessionID }
+    private var finalizingSessionID: UInt64? { recordingLifecycle.finalizingSessionID }
     private var activeRecordingRequest: ActiveRecordingRequest?
     private var activeRecordingWasStartedByAutomation = false
     private var onboardingWindow: OnboardingWizardWindow?
@@ -1546,6 +1553,10 @@ class CaptureManager: ObservableObject {
     func cancelAutomationScrollingCapture() throws {
         guard scrollingCaptureIsAutomation, let session = scrollingCaptureSession else {
             throw AutomationError(.busy, "No automated scrolling capture is active.")
+        }
+        // Stitching has begun and its file will be saved; cancelling now would race it.
+        guard !isStoppingScrollingCapture else {
+            throw AutomationError(.busy, "The scrolling capture is stopping and will be saved.")
         }
         session.cancel()
         finishScrollingCapture(
@@ -2842,6 +2853,7 @@ class CaptureManager: ObservableObject {
                             ?? AutomationError(.internal, error.localizedDescription)
                     }
                     self.activeRecordingWasStartedByAutomation = false
+                    self.applyRecordingTrigger(.abandon)
                     if self.studioSegmentReceiver != nil {
                         self.finishStudioSegment(.failure(error))
                     } else {
@@ -2873,7 +2885,6 @@ class CaptureManager: ObservableObject {
                 let webcamRecorder = WebcamRecorder()
                 let sessionID = self.nextRecordingSessionID()
                 do {
-                    self.activeRecordingSessionID = sessionID
                     self.didShowVideoCodecFallbackNotice = false
                     self.didShowMicrophoneError = false
                     self.debugRecordingLifecycle("Starting video session \(sessionID)")
@@ -2954,9 +2965,8 @@ class CaptureManager: ObservableObject {
                     self.videoRecorder = recorder
                     self.webcamRecorder = nil
                     self.studioRecordingCoordinator = studioCoordinator
-                    self.isRecording = true
+                    self.startRecordingTake(sessionID: sessionID)
                     self.isRecordingSetupInProgress = false
-                    self.isRecordingPaused = false
                     self.recordingMoments = []
                     self.canMarkRecordingMoments = !self.activeRecordingWasStartedByAutomation
                         && (isStudioRecording || (self.studioSegmentReceiver == nil && CaptureSettings.shared.showTrimmer))
@@ -3097,15 +3107,13 @@ class CaptureManager: ObservableObject {
                     self.activeMouseClickCaptureEnabledOverride = nil
                     self.resetRecordingAudioStatus()
                     self.activeWebcamName = nil
-                    self.isRecording = false
-                    self.isRecordingPaused = false
+                    self.applyRecordingTrigger(.abandon)
                     _ = self.takeRecordingMoments()
                     self.activeRecordingRequest = nil
                     self.activeRecordingWasStartedByAutomation = false
                     self.dismissRegionIndicator()
                     self.dismissTeleprompter()
                     self.dismissStopPanel(keepingPosition: true)
-                    self.activeRecordingSessionID = nil
                     self.videoRecorder = nil
                     self.webcamRecorder = nil
                     self.studioRecordingCoordinator = nil
@@ -3124,6 +3132,7 @@ class CaptureManager: ObservableObject {
             }
         }
 
+        beginRecordingTake(countdown: countdownEnabled)
         showCountdownThen(
             for: .video,
             countdownEnabled: countdownEnabled,
@@ -3185,7 +3194,6 @@ class CaptureManager: ObservableObject {
                 let writer = GifWriter()
                 do {
                     let sessionID = self.nextRecordingSessionID()
-                    self.activeRecordingSessionID = sessionID
                     self.debugRecordingLifecycle("Starting GIF session \(sessionID)")
                     let captureManager = self
                     writer.onStreamFailure = { [weak captureManager] error in
@@ -3205,9 +3213,8 @@ class CaptureManager: ObservableObject {
                         }
                     }
                     self.gifWriter = writer
-                    self.isRecording = true
+                    self.startRecordingTake(sessionID: sessionID)
                     self.isRecordingSetupInProgress = false
-                    self.isRecordingPaused = false
                     self.activeRecordingRequest = .gif(target: target, mouseClicksEnabled: mouseClicksEnabled, duration: duration)
                     self.activeMouseClickCaptureEnabledOverride = mouseClicksEnabled
                     self.startMouseClickMonitoringIfNeeded(for: .gif, region: target.region)
@@ -3234,17 +3241,21 @@ class CaptureManager: ObservableObject {
                     self.debugRecordingLifecycle("GIF session \(sessionID) started")
                     self.showStopPanel()
                 } catch {
+                    // A stop, or a restart's new writer, already owns cleanup for this take.
+                    if self.recordingLifecycle.phase == .finalizing
+                        || (self.gifWriter != nil && self.gifWriter !== writer) {
+                        await writer.cancel()
+                        return
+                    }
                     self.endIdleSleepAssertion()
                     await writer.cancel()
                     _ = self.stopMouseClickMonitoring()
                     self.activeMouseClickCaptureEnabledOverride = nil
-                    self.isRecording = false
-                    self.isRecordingPaused = false
+                    self.applyRecordingTrigger(.abandon)
                     _ = self.takeRecordingMoments()
                     self.activeRecordingRequest = nil
                     self.activeRecordingWasStartedByAutomation = false
                     self.dismissRegionIndicator()
-                    self.activeRecordingSessionID = nil
                     self.gifWriter = nil
                     self.stopGifLimitUpdates()
                     self.debugRecordingLifecycle("GIF session failed to start: \(error.localizedDescription)")
@@ -3257,6 +3268,7 @@ class CaptureManager: ObservableObject {
             }
         }
 
+        beginRecordingTake(countdown: countdownEnabled)
         showCountdownThen(
             for: .gif,
             countdownEnabled: countdownEnabled,
@@ -3336,7 +3348,8 @@ class CaptureManager: ObservableObject {
         guard !isStoppingRecording else { return }
         guard isRecording || videoRecorder != nil || webcamRecorder != nil || gifWriter != nil else { return }
 
-        isStoppingRecording = true
+        let stoppingSessionID = activeRecordingSessionID
+        beginFinalizingRecordingTake()
         cancelVideoAutoStopTask()
         gifWriter?.markStopped()
         stopGifLimitUpdates()
@@ -3349,14 +3362,9 @@ class CaptureManager: ObservableObject {
            webcam.enabled && webcamRecorder == nil {
             studioSegmentInputError = StudioEditorInputError("Recording stopped before the camera was ready.")
         }
-        isRecording = false
         studioRecordingCoordinator?.stopShortcutCapture()
-        isRecordingPaused = false
         activeRecordingRequest = nil
         endIdleSleepAssertion()
-        let stoppingSessionID = activeRecordingSessionID
-        activeRecordingSessionID = nil
-        finalizingSessionID = stoppingSessionID
         let momentsAtStop = takeRecordingMoments()
         if let streamFailureMessage {
             debugRecordingLifecycle("Stopping session \(stoppingSessionID.map(String.init) ?? "unknown") after stream failure: \(streamFailureMessage)")
@@ -3426,13 +3434,13 @@ class CaptureManager: ObservableObject {
             webcamRecorder?.resume()
             gifWriter?.resume()
             teleprompterPanel?.resume()
-            isRecordingPaused = false
+            applyRecordingTrigger(.resume)
         } else {
             videoRecorder?.pause()
             webcamRecorder?.pause()
             gifWriter?.pause()
             teleprompterPanel?.pause()
-            isRecordingPaused = true
+            applyRecordingTrigger(.pause)
         }
     }
 
@@ -3523,6 +3531,7 @@ class CaptureManager: ObservableObject {
         if isStudioSegmentCountdown {
             countdownWindow?.cancel()
             countdownWindow = nil
+            applyRecordingTrigger(.abandon)
             dismissRegionIndicator()
             finishStudioSegment(.success(nil))
             return
@@ -3551,11 +3560,10 @@ class CaptureManager: ObservableObject {
         activeWebcamOverlaySelection = nil
         self.webcamPositionEvents = []
         resetRecordingAudioStatus()
-        isRecording = false
+        // A restart keeps the take, which begins again from starting.
+        applyRecordingTrigger(clearActiveRequest ? .abandon : .restart)
         studioRecordingCoordinator?.stopShortcutCapture()
-        isRecordingPaused = false
         _ = takeRecordingMoments()
-        activeRecordingSessionID = nil
 
         let recorder = videoRecorder
         let webcam = webcamRecorder
@@ -3590,11 +3598,11 @@ class CaptureManager: ObservableObject {
     ) async {
         var recordingMoments = recordingMoments
         defer {
-            isStoppingRecording = false
-            activeRecordingWasStartedByAutomation = false
-            if finalizingSessionID == stoppingSessionID {
-                finalizingSessionID = nil
+            // Only a take still being finalized becomes idle; one that began meanwhile keeps its phase.
+            if recordingLifecycle.phase == .finalizing {
+                recordingLifecycle.apply(.finish)
             }
+            activeRecordingWasStartedByAutomation = false
             stopRecordingTask = nil
             debugRecordingLifecycle("Finished finalizing session \(stoppingSessionID.map(String.init) ?? "unknown")")
             notifyStoreReviewCaptureWorkBecameIdle()
@@ -4317,6 +4325,10 @@ class CaptureManager: ObservableObject {
         dismissScreenshotPicker()
         dismissRecordingPicker()
         dismissStartPanel()
+        if countdownWindow != nil, recordingLifecycle.phase == .countdown {
+            // A cancelled countdown never starts its take.
+            applyRecordingTrigger(.abandon)
+        }
         countdownWindow?.cancel()
         countdownWindow = nil
         dismissWebcamPreview()
@@ -4329,7 +4341,6 @@ class CaptureManager: ObservableObject {
         activeWebcamOverlaySelection = nil
         webcamPositionEvents = []
         activeRecordingRequest = nil
-        isRecordingPaused = false
         activeRecordingWasStartedByAutomation = false
         automationRecordingError = nil
         automationStudioTake = nil
@@ -4345,10 +4356,8 @@ class CaptureManager: ObservableObject {
 
         if videoRecorder != nil || webcamRecorder != nil || gifWriter != nil || isRecording {
             endIdleSleepAssertion()
-            isStoppingRecording = true
             let stoppingSessionID = activeRecordingSessionID
-            activeRecordingSessionID = nil
-            finalizingSessionID = stoppingSessionID
+            beginFinalizingRecordingTake()
             debugRecordingLifecycle("Stopping existing session before new capture")
             await stopRecordingFlow(stoppingSessionID: stoppingSessionID)
         } else {
@@ -5531,6 +5540,57 @@ class CaptureManager: ObservableObject {
     private func nextRecordingSessionID() -> UInt64 {
         recordingSessionCounter += 1
         return recordingSessionCounter
+    }
+
+    /// Moves the take through its lifecycle. A move it cannot make is logged and ignored.
+    @discardableResult
+    private func applyRecordingTrigger(_ trigger: RecordingTrigger) -> Bool {
+        guard recordingLifecycle.canApply(trigger) else {
+            debugRecordingLifecycle("Ignored \(trigger.rawValue) while \(recordingLifecycle.phase.rawValue)")
+            return false
+        }
+        recordingLifecycle.apply(trigger)
+        return true
+    }
+
+    /// A video or GIF take was asked for: it is starting, or counting down first. A restarted
+    /// take is already starting.
+    private func beginRecordingTake(countdown: Bool) {
+        switch recordingLifecycle.phase {
+        case .idle:
+            recordingLifecycle.apply(.prepare)
+        case .starting:
+            break
+        default:
+            debugRecordingLifecycle("A take began while the last one was \(recordingLifecycle.phase.rawValue)")
+            recordingLifecycle.apply(.abandon)
+            recordingLifecycle.apply(.prepare)
+        }
+        if countdown {
+            recordingLifecycle.apply(.beginCountdown)
+        }
+    }
+
+    /// The take's recorder is running as `sessionID`.
+    private func startRecordingTake(sessionID: UInt64) {
+        if !recordingLifecycle.canApply(.start) {
+            debugRecordingLifecycle("Session \(sessionID) started while the take was \(recordingLifecycle.phase.rawValue)")
+            recordingLifecycle.apply(.abandon)
+            recordingLifecycle.apply(.prepare)
+        }
+        recordingLifecycle.apply(.start, sessionID: sessionID)
+    }
+
+    /// The take stopped and is being finalized. Recorders left without a running take are
+    /// finalized the same way, so a second Stop still sees one in progress.
+    private func beginFinalizingRecordingTake() {
+        if !recordingLifecycle.canApply(.stop) {
+            debugRecordingLifecycle("Finalizing recorders while the take was \(recordingLifecycle.phase.rawValue)")
+            recordingLifecycle.apply(.abandon)
+            recordingLifecycle.apply(.prepare)
+            recordingLifecycle.apply(.start)
+        }
+        recordingLifecycle.apply(.stop)
     }
 
     private func debugRecordingLifecycle(_ message: String) {

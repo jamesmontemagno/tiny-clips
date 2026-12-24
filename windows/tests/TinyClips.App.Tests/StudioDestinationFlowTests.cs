@@ -266,6 +266,37 @@ public sealed class StudioDestinationFlowTests : StudioViewModelTestBase
     }
 
     [Fact]
+    public async Task OnlyOneExportOfAnyKindIsChosenAtATime()
+    {
+        var model = await OpenAsync(CreateProject());
+        Assert.True(await model.AddHighlightAsync(new StudioHighlightRange(1, 3), "Intro"));
+        Pump();
+        var audioOptions = new TaskCompletionSource<bool>();
+        var videoAsked = 0;
+        model.ChooseAudioExportOptions = _ => audioOptions.Task;
+        model.ChooseExportOptions = _ => { videoAsked++; return Task.FromResult(false); };
+        model.ChooseExportFile = (_, _) => { videoAsked++; return Task.FromResult<string?>(null); };
+
+        var audio = model.ExportAudioAsync();
+        Assert.False(audio.IsCompleted);
+        Assert.Equal(StudioExportOutcome.NotStarted, await model.ExportAsync());
+        Assert.Equal(StudioExportOutcome.NotStarted, await model.ExportSelectedHighlightAsync());
+        Assert.Equal(StudioExportOutcome.NotStarted, await model.ExportAudioAsync());
+        Assert.Equal(0, videoAsked);
+
+        audioOptions.SetResult(false);
+        for (var turns = 0; turns < 200 && !audio.IsCompleted; turns++)
+        {
+            Pump();
+            await Task.Delay(5, TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal(StudioExportOutcome.Cancelled, await audio);
+        Assert.Equal(StudioExportOutcome.Cancelled, await model.ExportSelectedHighlightAsync());
+        Assert.Equal(1, videoAsked);
+    }
+
+    [Fact]
     public async Task AudioExportIsOffWhileNothingCanBeHeardAndAsksNothing()
     {
         var model = await OpenAsync(CreateProject());

@@ -85,6 +85,9 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
         "studio.zoom.suggest",
         "studio.export.options",
         "studio.export",
+        "studio.export.start",
+        "studio.export.status",
+        "studio.export.cancel",
         "studio.export.audio",
         "studio.export.frame",
         "studio.highlight.list",
@@ -166,6 +169,7 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
             "studio.projects.list" or "studio.project.open" or "studio.project.get" or "studio.project.saveCopy" or "studio.project.edit"
                 or "studio.project.openFolder" or "studio.project.delete" or "studio.style.apply"
                 or "studio.zoom.suggest" or "studio.export.options" or "studio.export" or "studio.export.audio" or "studio.export.frame"
+                or "studio.export.start" or "studio.export.status" or "studio.export.cancel"
                 or "studio.highlight.export"
                 or "studio.captions.check" or "studio.captions.import" or "studio.captions.fix" or "studio.captions.export"
                 or "studio.captions.models" or "studio.captions.generate"
@@ -337,6 +341,7 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
         var snapshot = _app.GetScrollingSnapshot();
         return new JsonObject
         {
+            ["state"] = snapshot.State,
             ["active"] = snapshot.Active,
             ["stopping"] = snapshot.Stopping,
             ["frameCount"] = snapshot.FrameCount,

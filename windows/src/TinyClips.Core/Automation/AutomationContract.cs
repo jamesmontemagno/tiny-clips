@@ -71,6 +71,10 @@ public sealed class AutomationContract
 
     public IReadOnlyList<string> Features { get; private init; } = [];
 
+    /// <summary>The legal states and transitions of recordings, scrolling captures, and export jobs, by name.</summary>
+    public IReadOnlyDictionary<string, AutomationLifecycle> Lifecycles { get; private init; } =
+        new Dictionary<string, AutomationLifecycle>();
+
     public IReadOnlyList<AutomationCommandDefinition> Commands { get; }
 
     /// <summary>Error code to description.</summary>
@@ -170,6 +174,7 @@ public sealed class AutomationContract
         {
             Features = root.TryGetProperty("features", out var features)
                 ? features.EnumerateArray().Select(feature => feature.GetString()!).ToArray() : [],
+            Lifecycles = AutomationLifecycle.ParseAll(root),
         };
     }
 }

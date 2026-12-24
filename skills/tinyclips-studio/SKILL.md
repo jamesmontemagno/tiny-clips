@@ -13,7 +13,7 @@ Prefer connected MCP tools; replace dots with underscores and prepend `tinyclips
 2. Read `studio.project.get`; for multi-clip work also read `studio.timeline.get`, or `studio.plan.get` for planned videos. Preserve `modifiedAt` and opaque `revision`.
 3. Send both `expectedModifiedAt` and `expectedRevision` on mutations. Refresh them after each successful edit. Objects merge, but supplied arrays replace whole arrays: preserve entries you are not changing. On `conflict`, re-read and reconcile; never overwrite or retry blindly.
 4. Keep time domains explicit: source seconds for clip trims, silences, and annotations; edited project seconds for insertion and narration placement. Use normalized positions for Studio annotations, not screenshot pixels. Global annotation/caption/zoom edits are not supported on multi-clip projects; use their supported timeline operations.
-5. Inspect the result. Read `studio.export.options`, then export to a **new** MP4 directly inside `settings.get key=videoFolder`. Never overwrite sources or save inside project/source folders. `studio.project.saveCopy` exports a portable snapshot, not an ongoing linked destination.
+5. Inspect the result. Read `studio.export.options`, then export to a **new** MP4 directly inside `settings.get key=videoFolder`. Never overwrite sources or save inside project/source folders. For a long render, start it with `studio.export.start` and poll `studio.export.status` until the job is `succeeded`, `failed`, or `cancelled` instead of holding one `studio.export` request open. `studio.project.saveCopy` exports a portable snapshot, not an ongoing linked destination.
 
 ## Load details only for the workflow needed
 

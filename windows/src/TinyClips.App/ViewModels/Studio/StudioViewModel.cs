@@ -636,7 +636,11 @@ public sealed partial class StudioViewModel : ObservableObject
     /// <summary>Only an explicit "Export without captions" answer authorizes a movie with neither track.</summary>
     public Func<StudioExportOptionsModel, Task<bool>>? ChooseExportWithoutCaptionsOptions { get; set; }
 
-    private bool _isChoosingExport;
+    /// <summary>
+    /// The window's one export, from choosing its options and file to the end of its render. Video,
+    /// audio, step and highlight exports all start only from idle, so they never overlap.
+    /// </summary>
+    private readonly StudioExportFlow _exportFlow = new();
 
     /// <summary>
     /// Asks for the resolution and quality, then for the video filename and folder, and renders
@@ -645,7 +649,7 @@ public sealed partial class StudioViewModel : ObservableObject
     public async Task<StudioExportOutcome> ExportAsync()
     {
         CommitCaptionText();
-        if (_isChoosingExport || _isChoosingAudioExport || !_session.CanExport) return StudioExportOutcome.NotStarted;
+        if (!_exportFlow.IsIdle || !_session.CanExport) return StudioExportOutcome.NotStarted;
         StudioExportTarget target;
         StudioExportChoice choice;
         var finished = UsesFinishedCaptions;
@@ -656,65 +660,69 @@ public sealed partial class StudioViewModel : ObservableObject
             return StudioExportOutcome.NotStarted;
         }
 
-        _isChoosingExport = true;
+        _exportFlow.TryBeginChoosing(StudioExportKind.Video);
         try
         {
-            Pause();
-            var chosen = await ChooseExportChoiceAsync(omitCaptions);
-            if (!_session.CanExport) return StudioExportOutcome.NotStarted;
-            if (chosen is not { } answered) return StudioExportOutcome.Cancelled;
-            choice = answered;
-            var saved = SavedProjectFile;
-            var folder = saved is not null ? Path.GetDirectoryName(saved)! : _storage.OutputDirectory(CaptureType.Video);
-            if (saved is not null && !Directory.Exists(folder))
+            try
             {
-                ShowError("The project folder is unavailable. Choose another folder for this export.");
-                folder = _storage.OutputDirectory(CaptureType.Video);
+                Pause();
+                var chosen = await ChooseExportChoiceAsync(omitCaptions);
+                if (!_session.CanExport) return StudioExportOutcome.NotStarted;
+                if (chosen is not { } answered) return StudioExportOutcome.Cancelled;
+                choice = answered;
+                var saved = SavedProjectFile;
+                var folder = saved is not null ? Path.GetDirectoryName(saved)! : _storage.OutputDirectory(CaptureType.Video);
+                if (saved is not null && !Directory.Exists(folder))
+                {
+                    ShowError("The project folder is unavailable. Choose another folder for this export.");
+                    folder = _storage.OutputDirectory(CaptureType.Video);
+                }
+
+                if (ChooseExportFile is null)
+                {
+                    throw new InvalidOperationException("The Studio export file picker is not available.");
+                }
+
+                var path = await ChooseExportFile(folder, StudioProjectFolder.FolderName(ClipName) + ".mp4");
+                if (path is null) return StudioExportOutcome.Cancelled;
+                if (!_session.CanExport) return StudioExportOutcome.NotStarted;
+                CommitCaptionText();
+                if (finished != UsesFinishedCaptions || omitCaptions != IsCaptionReviewRequired)
+                {
+                    ShowError("The caption output changed. Choose the export options again.");
+                    return StudioExportOutcome.NotStarted;
+                }
+
+                target = StudioExportTarget.Capture(path);
+            }
+            catch (Exception ex)
+            {
+                ShowError($"The export destination could not be chosen: {ex.Message}");
+                return StudioExportOutcome.Failed;
             }
 
-            if (ChooseExportFile is null)
+            _exportFlow.TryBeginRendering();
+            var wasExporting = _session.IsExporting;
+            var export = _session.ExportAsync(() => target.Path, _settings.VideoCodec, target, choice, omitCaptions);
+            if (!wasExporting && _session.IsExporting)
             {
-                throw new InvalidOperationException("The Studio export file picker is not available.");
+                Announce("Export started.", "StudioExportStarted", StudioAnnouncementKind.Information);
             }
 
-            var path = await ChooseExportFile(folder, StudioProjectFolder.FolderName(ClipName) + ".mp4");
-            if (path is null) return StudioExportOutcome.Cancelled;
-            if (!_session.CanExport) return StudioExportOutcome.NotStarted;
-            CommitCaptionText();
-            if (finished != UsesFinishedCaptions || omitCaptions != IsCaptionReviewRequired)
+            // Finishing is announced when the session reports the video, and a failure by the message
+            // bar that shows it.
+            var outcome = await export;
+            if (outcome == StudioExportOutcome.Cancelled && !_session.IsClosed)
             {
-                ShowError("The caption output changed. Choose the export options again.");
-                return StudioExportOutcome.NotStarted;
+                Announce("Export cancelled.", "StudioExportCancelled", StudioAnnouncementKind.Stopped);
             }
 
-            target = StudioExportTarget.Capture(path);
-        }
-        catch (Exception ex)
-        {
-            ShowError($"The export destination could not be chosen: {ex.Message}");
-            return StudioExportOutcome.Failed;
+            return outcome;
         }
         finally
         {
-            _isChoosingExport = false;
+            _exportFlow.Finish();
         }
-
-        var wasExporting = _session.IsExporting;
-        var export = _session.ExportAsync(() => target.Path, _settings.VideoCodec, target, choice, omitCaptions);
-        if (!wasExporting && _session.IsExporting)
-        {
-            Announce("Export started.", "StudioExportStarted", StudioAnnouncementKind.Information);
-        }
-
-        // Finishing is announced when the session reports the video, and a failure by the message
-        // bar that shows it.
-        var outcome = await export;
-        if (outcome == StudioExportOutcome.Cancelled && !_session.IsClosed)
-        {
-            Announce("Export cancelled.", "StudioExportCancelled", StudioAnnouncementKind.Stopped);
-        }
-
-        return outcome;
     }
 
     public void CancelExport() => _session.CancelExport();

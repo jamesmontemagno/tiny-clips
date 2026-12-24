@@ -7,7 +7,7 @@ enum StudioLibraryActionError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .inUse: return "This project is in use. Finish recording or close its Studio editor before deleting it."
+        case .inUse: return "This project is in use. Finish recording or exporting it, or close its Studio editor, before deleting it."
         case .cannotOpenFolder: return "Finder could not open the project folder."
         }
     }
@@ -18,6 +18,8 @@ enum StudioLibraryActionError: LocalizedError {
 enum StudioMaintenance {
     private static var isCleaningUp = false
     private static var recordingProjectIDs: Set<String> = []
+    /// How many agent exports are rendering each project.
+    private static var exportingProjectCounts: [String: Int] = [:]
 
     /// Marks a project as being recorded into, so cleanup leaves its folder alone however long the
     /// recording runs.
@@ -29,8 +31,23 @@ enum StudioMaintenance {
         recordingProjectIDs.remove(projectID)
     }
 
+    /// Marks a project as being rendered by an agent export, so it cannot be deleted or cleaned
+    /// up until the matching `exportDidEnd(projectID:)`.
+    static func exportDidBegin(projectID: String) {
+        exportingProjectCounts[projectID, default: 0] += 1
+    }
+
+    static func exportDidEnd(projectID: String) {
+        guard let count = exportingProjectCounts[projectID] else { return }
+        exportingProjectCounts[projectID] = count > 1 ? count - 1 : nil
+    }
+
+    private static var busyProjectIDs: Set<String> {
+        recordingProjectIDs.union(exportingProjectCounts.keys)
+    }
+
     static func deleteLibraryProject(id: String) async throws {
-        guard !recordingProjectIDs.contains(id), !StudioWindowRegistry.shared.openProjectIDs.contains(id) else {
+        guard !busyProjectIDs.contains(id), !StudioWindowRegistry.shared.openProjectIDs.contains(id) else {
             throw StudioLibraryActionError.inUse
         }
         try await Task.detached(priority: .userInitiated) {
@@ -65,7 +82,7 @@ enum StudioMaintenance {
         _ = SaveService.shared.outputDirectoryURL(for: .video)
 
         let options = CaptureSettings.shared.studioCleanupOptions
-        let inUse = StudioWindowRegistry.shared.openProjectIDs.union(recordingProjectIDs)
+        let inUse = StudioWindowRegistry.shared.openProjectIDs.union(busyProjectIDs)
         Task.detached(priority: .utility) {
             let removed = (try? StudioProjectStore.shared.cleanup(options: options, inUseProjectIDs: inUse)) ?? []
             await MainActor.run {
