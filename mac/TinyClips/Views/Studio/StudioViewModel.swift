@@ -25,6 +25,65 @@ struct StudioTrimDraft: Equatable {
     var edge: Double { isStart ? start : end }
 }
 
+/// Where a Studio window's export is. This one value replaces separate flags for the Export and
+/// Export Audio popovers, the render and its progress, the kind being rendered, and a close
+/// waiting on the render, so combinations such as "exporting audio" with nothing rendering
+/// cannot happen.
+enum StudioExportState: Equatable {
+    enum Kind: Equatable {
+        case video, audio
+    }
+
+    case idle
+    /// The Export or Export Audio popover is asking for the options. `closingAfterward` is a
+    /// window close that waits for the export.
+    case choosingOptions(Kind, closingAfterward: Bool)
+    /// A movie, a step, a highlight or the sound is rendering.
+    case exporting(Kind, progress: Double, closingAfterward: Bool)
+
+    var isIdle: Bool { self == .idle }
+
+    /// The kind whose popover is showing.
+    var choosingOptions: Kind? {
+        if case .choosingOptions(let kind, _) = self { return kind }
+        return nil
+    }
+
+    /// The kind being rendered.
+    var exporting: Kind? {
+        if case .exporting(let kind, _, _) = self { return kind }
+        return nil
+    }
+
+    /// The render's progress from 0 to 1, and 0 while nothing renders.
+    var progress: Double {
+        if case .exporting(_, let progress, _) = self { return progress }
+        return 0
+    }
+
+    var closesAfterward: Bool {
+        switch self {
+        case .idle: return false
+        case .choosingOptions(_, let closing), .exporting(_, _, let closing): return closing
+        }
+    }
+
+    /// The render reported `progress`. A report that arrives after the render ended changes nothing.
+    func reporting(_ progress: Double) -> StudioExportState {
+        guard case .exporting(let kind, _, let closing) = self else { return self }
+        return .exporting(kind, progress: progress, closingAfterward: closing)
+    }
+
+    /// The same state, with no close waiting for it.
+    var notClosingAfterward: StudioExportState {
+        switch self {
+        case .idle: return .idle
+        case .choosingOptions(let kind, _): return .choosingOptions(kind, closingAfterward: false)
+        case .exporting(let kind, let progress, _): return .exporting(kind, progress: progress, closingAfterward: false)
+        }
+    }
+}
+
 /// Seeks that follow a dragged handle. A player drops a seek that is still running when another
 /// arrives, so seeking at every pointer sample can leave the picture where it was for the whole
 /// drag. Here one seek runs at a time and the newest target waits for it: the picture lags the
@@ -274,15 +333,18 @@ final class StudioViewModel: ObservableObject {
     private(set) var narrationInput = ""
     private var finishNarration = false
     private var retryNarrationRequested = false
-    @Published private(set) var isExporting = false
-    @Published private(set) var exportProgress: Double = 0
+    /// The one owner of the window's export, from the Export or Export Audio popover to the end of
+    /// the render.
+    @Published private(set) var exportState = StudioExportState.idle
+    var isExporting: Bool { exportState.exporting != nil }
+    var exportProgress: Double { exportState.progress }
 
     /// Whether the Export popover is showing, asking for the resolution and quality.
-    @Published private(set) var isChoosingExportOptions = false
+    var isChoosingExportOptions: Bool { exportState.choosingOptions == .video }
     /// Whether the Export Audio popover is showing, asking for the format and quality.
-    @Published private(set) var isChoosingAudioExportOptions = false
+    var isChoosingAudioExportOptions: Bool { exportState.choosingOptions == .audio }
     /// Whether the export running is of the sound alone.
-    @Published private(set) var isExportingAudio = false
+    var isExportingAudio: Bool { exportState.exporting == .audio }
     /// Whether the frame at the playhead is being drawn for Annotate, Copy or Save Frame.
     @Published private(set) var isPreparingFrame = false
     /// Whether part of the video is being made into a GIF for the GIF editor.
@@ -515,8 +577,6 @@ final class StudioViewModel: ObservableObject {
     private var previewTask: Task<Void, Never>?
     private var exportTask: Task<Void, Never>?
     private var hasUnsavedEdits = false
-    private var closesAfterExport = false
-    private var closesAfterChoosingExportOptions = false
     private var deletesOnClose = false
     private var isTornDown = false
     private var destinationScope: URL?
@@ -1340,7 +1400,7 @@ final class StudioViewModel: ObservableObject {
 
     /// Publishes an agent's take deletion, which drops media for good, so the editor forgets its history.
     /// Nil when the editor is busy or the project changed since the agent read it.
-    func applyAutomationTakeDeletion(_ updated: StudioProject, expectedModifiedAt: Date) -> StudioProject? {
+    func applyAutomationTakeDeletion(_ updated: StudioProject, expectedModifiedAt: Date) throws -> StudioProject? {
         guard isEditable, !isInGesture else { return nil }
         let typed = editor?.editableState
         commitCaptionText()
@@ -1365,6 +1425,8 @@ final class StudioViewModel: ObservableObject {
             seek(to: model.playbackStart)
             refreshPreview()
             return model.manifest
+        } catch StudioLibraryActionError.inUse {
+            throw StudioLibraryActionError.inUse
         } catch {
             return nil
         }
@@ -4680,15 +4742,13 @@ final class StudioViewModel: ObservableObject {
     /// The popover answered: the choices are kept, and the save panel comes up once the popover
     /// has gone. A modal panel opened from its button would run with the popover still on screen.
     func confirmExportOptions(_ options: StudioExportOptionsModel, omittingCaptions: Bool = false) {
-        guard isChoosingExportOptions else { return }
+        guard case .choosingOptions(.video, let closingAfterward) = exportState else { return }
         guard activeCaptionsStale == omittingCaptions else {
             reviewCaptionsBeforeExport()
             return
         }
         CaptureSettings.shared.studioExportChoice = options.choiceToRemember
-        let closingAfterward = closesAfterChoosingExportOptions
-        closesAfterChoosingExportOptions = false
-        isChoosingExportOptions = false
+        exportState = .idle
         DispatchQueue.main.async { [weak self] in
             self?.startExport(closingAfterward: closingAfterward, choice: options.choice, omittingCaptions: omittingCaptions)
         }
@@ -4701,17 +4761,15 @@ final class StudioViewModel: ObservableObject {
 
     /// The popover went away without an answer. A window waiting on it stays open.
     func cancelExportOptions() {
-        closesAfterChoosingExportOptions = false
-        isChoosingExportOptions = false
+        guard isChoosingExportOptions else { return }
+        exportState = .idle
     }
 
     private func requestExportOptions(closingAfterward: Bool) {
-        guard canExport, !isChoosingDestination, !isChoosingExportOptions, !isChoosingAudioExportOptions,
-              !isPreparingGif else { return }
+        guard canExport, !isChoosingDestination, exportState.isIdle, !isPreparingGif else { return }
         commitCaptionText()
         pause()
-        closesAfterChoosingExportOptions = closingAfterward
-        isChoosingExportOptions = true
+        exportState = .choosingOptions(.video, closingAfterward: closingAfterward)
     }
 
     func cancelExport() {
@@ -4745,9 +4803,7 @@ final class StudioViewModel: ObservableObject {
             return
         }
 
-        isExporting = true
-        exportProgress = 0
-        closesAfterExport = closingAfterward
+        exportState = .exporting(.video, progress: 0, closingAfterward: closingAfterward)
 
         let rendered = editor.editableState
         let projectEvents = events
@@ -4757,11 +4813,7 @@ final class StudioViewModel: ObservableObject {
         let quality = choice.quality
         let posterSize = Self.renderSize(for: project, longSide: Self.posterLongSide)
         let codec = CaptureSettings.shared.videoCodec
-        let reportProgress: @Sendable (Double) -> Void = { [weak self] progress in
-            Task { @MainActor in
-                self?.exportProgress = progress
-            }
-        }
+        let reportProgress = exportProgressReporter()
 
         exportTask = Task { [weak self] in
             let hasAccess = outputURL.startAccessingSecurityScopedResource()
@@ -4795,11 +4847,10 @@ final class StudioViewModel: ObservableObject {
                     self?.editor?.markExported(rendered)
                 }
                 guard let self else { return }
-                self.isExporting = false
-                self.exportProgress = 1
+                let closesAfterward = self.exportState.closesAfterward
+                self.exportState = .idle
                 SaveService.shared.handleSavedFile(url: url, type: .video)
-                if self.closesAfterExport {
-                    self.closesAfterExport = false
+                if closesAfterward {
                     // A movie is not a save of the project folder.
                     if self.closePrompt != .unsavedChanges || self.askAboutUnsavedChanges(offeringExport: false) {
                         self.requestClose?()
@@ -4815,12 +4866,19 @@ final class StudioViewModel: ObservableObject {
 
     private func exportDidNotFinish(message: String?) {
         let wasAudio = isExportingAudio
-        isExporting = false
-        isExportingAudio = false
-        exportProgress = 0
-        closesAfterExport = false
+        exportState = .idle
         if let message, !isTornDown {
             SaveService.shared.showError("\(wasAudio ? "Studio audio export" : "Studio export") failed: \(message)")
+        }
+    }
+
+    /// Hands the render's progress, from any thread, to the export that is running.
+    private func exportProgressReporter() -> @Sendable (Double) -> Void {
+        { [weak self] progress in
+            Task { @MainActor in
+                guard let self else { return }
+                self.exportState = self.exportState.reporting(progress)
+            }
         }
     }
 
@@ -4887,11 +4945,10 @@ final class StudioViewModel: ObservableObject {
     /// Opens the Export Audio popover. Only the sound is written; it is not linked to the project
     /// or added to the Library.
     func exportAudio() {
-        guard canExportAudio, !isChoosingDestination, !isChoosingExportOptions,
-              !isChoosingAudioExportOptions, !isPreparingGif else { return }
+        guard canExportAudio, !isChoosingDestination, exportState.isIdle, !isPreparingGif else { return }
         commitCaptionText()
         pause()
-        isChoosingAudioExportOptions = true
+        exportState = .choosingOptions(.audio, closingAfterward: false)
     }
 
     /// The Export Audio popover's content, starting from the choice last made there.
@@ -4913,7 +4970,7 @@ final class StudioViewModel: ObservableObject {
             return
         }
         CaptureSettings.shared.studioAudioExportChoice = options.choice
-        isChoosingAudioExportOptions = false
+        exportState = .idle
         let choice = options.choice
         DispatchQueue.main.async { [weak self] in
             self?.startAudioExport(choice: choice)
@@ -4921,7 +4978,8 @@ final class StudioViewModel: ObservableObject {
     }
 
     func cancelAudioExportOptions() {
-        isChoosingAudioExportOptions = false
+        guard isChoosingAudioExportOptions else { return }
+        exportState = .idle
     }
 
     private func startAudioExport(choice: StudioAudioExportChoice) {
@@ -4949,16 +5007,12 @@ final class StudioViewModel: ObservableObject {
         commitCaptionText()
         guard !isTornDown, canExportAudio, paths == self.paths, saveNow(), let project = editor?.manifest else { return }
 
-        isExporting = true
-        isExportingAudio = true
-        exportProgress = 0
+        exportState = .exporting(.audio, progress: 0, closingAfterward: false)
         let outputURL = destination.url
         let target = destination.target
         let projectEvents = events
         let quality = choice.quality
-        let reportProgress: @Sendable (Double) -> Void = { [weak self] progress in
-            Task { @MainActor in self?.exportProgress = progress }
-        }
+        let reportProgress = exportProgressReporter()
         exportTask = Task { [weak self] in
             let hasAccess = outputURL.startAccessingSecurityScopedResource()
             defer { if hasAccess { outputURL.stopAccessingSecurityScopedResource() } }
@@ -4974,9 +5028,7 @@ final class StudioViewModel: ObservableObject {
                     destination: target
                 )
                 guard let self else { return }
-                self.isExporting = false
-                self.isExportingAudio = false
-                self.exportProgress = 1
+                self.exportState = .idle
                 SaveService.shared.showNotice(
                     "Saved \(output.url.lastPathComponent) to \(output.url.deletingLastPathComponent().lastPathComponent).",
                     title: "Audio Exported"
@@ -5126,7 +5178,7 @@ final class StudioViewModel: ObservableObject {
         highlight: StudioPlanHighlight? = nil
     ) {
         commitCaptionText()
-        guard !isTornDown, canExportSegment(id), !isChoosingDestination, let paths,
+        guard !isTornDown, canExportSegment(id), exportState.isIdle, !isChoosingDestination, let paths,
               let step = segmentStep(id, narrationIDs: narrationIDs) else { return }
         if let highlight,
            !highlights(for: id).contains(highlight) || StudioSegmentExport.highlightRange(step, highlight: highlight) == nil {
@@ -5158,7 +5210,7 @@ final class StudioViewModel: ObservableObject {
         paths: StudioProjectPaths,
         highlight: StudioPlanHighlight?
     ) {
-        guard !isTornDown, !isChoosingDestination else { return }
+        guard !isTornDown, exportState.isIdle, !isChoosingDestination else { return }
         let choice = options.choice
         let title = StudioPlanChapters.publicTitle(highlight?.name ?? step.title) ?? clipName
         guard let destination = chooseExportDestination(paths: paths, suggestedName: title) else { return }
@@ -5186,8 +5238,7 @@ final class StudioViewModel: ObservableObject {
         }
         CaptureSettings.shared.studioExportChoice = options.choiceToRemember
 
-        isExporting = true
-        exportProgress = 0
+        exportState = .exporting(.video, progress: 0, closingAfterward: false)
         let outputURL = destination.url
         let target = destination.target
         let projectEvents = events
@@ -5195,9 +5246,7 @@ final class StudioViewModel: ObservableObject {
         let renderSize = CGSize(width: exportedSize.width, height: exportedSize.height)
         let quality = choice.quality
         let codec = CaptureSettings.shared.videoCodec
-        let reportProgress: @Sendable (Double) -> Void = { [weak self] progress in
-            Task { @MainActor in self?.exportProgress = progress }
-        }
+        let reportProgress = exportProgressReporter()
         exportTask = Task { [weak self] in
             let hasAccess = outputURL.startAccessingSecurityScopedResource()
             defer { if hasAccess { outputURL.stopAccessingSecurityScopedResource() } }
@@ -5215,8 +5264,7 @@ final class StudioViewModel: ObservableObject {
                     outputRange: range
                 ).url
                 guard let self else { return }
-                self.isExporting = false
-                self.exportProgress = 1
+                self.exportState = .idle
                 SaveService.shared.handleSavedFile(url: url, type: .video)
                 self.announce("Exported \(highlight?.name ?? (step.title.isEmpty ? "the step" : step.title)).")
             } catch is CancellationError {
@@ -5412,7 +5460,7 @@ final class StudioViewModel: ObservableObject {
             alert.addButton(withTitle: "Delete Project")
             guard alert.runModal() == .alertSecondButtonReturn, self.canDeleteProject else { return }
 
-            self.closesAfterExport = false
+            self.exportState = self.exportState.notClosingAfterward
             self.exportTask?.cancel()
             self.deletesOnClose = true
             self.requestClose?()
@@ -5442,7 +5490,7 @@ final class StudioViewModel: ObservableObject {
             alert.addButton(withTitle: "Keep Exporting")
             alert.addButton(withTitle: "Stop and Close")
             guard alert.runModal() == .alertSecondButtonReturn else { return false }
-            closesAfterExport = false
+            exportState = exportState.notClosingAfterward
             exportTask?.cancel()
             return true
         }
@@ -5596,7 +5644,11 @@ final class StudioViewModel: ObservableObject {
         isPlaying = false
 
         if deletesOnClose {
-            try? store.delete(id: projectID)
+            do {
+                try store.delete(id: projectID)
+            } catch {
+                SaveService.shared.showError("Studio could not delete the project: \(error.localizedDescription)")
+            }
             return
         }
 
@@ -7108,7 +7160,8 @@ extension StudioViewModel {
     func exportHighlightVideo(_ chosen: StudioHighlightItem? = nil) {
         commitSegmentText()
         commitCaptionText()
-        guard let item = chosen ?? selectedHighlight, !isTornDown, canExport, !isChoosingDestination, let paths else { return }
+        guard let item = chosen ?? selectedHighlight, !isTornDown, canExport, exportState.isIdle, !isChoosingDestination,
+              let paths else { return }
         guard let range = item.range else {
             SaveService.shared.showError(StudioHighlightText.needsReviewMessage)
             return
@@ -7132,8 +7185,7 @@ extension StudioViewModel {
             return
         }
         let choice = CaptureSettings.shared.studioExportChoice
-        isExporting = true
-        exportProgress = 0
+        exportState = .exporting(.video, progress: 0, closingAfterward: false)
         let outputURL = destination.url
         let target = destination.target
         let projectEvents = events
@@ -7141,9 +7193,7 @@ extension StudioViewModel {
         let renderSize = CGSize(width: exportedSize.width, height: exportedSize.height)
         let quality = choice.quality
         let codec = CaptureSettings.shared.videoCodec
-        let reportProgress: @Sendable (Double) -> Void = { [weak self] progress in
-            Task { @MainActor in self?.exportProgress = progress }
-        }
+        let reportProgress = exportProgressReporter()
         exportTask = Task { [weak self] in
             let hasAccess = outputURL.startAccessingSecurityScopedResource()
             defer { if hasAccess { outputURL.stopAccessingSecurityScopedResource() } }
@@ -7161,8 +7211,7 @@ extension StudioViewModel {
                     outputRange: range
                 ).url
                 guard let self else { return }
-                self.isExporting = false
-                self.exportProgress = 1
+                self.exportState = .idle
                 SaveService.shared.handleSavedFile(url: url, type: .video)
                 self.announce("Exported \(item.name).")
             } catch is CancellationError {

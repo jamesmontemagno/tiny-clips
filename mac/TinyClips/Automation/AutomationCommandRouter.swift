@@ -21,7 +21,7 @@ final class AutomationCommandRouter {
         "library.delete", "library.export", "studio.projects.list", "studio.project.open", "studio.project.get", "studio.project.saveCopy",
         "studio.project.openFolder", "studio.project.delete",
         "studio.project.edit", "studio.zoom.suggest", "studio.export.options", "studio.export", "studio.export.audio",
-        "studio.export.frame",
+        "studio.export.frame", "studio.export.start", "studio.export.status", "studio.export.cancel",
         "studio.timeline.get", "studio.timeline.import", "studio.timeline.insert", "studio.timeline.move",
         "studio.timeline.split", "studio.timeline.trim", "studio.timeline.transition", "studio.timeline.remove", "studio.timeline.record", "studio.timeline.audio",
         "studio.annotation.media.add",
@@ -48,6 +48,11 @@ final class AutomationCommandRouter {
     private let templateStore: StudioPlanTemplateStore
     let studioStyles: StudioStyleCatalog
     let screenshotStyles: ScreenshotLookCatalog
+    private let exportJobs = AutomationExportJobs()
+
+    func drainExportForQuit() -> Task<Void, Never>? {
+        exportJobs.shutdown()
+    }
 
     init(
         controller: AutomationController,
@@ -155,6 +160,8 @@ final class AutomationCommandRouter {
         case _ where Self.planCommands.contains(command):
             do {
                 return try await studioPlan(command, params, clientName: clientName, validateAccess: validateAccess)
+            } catch StudioLibraryActionError.inUse {
+                throw AutomationError(.busy, StudioLibraryActionError.inUse.localizedDescription)
             } catch StudioProjectError.invalidProject(let message) {
                 throw AutomationError(.invalidParams, message)
             } catch StudioProjectFolderError.missingFile(let name) {
@@ -175,6 +182,8 @@ final class AutomationCommandRouter {
         case "studio.zoom.suggest": return try suggestStudioZooms(params)
         case "studio.export.options": return try studioExportOptions(params)
         case "studio.export": return try await exportStudioProject(params)
+        case "studio.export.start": return try startStudioExportJob(params)
+        case "studio.export.status", "studio.export.cancel": return try studioExportJob(command, params)
         case "studio.export.audio": return try await exportStudioAudio(params)
         case "studio.export.frame": return try await exportStudioFrame(params)
         case "studio.captions.check": return try checkStudioCaptions(params)
@@ -245,14 +254,14 @@ final class AutomationCommandRouter {
     }
 
     static func recordingState(_ manager: CaptureManager) -> String {
-        if manager.isRecording { return manager.isRecordingPaused ? "paused" : "recording" }
-        if manager.isCountdownActive { return "countdown" }
-        if manager.isFinalizingRecording { return "processing" }
-        return "idle"
+        let state = manager.recordingLifecycle.phase.contractState
+        // A screenshot or scrolling capture countdown has no recording take.
+        if state == "idle", manager.isCountdownActive { return "countdown" }
+        return state
     }
 
     private static func isBusy(_ manager: CaptureManager) -> Bool {
-        manager.isRecording || manager.isFinalizingRecording || manager.isCaptureActionInProgress
+        manager.recordingLifecycle.phase != .idle || manager.isCaptureActionInProgress
     }
 
     private func openWindow(_ params: [String: Any]) throws -> [String: Any] {
@@ -655,7 +664,7 @@ final class AutomationCommandRouter {
 
     private func scrollingCaptureStatus() throws -> [String: Any] {
         let status = try captureManager().automationScrollingCaptureStatus
-        return ["active": status.active, "stopping": status.stopping, "frameCount": status.frameCount]
+        return ["state": status.state, "active": status.active, "stopping": status.stopping, "frameCount": status.frameCount]
     }
 
     private func cancelScrollingCapture() throws -> [String: Any] {
@@ -1277,8 +1286,57 @@ final class AutomationCommandRouter {
         ]
     }
 
+    /// An export whose parameters, project, and destination have been checked, and that renders
+    /// when `render` is called. The project counts as in use until the render ends.
+    private struct PreparedStudioExport {
+        let projectID: String
+        let outputPath: String
+        let render: AutomationExportJobs.Render
+        let publish: AutomationExportJobs.Publish
+    }
+
+    /// Both closures own this staging directory and the source lease, including when the job
+    /// is rejected or cancelled before its first turn on the main actor.
+    private final class StagedStudioMovie {
+        private let lease: StudioProjectStore.ExportLease
+        private let directory: URL
+        var url: URL { directory.appendingPathComponent("export.mp4") }
+
+        init(outputURL: URL, lease: StudioProjectStore.ExportLease) throws {
+            self.lease = lease
+            directory = try FileManager.default.url(
+                for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: outputURL, create: true)
+        }
+
+        deinit {
+            do { try FileManager.default.removeItem(at: directory) }
+            catch { NSLog("Studio could not remove export staging folder: %@", error.localizedDescription) }
+        }
+    }
+
     private func exportStudioProject(_ params: [String: Any]) async throws -> [String: Any] {
+        let export = try prepareStudioExport(params)
+        let result = try await export.render { _ in }
+        try Task.checkCancellation()
+        try export.publish()
+        return result
+    }
+
+    /// `studio.export.start`: checks the export as `studio.export` does, then renders it as a job.
+    private func startStudioExportJob(_ params: [String: Any]) throws -> [String: Any] {
+        // Check first: preparing an export saves the project in an open editor.
+        guard !exportJobs.hasRunningJob else {
+            throw AutomationError(.busy, "Another Studio export job is running. Wait for it with studio.export.status, or cancel it.")
+        }
+        let export = try prepareStudioExport(params)
+        return try exportJobs.start(projectID: export.projectID, outputPath: export.outputPath,
+                                    publish: export.publish, render: export.render)
+    }
+
+    private func prepareStudioExport(_ params: [String: Any]) throws -> PreparedStudioExport {
         let id = try Self.requiredString(params, "projectId")
+        let store = studioStore
+        let lease = store.acquireExportLease(id: id)
         let planOnlyMessage = "This plan has nothing recorded yet. Record a segment of the plan before exporting."
         if (try? currentStudioProject(id))?.isPlanOnly == true { throw AutomationError(.invalidParams, planOnlyMessage) }
         let choice = try Self.studioExportChoice(params)
@@ -1293,7 +1351,8 @@ final class AutomationCommandRouter {
         guard FileManager.default.fileExists(atPath: outputDirectory.path) else {
             throw AutomationError(.internal, "The configured video-save folder does not exist.")
         }
-        guard !FileManager.default.fileExists(atPath: outputURL.path) else {
+        let destination = try StudioExportDestination(url: outputURL)
+        guard destination.size == nil else {
             throw AutomationError(.invalidParams, "The export destination already exists; choose a new filename.")
         }
 
@@ -1307,7 +1366,7 @@ final class AutomationCommandRouter {
             events = prepared.1
         } else {
             project = try studioProject(id)
-            events = try StudioProjectStore.shared.loadEvents(id: id)
+            events = try store.loadEvents(id: id)
         }
         guard !project.isPlanOnly else { throw AutomationError(.invalidParams, planOnlyMessage) }
         let step = try Self.automationStep(project, params)
@@ -1315,7 +1374,6 @@ final class AutomationCommandRouter {
         guard !StudioFinishedCaptionTrack.wouldDrawStale(movie) else {
             throw AutomationError(.conflict, StudioFinishedCaptionTrack.reviewMessage)
         }
-        let store = StudioProjectStore.shared
         let paths = try store.paths(for: project)
         let resolvedOutput = outputURL.resolvingSymlinksInPath()
         let sourcePaths = [paths.screenURL.resolvingSymlinksInPath().path]
@@ -1329,36 +1387,58 @@ final class AutomationCommandRouter {
         let natural = StudioCanvasMath.naturalCanvas(project: movie)
         let size = StudioExportPresets.size(naturalWidth: natural.width, naturalHeight: natural.height, resolution: choice.resolution)
         let resolution = StudioExportPresets.effective(naturalWidth: natural.width, naturalHeight: natural.height, resolution: choice.resolution)
-        do {
-            let exported = try await StudioExporter.export(
-                project: movie,
-                events: events,
-                paths: paths,
-                outputURL: outputURL,
-                renderSize: CGSize(width: size.width, height: size.height),
-                codec: CaptureSettings.shared.videoCodec,
-                quality: choice.quality
-            )
+        let codec = CaptureSettings.shared.videoCodec
+        let staged = try StagedStudioMovie(outputURL: outputURL, lease: lease)
+        let render: AutomationExportJobs.Render = { progress in
+            do {
+                let exported = try await StudioExporter.export(
+                    project: movie,
+                    events: events,
+                    paths: paths,
+                    outputURL: staged.url,
+                    renderSize: CGSize(width: size.width, height: size.height),
+                    codec: codec,
+                    quality: choice.quality,
+                    onProgress: progress
+                )
+                var result: [String: Any] = [
+                    "projectId": id,
+                    "path": outputURL.path,
+                    "resolution": resolution.rawValue,
+                    "quality": choice.quality.rawValue,
+                    "width": Int(size.width),
+                    "height": Int(size.height),
+                    "codec": exported.codec.rawValue,
+                ]
+                if let step {
+                    result["segmentId"] = step.segmentID
+                    result["narration"] = step.narrationIDs
+                }
+                return result
+            } catch {
+                throw AutomationError(.internal, "Studio export failed: \(error.localizedDescription)")
+            }
+        }
+        let publish: AutomationExportJobs.Publish = {
+            do {
+                try destination.commit(staged: staged.url)
+            } catch {
+                guard FileManager.default.fileExists(atPath: outputURL.path) else { throw error }
+                throw AutomationError(.invalidParams, "The export destination already exists; choose a new filename.")
+            }
             // A step is not an export of the project's edit (studio-project-format.md section 17.7).
             if step == nil { _ = try store.recordExport(id: id, path: outputURL.path) }
             SaveService.shared.handleSavedFile(url: outputURL, type: .video)
-            var result: [String: Any] = [
-                "projectId": id,
-                "path": outputURL.path,
-                "resolution": resolution.rawValue,
-                "quality": choice.quality.rawValue,
-                "width": Int(size.width),
-                "height": Int(size.height),
-                "codec": exported.codec.rawValue,
-            ]
-            if let step {
-                result["segmentId"] = step.segmentID
-                result["narration"] = step.narrationIDs
-            }
-            return result
-        } catch {
-            throw AutomationError(.internal, "Studio export failed: \(error.localizedDescription)")
         }
+        return PreparedStudioExport(projectID: id, outputPath: outputURL.path, render: render, publish: publish)
+    }
+
+    /// `studio.export.status` and `studio.export.cancel`.
+    private func studioExportJob(_ command: String, _ params: [String: Any]) throws -> [String: Any] {
+        let jobID = try Self.requiredString(params, "jobId")
+        return command == "studio.export.cancel"
+            ? try exportJobs.cancel(jobID: jobID)
+            : try exportJobs.status(jobID: jobID)
     }
 
     /// The format the extension of an audio export's path asks for. MP3 is written only on
@@ -2761,7 +2841,7 @@ extension AutomationCommandRouter {
         _ = try checkedStudioProject(params, id: id)
         let saved: StudioProject
         if let viewModel = StudioWindowRegistry.shared.automationViewModel(forProjectID: id) {
-            guard let applied = viewModel.applyAutomationTakeDeletion(removal.project, expectedModifiedAt: current.modifiedAt) else {
+            guard let applied = try viewModel.applyAutomationTakeDeletion(removal.project, expectedModifiedAt: current.modifiedAt) else {
                 throw AutomationError(.conflict, "The Studio project changed before the take could be deleted.")
             }
             saved = applied

@@ -19,6 +19,12 @@
     { "command": "library.delete", "platform": "macos", "result": { "deleted": "/captures/shot.png", "trashPath": "/trash/shot.png" } },
     { "command": "library.delete", "platform": "windows", "result": { "deleted": true, "trashPath": null } },
     { "command": "library.export", "platform": "macos", "result": { "path": "/captures/shot.png", "outputPath": "/captures/copy.png" } },
-    { "command": "library.export", "platform": "windows", "result": { "path": "C:\\captures\\shot.png", "outputPath": "C:\\captures\\copy.png" } }
+    { "command": "library.export", "platform": "windows", "result": { "path": "C:\\captures\\shot.png", "outputPath": "C:\\captures\\copy.png" } },
+    { "command": "capture.scrolling.status", "platform": "macos", "result": { "state": "stopping", "active": true, "stopping": true, "frameCount": 12 } },
+    { "command": "capture.scrolling.status", "platform": "windows", "result": { "state": "idle", "active": false, "stopping": false, "frameCount": 0 } },
+    { "command": "studio.export.start", "platform": "macos", "result": { "jobId": "export-0123456789ab", "projectId": "p", "outputPath": "/videos/out.mp4", "state": "running", "progress": 0, "cancelRequested": false } },
+    { "command": "studio.export.status", "platform": "macos", "result": { "jobId": "export-0123456789ab", "projectId": "p", "outputPath": "/videos/out.mp4", "state": "failed", "progress": 0.25, "cancelRequested": false, "error": { "code": "conflict", "message": "Finished captions need review." } } },
+    { "command": "studio.export.status", "platform": "windows", "result": { "jobId": "export-ba9876543210", "projectId": "p", "outputPath": "C:\\videos\\out.mp4", "state": "succeeded", "progress": 1, "cancelRequested": false, "result": { "path": "C:\\videos\\out.mp4", "resolution": "1080p", "quality": "high", "width": 1920, "height": 1080, "codec": "h264" } } },
+    { "command": "studio.export.cancel", "platform": "windows", "result": { "jobId": "export-ba9876543210", "projectId": "p", "outputPath": "C:\\videos\\out.mp4", "state": "running", "progress": 0.4, "cancelRequested": true } }
   ]
 }

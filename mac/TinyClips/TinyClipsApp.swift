@@ -93,7 +93,8 @@ final class TinyClipsAppDelegate: NSObject, NSApplicationDelegate {
             explicitQuitRequested: Self.permitsFullTermination
         )
         if reply == .terminateNow {
-            let drains = sender.windows.compactMap { ($0 as? VideoTrimmerWindow)?.drainEditorForQuit() }
+            var drains = sender.windows.compactMap { ($0 as? VideoTrimmerWindow)?.drainEditorForQuit() }
+            if let export = AutomationController.shared.shutdown() { drains.append(export) }
             guard !drains.isEmpty else { return reply }
             Task { @MainActor in
                 for drain in drains { await drain.value }
@@ -154,7 +155,6 @@ final class TinyClipsAppDelegate: NSObject, NSApplicationDelegate {
         // Quitting closes no window, so an editor's last edit would otherwise be lost.
         MainActor.assumeIsolated {
             StudioWindowRegistry.shared.saveAllBeforeQuitting()
-            AutomationController.shared.shutdown()
         }
         SingleInstanceCoordinator.shared.release()
     }

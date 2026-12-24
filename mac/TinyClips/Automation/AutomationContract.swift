@@ -35,6 +35,25 @@ struct AutomationContract: Decodable {
         var params: [String: Param]
     }
 
+    /// The legal states and transitions of something an agent starts and then polls: a recording,
+    /// a scrolling capture, or an export job. An empty `from` list creates a new instance.
+    struct Lifecycle: Decodable {
+        struct Transition: Decodable {
+            var command: String?
+            var event: String?
+            var from: [String]
+            var to: [String]
+            var platforms: [String]?
+        }
+
+        var status: String
+        var initial: String
+        var states: [String]
+        var terminal: [String]?
+        var rejectedWith: String?
+        var transitions: [Transition]
+    }
+
     var protocolVersion: Int
     var scopes: [String: String]
     var sensitiveScopes: [String]
@@ -44,11 +63,12 @@ struct AutomationContract: Decodable {
     /// Scopes older clients may still request or hold; pairing ignores them and they grant nothing.
     private var storedRetiredScopes: [String]?
     var features: [String]?
+    var lifecycles: [String: Lifecycle]?
 
     var retiredScopes: [String] { storedRetiredScopes ?? [] }
 
     private enum CodingKeys: String, CodingKey {
-        case protocolVersion, scopes, sensitiveScopes, sessionCommands, commands, errors, features
+        case protocolVersion, scopes, sensitiveScopes, sessionCommands, commands, errors, features, lifecycles
         case storedRetiredScopes = "retiredScopes"
     }
 

@@ -8,8 +8,6 @@ namespace TinyClips.App.ViewModels.Studio;
 // project, so it is not added to the project's exports, the Clips Library or the recent captures.
 public sealed partial class StudioViewModel
 {
-    private bool _isChoosingAudioExport;
-    private bool _isExportingAudio;
     private string? _audioExportedPath;
 
     /// <summary>
@@ -35,7 +33,8 @@ public sealed partial class StudioViewModel
     };
 
     /// <summary>What the export overlay says while a file is being written.</summary>
-    public string ExportingText => _isExportingAudio ? "Exporting audio…" : "Exporting…";
+    public string ExportingText =>
+        _exportFlow is { Phase: StudioExportPhase.Rendering, Kind: StudioExportKind.Audio } ? "Exporting audio…" : "Exporting…";
 
     /// <summary>Whether the bar that says where the audio went is open. Its close button turns it off.</summary>
     public bool IsAudioExportedOpen
@@ -62,78 +61,82 @@ public sealed partial class StudioViewModel
     public async Task<StudioExportOutcome> ExportAudioAsync()
     {
         CommitCaptionText();
-        if (_isChoosingAudioExport || _isChoosingExport || !CanExportAudio) return StudioExportOutcome.NotStarted;
+        if (!_exportFlow.IsIdle || !CanExportAudio) return StudioExportOutcome.NotStarted;
         string path;
         StudioExportQuality quality;
-        _isChoosingAudioExport = true;
+        _exportFlow.TryBeginChoosing(StudioExportKind.Audio);
         try
         {
-            Pause();
-            if (_session.Model?.Manifest is not { } project) return StudioExportOutcome.NotStarted;
-            var options = StudioAudioExportPresets.CreateOptions(project, _settings.StudioAudioExportFormat, _settings.StudioAudioExportQuality);
-            if (ChooseAudioExportOptions is { } ask && !await ask(options)) return StudioExportOutcome.Cancelled;
-            if (!CanExportAudio) return StudioExportOutcome.NotStarted;
-            _settings.StudioAudioExportFormat = options.Format;
-            _settings.StudioAudioExportQuality = options.Quality;
-            quality = options.Quality;
-
-            var saved = SavedProjectFile;
-            var folder = saved is not null ? Path.GetDirectoryName(saved)! : _storage.OutputDirectory(CaptureType.Video);
-            if (saved is not null && !Directory.Exists(folder))
+            try
             {
-                ShowError("The project folder is unavailable. Choose another folder for this export.");
-                folder = _storage.OutputDirectory(CaptureType.Video);
+                Pause();
+                if (_session.Model?.Manifest is not { } project) return StudioExportOutcome.NotStarted;
+                var options = StudioAudioExportPresets.CreateOptions(project, _settings.StudioAudioExportFormat, _settings.StudioAudioExportQuality);
+                if (ChooseAudioExportOptions is { } ask && !await ask(options)) return StudioExportOutcome.Cancelled;
+                if (!CanExportAudio) return StudioExportOutcome.NotStarted;
+                _settings.StudioAudioExportFormat = options.Format;
+                _settings.StudioAudioExportQuality = options.Quality;
+                quality = options.Quality;
+
+                var saved = SavedProjectFile;
+                var folder = saved is not null ? Path.GetDirectoryName(saved)! : _storage.OutputDirectory(CaptureType.Video);
+                if (saved is not null && !Directory.Exists(folder))
+                {
+                    ShowExportError("The project folder is unavailable. Choose another folder for this export.");
+                    folder = _storage.OutputDirectory(CaptureType.Video);
+                }
+
+                if (ChooseAudioExportFile is null)
+                {
+                    throw new InvalidOperationException("The Studio audio export file picker is not available.");
+                }
+
+                var filename = StudioProjectFolder.FolderName(ClipName) + StudioAudioExportPresets.Extension(options.Format);
+                if (await ChooseAudioExportFile(folder, filename, options.Format) is not { } chosen) return StudioExportOutcome.Cancelled;
+                if (!CanExportAudio) return StudioExportOutcome.NotStarted;
+                path = chosen;
+            }
+            catch (Exception ex)
+            {
+                ShowExportError($"The export destination could not be chosen: {ex.Message}");
+                return StudioExportOutcome.Failed;
             }
 
-            if (ChooseAudioExportFile is null)
+            IsAudioExportedOpen = false;
+            _exportFlow.TryBeginRendering();
+            OnPropertyChanged(nameof(ExportingText));
+            var wasExporting = _session.IsExporting;
+            var export = _session.ExportAudioAsync(path, quality);
+            if (!wasExporting && _session.IsExporting)
             {
-                throw new InvalidOperationException("The Studio audio export file picker is not available.");
+                Announce("Audio export started.", "StudioExportStarted", StudioAnnouncementKind.Information);
             }
 
-            var filename = StudioProjectFolder.FolderName(ClipName) + StudioAudioExportPresets.Extension(options.Format);
-            if (await ChooseAudioExportFile(folder, filename, options.Format) is not { } chosen) return StudioExportOutcome.Cancelled;
-            if (!CanExportAudio) return StudioExportOutcome.NotStarted;
-            path = chosen;
-        }
-        catch (Exception ex)
-        {
-            ShowError($"The export destination could not be chosen: {ex.Message}");
-            return StudioExportOutcome.Failed;
+            // Finishing is said by the bar that shows where the audio went, and a failure by the bar
+            // that shows it.
+            var outcome = await export;
+            _exportFlow.Finish();
+            if (!_session.IsClosed)
+            {
+                OnPropertyChanged(nameof(ExportingText));
+                if (outcome == StudioExportOutcome.Cancelled)
+                {
+                    Announce("Export cancelled.", "StudioExportCancelled", StudioAnnouncementKind.Stopped);
+                }
+            }
+
+            return outcome;
         }
         finally
         {
-            _isChoosingAudioExport = false;
+            _exportFlow.Finish();
         }
-
-        IsAudioExportedOpen = false;
-        _isExportingAudio = true;
-        OnPropertyChanged(nameof(ExportingText));
-        var wasExporting = _session.IsExporting;
-        var export = _session.ExportAudioAsync(path, quality);
-        if (!wasExporting && _session.IsExporting)
-        {
-            Announce("Audio export started.", "StudioExportStarted", StudioAnnouncementKind.Information);
-        }
-
-        // Finishing is said by the bar that shows where the audio went, and a failure by the bar
-        // that shows it.
-        var outcome = await export;
-        _isExportingAudio = false;
-        if (!_session.IsClosed)
-        {
-            OnPropertyChanged(nameof(ExportingText));
-            if (outcome == StudioExportOutcome.Cancelled)
-            {
-                Announce("Export cancelled.", "StudioExportCancelled", StudioAnnouncementKind.Stopped);
-            }
-        }
-
-        return outcome;
     }
 
     private void OnSessionAudioExported(object? sender, StudioExportedEventArgs e)
     {
         if (_session.IsClosed) return;
+        ClearExportError();
         _audioExportedPath = e.Path;
         RaiseAudioExported();
     }

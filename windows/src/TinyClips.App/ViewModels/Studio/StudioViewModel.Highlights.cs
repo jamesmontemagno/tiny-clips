@@ -596,57 +596,61 @@ public sealed partial class StudioViewModel
     public async Task<StudioExportOutcome> ExportSelectedHighlightAsync()
     {
         CommitCaptionText();
-        if (SelectedHighlight is not { } item || _isChoosingExport || !_session.CanExport) return StudioExportOutcome.NotStarted;
+        if (SelectedHighlight is not { } item || !_exportFlow.IsIdle || !_session.CanExport) return StudioExportOutcome.NotStarted;
         if (item.NeedsReview)
         {
-            ShowError("Fix this highlight's In and Out to export it.");
+            ShowExportError("Fix this highlight's In and Out to export it.");
             return StudioExportOutcome.NotStarted;
         }
 
         StudioExportTarget target;
-        _isChoosingExport = true;
+        _exportFlow.TryBeginChoosing(StudioExportKind.Highlight);
         try
         {
-            Pause();
-            var saved = SavedProjectFile;
-            var folder = saved is not null ? Path.GetDirectoryName(saved)! : _storage.OutputDirectory(CaptureType.Video);
-            if (saved is not null && !Directory.Exists(folder)) folder = _storage.OutputDirectory(CaptureType.Video);
-            if (ChooseExportFile is null) throw new InvalidOperationException("The Studio export file picker is not available.");
-            var name = StudioPlanChapters.PublicTitle(item.Name) ?? ClipName;
-            var path = await ChooseExportFile(folder, StudioProjectFolder.FolderName(name) + ".mp4");
-            if (path is null) return StudioExportOutcome.Cancelled;
-            target = StudioExportTarget.Capture(path);
-            if (target.Length.HasValue)
+            try
             {
-                ShowError("Choose a new filename: a highlight export can't replace an existing file.");
-                return StudioExportOutcome.NotStarted;
+                Pause();
+                var saved = SavedProjectFile;
+                var folder = saved is not null ? Path.GetDirectoryName(saved)! : _storage.OutputDirectory(CaptureType.Video);
+                if (saved is not null && !Directory.Exists(folder)) folder = _storage.OutputDirectory(CaptureType.Video);
+                if (ChooseExportFile is null) throw new InvalidOperationException("The Studio export file picker is not available.");
+                var name = StudioPlanChapters.PublicTitle(item.Name) ?? ClipName;
+                var path = await ChooseExportFile(folder, StudioProjectFolder.FolderName(name) + ".mp4");
+                if (path is null) return StudioExportOutcome.Cancelled;
+                target = StudioExportTarget.Capture(path);
+                if (target.Length.HasValue)
+                {
+                    ShowExportError("Choose a new filename: a highlight export can't replace an existing file.");
+                    return StudioExportOutcome.NotStarted;
+                }
             }
-        }
-        catch (Exception ex)
-        {
-            ShowError($"The export destination could not be chosen: {ex.Message}");
-            return StudioExportOutcome.Failed;
+            catch (Exception ex)
+            {
+                ShowExportError($"The export destination could not be chosen: {ex.Message}");
+                return StudioExportOutcome.Failed;
+            }
+
+            _exportFlow.TryBeginRendering();
+            var wasExporting = _session.IsExporting;
+            var export = _session.ExportHighlightAsync(item.Id, item.SegmentId, () => target.Path, _settings.VideoCodec, target,
+                new StudioExportChoice(_settings.StudioExportResolution, _settings.StudioExportQuality));
+            if (!wasExporting && _session.IsExporting)
+            {
+                Announce("Exporting highlight.", "StudioExportStarted", StudioAnnouncementKind.Information);
+            }
+
+            var outcome = await export;
+            if (outcome == StudioExportOutcome.Cancelled && !_session.IsClosed)
+            {
+                Announce("Export cancelled.", "StudioExportCancelled", StudioAnnouncementKind.Stopped);
+            }
+
+            return outcome;
         }
         finally
         {
-            _isChoosingExport = false;
+            _exportFlow.Finish();
         }
-
-        var wasExporting = _session.IsExporting;
-        var export = _session.ExportHighlightAsync(item.Id, item.SegmentId, () => target.Path, _settings.VideoCodec, target,
-            new StudioExportChoice(_settings.StudioExportResolution, _settings.StudioExportQuality));
-        if (!wasExporting && _session.IsExporting)
-        {
-            Announce("Exporting highlight.", "StudioExportStarted", StudioAnnouncementKind.Information);
-        }
-
-        var outcome = await export;
-        if (outcome == StudioExportOutcome.Cancelled && !_session.IsClosed)
-        {
-            Announce("Export cancelled.", "StudioExportCancelled", StudioAnnouncementKind.Stopped);
-        }
-
-        return outcome;
     }
 
     // Helpers

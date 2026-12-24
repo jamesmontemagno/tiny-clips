@@ -71,9 +71,13 @@ internal sealed partial class WindowChecks
         return close?.Invoke() ?? editor.Root.CloseWindow();
     }
 
+    // The export dialog loses its primary action when rendering ends.
+    private static bool IsQuestion(UiaElement window) =>
+        window.Id == "StudioExportCloseDialog" || window.Find("PrimaryButton") is not null;
+
     /// <summary>The question the window is asking, as soon as it is in the tree. A ContentDialog is a window inside the window.</summary>
     private static UiaElement? DialogElement(Editor editor) =>
-        editor.Root.FindAll(ControlTypeNames.Window).FirstOrDefault(window => window.Find("PrimaryButton") is not null);
+        editor.Root.FindAll(ControlTypeNames.Window).FirstOrDefault(IsQuestion);
 
     private static bool HasDialog(Editor editor) => DialogElement(editor) is not null;
 

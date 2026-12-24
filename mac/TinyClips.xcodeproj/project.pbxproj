@@ -90,6 +90,12 @@
 		AC7000000000000000000003 /* AutomationClientStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7000000000000000000003 /* AutomationClientStore.swift */; };
 		AB7000000000000000000004 /* AutomationServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7000000000000000000004 /* AutomationServer.swift */; };
 		AC7000000000000000000004 /* AutomationServer.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7000000000000000000004 /* AutomationServer.swift */; };
+		5A7E00000000000000000011 /* RecordingLifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E00000000000000000001 /* RecordingLifecycle.swift */; };
+		5A7E00000000000000000021 /* RecordingLifecycle.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E00000000000000000001 /* RecordingLifecycle.swift */; };
+		5A7E00000000000000000012 /* AutomationExportJobs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E00000000000000000002 /* AutomationExportJobs.swift */; };
+		5A7E00000000000000000022 /* AutomationExportJobs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E00000000000000000002 /* AutomationExportJobs.swift */; };
+		5A7E00000000000000000013 /* RecordingLifecycleTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E00000000000000000003 /* RecordingLifecycleTests.swift */; };
+		5A7E00000000000000000014 /* AutomationExportJobsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5A7E00000000000000000004 /* AutomationExportJobsTests.swift */; };
 		AB7000000000000000000005 /* AutomationApproval.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7000000000000000000005 /* AutomationApproval.swift */; };
 		AC7000000000000000000005 /* AutomationApproval.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7000000000000000000005 /* AutomationApproval.swift */; };
 		AB7000000000000000000006 /* AutomationController.swift in Sources */ = {isa = PBXBuildFile; fileRef = AA7000000000000000000006 /* AutomationController.swift */; };
@@ -501,6 +507,10 @@
 		839EEEA29038A80B5882C395 /* StudioSegmentExport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioSegmentExport.swift; sourceTree = "<group>"; };
 		AA7000000000000000000001 /* AutomationContract.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationContract.swift; sourceTree = "<group>"; };
 		AA7000000000000000000002 /* AutomationPolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationPolicy.swift; sourceTree = "<group>"; };
+		5A7E00000000000000000001 /* RecordingLifecycle.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingLifecycle.swift; sourceTree = "<group>"; };
+		5A7E00000000000000000002 /* AutomationExportJobs.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationExportJobs.swift; sourceTree = "<group>"; };
+		5A7E00000000000000000003 /* RecordingLifecycleTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordingLifecycleTests.swift; sourceTree = "<group>"; };
+		5A7E00000000000000000004 /* AutomationExportJobsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationExportJobsTests.swift; sourceTree = "<group>"; };
 		AA7000000000000000000032 /* AutomationRecordingDevices.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationRecordingDevices.swift; sourceTree = "<group>"; };
 		AA7000000000000000000003 /* AutomationClientStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationClientStore.swift; sourceTree = "<group>"; };
 		AA7000000000000000000004 /* AutomationServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutomationServer.swift; sourceTree = "<group>"; };
@@ -746,6 +756,7 @@
 			children = (
 				AA7000000000000000000001 /* AutomationContract.swift */,
 				AA7000000000000000000002 /* AutomationPolicy.swift */,
+				5A7E00000000000000000002 /* AutomationExportJobs.swift */,
 				AA7000000000000000000032 /* AutomationRecordingDevices.swift */,
 				AA7000000000000000000003 /* AutomationClientStore.swift */,
 				AA7000000000000000000004 /* AutomationServer.swift */,
@@ -893,6 +904,7 @@
 				A10000000000000000000436 /* RegionSnapProbe.swift */,
 				A10000000000000000000006 /* ScreenshotCapture.swift */,
 				A10000000000000000000007 /* VideoRecorder.swift */,
+				5A7E00000000000000000001 /* RecordingLifecycle.swift */,
 				AA9100000000000000000001 /* MicrophoneInputMonitor.swift */,
 				A10000000000000000000008 /* GifWriter.swift */,
 				D61700000000000000000003 /* GifTiming.swift */,
@@ -1051,6 +1063,8 @@
 				22B75A18106A026BE06AAF96 /* StudioEditorPlanTests.swift */,
 				DA26EA35A21F05E326987D90 /* StudioSegmentIntentResolverTests.swift */,
 				57FF824D33F0BA70A32FEB9B /* CameraTakeTests.swift */,
+				5A7E00000000000000000003 /* RecordingLifecycleTests.swift */,
+				5A7E00000000000000000004 /* AutomationExportJobsTests.swift */,
 			);
 			path = TinyClipsTests;
 			sourceTree = "<group>";
@@ -1246,6 +1260,8 @@
 				AB7000000000000000000032 /* AutomationRecordingDevices.swift in Sources */,
 				AB7000000000000000000003 /* AutomationClientStore.swift in Sources */,
 				AB7000000000000000000004 /* AutomationServer.swift in Sources */,
+				5A7E00000000000000000011 /* RecordingLifecycle.swift in Sources */,
+				5A7E00000000000000000012 /* AutomationExportJobs.swift in Sources */,
 				AB7000000000000000000005 /* AutomationApproval.swift in Sources */,
 				AB7000000000000000000006 /* AutomationController.swift in Sources */,
 				AB7000000000000000000007 /* AutomationCommandRouter.swift in Sources */,
@@ -1437,6 +1453,8 @@
 				AC7000000000000000000032 /* AutomationRecordingDevices.swift in Sources */,
 				AC7000000000000000000003 /* AutomationClientStore.swift in Sources */,
 				AC7000000000000000000004 /* AutomationServer.swift in Sources */,
+				5A7E00000000000000000021 /* RecordingLifecycle.swift in Sources */,
+				5A7E00000000000000000022 /* AutomationExportJobs.swift in Sources */,
 				AC7000000000000000000005 /* AutomationApproval.swift in Sources */,
 				AC7000000000000000000006 /* AutomationController.swift in Sources */,
 				AC7000000000000000000007 /* AutomationCommandRouter.swift in Sources */,
@@ -1673,6 +1691,8 @@
 				C42A391105AC56E19D04603B /* StudioEditorPlanTests.swift in Sources */,
 				7ABB9E7875E23590D3A3D496 /* StudioSegmentIntentResolverTests.swift in Sources */,
 				5FB04CC8BAA6FDD5785E4A30 /* CameraTakeTests.swift in Sources */,
+				5A7E00000000000000000013 /* RecordingLifecycleTests.swift in Sources */,
+				5A7E00000000000000000014 /* AutomationExportJobsTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

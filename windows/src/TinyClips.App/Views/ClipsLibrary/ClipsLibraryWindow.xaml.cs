@@ -518,7 +518,7 @@ public sealed partial class ClipsLibraryWindow : Window, IClipsLibraryInteractio
             }
 
             if (!await App.Services.GetRequiredService<StudioWindowService>().TryDeleteLibraryProjectAsync(row.ProjectId) && !_closed)
-                StudioStatus.Text = "This project is in use. Finish recording or close its Studio editor before deleting it.";
+                StudioStatus.Text = "This project is in use. Finish recording or exporting it, or close its Studio editor, before deleting it.";
         }
         catch (Exception ex)
         {

@@ -17,7 +17,11 @@ internal sealed record AutomationRecordingSnapshot(
 /// received its own copy, and for a segment, <paramref name="TakeId"/> is the take it landed as.
 /// </summary>
 internal sealed record AutomationStudioTake(string TakeProjectId, bool Inserted, string? SegmentId = null, string? TakeId = null);
-internal sealed record AutomationScrollingSnapshot(bool Active, bool Stopping, int FrameCount);
+internal sealed record AutomationScrollingSnapshot(bool Active, bool Stopping, int FrameCount)
+{
+    /// <summary>The contract's scrolling capture state: idle, capturing, or stopping.</summary>
+    public string State => !Active ? "idle" : Stopping ? "stopping" : "capturing";
+}
 
 /// <summary>
 /// The parts of <see cref="App"/> that agent commands drive. Every member is called on the UI

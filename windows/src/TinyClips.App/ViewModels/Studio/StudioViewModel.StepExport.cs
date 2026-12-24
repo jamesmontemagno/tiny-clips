@@ -11,11 +11,12 @@ namespace TinyClips.App.ViewModels.Studio;
 /// </summary>
 public sealed partial class StudioViewModel
 {
-    private bool _isChoosingStepExport;
-
     /// <summary>Whether the segment is an included, recorded step that can be exported on its own just now.</summary>
-    public bool CanExportSegment(string segmentId) =>
-        IsReady && _session.CanExport && !_isChoosingStepExport && _session.Model?.Manifest is { } manifest
+    public bool CanExportSegment(string segmentId) => _exportFlow.IsIdle && IsExportableSegment(segmentId);
+
+    // Whether the step can be exported, whatever export the window is in.
+    private bool IsExportableSegment(string segmentId) =>
+        IsReady && _session.CanExport && _session.Model?.Manifest is { } manifest
         && StudioSegmentExport.CanExport(manifest, segmentId);
 
     public StudioHighlightRange? HighlightRange(string segmentId, StudioStepHighlight highlight) =>
@@ -28,7 +29,10 @@ public sealed partial class StudioViewModel
         && HighlightRange(segmentId, highlight) == reviewedRange;
 
     public bool IsCurrentStep(StudioSegmentStep reviewed, IEnumerable<string> narrationIds) =>
-        CanExportSegment(reviewed.SegmentId)
+        _exportFlow.IsIdle && IsUnchangedStep(reviewed, narrationIds);
+
+    private bool IsUnchangedStep(StudioSegmentStep reviewed, IEnumerable<string> narrationIds) =>
+        IsExportableSegment(reviewed.SegmentId)
         && SegmentStep(reviewed.SegmentId, narrationIds) is { } current
         && StudioProjectJson.WriteProject(current.Project) == StudioProjectJson.WriteProject(reviewed.Project);
 
@@ -96,11 +100,12 @@ public sealed partial class StudioViewModel
         StudioHighlightRange? range = null)
     {
         CommitCaptionText();
+        if (!_exportFlow.IsIdle) return StudioExportOutcome.NotStarted;
         var segmentId = reviewed.SegmentId;
         var step = reviewed;
         if (!IsUnchanged(step))
         {
-            ShowError("The step changed. Open Export step again to review it.");
+            ShowExportError("The step changed. Open Export step again to review it.");
             return StudioExportOutcome.NotStarted;
         }
         try
@@ -109,77 +114,81 @@ public sealed partial class StudioViewModel
         }
         catch (StudioProjectInvalidException ex)
         {
-            ShowError(ex.Message);
+            ShowExportError(ex.Message);
             return StudioExportOutcome.NotStarted;
         }
 
         StudioExportTarget target;
-        _isChoosingStepExport = true;
+        _exportFlow.TryBeginChoosing(StudioExportKind.Step);
         try
         {
-            Pause();
-            var saved = SavedProjectFile;
-            var folder = saved is not null ? Path.GetDirectoryName(saved)! : _storage.OutputDirectory(CaptureType.Video);
-            if (saved is not null && !Directory.Exists(folder))
+            try
             {
-                ShowError("The project folder is unavailable. Choose another folder for this export.");
-                folder = _storage.OutputDirectory(CaptureType.Video);
+                Pause();
+                var saved = SavedProjectFile;
+                var folder = saved is not null ? Path.GetDirectoryName(saved)! : _storage.OutputDirectory(CaptureType.Video);
+                if (saved is not null && !Directory.Exists(folder))
+                {
+                    ShowExportError("The project folder is unavailable. Choose another folder for this export.");
+                    folder = _storage.OutputDirectory(CaptureType.Video);
+                }
+
+                if (ChooseExportFile is null)
+                {
+                    throw new InvalidOperationException("The Studio export file picker is not available.");
+                }
+
+                var name = StudioPlanChapters.PublicTitle(highlight?.Name ?? step.Title) ?? ClipName;
+                var path = await ChooseExportFile(folder, StudioProjectFolder.FolderName(name) + ".mp4");
+                if (path is null) return StudioExportOutcome.Cancelled;
+                target = StudioExportTarget.Capture(path);
+                // A step must not replace an existing movie, such as the project's own export.
+                if (target.Length.HasValue)
+                {
+                    ShowExportError("Choose a new filename: a step export can't replace an existing file.");
+                    return StudioExportOutcome.NotStarted;
+                }
+            }
+            catch (Exception ex)
+            {
+                ShowExportError($"The export destination could not be chosen: {ex.Message}");
+                return StudioExportOutcome.Failed;
             }
 
-            if (ChooseExportFile is null)
+            // The edit can change while the picker is up. Export what the user reviewed or nothing.
+            CommitCaptionText();
+            if (!IsUnchanged(step))
             {
-                throw new InvalidOperationException("The Studio export file picker is not available.");
-            }
-
-            var name = StudioPlanChapters.PublicTitle(highlight?.Name ?? step.Title) ?? ClipName;
-            var path = await ChooseExportFile(folder, StudioProjectFolder.FolderName(name) + ".mp4");
-            if (path is null) return StudioExportOutcome.Cancelled;
-            target = StudioExportTarget.Capture(path);
-            // A step must not replace an existing movie, such as the project's own export.
-            if (target.Length.HasValue)
-            {
-                ShowError("Choose a new filename: a step export can't replace an existing file.");
+                ShowExportError("The step changed. Open Export step again to review it.");
                 return StudioExportOutcome.NotStarted;
             }
-        }
-        catch (Exception ex)
-        {
-            ShowError($"The export destination could not be chosen: {ex.Message}");
-            return StudioExportOutcome.Failed;
+
+            var remembered = options.ChoiceToRemember;
+            _settings.StudioExportResolution = remembered.Resolution;
+            _settings.StudioExportQuality = remembered.Quality;
+            _exportFlow.TryBeginRendering();
+            var wasExporting = _session.IsExporting;
+            var export = _session.ExportSegmentAsync(segmentId, narrationIds, reviewedMix, omitCaptions,
+                () => target.Path, _settings.VideoCodec, target, options.Choice, highlight);
+            if (!wasExporting && _session.IsExporting)
+            {
+                Announce(highlight is null ? "Exporting step." : "Exporting highlight.", "StudioExportStarted", StudioAnnouncementKind.Information);
+            }
+
+            var outcome = await export;
+            if (outcome == StudioExportOutcome.Cancelled && !_session.IsClosed)
+            {
+                Announce("Export cancelled.", "StudioExportCancelled", StudioAnnouncementKind.Stopped);
+            }
+
+            return outcome;
         }
         finally
         {
-            _isChoosingStepExport = false;
+            _exportFlow.Finish();
         }
-
-        // The edit can change while the picker is up. Export what the user reviewed or nothing.
-        CommitCaptionText();
-        if (!IsUnchanged(step))
-        {
-            ShowError("The step changed. Open Export step again to review it.");
-            return StudioExportOutcome.NotStarted;
-        }
-
-        var remembered = options.ChoiceToRemember;
-        _settings.StudioExportResolution = remembered.Resolution;
-        _settings.StudioExportQuality = remembered.Quality;
-        var wasExporting = _session.IsExporting;
-        var export = _session.ExportSegmentAsync(segmentId, narrationIds, reviewedMix, omitCaptions,
-            () => target.Path, _settings.VideoCodec, target, options.Choice, highlight);
-        if (!wasExporting && _session.IsExporting)
-        {
-            Announce(highlight is null ? "Exporting step." : "Exporting highlight.", "StudioExportStarted", StudioAnnouncementKind.Information);
-        }
-
-        var outcome = await export;
-        if (outcome == StudioExportOutcome.Cancelled && !_session.IsClosed)
-        {
-            Announce("Export cancelled.", "StudioExportCancelled", StudioAnnouncementKind.Stopped);
-        }
-
-        return outcome;
 
         bool IsUnchanged(StudioSegmentStep shown) =>
-            IsCurrentStep(shown, narrationIds) && (highlight is null || IsCurrentHighlight(segmentId, highlight, range));
+            IsUnchangedStep(shown, narrationIds) && (highlight is null || IsCurrentHighlight(segmentId, highlight, range));
     }
 }

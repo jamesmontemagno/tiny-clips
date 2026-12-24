@@ -436,6 +436,7 @@ final class StudioProjectStore {
 
     /// Projects open in an editor at this moment. Read and changed only with `lock` held.
     private var idsInUse: Set<String> = []
+    private var exportCounts: [String: Int] = [:]
     /// A closed draft or a linked source can be in use by one or more in-flight imports.
     private var timelineImportUses: [UUID: Set<String>] = [:]
 
@@ -587,6 +588,7 @@ final class StudioProjectStore {
     /// files nothing names any more. Unlike `saveEdits`, it cannot add or change the media that stays.
     func commitMediaRemoval(_ state: StudioEditableState, id: String, expected: StudioEditableState) throws -> StudioProject {
         try withLock {
+            guard exportCounts[id] == nil else { throw StudioLibraryActionError.inUse }
             let live = try loadUnlocked(id: id)
             guard StudioEditableState(project: live) == expected else { throw StudioProjectFolderError.staleEdit }
             let proposal = state.applied(to: live)
@@ -1588,7 +1590,9 @@ final class StudioProjectStore {
     @discardableResult
     func cleanup(options: StudioCleanupOptions = StudioCleanupOptions(), inUseProjectIDs: Set<String> = []) throws -> [String] {
         try withLock {
-            let inUse = Set(inUseProjectIDs.filter(Self.isValidProjectID)).union(timelineImportUses.values.flatMap { $0 })
+            let inUse = Set(inUseProjectIDs.filter(Self.isValidProjectID))
+                .union(timelineImportUses.values.flatMap { $0 })
+                .union(exportCounts.keys)
             var candidateIDs = StudioCleanupPolicy.plan(
                 summaries: try listSummariesUnlocked(),
                 currentDate: now(),
@@ -2023,6 +2027,25 @@ final class StudioProjectStore {
         }
     }
 
+    final class ExportLease {
+        private let release: () -> Void
+
+        fileprivate init(release: @escaping () -> Void) { self.release = release }
+        deinit { release() }
+    }
+
+    /// Acquire before reading the project. Closing an editor or finishing another render
+    /// must not make the sources eligible for removal while this export owns them.
+    func acquireExportLease(id: String) -> ExportLease {
+        withLock { exportCounts[id, default: 0] += 1 }
+        return ExportLease { [self] in
+            withLock {
+                let count = exportCounts[id, default: 0]
+                exportCounts[id] = count > 1 ? count - 1 : nil
+            }
+        }
+    }
+
     // MARK: - Private
 
     private func withLock<T>(_ body: () throws -> T) rethrows -> T {
@@ -2220,6 +2243,7 @@ final class StudioProjectStore {
 
     private func deleteUnlocked(id: String) throws {
         try Self.validateProjectID(id)
+        guard exportCounts[id] == nil else { throw StudioLibraryActionError.inUse }
         let directory = projectDirectoryUnchecked(for: id)
         if fileManager.fileExists(atPath: directory.path) {
             try fileManager.removeItem(at: directory)

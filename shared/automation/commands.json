@@ -92,7 +92,44 @@
     "library.reveal": { "type": "object", "properties": { "revealed": { "type": ["boolean", "string"] } }, "required": ["revealed"] },
     "library.copy": { "type": "object", "properties": { "copied": { "type": ["boolean", "string"] } }, "required": ["copied"] },
     "library.delete": { "type": "object", "properties": { "deleted": { "type": ["boolean", "string"] }, "trashPath": { "type": ["string", "null"] } }, "required": ["deleted"] },
-    "library.export": { "type": "object", "properties": { "path": { "type": "string" }, "outputPath": { "type": "string" } }, "required": ["path", "outputPath"] }
+    "library.export": { "type": "object", "properties": { "path": { "type": "string" }, "outputPath": { "type": "string" } }, "required": ["path", "outputPath"] },
+    "capture.scrolling.status": {
+      "type": "object", "properties": {
+        "state": { "type": "string", "enum": ["idle", "capturing", "stopping"] },
+        "active": { "type": "boolean" }, "stopping": { "type": "boolean" },
+        "frameCount": { "type": "integer", "minimum": 0 }
+      }, "required": ["state", "active", "stopping", "frameCount"]
+    },
+    "studio.export.start": {
+      "type": "object", "properties": {
+        "jobId": { "type": "string" }, "projectId": { "type": "string" }, "outputPath": { "type": "string" },
+        "state": { "type": "string", "enum": ["running", "succeeded", "failed", "cancelled"] },
+        "progress": { "type": "number", "minimum": 0, "maximum": 1 },
+        "cancelRequested": { "type": "boolean" },
+        "result": { "type": "object" },
+        "error": { "type": "object", "properties": { "code": { "type": "string" }, "message": { "type": "string" } }, "required": ["code", "message"] }
+      }, "required": ["jobId", "projectId", "outputPath", "state", "progress", "cancelRequested"]
+    },
+    "studio.export.status": {
+      "type": "object", "properties": {
+        "jobId": { "type": "string" }, "projectId": { "type": "string" }, "outputPath": { "type": "string" },
+        "state": { "type": "string", "enum": ["running", "succeeded", "failed", "cancelled"] },
+        "progress": { "type": "number", "minimum": 0, "maximum": 1 },
+        "cancelRequested": { "type": "boolean" },
+        "result": { "type": "object" },
+        "error": { "type": "object", "properties": { "code": { "type": "string" }, "message": { "type": "string" } }, "required": ["code", "message"] }
+      }, "required": ["jobId", "projectId", "outputPath", "state", "progress", "cancelRequested"]
+    },
+    "studio.export.cancel": {
+      "type": "object", "properties": {
+        "jobId": { "type": "string" }, "projectId": { "type": "string" }, "outputPath": { "type": "string" },
+        "state": { "type": "string", "enum": ["running", "succeeded", "failed", "cancelled"] },
+        "progress": { "type": "number", "minimum": 0, "maximum": 1 },
+        "cancelRequested": { "type": "boolean" },
+        "result": { "type": "object" },
+        "error": { "type": "object", "properties": { "code": { "type": "string" }, "message": { "type": "string" } }, "required": ["code", "message"] }
+      }, "required": ["jobId", "projectId", "outputPath", "state", "progress", "cancelRequested"]
+    }
   },
   "commands": [
     { "name": "app.status", "scope": "read", "description": "App name, version, platform, recording state, and automation state.", "params": {} },
@@ -111,8 +148,8 @@
     { "name": "recording.startGif", "scope": "record", "description": "Start a GIF recording without a picker, using the supplied target and saved recording settings. mode=windowArea opts into a fixed display-region crop of the selected window's visible bounds; overlays inside the area may appear, the area may be clipped to one display, and it does not follow the window. The start response includes windowArea {displayId, region, fixed, clipped}.", "params": { "mode": { "type": "string", "enum": ["screen", "region", "window", "windowArea"], "default": "screen" }, "displayId": { "type": "string" }, "windowId": { "type": "string" }, "region": { "type": "object", "description": "Display-local rectangle in physical pixels, with a top-left origin.", "properties": { "x": { "type": "integer", "minimum": 0 }, "y": { "type": "integer", "minimum": 0 }, "width": { "type": "integer", "minimum": 1 }, "height": { "type": "integer", "minimum": 1 } }, "required": ["x", "y", "width", "height"], "additionalProperties": false } } },
     { "name": "capture.scrolling.start", "scope": "capture", "description": "Start stitching a screen, display region, or window into a scrolling screenshot without a target picker. Scroll the content in the target application, then call capture.scrolling.stop.", "params": { "mode": { "type": "string", "enum": ["screen", "region", "window"], "default": "screen" }, "displayId": { "type": "string" }, "windowId": { "type": "string" }, "region": { "type": "object", "description": "Display-local rectangle in physical pixels, with a top-left origin.", "properties": { "x": { "type": "integer", "minimum": 0 }, "y": { "type": "integer", "minimum": 0 }, "width": { "type": "integer", "minimum": 1 }, "height": { "type": "integer", "minimum": 1 } }, "required": ["x", "y", "width", "height"], "additionalProperties": false } } },
     { "name": "capture.scrolling.stop", "scope": "capture", "description": "Stop the active scrolling screenshot, stitch the captured frames, and save a new library item without opening the editor.", "params": {} },
-    { "name": "capture.scrolling.status", "scope": "read", "description": "Get the active scrolling capture state and accepted frame count.", "params": {} },
-    { "name": "capture.scrolling.cancel", "scope": "discard", "description": "Cancel and discard the active scrolling screenshot. Requires in-app approval.", "params": {} },
+    { "name": "capture.scrolling.status", "scope": "read", "description": "Get the scrolling capture state (idle, capturing, or stopping while frames are stitched) and accepted frame count. active and stopping are kept for older clients: active is true while capturing or stopping.", "params": {} },
+    { "name": "capture.scrolling.cancel", "scope": "discard", "description": "Cancel and discard the active scrolling screenshot. Requires in-app approval. While it is stopping, cancel returns busy and the stitched screenshot is saved.", "params": {} },
     { "name": "recording.stop", "scope": "record", "description": "Stop the active recording and save it.", "params": {} },
     { "name": "recording.togglePause", "scope": "record", "description": "Pause or resume the active recording.", "params": {} },
     { "name": "recording.restart", "scope": "discard", "description": "Discard the current take and restart recording.", "params": {} },
@@ -278,6 +315,9 @@
     { "name": "studio.zoom.suggest", "scope": "read", "description": "Return suggested zooms from a Studio project's click events without changing the project.", "params": { "projectId": { "type": "string", "required": true } } },
     { "name": "studio.export.options", "scope": "read", "description": "List the resolutions and qualities studio.export offers for a project: each resolution's pixel size, and each quality's video bitrate and estimated file size at the given resolution. Omitted choices use the ones last made in Studio's Export popup (1080p and High until then).", "params": { "projectId": { "type": "string", "required": true }, "resolution": { "type": "string", "enum": ["source", "2160p", "1440p", "1080p", "720p", "480p"] }, "quality": { "type": "string", "enum": ["best", "high", "standard", "small"] } } },
     { "name": "studio.export", "scope": "export", "description": "Render a Studio project to a new MP4 at outputPath, and report the resolution, quality, width, height, and video codec used. A video keeps the shape of its canvas and is never scaled up. Omitted or null choices use the ones last made in Studio's Export popup (1080p and High until then); source is the canvas at its own size; past 4K, the largest size a PC or Mac can encode varies, and an export it cannot encode fails with a message to choose 4K or smaller. Existing files are never overwritten; output must be outside the project and source folders. A plan with nothing recorded yet is invalid_params. With segmentId, render only that included, recorded plan segment's active take as its own movie: transitions into and out of other steps are left out, the movie starts at the step's first frame, and the project, its timeline and its export list are not changed. Overlapping narration is left out unless includeNarration is true. Finished captions reviewed for the full video are not reviewed for a step, so that is conflict unless captions is false, which leaves them out of this movie. includeNarration and captions are only used with segmentId. A segment that is unknown, not recorded, skipped or excluded is invalid_params.", "params": { "projectId": { "type": "string", "required": true }, "outputPath": { "type": "string", "required": true }, "resolution": { "type": "string", "enum": ["source", "2160p", "1440p", "1080p", "720p", "480p"] }, "quality": { "type": "string", "enum": ["best", "high", "standard", "small"] }, "segmentId": { "type": "string" }, "includeNarration": { "type": "boolean" }, "captions": { "type": "boolean" } } },
+    { "name": "studio.export.start", "scope": "export", "description": "Start the export studio.export does as a background job and return the job at once, without waiting for the render. Takes the same params and makes the same checks before rendering, which return their errors here. Errors during the render are reported by studio.export.status. One agent export job runs at a time: while one is running, start returns busy. Jobs last until Tiny Clips quits, and the 20 newest finished jobs are kept. Returns jobId, projectId, outputPath, state running, progress 0, and cancelRequested false.", "params": { "projectId": { "type": "string", "required": true }, "outputPath": { "type": "string", "required": true }, "resolution": { "type": "string", "enum": ["source", "2160p", "1440p", "1080p", "720p", "480p"] }, "quality": { "type": "string", "enum": ["best", "high", "standard", "small"] }, "segmentId": { "type": "string" }, "includeNarration": { "type": "boolean" }, "captions": { "type": "boolean" } } },
+    { "name": "studio.export.status", "scope": "read", "description": "Read a studio.export.start job: state (running, succeeded, failed, or cancelled), progress from 0 to 1, and cancelRequested. A succeeded job has result, which is what studio.export returns; a failed job has error {code, message}. A job never leaves succeeded, failed, or cancelled. An unknown jobId, or one no longer kept, is not_found.", "params": { "jobId": { "type": "string", "required": true } } },
+    { "name": "studio.export.cancel", "scope": "export", "description": "Stop a running studio.export.start job. It stays running with cancelRequested true until the render stops, then becomes cancelled, and nothing is left at outputPath. Cancelling a job that already ended changes nothing. An unknown jobId is not_found. Returns the job as studio.export.status does.", "params": { "jobId": { "type": "string", "required": true } } },
     { "name": "studio.export.audio", "scope": "export", "description": "Render the sound of a Studio project to a new audio file at outputPath, directly inside the configured video folder: the same mix and length a full studio.export has, with original audio, narration, volume, mutes and silences, voice cleanup, cuts, speed changes and transitions. The extension of outputPath chooses the format: .m4a (AAC) or .wav (16-bit PCM, lossless) on both platforms, and .mp3 on Windows only; macOS answers not_supported for .mp3. Files are 48 kHz stereo. quality chooses the bitrate: M4A small 96, standard 128, high 160, best 192 kbps; MP3 small 128, standard 192, high 256, best 320 kbps. Omitted or null uses the choice last made in Studio's Export Audio (High until then); WAV ignores it. Existing files are never overwritten; output must be outside the project and source folders. The file is not added to the project's export list or the Library. A plan with nothing recorded yet, or a project with no sound, is invalid_params. Finished captions are not part of the sound, so they never make it a conflict. Returns path, format (m4a, mp3 or wav), quality (null for wav), bitrate in bits per second (null for wav), durationSeconds, sampleRate and channels.", "params": { "projectId": { "type": "string", "required": true }, "outputPath": { "type": "string", "required": true, "description": "A new .m4a, .wav, or (Windows only) .mp3 file directly inside the configured video folder." }, "quality": { "type": "string", "enum": ["best", "high", "standard", "small"], "description": "Bitrate preset for M4A and MP3; ignored for WAV." } } },
     { "name": "studio.export.frame", "scope": "export", "description": "Render one frame of a Studio project's finished video to a new PNG at outputPath, directly inside the configured video folder. The frame is drawn as studio.export draws it: canvas background, zooms, camera, annotations with their fades, pointer and click effects, and finished captions shown in the video. time is seconds into the finished video, from 0 up to its length; the length draws the last frame. The PNG is the canvas at its own size, at most 3840 pixels on its long side and never scaled up. Existing files are never overwritten; output must be outside the project and source folders. A plan with nothing recorded yet, or a time past the end of the video, is invalid_params. Finished captions that need review are conflict, as for studio.export. The PNG is not added to the project's export list. Returns path, time, width and height.", "params": { "projectId": { "type": "string", "required": true }, "outputPath": { "type": "string", "required": true, "description": "A new .png file directly inside the configured video folder." }, "time": { "type": "number", "required": true, "minimum": 0, "description": "Seconds into the finished video, from 0 up to its length." } } },
     { "name": "studio.highlight.list", "scope": "read", "description": "List a Studio project's highlights: named ranges of the finished video for a GIF, a short video or a Demo Kit. Project highlights come first, in the order they were added and tagged A, B, C and on, then each recorded plan step's own highlights in plan order, tagged with the step's number and with segmentId and takeId. start, end and duration are finished-video seconds. A highlight whose clip is gone, whose In or Out is in a cut, whose Out is not after its In, or (for a step) whose take is no longer the active one has needsReview true and null start, end and duration; set new bounds before using it. Returns schemaVersion, duration (the finished video's length), highlights [{id, name, tag, segmentId, takeId, start, end, duration, needsReview}], modifiedAt, and revision. Reading a project never upgrades it.", "params": { "projectId": { "type": "string", "required": true } } },
@@ -317,5 +357,64 @@
     "permission_required": "A required user device opt-in or OS permission (Screen Recording, Microphone, Camera) is missing.",
     "not_found": "The file or item does not exist.",
     "internal": "Unexpected failure."
+  },
+  "lifecycles": {
+    "recording": {
+      "description": "One video or GIF take as recording.status reports it. A transition lists the states status can report once its command has returned or its event has happened; a command in any other state returns rejectedWith and changes nothing. A start returns while the recorder is still starting: until it runs, status reports idle with busy true, then countdown or recording. A restart reports idle with busy true the same way until its new take records. Starting a take needs idle with busy false.",
+      "status": "recording.status",
+      "initial": "idle",
+      "states": ["idle", "countdown", "recording", "paused", "processing"],
+      "rejectedWith": "busy",
+      "transitions": [
+        { "command": "recording.startVideo", "from": ["idle"], "to": ["countdown", "recording"] },
+        { "command": "recording.startGif", "from": ["idle"], "to": ["countdown", "recording"] },
+        { "command": "studio.timeline.record", "from": ["idle"], "to": ["countdown", "recording"] },
+        { "command": "studio.plan.segment.record", "from": ["idle"], "to": ["countdown", "recording"] },
+        { "command": "recording.togglePause", "from": ["recording"], "to": ["paused"] },
+        { "command": "recording.togglePause", "from": ["paused"], "to": ["recording"] },
+        { "command": "recording.stop", "from": ["recording", "paused"], "to": ["processing"], "platforms": ["macos"] },
+        { "command": "recording.stop", "from": ["recording", "paused"], "to": ["processing", "idle"], "platforms": ["windows"], "description": "Saving may already have finished when Stop returns." },
+        { "command": "recording.restart", "from": ["recording", "paused"], "to": ["recording"], "description": "No countdown runs before the new take." },
+        { "command": "recording.discard", "from": ["recording", "paused"], "to": ["idle"] },
+        { "command": "recording.discard", "from": ["countdown"], "to": ["idle"], "platforms": ["macos"], "description": "Only the countdown of a studio.plan.segment.record take." },
+        { "event": "countdownElapsed", "from": ["countdown"], "to": ["recording"] },
+        { "event": "stoppedByItself", "from": ["recording", "paused"], "to": ["processing"], "description": "A GIF or time limit, or a recorder that failed: what was recorded is saved as if Stop were pressed." },
+        { "event": "saved", "from": ["processing"], "to": ["idle"] },
+        { "event": "failed", "from": ["countdown", "recording", "paused", "processing"], "to": ["idle"], "description": "status reports error where the platform has one." }
+      ]
+    },
+    "scrollingCapture": {
+      "description": "One scrolling screenshot as capture.scrolling.status reports it in state.",
+      "status": "capture.scrolling.status",
+      "initial": "idle",
+      "states": ["idle", "capturing", "stopping"],
+      "rejectedWith": "busy",
+      "transitions": [
+        { "command": "capture.scrolling.start", "from": ["idle"], "to": ["capturing"] },
+        { "command": "capture.scrolling.stop", "from": ["capturing"], "to": ["idle"], "description": "Returns the saved path once stitching finishes; status reports stopping meanwhile." },
+        { "command": "capture.scrolling.cancel", "from": ["capturing"], "to": ["idle"] },
+        { "event": "stoppedInApp", "from": ["capturing"], "to": ["stopping"], "description": "Stop was pressed in the capture panel or a frame limit was reached. The saved file goes to the Library, and stop returns busy." },
+        { "event": "cancelledInApp", "from": ["capturing"], "to": ["idle"], "description": "Cancel was pressed in the capture panel." },
+        { "event": "saved", "from": ["stopping"], "to": ["idle"] },
+        { "event": "failed", "from": ["capturing", "stopping"], "to": ["idle"] }
+      ]
+    },
+    "studioExport": {
+      "description": "One studio.export.start job as studio.export.status reports it. A job never leaves a terminal state.",
+      "status": "studio.export.status",
+      "initial": "running",
+      "states": ["running", "succeeded", "failed", "cancelled"],
+      "terminal": ["succeeded", "failed", "cancelled"],
+      "transitions": [
+        { "command": "studio.export.start", "from": [], "to": ["running"], "description": "Creates a job. While another agent export job is running, start returns busy." },
+        { "command": "studio.export.cancel", "from": ["running"], "to": ["running"], "description": "Sets cancelRequested; the job stays running until the render stops." },
+        { "command": "studio.export.cancel", "from": ["succeeded"], "to": ["succeeded"] },
+        { "command": "studio.export.cancel", "from": ["failed"], "to": ["failed"] },
+        { "command": "studio.export.cancel", "from": ["cancelled"], "to": ["cancelled"] },
+        { "event": "rendered", "from": ["running"], "to": ["succeeded"] },
+        { "event": "failed", "from": ["running"], "to": ["failed"] },
+        { "event": "cancelled", "from": ["running"], "to": ["cancelled"] }
+      ]
+    }
   }
 }

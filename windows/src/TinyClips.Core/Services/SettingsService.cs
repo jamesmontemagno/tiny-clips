@@ -171,7 +171,26 @@ public sealed class SettingsService : ISettingsService, ILargeTextSettingsServic
     }
 
     private string GetLargeTextPath(string key) =>
-        Path.Combine(_largeTextDirectory ?? ApplicationData.Current.LocalFolder.Path, $"{key}.txt");
+        Path.Combine(_largeTextDirectory ?? DefaultLargeTextDirectory(), $"{key}.txt");
+
+    private static string DefaultLargeTextDirectory()
+    {
+        const int NoPackageIdentity = unchecked((int)0x80073D54);
+        try
+        {
+            return ApplicationData.Current.LocalFolder.Path;
+        }
+        catch (InvalidOperationException ex) when (ex.HResult == NoPackageIdentity)
+        {
+            var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrEmpty(local))
+            {
+                throw new IOException("The local settings folder is unavailable.", ex);
+            }
+
+            return Path.Combine(local, "TinyClips", "Settings");
+        }
+    }
 
     private static void DeleteTemporaryFile(string path)
     {

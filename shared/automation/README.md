@@ -13,6 +13,15 @@ covers the `voiceCleanup` and `systemCleanup` arguments of `studio.timeline.audi
 The root `resultSchemas` map describes verified core result shapes by command name, including
 `session.hello`. The CLI catalog and modern MCP tools publish success-or-error output schemas;
 legacy protocols retain text-only results. Native parsers tolerate this additive metadata.
+The root `lifecycles` map describes the stateful flows agents poll: `recording` (`recording.status`),
+`scrollingCapture` (`capture.scrolling.status`), and `studioExport` (`studio.export.status`). Each
+lifecycle names its status command, its `initial`, `states` and optional `terminal` states, the error
+a command returns from any other state (`rejectedWith`), and its `transitions`. A transition is moved
+by a `command` or by an app `event` such as a countdown elapsing, and an optional `platforms` limits it.
+Its `to` lists the states status can report once the command returns or the event happens. For example,
+`recording.stop` returns during `processing` on macOS; Windows can already be `idle` if saving finished.
+Both apps drive their recording phase through one lifecycle type whose tests check it against this map, and the
+CLI tests check that each lifecycle's states, commands, and status schema agree with the rest of the contract.
 For preview, the MCP bridge projects metadata from the wire schema by removing `data`, and sends
 the bounded PNG as one image block instead. `library.preview` requires `export`, reads only a
 saved allowed screenshot (64 MiB/64 megapixels maximum), never mutates it, never upscales, and
