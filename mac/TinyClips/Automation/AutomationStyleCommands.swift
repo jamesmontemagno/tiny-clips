@@ -105,6 +105,9 @@ extension AutomationCommandRouter {
             if let unknown = Set(parts.keys).subtracting(allowed).sorted().first {
                 throw AutomationError(.invalidParams, "style.\(unknown) is not part of a style. Use canvas, screen, camera, clicks, pointer, or captions.")
             }
+            if let canvas = parts["canvas"] as? [String: Any], let marks = canvas["markDefaults"] as? [String: Any] {
+                try Self.validateMarkGradients(marks)
+            }
             var file: [String: Any] = ["format": StudioStyleFile.formatName, "version": StudioStyleFile.currentVersion, "name": name]
             file.merge(parts) { current, _ in current }
             style = try StudioStyleFile.read(data: JSONSerialization.data(withJSONObject: file)).style
@@ -303,6 +306,15 @@ extension AutomationCommandRouter {
         "text": ["fillOpacity"],
     ]
 
+    private static func validateMarkGradients(_ marks: [String: Any]) throws {
+        for kind in ["arrow", "line", "shape"] {
+            guard let object = marks[kind] as? [String: Any], let value = object["style"], !(value is NSNull) else { continue }
+            guard let name = value as? String, StrokeGradient(rawValue: name) != nil else {
+                throw AutomationError(.invalidParams, "canvas.markDefaults.\(kind).style must be lagoon, berry or sunrise.")
+            }
+        }
+    }
+
     /// Checks `canvas.markDefaults` in a `studio.project.edit` patch: the known kinds hold `#RRGGBB`
     /// colors and 0 to 1 opacities, and the fades 0 to 3 seconds, or null to clear one value.
     /// Unknown kinds and properties pass through like the rest of the canvas patch.
@@ -311,6 +323,7 @@ extension AutomationCommandRouter {
         guard let marks = value as? [String: Any] else {
             throw AutomationError(.invalidParams, "canvas.markDefaults must be an object.")
         }
+        try validateMarkGradients(marks)
         for key in ["fadeIn", "fadeOut"] {
             guard let seconds = marks[key], !(seconds is NSNull) else { continue }
             guard let number = AutomationValue.double(seconds), number.isFinite, (0...StudioAnnotationFade.maximum).contains(number) else {

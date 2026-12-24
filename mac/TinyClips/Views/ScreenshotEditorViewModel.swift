@@ -23,6 +23,7 @@ private struct EditorLookAssociation {
 private struct EditorLookState {
     let association: EditorLookAssociation?
     let ink, fill, outline, numeral: Color
+    let gradient: StrokeGradient?
     let width, outlineWidth: CGFloat
     let textColor: Color?
     let box: TextBoxStyle
@@ -115,6 +116,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         }
     }
     @Published var selectedColor: Color = .red { didSet { scheduleDefaultToolsSave() } }
+    @Published private(set) var strokeGradient: StrokeGradient? { didSet { scheduleDefaultToolsSave() } }
     @Published var selectedFillColor: Color = .clear { didSet { scheduleDefaultToolsSave() } }
     /// New-annotation stroke width, in source-image pixels.
     @Published var lineWidth: CGFloat = 4 { didSet { scheduleDefaultToolsSave() } }
@@ -1276,7 +1278,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         let fill = ScreenshotLookColor(textBoxStyle.backgroundColor)
         let border = ScreenshotLookColor(textBoxStyle.borderColor)
         return ScreenshotLookMarks(
-            ink: ScreenshotLookColor(selectedColor), width: lineWidth, fill: ScreenshotLookColor(selectedFillColor),
+            ink: ScreenshotLookColor(selectedColor), gradient: strokeGradient, width: lineWidth, fill: ScreenshotLookColor(selectedFillColor),
             outline: ScreenshotLookColor(outlineColor), outlineWidth: outlineWidth, numeral: ScreenshotLookColor(numberTextColor),
             foreground: defaultTextOverrides.contains(.foreground) ? defaultTextColor.map(ScreenshotLookColor.init) : nil,
             boxFill: box && !fill.isClear ? fill : nil,
@@ -1342,7 +1344,8 @@ class ScreenshotEditorViewModel: ObservableObject {
         switch workingRecipe == nil ? styleSlot : projectedSlot {
         case .stroke(let key):
             let outlined = key == "arrow" || key == "line"
-            tools.strokes[key] = .init(ink: ScreenshotLookColor(selectedColor), width: lineWidth,
+            tools.strokes[key] = .init(ink: ScreenshotLookColor(selectedColor),
+                                       gradient: key == EditTool.pencil.settingID ? nil : strokeGradient, width: lineWidth,
                                        fill: ScreenshotLookColor(selectedFillColor), outline: ScreenshotLookColor(outlineColor),
                                        outlineWidth: outlineWidth, alignment: outlined ? outlineAlignment : strokeAlignment,
                                        start: startCap, end: endCap, join: lineJoin)
@@ -1366,6 +1369,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         case .stroke(let key):
             guard let stroke = tools.strokes[key] else { return }
             selectedColor = stroke.ink.color
+            strokeGradient = stroke.gradient
             lineWidth = stroke.width
             selectedFillColor = stroke.fill.color
             outlineColor = stroke.outline.color
@@ -1615,7 +1619,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         }
         return EditorLookState(
             association: lookAssociation, ink: selectedColor, fill: selectedFillColor,
-            outline: outlineColor, numeral: numberTextColor, width: lineWidth, outlineWidth: outlineWidth,
+            outline: outlineColor, numeral: numberTextColor, gradient: strokeGradient, width: lineWidth, outlineWidth: outlineWidth,
             textColor: defaultTextColor, box: textBoxStyle, overrides: defaultTextOverrides,
             background: backgroundStyle, primary: backgroundColor, secondary: backgroundSecondaryColor,
             direction: gradientDirectionDegrees,
@@ -1645,6 +1649,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         projectedSlot = .other
         lookAssociation = state.association
         selectedColor = state.ink
+        strokeGradient = state.gradient
         selectedFillColor = state.fill
         lineWidth = state.width
         outlineColor = state.outline
@@ -1941,15 +1946,41 @@ class ScreenshotEditorViewModel: ObservableObject {
         selectedShapeColor()
     }
 
+    var inspectorGradient: StrokeGradient? {
+        guard inspectorTool.usesGradient else { return nil }
+        if let index = selectedShapeIndex { return annotations[index].gradient }
+        return strokeGradient
+    }
+
+    func setStrokeGradient(_ gradient: StrokeGradient?) {
+        guard inspectorTool.usesGradient, inspectorGradient != gradient else { return }
+        if let index = selectedShapeIndex {
+            recordHistory()
+            annotations[index].gradient = gradient
+            markDirty()
+        } else {
+            strokeGradient = gradient
+        }
+    }
+
+    func setStrokeColor(_ color: Color, keepingGradient: Bool = false) {
+        if !updateSelectedShapeColor(color, keepingGradient: keepingGradient) {
+            selectedColor = color
+            if !keepingGradient { strokeGradient = nil }
+        }
+    }
+
     @discardableResult
-    func updateSelectedShapeColor(_ color: Color) -> Bool {
+    func updateSelectedShapeColor(_ color: Color, keepingGradient: Bool = false) -> Bool {
         guard let index = selectedShapeIndex else { return false }
-        guard !colorsEqual(annotations[index].color, color) else { return true }
+        let gradient = keepingGradient ? annotations[index].gradient : nil
+        guard gradient != annotations[index].gradient || !colorsEqual(annotations[index].color, color) else { return true }
         if !isAdjustingSelectedFillOpacity || !didRecordFillOpacityAdjustment {
             recordHistory()
             didRecordFillOpacityAdjustment = isAdjustingSelectedFillOpacity
         }
         annotations[index].color = color
+        annotations[index].gradient = gradient
         markDirty()
         return true
     }
@@ -2550,6 +2581,7 @@ class ScreenshotEditorViewModel: ObservableObject {
                 tool: tool,
                 rect: rect,
                 color: selectedColor,
+                gradient: tool.usesGradient ? strokeGradient : nil,
                 textColor: numberTextColor,
                 fillColor: selectedFillColor,
                 lineWidth: lineWidth,
@@ -4623,7 +4655,7 @@ class ScreenshotEditorViewModel: ObservableObject {
                     ctx.fillPath()
                 }
                 ctx.setLineJoin(annotation.lineJoin.cgLineJoin)
-                strokeAlignedCG(path, alignment: annotation.strokeAlignment, width: strokeWidth, in: ctx)
+                strokeAlignedCG(path, alignment: annotation.strokeAlignment, width: strokeWidth, gradient: annotation.gradientPaint(in: rect), in: ctx)
             }
 
         case .rectangle:
@@ -4637,7 +4669,7 @@ class ScreenshotEditorViewModel: ObservableObject {
                 let ring = RectStrokeRing(bounds: rect.standardized, width: strokeWidth, alignment: annotation.strokeAlignment, join: annotation.lineJoin)
                 ctx.setFillColor(cgColor)
                 ctx.addPath(ring.path)
-                ctx.fillPath(using: .evenOdd)
+                fillInkCG(annotation.gradientPaint(in: rect), rule: .evenOdd, in: ctx)
             }
 
         case .circle:
@@ -4647,7 +4679,7 @@ class ScreenshotEditorViewModel: ObservableObject {
                     ctx.setFillColor(fillCGColor)
                     ctx.fillEllipse(in: rect)
                 }
-                strokeAlignedCG(CGPath(ellipseIn: rect, transform: nil), alignment: annotation.strokeAlignment, width: strokeWidth, in: ctx)
+                strokeAlignedCG(CGPath(ellipseIn: rect, transform: nil), alignment: annotation.strokeAlignment, width: strokeWidth, gradient: annotation.gradientPaint(in: rect), in: ctx)
             }
 
         case .shape:
@@ -4663,12 +4695,10 @@ class ScreenshotEditorViewModel: ObservableObject {
                         ctx.addPath(path)
                         ctx.fillPath()
                     }
-                    strokeAlignedCG(path, alignment: annotation.strokeAlignment, width: strokeWidth, in: ctx)
+                    strokeAlignedCG(path, alignment: annotation.strokeAlignment, width: strokeWidth, gradient: annotation.gradientPaint(in: rect), in: ctx)
                 } else {
                     ctx.setLineCap(annotation.startCap.cgLineCap)
-                    ctx.setMiterLimit(ShapeGeometry.miterLimit)
-                    ctx.addPath(path)
-                    ctx.strokePath()
+                    strokeAlignedCG(path, alignment: .center, width: strokeWidth, gradient: annotation.gradientPaint(in: rect), in: ctx)
                 }
             }
 
@@ -4688,7 +4718,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             let outline = annotation.arrowOutline(start: startTopLeft, end: endTopLeft)
             var flip = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: imageOutputHeight + contentOffset.y)
             if let flipped = outline.path.copy(using: &flip) {
-                drawBodyCG(flipped, annotation: annotation, in: ctx)
+                drawBodyCG(flipped, annotation: annotation, start: startTopLeft.applying(flip), end: endTopLeft.applying(flip), in: ctx)
             }
 
         case .line:
@@ -4711,7 +4741,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             )
             var flip = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: imageOutputHeight + contentOffset.y)
             if let flipped = LineGeometry.path(outline).copy(using: &flip) {
-                drawBodyCG(flipped, annotation: annotation, in: ctx)
+                drawBodyCG(flipped, annotation: annotation, start: start.applying(flip), end: end.applying(flip), in: ctx)
             }
 
         case .pencil:
@@ -4919,16 +4949,11 @@ class ScreenshotEditorViewModel: ObservableObject {
     /// Strokes a closed `shape` at its alignment with the context's stroke color and join. Inside
     /// and outside strokes are drawn at double width clipped to the shape (or to everything outside
     /// it), since an offset curve is generally not the same shape.
-    private func strokeAlignedCG(_ shape: CGPath, alignment: StrokeAlignment, width: CGFloat, in ctx: CGContext) {
+    private func strokeAlignedCG(_ shape: CGPath, alignment: StrokeAlignment, width: CGFloat, gradient: ScreenshotGradientPaint? = nil, in ctx: CGContext) {
         ctx.saveGState()
         defer { ctx.restoreGState() }
         ctx.setLineWidth(width)
         ctx.setMiterLimit(ShapeGeometry.miterLimit)
-        guard alignment != .center else {
-            ctx.addPath(shape)
-            ctx.strokePath()
-            return
-        }
         if alignment == .outside {
             // Cover everything the doubled stroke can reach, mitered points included.
             let reach = shape.copy(
@@ -4936,20 +4961,36 @@ class ScreenshotEditorViewModel: ObservableObject {
             ).boundingBoxOfPath
             ctx.addRect(reach.insetBy(dx: -1, dy: -1))
         }
+        if alignment != .center {
+            ctx.addPath(shape)
+            ctx.clip(using: .evenOdd)
+            ctx.setLineWidth(width * 2)
+        }
         ctx.addPath(shape)
-        ctx.clip(using: .evenOdd)
-        ctx.setLineWidth(width * 2)
-        ctx.addPath(shape)
-        ctx.strokePath()
+        if let gradient {
+            ctx.replacePathWithStrokedPath()
+            fillInkCG(gradient, in: ctx)
+        } else {
+            ctx.strokePath()
+        }
+    }
+
+    private func fillInkCG(_ paint: ScreenshotGradientPaint?, rule: CGPathFillRule = .winding, in ctx: CGContext) {
+        guard let paint else { ctx.fillPath(using: rule); return }
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        ctx.clip(using: rule)
+        ctx.drawLinearGradient(paint.colors, start: paint.start, end: paint.end,
+                               options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
     }
 
     /// Fills an arrow's or line's body and draws its outline, if it has one.
-    private func drawBodyCG(_ body: CGPath, annotation: ScreenshotAnnotation, in ctx: CGContext) {
+    private func drawBodyCG(_ body: CGPath, annotation: ScreenshotAnnotation, start: CGPoint, end: CGPoint, in ctx: CGContext) {
         ctx.saveGState()
         defer { ctx.restoreGState() }
         ctx.setFillColor(NSColor(annotation.color).cgColor)
         ctx.addPath(body)
-        ctx.fillPath()
+        fillInkCG(annotation.gradientPaint(start: start, end: end), in: ctx)
         guard annotation.outlineWidth > 0 else { return }
         ctx.setStrokeColor(NSColor(annotation.outlineColor).cgColor)
         ctx.setLineJoin(annotation.lineJoin.cgLineJoin)

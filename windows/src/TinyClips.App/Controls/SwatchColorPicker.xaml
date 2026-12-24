@@ -58,6 +58,9 @@
                         ItemWidth="34"
                         Orientation="Horizontal" />
 
+                    <StackPanel x:Name="PART_Gradients" Orientation="Horizontal" Spacing="4"
+                                Visibility="Collapsed" AutomationProperties.Name="Gradients" />
+
                     <Button
                         x:Name="PART_CustomButton"
                         HorizontalAlignment="Stretch"

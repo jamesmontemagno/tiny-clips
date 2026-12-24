@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using TinyClips.Core.Editing;
 
 namespace TinyClips.Core.Studio;
 
@@ -112,10 +113,10 @@ public sealed record StudioMarkDefaults
     {
         switch (annotation.Kind)
         {
-            case StudioAnnotationKinds.Arrow when Arrow is { } arrow:
-                return annotation with { Fill = arrow.Fill ?? annotation.Fill };
-            case StudioAnnotationKinds.Line when (Line?.Fill ?? Arrow?.Fill) is { } lineFill:
-                return annotation with { Fill = lineFill };
+            case StudioAnnotationKinds.Line when Line?.Fill is not null || Line?.Style is not null:
+                return ApplyInk(annotation, Line.Fill, Line.Style);
+            case StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Line when Arrow is { } arrow:
+                return ApplyInk(annotation, arrow.Fill, arrow.Style);
             case StudioAnnotationKinds.Pointer when Pointer is { } pointer:
                 return annotation with { Fill = pointer.Fill ?? annotation.Fill, FillOpacity = pointer.FillOpacity ?? annotation.FillOpacity };
             case StudioAnnotationKinds.Callout when Callout is { } callout:
@@ -133,18 +134,22 @@ public sealed record StudioMarkDefaults
                     FillOpacity = text.FillOpacity ?? annotation.FillOpacity,
                 };
             case StudioAnnotationKinds.Checkmark or StudioAnnotationKinds.XMark when Shape is { } stroke:
-                return annotation with { Fill = stroke.Fill ?? annotation.Fill };
+                return ApplyInk(annotation, stroke.Fill, stroke.Style);
             default:
                 return StudioAnnotationKinds.IsFillable(annotation.Kind) && Shape is { } shape
-                    ? annotation with
+                    ? ApplyInk(annotation, shape.Fill, shape.Style) with
                     {
-                        Fill = shape.Fill ?? annotation.Fill,
                         ShapeFill = shape.ShapeFill ?? annotation.ShapeFill,
                         ShapeFillOpacity = shape.ShapeFillOpacity ?? annotation.ShapeFillOpacity,
                     }
                     : annotation;
         }
     }
+
+    private static StudioAnnotation ApplyInk(StudioAnnotation annotation, string? fill, StrokeGradient? style) =>
+        fill is not null ? annotation with { Fill = fill }
+        : style is { } gradient ? annotation with { Fill = "", Style = gradient.StudioStyle() }
+        : annotation;
 
     /// <summary>Uppercase <c>#RRGGBB</c> for a six-digit color in either case, or null for anything else, including a color with an alpha channel.</summary>
     public static string? NormalizeColor(string? value)
@@ -176,7 +181,7 @@ public sealed record StudioMarkDefaults
         }
 
         var normalized = value with { Fill = NormalizeColor(value.Fill) };
-        return normalized.Fill is null && normalized.ExtensionData.Count == 0 ? null : normalized;
+        return normalized.Fill is null && normalized.ExtensionData.Count == 0 && normalized.Style is null ? null : normalized;
     }
 
     private static StudioLineMarkDefaults? Normalize(StudioLineMarkDefaults? value)
@@ -187,7 +192,7 @@ public sealed record StudioMarkDefaults
         }
 
         var normalized = value with { Fill = NormalizeColor(value.Fill) };
-        return normalized.Fill is null && normalized.ExtensionData.Count == 0 ? null : normalized;
+        return normalized.Fill is null && normalized.ExtensionData.Count == 0 && normalized.Style is null ? null : normalized;
     }
 
     private static StudioPointerMarkDefaults? Normalize(StudioPointerMarkDefaults? value)
@@ -214,7 +219,7 @@ public sealed record StudioMarkDefaults
             ShapeFill = NormalizeColor(value.ShapeFill),
             ShapeFillOpacity = NormalizeOpacity(value.ShapeFillOpacity),
         };
-        return normalized.Fill is null && normalized.ShapeFill is null && normalized.ShapeFillOpacity is null
+        return normalized.Fill is null && normalized.Style is null && normalized.ShapeFill is null && normalized.ShapeFillOpacity is null
             && normalized.ExtensionData.Count == 0
             ? null
             : normalized;
@@ -258,6 +263,10 @@ public sealed record StudioMarkDefaults
 
 public sealed record StudioArrowMarkDefaults
 {
+    [JsonConverter(typeof(StudioMarkGradientJsonConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StrokeGradient? Style { get; init; }
+
     [JsonConverter(typeof(StudioMarkColorJsonConverter))]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Fill { get; init; }
@@ -268,6 +277,10 @@ public sealed record StudioArrowMarkDefaults
 
 public sealed record StudioLineMarkDefaults
 {
+    [JsonConverter(typeof(StudioMarkGradientJsonConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StrokeGradient? Style { get; init; }
+
     [JsonConverter(typeof(StudioMarkColorJsonConverter))]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Fill { get; init; }
@@ -292,6 +305,10 @@ public sealed record StudioPointerMarkDefaults
 
 public sealed record StudioShapeMarkDefaults
 {
+    [JsonConverter(typeof(StudioMarkGradientJsonConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StrokeGradient? Style { get; init; }
+
     [JsonConverter(typeof(StudioMarkColorJsonConverter))]
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? Fill { get; init; }
@@ -370,6 +387,19 @@ internal sealed class StudioMarkColorJsonConverter : JsonConverter<string?>
             writer.WriteNullValue();
         }
     }
+}
+
+internal sealed class StudioMarkGradientJsonConverter : JsonConverter<StrokeGradient?>
+{
+    public override StrokeGradient? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType == JsonTokenType.String) return StrokeGradients.Parse(reader.GetString());
+        reader.Skip();
+        return null;
+    }
+
+    public override void Write(Utf8JsonWriter writer, StrokeGradient? value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value?.Name());
 }
 
 /// <summary>A callout shape default is "rectangle", "oval" or "thought". Anything else, a non-string included, reads as unset.</summary>

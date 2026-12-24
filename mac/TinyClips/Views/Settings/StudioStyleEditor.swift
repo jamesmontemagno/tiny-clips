@@ -143,16 +143,17 @@ struct StudioStyleEditor: View {
         let defaults = $draft.style.canvas.markDefaults
         return SettingsFormSection("New marks", icon: "pencil.tip.crop.circle",
                                    footer: "Colors for marks you add from now on. A line with no color of its own takes the arrow's. Marks already in a project stay as they are.") {
-            optionalColorRow("Arrow color", hex: defaults.arrow.fill, fallback: fallback.arrow?.resolved.fill)
-            optionalColorRow("Line color", hex: defaults.line.fill,
-                             fallback: draft.style.canvas.markDefaults.arrow.fill ?? fallback.line?.resolved.fill)
+            inkRow("Arrow color", hex: defaults.arrow.fill, gradient: defaults.arrow.style, fallback: fallback.arrow?.resolved.fill)
+            inkRow("Line color", hex: defaults.line.fill, gradient: defaults.line.style,
+                             fallback: defaults.arrow.wrappedValue.fill ?? fallback.line?.resolved.fill,
+                   inherited: defaults.arrow.wrappedValue.fill == nil ? defaults.arrow.wrappedValue.style : nil)
             optionalColorRow("Pointer color", hex: defaults.pointer.fill, fallback: fallback.pointer?.resolved.fill)
             SettingsSliderRow(title: "Pointer opacity",
                               value: Binding(get: { draft.style.canvas.markDefaults.pointer.fillOpacity ?? 1 },
                                              set: { draft.style.canvas.markDefaults.pointer.fillOpacity = $0 }),
                               range: 0...1, step: 0.05,
                               valueText: percent(draft.style.canvas.markDefaults.pointer.fillOpacity ?? 1))
-            optionalColorRow("Shape outline", hex: defaults.shape.fill, fallback: fallback.shape?.resolved.fill)
+            inkRow("Shape outline", hex: defaults.shape.fill, gradient: defaults.shape.style, fallback: fallback.shape?.resolved.fill)
             optionalColorRow("Shape fill", hex: defaults.shape.shapeFill, fallback: fallback.shape?.resolved.fill)
             SettingsSliderRow(title: "Shape fill opacity",
                               value: Binding(get: { draft.style.canvas.markDefaults.shape.shapeFillOpacity ?? StudioAnnotation.defaultShapeFillOpacity },
@@ -292,6 +293,22 @@ struct StudioStyleEditor: View {
             get: { Color(studioHex: hex.wrappedValue) },
             set: { hex.wrappedValue = StudioViewModel.hexString(for: $0) }
         ), supportsOpacity: false)
+    }
+
+    private func inkRow(_ title: String, hex: Binding<String?>, gradient: Binding<StrokeGradient?>,
+                        fallback: String?, inherited: StrokeGradient? = nil) -> some View {
+        HStack(spacing: 8) {
+            SwatchColorPicker(label: title, color: Binding(
+                get: { Color(studioHex: hex.wrappedValue ?? fallback ?? "#000000") },
+                set: { hex.wrappedValue = StudioViewModel.hexString(for: $0); gradient.wrappedValue = nil }
+            ), supportsOpacity: false, gradient: Binding(
+                get: { hex.wrappedValue == nil ? gradient.wrappedValue ?? inherited : nil },
+                set: { gradient.wrappedValue = $0; hex.wrappedValue = nil }
+            ))
+            Button("Use default") { hex.wrappedValue = nil; gradient.wrappedValue = nil }
+                .disabled(hex.wrappedValue == nil && gradient.wrappedValue == nil)
+                .accessibilityLabel("Use default for \(title)")
+        }
     }
 
     private func optionalColorRow(_ title: String, hex: Binding<String?>, fallback: String?) -> some View {

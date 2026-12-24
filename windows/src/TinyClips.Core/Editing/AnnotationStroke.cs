@@ -1,4 +1,38 @@
+using TinyClips.Core.Studio;
+using Windows.UI;
+
 namespace TinyClips.Core.Editing;
+
+public enum StrokeGradient { Lagoon, Berry, Sunrise }
+
+public static class StrokeGradients
+{
+    public static StrokeGradient? Parse(string? name) => name switch
+    {
+        "lagoon" => StrokeGradient.Lagoon,
+        "berry" => StrokeGradient.Berry,
+        "sunrise" => StrokeGradient.Sunrise,
+        _ => null,
+    };
+
+    public static string Name(this StrokeGradient gradient) => gradient.ToString().ToLowerInvariant();
+
+    public static StudioAnnotationStyle StudioStyle(this StrokeGradient gradient) => gradient switch
+    {
+        StrokeGradient.Lagoon => StudioAnnotationStyle.Lagoon,
+        StrokeGradient.Berry => StudioAnnotationStyle.Berry,
+        StrokeGradient.Sunrise => StudioAnnotationStyle.Sunrise,
+        _ => throw new ArgumentOutOfRangeException(nameof(gradient)),
+    };
+
+    public static (Color Start, Color End) Stops(this StrokeGradient gradient)
+    {
+        var style = gradient.StudioStyle();
+        static Color ColorOf(string? hex) => ScreenshotStylePalette.TryParseColor(hex, true, out var color)
+            ? color : throw new InvalidOperationException("Invalid gradient stop: " + hex);
+        return (ColorOf(StudioAnnotationGeometry.GetStyleColors(style).Fill), ColorOf(StudioAnnotationGeometry.GetStyleEffect(style).GradientEnd));
+    }
+}
 
 /// <summary>How an open stroke ends. Matches the macOS <c>StrokeCap</c> raw values.</summary>
 public enum StrokeCap
@@ -106,4 +140,6 @@ public static class AnnotationStroke
     /// <summary>Arrows and lines are filled bodies (in the annotation's color, at its thickness)
     /// that can carry a separate outline.</summary>
     public static bool UsesOutline(this EditTool tool) => tool is EditTool.Arrow or EditTool.Line;
+
+    public static bool UsesGradient(this EditTool tool) => tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape || tool.UsesOutline();
 }

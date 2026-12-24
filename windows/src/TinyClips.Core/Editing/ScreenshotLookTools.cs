@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Windows.UI;
 
 namespace TinyClips.Core.Editing;
@@ -7,7 +8,11 @@ namespace TinyClips.Core.Editing;
 public sealed record LookStroke(Color Ink, double Width, Color? Fill, bool HasFill,
     StrokeAlignment Position, StrokeJoin Join, StrokeCap Start, StrokeCap End, Color Outline, double OutlineWidth)
 {
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StrokeGradient? Gradient { get; init; }
+
     internal bool IsValid(bool fillable) => Width is >= 1 and <= 40 && OutlineWidth is >= 0 and <= 20
+        && (Gradient is not { } gradient || Enum.IsDefined(gradient))
         && Enum.IsDefined(Position) && Enum.IsDefined(Join) && Enum.IsDefined(Start) && Enum.IsDefined(End)
         && (fillable ? Fill.HasValue && (!HasFill || Fill.Value.A != 0) : Fill is null && !HasFill);
 
@@ -51,7 +56,7 @@ public sealed record LookStrokes(LookStroke Rectangle, LookStroke Ellipse, LookS
     };
 
     internal bool IsValid => Enum.GetValues<ShapeKind>().All(k => For(EditTool.Shape, k)?.IsValid(k.IsFillable()) == true)
-        && Arrow?.IsValid(false) == true && Line?.IsValid(false) == true && Pen?.IsValid(false) == true;
+        && Arrow?.IsValid(false) == true && Line?.IsValid(false) == true && Pen?.IsValid(false) == true && Pen.Gradient is null;
 }
 
 public sealed record LookText(Color Accent, Color? Foreground, TextBoxStyle Box, string Font, double Size,
@@ -146,6 +151,7 @@ public sealed record ScreenshotLookTools(LookStrokes Strokes, ShapeOptions Shape
             strokes = strokes.With(tool, kind, saved with
             {
                 Ink = Changed(saved.Ink, old.Ink, next.Ink),
+                Gradient = Changed(saved.Gradient, old.Gradient, next.Gradient),
                 Width = Changed(saved.Width, old.Width, next.Width),
                 Fill = Changed(saved.Fill, old.Fill, next.Fill),
                 HasFill = Changed(saved.HasFill, old.HasFill, next.HasFill),
@@ -191,7 +197,7 @@ public sealed record ScreenshotLookTools(LookStrokes Strokes, ShapeOptions Shape
     {
         LookStroke Paint(LookStroke stroke, bool outlined = false) => stroke with
         {
-            Ink = paint.Ink, Width = paint.Width,
+            Ink = paint.Ink, Width = paint.Width, Gradient = paint.Gradient,
             HasFill = stroke.Fill.HasValue && paint.Fill.A > 0,
             Fill = stroke.Fill.HasValue && paint.Fill.A > 0 ? paint.Fill : stroke.Fill,
             Outline = outlined ? paint.Outline : stroke.Outline,
@@ -202,7 +208,7 @@ public sealed record ScreenshotLookTools(LookStrokes Strokes, ShapeOptions Shape
             var text = Labels.For(shape);
             return text with { Accent = paint.Ink, Foreground = paint.Foreground, Box = paint.TextPaint(text.Box, shape, text.Size).Style };
         }
-        var strokes = Strokes with { Arrow = Paint(Strokes.Arrow, true), Line = Paint(Strokes.Line, true), Pen = Paint(Strokes.Pen) };
+        var strokes = Strokes with { Arrow = Paint(Strokes.Arrow, true), Line = Paint(Strokes.Line, true), Pen = Paint(Strokes.Pen) with { Gradient = null } };
         foreach (var kind in Enum.GetValues<ShapeKind>())
             strokes = strokes.With(EditTool.Shape, kind, Paint(strokes.For(EditTool.Shape, kind)));
         return this with
@@ -227,7 +233,7 @@ public sealed record ScreenshotLookTools(LookStrokes Strokes, ShapeOptions Shape
         var paint = new ScreenshotLookMarks(ink, stroke.Width, stroke.VisibleFill, stroke.Outline, stroke.OutlineWidth,
             Counter.Numeral, text.Foreground,
             box.BackgroundColor.A > 0 || box.Overrides.HasFlag(TextStyleOverrides.Background) ? box.BackgroundColor : null,
-            box.BorderWidth > 0 || box.Overrides.HasFlag(TextStyleOverrides.Border) ? box.BorderColor : null);
+            box.BorderWidth > 0 || box.Overrides.HasFlag(TextStyleOverrides.Border) ? box.BorderColor : null) { Gradient = stroke.Gradient };
         return paint.Restyle(mark, apply);
     }
 }

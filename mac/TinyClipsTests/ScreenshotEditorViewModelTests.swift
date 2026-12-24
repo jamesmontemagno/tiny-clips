@@ -1950,6 +1950,54 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testGradientFollowsReversedEndpointsAndLeavesShapeFillAlone() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        let size = CGSize(width: 400, height: 200)
+        let square = ["x": 20, "y": 40, "width": 100, "height": 100]
+        for kind in ["line", "arrow"] {
+            let marks: [[String: Any]] = [
+                ["type": kind, "style": "lagoon", "color": "#80FF0000", "lineWidth": 10,
+                 "bounds": ["x": 170, "y": 80, "width": 200, "height": 0],
+                 "points": [["x": 370, "y": 80], ["x": 170, "y": 80]]],
+                ["type": "rectangle", "style": "berry", "lineWidth": 8, "fillColor": "#FFD500", "bounds": square]
+            ]
+            editor.annotations = try AutomationAnnotations.parse(marks, imagePixelSize: size)
+            editor.annotations[1].rotation = .pi / 2
+            let image = try XCTUnwrap(editor.renderFinalImage(includesExportDecorations: false))
+            func pixel(_ x: Int, _ y: Int) throws -> NSColor {
+                try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+            }
+            XCTAssertGreaterThan(try pixel(360, 80).blueComponent, try pixel(190, 80).blueComponent + 0.12)
+            XCTAssertEqual(try pixel(190, 80).redComponent, 0.51, accuracy: 0.06)
+            XCTAssertGreaterThan(try pixel(20, 130).redComponent, try pixel(120, 50).redComponent + 0.25)
+            XCTAssertEqual(try pixel(70, 90).greenComponent, 213 / 255, accuracy: 0.02)
+            XCTAssertLessThan(try pixel(70, 90).blueComponent, 0.03)
+        }
+        for (kind, style) in [("redact", "lagoon"), ("heart", "other")] {
+            XCTAssertThrowsError(try AutomationAnnotations.parse([["type": kind, "bounds": square, "style": style]], imagePixelSize: size))
+        }
+    }
+
+    @MainActor
+    func testScreenshotGradientSelectionSolidReplacementAndUndo() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        editor.selectedTool = .arrow
+        editor.setStrokeGradient(.berry)
+        editor.handleDragEnd(start: CGPoint(x: 0.2, y: 0.5), end: CGPoint(x: 0.8, y: 0.5))
+        XCTAssertEqual(editor.annotations.first?.gradient, .berry)
+        editor.setStrokeGradient(.sunrise)
+        editor.setStrokeColor(.red.opacity(0.5), keepingGradient: true)
+        XCTAssertEqual(editor.inspectorGradient, .sunrise)
+        editor.setStrokeColor(.red.opacity(0.5))
+        XCTAssertNil(editor.inspectorGradient)
+        editor.undo()
+        XCTAssertEqual(editor.annotations.first?.gradient, .sunrise)
+        XCTAssertEqual(editor.lookStyle.tools.strokes["arrow"]?.gradient, .berry)
+    }
+
+    @MainActor
     func testFreshArrowBendsAndMovesEndpointsWithoutDrawingAnother() throws {
         let (editor, cleanup) = try makeEditor()
         defer { cleanup() }

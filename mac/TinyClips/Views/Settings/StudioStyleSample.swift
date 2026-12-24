@@ -216,6 +216,11 @@ struct StudioStyleSample: View {
     private static func drawMark(_ mark: StudioStyleSampleLayout.Mark, in context: inout GraphicsContext) {
         let resolved = mark.resolved
         let fill = Color(studioHex: resolved.fill).opacity(resolved.opacity)
+        func ink(_ start: CGPoint, _ end: CGPoint, opacity: Double = 1) -> GraphicsContext.Shading {
+            guard let stop = resolved.effect?.gradientEnd else { return .color(fill.opacity(opacity)) }
+            let colors = [fill.opacity(opacity), Color(studioHex: stop).opacity(resolved.opacity * opacity)]
+            return .linearGradient(Gradient(colors: colors), startPoint: start, endPoint: end)
+        }
         switch resolved.kind {
         case StudioAnnotationKind.arrow:
             let tail = point(resolved.tail), base = point(resolved.headBase), tip = point(resolved.anchor)
@@ -223,7 +228,7 @@ struct StudioStyleSample: View {
                 var shaft = Path()
                 shaft.move(to: tail)
                 shaft.addLine(to: base)
-                context.stroke(shaft, with: .color(fill), style: StrokeStyle(lineWidth: resolved.stroke, lineCap: .round))
+                context.stroke(shaft, with: ink(tail, tip), style: StrokeStyle(lineWidth: resolved.stroke, lineCap: .round))
             }
             let dx = tip.x - base.x, dy = tip.y - base.y
             let length = max(0.0001, (dx * dx + dy * dy).squareRoot())
@@ -233,12 +238,12 @@ struct StudioStyleSample: View {
             head.addLine(to: CGPoint(x: base.x + nx, y: base.y + ny))
             head.addLine(to: CGPoint(x: base.x - nx, y: base.y - ny))
             head.closeSubpath()
-            context.fill(head, with: .color(fill))
+            context.fill(head, with: ink(tail, tip))
         case StudioAnnotationKind.line:
             var stroke = Path()
             stroke.move(to: point(resolved.headBase))
             stroke.addLine(to: point(resolved.tail))
-            context.stroke(stroke, with: .color(fill.opacity(resolved.fillOpacity)),
+            context.stroke(stroke, with: ink(point(resolved.tail), point(resolved.anchor), opacity: resolved.fillOpacity),
                            style: StrokeStyle(lineWidth: resolved.stroke, lineCap: .round))
         case StudioAnnotationKind.pointer:
             let corners = StudioAnnotationGeometry.pointerOutline(anchor: resolved.anchor, style: resolved.pointerStyle, side: resolved.pointerSide)
@@ -279,7 +284,7 @@ struct StudioStyleSample: View {
             if !resolved.shapeFill.isEmpty {
                 context.fill(path, with: .color(Color(studioHex: resolved.shapeFill).opacity(resolved.shapeFillOpacity * resolved.opacity)))
             }
-            context.stroke(path, with: .color(fill), lineWidth: resolved.stroke)
+            context.stroke(path, with: ink(frame.origin, CGPoint(x: frame.maxX, y: frame.maxY)), lineWidth: resolved.stroke)
         }
     }
 

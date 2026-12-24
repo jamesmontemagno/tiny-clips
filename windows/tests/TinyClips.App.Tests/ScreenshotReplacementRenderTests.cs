@@ -9,6 +9,31 @@ namespace TinyClips.App.Tests;
 
 public sealed class ScreenshotReplacementRenderTests
 {
+    [Theory]
+    [InlineData("line")]
+    [InlineData("arrow")]
+    public async Task GradientFollowsReversedEndpointsAndLeavesShapeFillAlone(string kind)
+    {
+        const int width = 400, height = 200;
+        var input = System.Text.Json.Nodes.JsonNode.Parse($$$"""
+            [{"type":"{{{kind}}}","style":"lagoon","color":"#80FF0000","lineWidth":10,
+              "bounds":{"x":170,"y":80,"width":200,"height":0},"points":[{"x":370,"y":80},{"x":170,"y":80}]},
+             {"type":"rectangle","style":"berry","lineWidth":8,"fillColor":"#FFD500",
+              "bounds":{"x":20,"y":40,"width":100,"height":100}}]
+            """);
+        var marks = TinyClips.Core.Automation.AutomationAnnotationParser.Parse(input, width, height);
+        marks[1].Rotation = 90;
+        var source = Enumerable.Repeat((byte)255, width * height * 4).ToArray();
+        using var rendered = await EditorController.RenderAnnotationsAsync(source, width, height,
+            marks.Select(mark => mark.CaptureSnapshot()).ToImmutableArray(), TestContext.Current.CancellationToken);
+        rendered.CopyToBuffer(source.AsBuffer());
+        byte[] Pixel(int x, int y) => source.AsSpan((y * width + x) * 4, 4).ToArray();
+        Assert.True(Pixel(360, 80)[0] > Pixel(190, 80)[0] + 30);
+        Assert.InRange((int)Pixel(190, 80)[2], 120, 150);
+        Assert.True(Pixel(20, 130)[2] > Pixel(120, 50)[2] + 60);
+        Assert.Equal(new byte[] { 0, 213, 255, 255 }, Pixel(70, 90));
+    }
+
     [Fact]
     public async Task MovedFieldMustBeCoveredAtItsNewPositionBeforeTheLensSamplesIt()
     {

@@ -712,27 +712,27 @@ struct ScreenshotEditorCanvasView: View {
 
     /// Strokes a closed `shape` at its alignment. Inside and outside strokes are drawn at double
     /// width and clipped to the shape (or to everything outside it), as the export does.
-    private func strokeAligned(_ shape: Path, alignment: StrokeAlignment, color: Color, style: StrokeStyle, in context: GraphicsContext) {
+    private func strokeAligned(_ shape: Path, alignment: StrokeAlignment, ink: GraphicsContext.Shading, style: StrokeStyle, in context: GraphicsContext) {
         guard alignment != .center else {
-            context.stroke(shape, with: .color(color), style: style)
+            context.stroke(shape, with: ink, style: style)
             return
         }
         var doubled = style
         doubled.lineWidth *= 2
         var clipped = context
         clipped.clip(to: shape, options: alignment == .outside ? .inverse : [])
-        clipped.stroke(shape, with: .color(color), style: doubled)
+        clipped.stroke(shape, with: ink, style: doubled)
     }
 
     /// Fills an arrow's or line's body and draws its outline, if it has one.
-    private func drawBody(_ points: [CGPoint], annotation: ScreenshotAnnotation, pixelScale: CGFloat, in context: GraphicsContext) {
+    private func drawBody(_ points: [CGPoint], annotation: ScreenshotAnnotation, ink: GraphicsContext.Shading, pixelScale: CGFloat, in context: GraphicsContext) {
         let body = Path(LineGeometry.path(points))
-        context.fill(body, with: .color(annotation.color))
+        context.fill(body, with: ink)
         guard annotation.outlineWidth > 0 else { return }
         strokeAligned(
             body,
             alignment: annotation.strokeAlignment,
-            color: annotation.outlineColor,
+            ink: .color(annotation.outlineColor),
             style: StrokeStyle(lineWidth: annotation.outlineWidth * pixelScale, lineJoin: annotation.lineJoin.cgLineJoin),
             in: context
         )
@@ -793,7 +793,7 @@ struct ScreenshotEditorCanvasView: View {
             if annotation.fillColor != .clear {
                 ctx.fill(path, with: .color(annotation.fillColor))
             }
-            strokeAligned(path, alignment: annotation.strokeAlignment, color: color,
+            strokeAligned(path, alignment: annotation.strokeAlignment, ink: annotation.shading(in: rect),
                           style: StrokeStyle(lineWidth: lineWidth, lineJoin: annotation.lineJoin.cgLineJoin), in: ctx)
 
         case .rectangle:
@@ -802,14 +802,14 @@ struct ScreenshotEditorCanvasView: View {
                 ctx.fill(Path(rect), with: .color(annotation.fillColor))
             }
             let ring = RectStrokeRing(bounds: rect.standardized, width: lineWidth, alignment: annotation.strokeAlignment, join: annotation.lineJoin)
-            ctx.fill(Path(ring.path), with: .color(color), style: FillStyle(eoFill: true))
+            ctx.fill(Path(ring.path), with: annotation.shading(in: rect), style: FillStyle(eoFill: true))
 
         case .circle:
             let (ctx, rect) = rotatedDrawing(context, annotation: annotation, scaledRect: scaledRect)
             if annotation.fillColor != .clear {
                 ctx.fill(Path(ellipseIn: rect), with: .color(annotation.fillColor))
             }
-            strokeAligned(Path(ellipseIn: rect), alignment: annotation.strokeAlignment, color: color, style: StrokeStyle(lineWidth: lineWidth), in: ctx)
+            strokeAligned(Path(ellipseIn: rect), alignment: annotation.strokeAlignment, ink: annotation.shading(in: rect), style: StrokeStyle(lineWidth: lineWidth), in: ctx)
 
         case .shape:
             let (ctx, rect) = rotatedDrawing(context, annotation: annotation, scaledRect: scaledRect)
@@ -819,10 +819,10 @@ struct ScreenshotEditorCanvasView: View {
                 if annotation.fillColor != .clear {
                     ctx.fill(path, with: .color(annotation.fillColor))
                 }
-                strokeAligned(path, alignment: annotation.strokeAlignment, color: color,
+                strokeAligned(path, alignment: annotation.strokeAlignment, ink: annotation.shading(in: rect),
                               style: StrokeStyle(lineWidth: lineWidth, lineJoin: annotation.lineJoin.cgLineJoin), in: ctx)
             } else {
-                ctx.stroke(path, with: .color(color),
+                ctx.stroke(path, with: annotation.shading(in: rect),
                            style: StrokeStyle(lineWidth: lineWidth, lineCap: annotation.startCap.cgLineCap,
                                               lineJoin: annotation.lineJoin.cgLineJoin))
             }
@@ -831,7 +831,8 @@ struct ScreenshotEditorCanvasView: View {
             let linePoints = viewModel.scaledLinePoints(for: annotation, imageSize: imageSize, origin: origin)
             let outline = annotation.arrowOutline(start: linePoints.start, end: linePoints.end, scale: pixelScale)
             // One body, so a translucent color fills evenly without a layer.
-            drawBody(outline.points, annotation: annotation, pixelScale: pixelScale, in: context)
+            drawBody(outline.points, annotation: annotation, ink: annotation.shading(start: linePoints.start, end: linePoints.end),
+                     pixelScale: pixelScale, in: context)
 
         case .line:
             let linePoints = viewModel.scaledLinePoints(for: annotation, imageSize: imageSize, origin: origin)
@@ -843,7 +844,8 @@ struct ScreenshotEditorCanvasView: View {
                 endCap: annotation.endCap,
                 scale: pixelScale
             )
-            drawBody(outline, annotation: annotation, pixelScale: pixelScale, in: context)
+            drawBody(outline, annotation: annotation, ink: annotation.shading(start: linePoints.start, end: linePoints.end),
+                     pixelScale: pixelScale, in: context)
 
         case .pencil:
             if annotation.points.count > 1 {

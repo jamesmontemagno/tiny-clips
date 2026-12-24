@@ -31,8 +31,7 @@ public static class AutomationAnnotationParser
         "type", "bounds", "points", "text", "color", "textColor", "fillColor", "lineWidth",
         "fontSize", "redactionLevel", "redactionStyle", "emoji", "pointerStyle", "opacity", "shadow",
         "pointerWidth", "cornerRadius", "padding", "calloutShape", "zoom", "glassOptics",
-        "starPoints", "starInnerRatio", "polygonSides",
-        "starPoints", "starInnerRatio", "polygonSides",
+        "starPoints", "starInnerRatio", "polygonSides", "style",
     };
 
     private static readonly string[] RectKeys = ["x", "y", "width", "height"];
@@ -235,6 +234,12 @@ public static class AutomationAnnotationParser
             Color = color,
             Thickness = lineWidth,
         };
+        if (obj.ContainsKey("style"))
+        {
+            if (!tool.UsesGradient()) throw Invalid($"{path}.style is only used by shapes, arrows and lines.");
+            annotation.Gradient = StrokeGradients.Parse(RequiredString(obj, "style", path))
+                ?? throw Invalid($"{path}.style must be lagoon, berry or sunrise.");
+        }
 
         switch (tool)
         {

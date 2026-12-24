@@ -18,6 +18,7 @@ enum StudioStyleFromScreenshot {
 
         struct Shape: Equatable {
             var ink: UInt32
+            var gradient: StrokeGradient?
             var fill: UInt32
         }
 
@@ -41,7 +42,9 @@ enum StudioStyleFromScreenshot {
         var shadow: Double
         var frame: Frame
         var arrow: UInt32?
+        var arrowGradient: StrokeGradient?
         var line: UInt32?
+        var lineGradient: StrokeGradient?
         var pointer: Pointer?
         var shape: Shape?
         var callout: Label?
@@ -117,11 +120,11 @@ enum StudioStyleFromScreenshot {
         report.exact.append(.aspect)
 
         if let arrow = input.arrow {
-            style.canvas.markDefaults.arrow = .init(fill: hex(arrow))
+            style.canvas.markDefaults.arrow = .init(fill: input.arrowGradient == nil ? hex(arrow) : nil, style: input.arrowGradient)
             report.exact.append(.arrow)
         }
         if let line = input.line {
-            style.canvas.markDefaults.line = .init(fill: hex(line))
+            style.canvas.markDefaults.line = .init(fill: input.lineGradient == nil ? hex(line) : nil, style: input.lineGradient)
             report.exact.append(.line)
         }
         if let pointer = input.pointer {
@@ -132,7 +135,7 @@ enum StudioStyleFromScreenshot {
             report.exact.append(.pointer)
         }
         if let shape = input.shape {
-            var defaults = StudioMarkDefaults.Shape(fill: hex(shape.ink))
+            var defaults = StudioMarkDefaults.Shape(fill: shape.gradient == nil ? hex(shape.ink) : nil, style: shape.gradient)
             if alpha(shape.fill) > 0 {
                 defaults.shapeFill = hex(shape.fill)
                 defaults.shapeFillOpacity = StudioMarkDefaults.clampedOpacity(opacity(shape.fill))
@@ -188,10 +191,12 @@ enum StudioStyleFromScreenshot {
         }
         let tools = screenshot.tools
         input.arrow = tools.strokes["arrow"]?.ink.rawValue
+        input.arrowGradient = tools.strokes["arrow"]?.gradient
         input.line = tools.strokes["line"]?.ink.rawValue
+        input.lineGradient = tools.strokes["line"]?.gradient
         let pointerFill = tools.pointer.fill.rawValue
         input.pointer = Input.Pointer(fill: pointerFill, opacity: Double(alpha(pointerFill)) / 255)
-        input.shape = tools.strokes["rectangle"].map { Input.Shape(ink: $0.ink.rawValue, fill: $0.fill.rawValue) }
+        input.shape = tools.strokes["rectangle"].map { Input.Shape(ink: $0.ink.rawValue, gradient: $0.gradient, fill: $0.fill.rawValue) }
         input.callout = label(tools.labels[CalloutShape.rectangle.rawValue], automaticBox: true)
         input.text = label(tools.labels["plain"], automaticBox: false)
         return input

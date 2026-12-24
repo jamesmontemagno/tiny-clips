@@ -321,9 +321,19 @@ public sealed partial class StudioStyleSample : UserControl
         session.DrawImage(effect, offset);
     }
 
+    private static ICanvasBrush MarkInk(CanvasDrawingSession session, StudioResolvedAnnotation mark, Vector2 start, Vector2 end, double opacity = 1)
+    {
+        var color = StudioStyleVisuals.ParseColor(mark.Fill, Black);
+        var alpha = mark.Opacity * opacity;
+        return mark.GradientEnd is { } stop
+            ? new CanvasLinearGradientBrush(session, color, StudioStyleVisuals.ParseColor(stop, color))
+                { StartPoint = start, EndPoint = end, Opacity = (float)alpha }
+            : new CanvasSolidColorBrush(session, WithOpacity(color, alpha));
+    }
+
     private static void DrawArrow(CanvasDrawingSession session, StudioResolvedAnnotation arrow)
     {
-        var color = WithOpacity(StudioStyleVisuals.ParseColor(arrow.Fill, Black), arrow.Opacity);
+        using var color = MarkInk(session, arrow, ToVector(arrow.Tail), ToVector(arrow.Anchor));
         var tip = ToVector(arrow.Anchor);
         var baseCenter = ToVector(arrow.HeadBase);
         var direction = tip - baseCenter;
@@ -356,7 +366,8 @@ public sealed partial class StudioStyleSample : UserControl
             session.FillRectangle(rect, WithOpacity(StudioStyleVisuals.ParseColor(shape.ShapeFill, Black), shape.ShapeFillOpacity * shape.Opacity));
         }
 
-        session.DrawRectangle(rect, WithOpacity(StudioStyleVisuals.ParseColor(shape.Fill, Black), shape.Opacity), (float)shape.Stroke);
+        using var color = MarkInk(session, shape, new Vector2((float)rect.X, (float)rect.Y), new Vector2((float)rect.Right, (float)rect.Bottom));
+        session.DrawRectangle(rect, color, (float)shape.Stroke);
     }
 
     private static void DrawBox(CanvasDrawingSession session, StudioResolvedAnnotation mark, StudioAnnotationBox box)
@@ -418,7 +429,7 @@ public sealed partial class StudioStyleSample : UserControl
 
     private static void DrawLine(CanvasDrawingSession session, StudioResolvedAnnotation line)
     {
-        var color = WithOpacity(StudioStyleVisuals.ParseColor(line.Fill, Black), line.Opacity * line.FillOpacity);
+        using var color = MarkInk(session, line, ToVector(line.Tail), ToVector(line.Anchor), line.FillOpacity);
         session.DrawLine(ToVector(line.Anchor), ToVector(line.Tail), color, (float)line.Stroke, new CanvasStrokeStyle { StartCap = CanvasCapStyle.Round, EndCap = CanvasCapStyle.Round });
     }
 

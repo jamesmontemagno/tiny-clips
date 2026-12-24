@@ -3,6 +3,43 @@ import SwiftUI
 
 let textSystemFontFamily = "System"
 
+extension StrokeGradient {
+    func colors(opacity: Double = 1) -> [Color] {
+        [Color(studioHex: stops.start).opacity(opacity), Color(studioHex: stops.end).opacity(opacity)]
+    }
+}
+
+struct ScreenshotGradientPaint {
+    let colors: CGGradient
+    let start: CGPoint
+    let end: CGPoint
+}
+
+extension ScreenshotAnnotation {
+    private var inkOpacity: Double { NSColor(color).alphaComponent }
+
+    func shading(start: CGPoint, end: CGPoint) -> GraphicsContext.Shading {
+        guard let gradient else { return .color(color) }
+        return .linearGradient(Gradient(colors: gradient.colors(opacity: inkOpacity)), startPoint: start, endPoint: end)
+    }
+
+    func shading(in rect: CGRect) -> GraphicsContext.Shading {
+        shading(start: CGPoint(x: rect.minX, y: rect.minY), end: CGPoint(x: rect.maxX, y: rect.maxY))
+    }
+
+    func gradientPaint(start: CGPoint, end: CGPoint) -> ScreenshotGradientPaint? {
+        guard let gradient else { return nil }
+        let colors = gradient.colors(opacity: inkOpacity).map { NSColor($0).cgColor }
+        let ramp = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors as CFArray, locations: nil)!
+        return ScreenshotGradientPaint(colors: ramp, start: start, end: end)
+    }
+
+    // The export context is y-up, unlike the preview.
+    func gradientPaint(in rect: CGRect) -> ScreenshotGradientPaint? {
+        gradientPaint(start: CGPoint(x: rect.minX, y: rect.maxY), end: CGPoint(x: rect.maxX, y: rect.minY))
+    }
+}
+
 enum ScreenshotGradientMath {
     /// Returns frame-relative endpoints whose axis matches the requested angle in the frame's
     /// pixel space and whose projection spans every frame corner.
@@ -303,6 +340,8 @@ enum EditTool: String, CaseIterable {
     /// Arrows and lines are filled bodies (in the annotation's color, at its line width) that can
     /// carry a separate outline.
     var usesOutline: Bool { self == .arrow || self == .line }
+
+    var usesGradient: Bool { keepsSidesEqualWithShift || usesOutline }
 }
 
 /// The outlines drawn by the rectangle, circle, and shape tools. Raw values are shared with
@@ -1078,6 +1117,7 @@ struct ScreenshotAnnotation: Identifiable {
     var tool: EditTool
     var rect: CGRect
     var color: Color
+    var gradient: StrokeGradient?
     var textColor: Color = .white
     var fillColor: Color = .clear
     var lineWidth: CGFloat

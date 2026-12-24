@@ -193,7 +193,15 @@ public sealed partial class EditorLooksPicker : UserControl
             : new SolidColorBrush(canvas.Primary ?? Color.FromArgb(32, 128, 128, 128));
         var sample = new Grid { Width = 70, Height = 30 };
         var width = Math.Clamp(rectangle.Width / 3, 1, 4);
-        var ink = new SolidColorBrush(rectangle.Ink);
+        Brush Ink(LookStroke stroke, Point end)
+        {
+            if (stroke.Gradient is not { } preset) return new SolidColorBrush(stroke.Ink);
+            var brush = SwatchColorPicker.GradientBrush(preset, stroke.Ink.A);
+            brush.StartPoint = new Point(0, 1 - end.Y);
+            brush.EndPoint = end;
+            return brush;
+        }
+        var ink = Ink(rectangle, new Point(1, 1));
         sample.Children.Add(new Rectangle
         {
             Width = 18, Height = 14, RadiusX = 2, RadiusY = 2, HorizontalAlignment = HorizontalAlignment.Left,
@@ -206,7 +214,7 @@ public sealed partial class EditorLooksPicker : UserControl
         });
         width = Math.Clamp(arrow.Width / 3, 1, 4);
         if (arrow.OutlineWidth > 0) Arrow(width + Math.Clamp(arrow.OutlineWidth / 2, 1, 3), new SolidColorBrush(arrow.Outline));
-        Arrow(width, new SolidColorBrush(arrow.Ink));
+        Arrow(width, Ink(arrow, new Point(1, 0)));
         TextBlock Glyph(string text, Brush color) => new()
         {
             Text = text, FontSize = 10, FontWeight = Microsoft.UI.Text.FontWeights.Bold, Foreground = color,

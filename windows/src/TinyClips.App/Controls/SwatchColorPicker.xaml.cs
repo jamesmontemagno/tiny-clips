@@ -5,6 +5,8 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using TinyClips.Core.Editing;
+using Windows.Foundation;
 using Color = Windows.UI.Color;
 
 namespace TinyClips.App;
@@ -92,6 +94,50 @@ public sealed partial class SwatchColorPicker : UserControl
 
     /// <summary>Raised only when the user selects a preset swatch or changes the custom picker.</summary>
     public event EventHandler<Color>? ColorChanged;
+
+    public event EventHandler<StrokeGradient>? GradientChanged;
+    public StrokeGradient? Gradient { get; private set; }
+
+    public void ShowGradients(bool enabled, StrokeGradient? gradient)
+    {
+        if (enabled && PART_Gradients.Children.Count == 0)
+        {
+            foreach (var preset in Enum.GetValues<StrokeGradient>())
+            {
+                var content = new StackPanel { Spacing = 4 };
+                content.Children.Add(new Border { Background = GradientBrush(preset), Height = 20, CornerRadius = new CornerRadius(4) });
+                content.Children.Add(new TextBlock { Text = preset.ToString(), FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center });
+                var button = new Button
+                {
+                    Content = content, Tag = preset, MinWidth = 70, Padding = new Thickness(4),
+                    HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                };
+                AutomationProperties.SetName(button, preset + " gradient");
+                button.Click += (_, _) =>
+                {
+                    ShowGradients(true, preset);
+                    GradientChanged?.Invoke(this, preset);
+                    PART_DropButton.Flyout.Hide();
+                };
+                PART_Gradients.Children.Add(button);
+            }
+        }
+        PART_Gradients.Visibility = enabled ? Visibility.Visible : Visibility.Collapsed;
+        if (!enabled) gradient = null;
+        if (Gradient == gradient) return;
+        Gradient = gradient;
+        SyncFromColor(Color);
+    }
+
+    internal static LinearGradientBrush GradientBrush(StrokeGradient gradient, byte alpha = 255)
+    {
+        var (start, end) = gradient.Stops();
+        return new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0), EndPoint = new Point(1, 0), Opacity = alpha / 255.0,
+            GradientStops = { new GradientStop { Color = start }, new GradientStop { Color = end, Offset = 1 } },
+        };
+    }
 
     /// <summary>The options have closed, which is when one choice of a color has been made.</summary>
     public event EventHandler? ColorChoiceEnded;
@@ -203,6 +249,7 @@ public sealed partial class SwatchColorPicker : UserControl
 
     private void ApplyColor(Color color)
     {
+        Gradient = null;
         if (!ColorsEqual(Color, color))
         {
             Color = color;
@@ -226,10 +273,12 @@ public sealed partial class SwatchColorPicker : UserControl
             PART_Picker.Color = color;
         }
 
-        PART_CurrentSwatch.Background = new SolidColorBrush(transparent ? Colors.Transparent : color);
+        PART_CurrentSwatch.Background = Gradient is { } preset ? GradientBrush(preset, color.A)
+            : new SolidColorBrush(transparent ? Colors.Transparent : color);
         PART_CustomSwatch.Background = new SolidColorBrush(transparent ? Colors.Transparent : color);
         PART_TransparentGlyph.Visibility = transparent ? Visibility.Visible : Visibility.Collapsed;
-        PART_ColorLabel.Text = DescribeColor(color, transparent);
+        PART_ColorLabel.Text = Gradient?.ToString() ?? DescribeColor(color, transparent);
+        AutomationProperties.SetItemStatus(PART_DropButton, Gradient is null ? PART_ColorLabel.Text : Gradient + " gradient");
 
         UpdateSelectionVisuals(color, transparent);
 
@@ -274,11 +323,19 @@ public sealed partial class SwatchColorPicker : UserControl
             _transparentButton.BorderThickness = new Thickness(selected ? 2 : 1);
         }
 
+        foreach (Button button in PART_Gradients.Children)
+        {
+            var selected = Gradient == (StrokeGradient)button.Tag;
+            button.BorderBrush = selected ? accent : Idle();
+            button.BorderThickness = new Thickness(selected ? 2 : 1);
+            AutomationProperties.SetItemStatus(button, selected ? "Selected" : "Not selected");
+        }
+
         foreach (var button in _swatchButtons)
         {
             if (button.Tag is ColorSwatchPreset preset)
             {
-                var selected = !transparent && ColorsEqual(preset.Color, color);
+                var selected = Gradient is null && !transparent && ColorsEqual(preset.Color, color);
                 button.BorderBrush = selected ? accent : Idle();
                 button.BorderThickness = new Thickness(selected ? 2 : 1);
             }

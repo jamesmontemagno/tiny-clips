@@ -38,6 +38,8 @@ public sealed record ScreenshotLookMarks(
     Color Ink, double Width, Color Fill, Color Outline, double OutlineWidth, Color Numeral,
     Color? Foreground, Color? BoxFill, Color? BoxBorder)
 {
+    public StrokeGradient? Gradient { get; init; }
+
     public (TextBoxStyle Style, Color Color) TextPaint(TextBoxStyle box, CalloutShape? shape, double fontSize)
     {
         var hasFill = box.BackgroundColor.A > 0;
@@ -76,13 +78,15 @@ public sealed record ScreenshotLookMarks(
             case EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape or EditTool.Arrow or EditTool.Line or EditTool.Pen:
                 var fillable = mark.Tool.UsesFill(mark.Shape);
                 var outlined = mark.Tool.UsesOutline();
-                if (mark.Color == Ink && mark.Thickness == Width
+                var gradient = mark.Tool.UsesGradient() ? Gradient : null;
+                if (mark.Gradient == gradient && mark.Color == Ink && mark.Thickness == Width
                     && (!fillable || mark.FillColor == Fill || (mark.FillColor.A == 0 && Fill.A == 0))
                     && (!outlined || (mark.OutlineWidth == OutlineWidth && (OutlineWidth == 0 || mark.OutlineColor == Outline))))
                     return false;
                 if (apply)
                 {
                     mark.Color = Ink;
+                    mark.Gradient = gradient;
                     mark.Thickness = Width;
                     if (fillable) mark.FillColor = Fill;
                     if (outlined)

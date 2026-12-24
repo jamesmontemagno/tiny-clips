@@ -802,7 +802,17 @@ internal sealed partial class EditorController : IDisposable
     // the change applies to it (and only its retained visual is invalidated); otherwise it becomes
     // the default used for the next annotation created with that tool.
 
-    public void SetStrokeColor(Color color)
+    public StrokeGradient? CurrentGradient => SelectedAnnotation is { } selected ? selected.Gradient : Stroke.Gradient;
+
+    public void SetStrokeGradient(StrokeGradient gradient)
+    {
+        if (!(SelectedAnnotation?.Tool ?? Tool).UsesGradient() || CurrentGradient == gradient) return;
+        SetStrokePaint(SelectedAnnotation?.Color ?? StrokeColor, gradient);
+    }
+
+    public void SetStrokeColor(Color color) => SetStrokePaint(color, null);
+
+    private void SetStrokePaint(Color color, StrokeGradient? gradient)
     {
         if (SelectedAnnotation is { Tool: EditTool.Text or EditTool.Callout } selectedText)
         {
@@ -816,6 +826,7 @@ internal sealed partial class EditorController : IDisposable
         if (SelectedAnnotation is not null)
         {
             SelectedAnnotation.Color = color;
+            SelectedAnnotation.Gradient = gradient;
             MarkDirty();
             AnnotationVisualInvalidated?.Invoke(this, SelectedAnnotation);
             return;
@@ -825,13 +836,13 @@ internal sealed partial class EditorController : IDisposable
         else if (Tool == EditTool.Counter)
             SetTools(_tools with { Counter = _tools.Counter with { Ink = color } });
         else
-            SetStroke(Stroke with { Ink = color });
+            SetStroke(Stroke with { Ink = color, Gradient = gradient });
     }
 
     public void SetStrokeOpacity(double opacity)
     {
         var source = SelectedAnnotation?.Color ?? (Tool == EditTool.Text ? TextColorDefault : StrokeColor);
-        SetStrokeColor(AnnotationColorMath.WithOpacity(source, opacity));
+        SetStrokePaint(AnnotationColorMath.WithOpacity(source, opacity), CurrentGradient);
     }
 
     public void SetNumberColor(Color color)
@@ -3331,6 +3342,19 @@ internal sealed partial class EditorController : IDisposable
         ds.DrawImage(body);
     }
 
+    private static ICanvasBrush StrokePaint(CanvasDrawingSession ds, AnnotationSnapshot ann, Color color)
+    {
+        if (ann.Gradient is not { } preset) return new CanvasSolidColorBrush(ds, color);
+        var bounds = NormalizedBounds(ann);
+        var (start, end) = ann.Tool.UsesOutline() ? Segment(ann)
+            : (new Vector2((float)bounds.X, (float)bounds.Y), new Vector2((float)bounds.Right, (float)bounds.Bottom));
+        var stops = preset.Stops();
+        return new CanvasLinearGradientBrush(ds, stops.Start, stops.End)
+        {
+            StartPoint = start, EndPoint = end, Opacity = color.A / 255f,
+        };
+    }
+
     private static void DrawAnnotationCore(CanvasDrawingSession ds, AnnotationSnapshot ann, Color color, float thickness)
     {
         switch (ann.Tool)
@@ -3350,7 +3374,8 @@ internal sealed partial class EditorController : IDisposable
                     ? CreateRoundedRingGeometry(ds, new RectD(b.X, b.Y, b.Width, b.Height), radius, ring)
                     : CreateRingGeometry(ds, ring))
                 {
-                    ds.FillGeometry(ringGeometry, color);
+                    using var ink = StrokePaint(ds, ann, color);
+                    ds.FillGeometry(ringGeometry, ink);
                 }
                 break;
             }
@@ -3358,6 +3383,7 @@ internal sealed partial class EditorController : IDisposable
             {
                 var b = NormalizedBounds(ann);
                 var outline = ShapeGeometry.Outline(ann.Shape, new RectD(b.X, b.Y, b.Width, b.Height), ann.ShapeOptions);
+                using var ink = StrokePaint(ds, ann, color);
                 using var geometry = CreateShapeGeometry(ds, outline);
                 if (!outline.IsClosed)
                 {
@@ -3369,14 +3395,14 @@ internal sealed partial class EditorController : IDisposable
                         LineJoin = ToCanvasJoin(ann.LineJoin),
                         MiterLimit = (float)ShapeGeometry.MiterLimit,
                     };
-                    ds.DrawGeometry(geometry, color, thickness, openStyle);
+                    ds.DrawGeometry(geometry, ink, thickness, openStyle);
                     break;
                 }
                 if (ann.FillColor.A > 0)
                 {
                     ds.FillGeometry(geometry, ann.FillColor);
                 }
-                DrawAlignedGeometryStroke(ds, geometry, color, thickness, ann.StrokeAlignment, ann.LineJoin);
+                DrawAlignedGeometryStroke(ds, geometry, ink, thickness, ann.StrokeAlignment, ann.LineJoin);
                 break;
             }
             case EditTool.Ellipse:
@@ -3391,7 +3417,8 @@ internal sealed partial class EditorController : IDisposable
                         (float)(b.Height / 2),
                         ann.FillColor);
                 }
-                DrawAlignedEllipseStroke(ds, b, color, thickness, ann.StrokeAlignment);
+                using var ink = StrokePaint(ds, ann, color);
+                DrawAlignedEllipseStroke(ds, b, ink, thickness, ann.StrokeAlignment);
                 break;
             }
             case EditTool.Line:
@@ -3542,7 +3569,8 @@ internal sealed partial class EditorController : IDisposable
         }
         pb.EndFigure(CanvasFigureLoop.Closed);
         using var body = CanvasGeometry.CreatePath(pb);
-        ds.FillGeometry(body, fill);
+        using var ink = StrokePaint(ds, ann, fill);
+        ds.FillGeometry(body, ink);
 
         var width = (float)ann.OutlineWidth;
         if (width <= 0 || ann.OutlineColor.A == 0)
@@ -3671,7 +3699,7 @@ internal sealed partial class EditorController : IDisposable
     }
 
     /// <summary>Strokes a closed outline; inside and outside strokes are doubled and clipped to (or outside) it.</summary>
-    private static void DrawAlignedGeometryStroke(CanvasDrawingSession ds, CanvasGeometry shape, Color color, float thickness,
+    private static void DrawAlignedGeometryStroke(CanvasDrawingSession ds, CanvasGeometry shape, ICanvasBrush color, float thickness,
         StrokeAlignment alignment, StrokeJoin join)
     {
         using var style = new CanvasStrokeStyle { LineJoin = ToCanvasJoin(join), MiterLimit = (float)ShapeGeometry.MiterLimit };
@@ -3708,7 +3736,7 @@ internal sealed partial class EditorController : IDisposable
     /// An ellipse's offset curve is not an ellipse, so inside and outside strokes are drawn at
     /// double width and clipped to the shape (or to everything outside it).
     /// </summary>
-    private static void DrawAlignedEllipseStroke(CanvasDrawingSession ds, Rect b, Color color, float thickness, StrokeAlignment alignment)
+    private static void DrawAlignedEllipseStroke(CanvasDrawingSession ds, Rect b, ICanvasBrush color, float thickness, StrokeAlignment alignment)
     {
         var center = new Vector2((float)(b.X + b.Width / 2), (float)(b.Y + b.Height / 2));
         var rx = (float)(b.Width / 2);

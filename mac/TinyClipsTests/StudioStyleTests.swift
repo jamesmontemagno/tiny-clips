@@ -693,6 +693,44 @@ final class StudioStyleTests: XCTestCase {
         XCTAssertTrue(try decodeProject(json).canvas.markDefaults.isEmpty)
     }
 
+    @MainActor
+    func testScreenshotGradientsSurvivePortableStylesAndNativeV4() throws {
+        let base = ScreenshotStylePalette.builtIn
+        let palette = try ScreenshotStylePalette.parse(["marks": ["style": "berry", "fill": "#FFD500"]], over: .project(base))
+        var screenshot = palette.expand(over: base)
+        XCTAssertFalse(ScreenshotStylePalette.isCustomized(screenshot))
+        XCTAssertNil(screenshot.tools.strokes[EditTool.pencil.settingID]?.gradient)
+        XCTAssertEqual(screenshot.tools.strokes["heart"]?.gradient, .berry)
+        screenshot.tools.strokes["arrow"]?.gradient = .lagoon
+        screenshot.tools.strokes["line"]?.gradient = .sunrise
+        let style = StudioStyleFromScreenshot.map(screenshot).style
+        let portable = try StudioStyleFile.read(StudioStyleFile(name: "Marks", style: style).write())
+        let native = try Data(contentsOf: StudioPlanFixtures.url("../timeline/native-recording-v4.json"))
+        var project = try StudioJSON.makeDecoder().decode(StudioProject.self, from: native)
+        project.canvas.markDefaults = portable.style.canvas.markDefaults
+        let saved = try projectJSON(project)
+        XCTAssertEqual(value(at: "canvas.markDefaults.shape.style", in: saved) as? String, "berry")
+        let reopened = try decodeProject(saved)
+        XCTAssertEqual(reopened.schemaVersion, 4)
+        var defaults = reopened.canvas.markDefaults
+        var heart = StudioAnnotation(kind: StudioAnnotationKind.heart, fill: "#FFFFFF")
+        heart.applyMarkDefaults(defaults)
+        XCTAssertEqual(heart.style, .berry)
+        XCTAssertEqual(heart.fill, "")
+        XCTAssertEqual(heart.shapeFill, "#FFD500")
+        var line = StudioAnnotation(kind: StudioAnnotationKind.line)
+        line.applyMarkDefaults(defaults)
+        XCTAssertEqual(line.style, .sunrise)
+        defaults.line = .init()
+        line.applyMarkDefaults(defaults)
+        XCTAssertEqual(line.style, .lagoon)
+        defaults.line.fill = "#ABCDEF"
+        line.applyMarkDefaults(defaults)
+        XCTAssertEqual(line.fill, "#ABCDEF")
+        XCTAssertThrowsError(try ScreenshotStylePalette.parse(["marks": ["style": "red"]], over: palette))
+        XCTAssertThrowsError(try AutomationCommandRouter.validateMarkDefaults(in: ["canvas": ["markDefaults": ["arrow": ["style": "other"]]]]))
+    }
+
     func testANewLineTakesItsOwnColorOrTheArrowsAndANewPointerAndCalloutTakeTheirs() throws {
         var project = makeProject()
         project.canvas.markDefaults = StudioMarkDefaults(

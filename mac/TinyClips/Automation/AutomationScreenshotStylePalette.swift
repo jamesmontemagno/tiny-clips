@@ -14,6 +14,7 @@ struct ScreenshotStylePalette: Equatable {
 
     struct Marks: Equatable {
         var ink: ScreenshotLookColor
+        var gradient: StrokeGradient?
         var width: Double
         var fill: ScreenshotLookColor
         var outline: ScreenshotLookColor
@@ -57,6 +58,7 @@ struct ScreenshotStylePalette: Equatable {
             ),
             marks: Marks(
                 ink: rectangle?.ink ?? tools.badge,
+                gradient: rectangle?.gradient,
                 width: Double(rectangle?.width ?? 4),
                 fill: rectangle?.fill ?? clear,
                 outline: arrow?.outline ?? clear,
@@ -79,7 +81,7 @@ struct ScreenshotStylePalette: Equatable {
         style.canvas.shadow = CGFloat(canvas.shadow)
         style.canvas.layout.frame = canvas.frame
         style.tools.applySharedPaint(ScreenshotLookMarks(
-            ink: marks.ink, width: CGFloat(marks.width), fill: marks.fill,
+            ink: marks.ink, gradient: marks.gradient, width: CGFloat(marks.width), fill: marks.fill,
             outline: marks.outline, outlineWidth: CGFloat(marks.outlineWidth), numeral: marks.numeral,
             foreground: marks.foreground, boxFill: marks.boxFill, boxBorder: marks.boxBorder
         ))
@@ -116,12 +118,13 @@ struct ScreenshotStylePalette: Equatable {
         text["foreground"] = marks.foreground.map { Self.hex($0) } ?? NSNull()
         text["boxFill"] = marks.boxFill.map { Self.hex($0) } ?? NSNull()
         text["boxBorder"] = marks.boxBorder.map { Self.hex($0) } ?? NSNull()
-        let marksObject: [String: Any] = [
+        var marksObject: [String: Any] = [
             "ink": Self.hex(marks.ink), "width": Self.number(marks.width),
             "fill": marks.fill.isClear ? NSNull() : Self.hex(marks.fill),
             "outline": Self.hex(marks.outline), "outlineWidth": Self.number(marks.outlineWidth),
             "numeral": Self.hex(marks.numeral), "text": text,
         ]
+        marksObject["style"] = marks.gradient?.rawValue
         return ["canvas": canvasObject, "marks": marksObject]
     }
 
@@ -213,7 +216,13 @@ extension ScreenshotStylePalette {
     }
 
     private static func parseMarks(_ object: [String: Any], into marks: inout Marks) throws {
-        try requireKeys(object, ["ink", "width", "fill", "outline", "outlineWidth", "numeral", "text"], in: "style.marks")
+        try requireKeys(object, ["ink", "style", "width", "fill", "outline", "outlineWidth", "numeral", "text"], in: "style.marks")
+        if let value = object["style"] {
+            guard let name = value as? String, let gradient = StrokeGradient(rawValue: name) else {
+                throw AutomationError(.invalidParams, "style.marks.style must be lagoon, berry or sunrise.")
+            }
+            marks.gradient = gradient
+        }
         if let value = try string(object, "ink", in: "style.marks") { marks.ink = try color(value, field: "style.marks.ink", allowAlpha: true) }
         if let value = try number(object, "width", in: "style.marks", range: 1...40) { marks.width = value }
         if object["fill"] is NSNull {

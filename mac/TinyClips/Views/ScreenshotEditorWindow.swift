@@ -1023,9 +1023,7 @@ struct ScreenshotPropertyInspector: View {
                 if viewModel.inspectorTool == .text || viewModel.inspectorTool == .callout {
                     _ = viewModel.updateTextColor(newValue)
                 } else if viewModel.inspectorTool != .number || !viewModel.updateSelectedNumberBadgeColor(newValue) {
-                    if !viewModel.updateSelectedShapeColor(newValue) {
-                        viewModel.selectedColor = newValue
-                    }
+                    viewModel.setStrokeColor(newValue)
                 }
             }
         )
@@ -1050,10 +1048,12 @@ struct ScreenshotPropertyInspector: View {
                 AnnotationColorOpacity.percent(for: primaryColorBinding.wrappedValue)
             },
             set: { newValue in
-                primaryColorBinding.wrappedValue = AnnotationColorOpacity.applying(
-                    newValue,
-                    to: primaryColorBinding.wrappedValue
-                )
+                let color = AnnotationColorOpacity.applying(newValue, to: primaryColorBinding.wrappedValue)
+                if viewModel.inspectorTool.usesGradient {
+                    viewModel.setStrokeColor(color, keepingGradient: true)
+                } else {
+                    primaryColorBinding.wrappedValue = color
+                }
             }
         )
     }
@@ -2577,10 +2577,12 @@ extension ScreenshotPropertyInspector {
             }
 
             if viewModel.showsLineWidthControl, let primaryColorLabel {
-                SwatchColorPicker(label: primaryColorLabel, color: primaryColorBinding, supportsOpacity: true)
-                if viewModel.showsOutlineControls {
+                SwatchColorPicker(label: primaryColorLabel, color: primaryColorBinding,
+                                  gradient: viewModel.inspectorTool.usesGradient
+                                    ? Binding(get: { viewModel.inspectorGradient }, set: viewModel.setStrokeGradient) : nil)
+                if viewModel.showsOutlineControls || viewModel.inspectorGradient != nil {
                     opacitySlider(
-                        "Fill opacity",
+                        viewModel.showsOutlineControls ? "Fill opacity" : "Stroke opacity",
                         value: primaryFillOpacityBinding,
                         onEditingChanged: viewModel.setAdjustingSelectedFillOpacity
                     )

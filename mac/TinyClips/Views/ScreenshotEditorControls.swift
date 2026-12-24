@@ -45,6 +45,12 @@ struct ScreenshotLookPreview: View {
         }
     }
 
+    private func ink(_ marks: ScreenshotLookMarks, from start: UnitPoint, to end: UnitPoint) -> AnyShapeStyle {
+        guard let gradient = marks.gradient else { return AnyShapeStyle(marks.ink.color) }
+        return AnyShapeStyle(LinearGradient(colors: gradient.colors(opacity: NSColor(marks.ink.color).alphaComponent),
+                                            startPoint: start, endPoint: end))
+    }
+
     var body: some View {
         let marks = style.paint(for: .stroke("arrow"))
         let shape = style.paint(for: .stroke("rectangle"))
@@ -61,13 +67,13 @@ struct ScreenshotLookPreview: View {
             HStack(spacing: 4) {
                 RoundedRectangle(cornerRadius: 2)
                     .fill(shape.fill.color)
-                    .overlay { RoundedRectangle(cornerRadius: 2).strokeBorder(shape.ink.color, lineWidth: min(4, max(1, shape.width / 3))) }
+                    .overlay { RoundedRectangle(cornerRadius: 2).strokeBorder(ink(shape, from: .topLeading, to: .bottomTrailing), lineWidth: min(4, max(1, shape.width / 3))) }
                     .frame(width: 16, height: 14)
                 ZStack {
                     if marks.outlineWidth > 0 {
                         arrow.stroke(marks.outline.color, lineWidth: width + min(3, marks.outlineWidth / 2))
                     }
-                    arrow.stroke(marks.ink.color, lineWidth: width)
+                    arrow.stroke(ink(marks, from: .bottomLeading, to: .topTrailing), lineWidth: width)
                 }
                 .frame(width: 14, height: 16)
                 Text("Aa")
@@ -322,11 +328,20 @@ private struct AnnotationColorSwatch: View {
 
 private struct ColorPreviewSwatch: View {
     let color: Color
+    var gradient: StrokeGradient?
     var isTransparent: Bool = false
+
+    private var paint: AnyShapeStyle {
+        if let gradient {
+            return AnyShapeStyle(LinearGradient(colors: gradient.colors(opacity: NSColor(color).alphaComponent),
+                                                startPoint: .leading, endPoint: .trailing))
+        }
+        return isTransparent ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(color)
+    }
 
     var body: some View {
         RoundedRectangle(cornerRadius: 4)
-            .fill(isTransparent ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(color))
+            .fill(paint)
             .overlay {
                 if isTransparent {
                     Image(systemName: "slash")
@@ -371,6 +386,7 @@ struct SwatchColorPicker: View {
     let label: String
     @Binding var color: Color
     var supportsOpacity: Bool = true
+    var gradient: Binding<StrokeGradient?>?
     var allowsTransparent: Bool = false
     /// What to call the color when the caller knows better than the presets do.
     var colorName: String? = nil
@@ -386,6 +402,7 @@ struct SwatchColorPicker: View {
     }
 
     private var currentColorName: String {
+        if let preset = gradient?.wrappedValue { return preset.rawValue.capitalized }
         if let colorName {
             return colorName
         }
@@ -410,7 +427,7 @@ struct SwatchColorPicker: View {
                 isPresented.toggle()
             } label: {
                 HStack(spacing: 6) {
-                    ColorPreviewSwatch(color: color, isTransparent: isClear)
+                    ColorPreviewSwatch(color: color, gradient: gradient?.wrappedValue, isTransparent: isClear)
                     Text(currentColorName)
                         .font(.caption)
                         .lineLimit(1)
@@ -421,8 +438,8 @@ struct SwatchColorPicker: View {
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
-            .accessibilityLabel("\(label) color")
-            .accessibilityValue(currentColorName)
+            .accessibilityLabel(label.lowercased().hasSuffix("color") ? label : "\(label) color")
+            .accessibilityValue(gradient?.wrappedValue == nil ? currentColorName : "\(currentColorName) gradient")
             .accessibilityHint("Opens color options")
             .popover(isPresented: $isPresented, arrowEdge: .bottom) {
                 popoverContent
@@ -450,7 +467,7 @@ struct SwatchColorPicker: View {
                 }
 
                 ForEach(annotationColorPresets) { preset in
-                    let isSelected = !isClear && annotationColorsEqual(preset.color, color)
+                    let isSelected = gradient?.wrappedValue == nil && !isClear && annotationColorsEqual(preset.color, color)
                     Button {
                         color = preset.color
                         isPresented = false
@@ -464,6 +481,35 @@ struct SwatchColorPicker: View {
                 }
             }
 
+            if let gradient {
+                Divider()
+                HStack(spacing: 6) {
+                    ForEach(StrokeGradient.allCases, id: \.self) { preset in
+                        let selected = gradient.wrappedValue == preset
+                        Button {
+                            gradient.wrappedValue = preset
+                            isPresented = false
+                        } label: {
+                            VStack(spacing: 4) {
+                                RoundedRectangle(cornerRadius: 5)
+                                    .fill(LinearGradient(colors: preset.colors(), startPoint: .leading, endPoint: .trailing))
+                                    .frame(height: 20)
+                                    .padding(3)
+                                    .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(
+                                        selected ? Color.accentColor : Color.clear, lineWidth: 2))
+                                Text(preset.rawValue.capitalized)
+                                    .font(.caption.weight(selected ? .semibold : .regular))
+                            }
+                            .frame(maxWidth: .infinity)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("\(preset.rawValue.capitalized) gradient")
+                        .accessibilityAddTraits(selected ? [.isSelected] : [])
+                    }
+                }
+            }
+
             Divider()
 
             HStack {
@@ -471,7 +517,7 @@ struct SwatchColorPicker: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 Spacer()
-                ColorPicker("", selection: $color, supportsOpacity: supportsOpacity)
+                ColorPicker("", selection: $color, supportsOpacity: supportsOpacity && gradient?.wrappedValue == nil)
                     .labelsHidden()
                     .accessibilityLabel("Custom \(label.lowercased()) color")
                     .accessibilityHint("Opens the full color picker")

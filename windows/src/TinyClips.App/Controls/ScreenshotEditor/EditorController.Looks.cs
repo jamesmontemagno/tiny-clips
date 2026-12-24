@@ -173,6 +173,7 @@ internal sealed partial class EditorController
         {
             Tool = tool, Bounds = bounds, Shape = kind, ShapeOptions = tools.Shapes,
             CornerRadius = tool == EditTool.Rectangle ? tools.Radius : 0,
+            Gradient = tool.UsesGradient() ? stroke.Gradient : null,
             Color = stroke.Ink, FillColor = stroke.VisibleFill, Thickness = stroke.Width,
             Redaction = tools.Strength, RedactStyle = tools.Redaction, Arrow = tools.Arrow,
             StartCap = stroke.Start, EndCap = stroke.End, LineJoin = stroke.Join,

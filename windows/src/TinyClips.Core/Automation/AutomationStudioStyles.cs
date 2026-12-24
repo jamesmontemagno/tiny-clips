@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using TinyClips.Core.Editing;
 using TinyClips.Core.Studio;
 
 namespace TinyClips.Core.Automation;
@@ -128,6 +129,9 @@ public static class AutomationStudioStyles
                 throw Invalid($"style.{key} is not part of a style. Use canvas, screen, camera, clicks, pointer, or captions.");
             }
         }
+
+        if (parts["canvas"] is JsonObject canvas && canvas["markDefaults"] is JsonObject marks)
+            ValidateMarkGradients(marks);
 
         var file = new JsonObject
         {
@@ -305,6 +309,16 @@ public static class AutomationStudioStyles
         };
     }
 
+    private static void ValidateMarkGradients(JsonObject marks)
+    {
+        foreach (var kind in new[] { "arrow", "line", "shape" })
+        {
+            if (marks[kind] is not JsonObject values || values["style"] is not { } style) continue;
+            if (style is not JsonValue preset || !preset.TryGetValue(out string? name) || StrokeGradients.Parse(name) is null)
+                throw Invalid($"canvas.markDefaults.{kind}.style must be lagoon, berry or sunrise.");
+        }
+    }
+
     // -- canvas.markDefaults in studio.project.edit -------------------------------------------
 
     /// <summary>
@@ -320,6 +334,7 @@ public static class AutomationStudioStyles
         }
 
         var marks = canvas["markDefaults"] as JsonObject ?? throw Invalid("canvas.markDefaults must be an object.");
+        ValidateMarkGradients(marks);
         foreach (var (kind, colors) in MarkDefaultColors)
         {
             if (!marks.ContainsKey(kind))

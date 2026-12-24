@@ -10,6 +10,26 @@ enum StudioAnnotationAttach: String, StudioStringEnum {
     static let defaultValue: StudioAnnotationAttach = .screen
 }
 
+enum StrokeGradient: String, Codable, CaseIterable, Sendable {
+    case lagoon, berry, sunrise
+
+    var stops: (start: String, end: String) {
+        switch self {
+        case .lagoon: return ("#3547D4", "#007968")
+        case .berry: return ("#6027B9", "#C51D63")
+        case .sunrise: return ("#FF896E", "#FFDF54")
+        }
+    }
+
+    var studioStyle: StudioAnnotationStyle {
+        switch self {
+        case .lagoon: return .lagoon
+        case .berry: return .berry
+        case .sunrise: return .sunrise
+        }
+    }
+}
+
 enum StudioAnnotationStyle: String, StudioStringEnum, CaseIterable {
     case red
     case blue
@@ -23,12 +43,7 @@ enum StudioAnnotationStyle: String, StudioStringEnum, CaseIterable {
     case neon
 
     var gradientEnd: String? {
-        switch self {
-        case .lagoon: return "#007968"
-        case .berry: return "#C51D63"
-        case .sunrise: return "#FFDF54"
-        default: return nil
-        }
+        StrokeGradient(rawValue: rawValue)?.stops.end
     }
 
     var outline: String? {
@@ -257,10 +272,10 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
             if let seconds = StudioMarkDefaults.clampedFade(defaults.fadeOut) { fadeOut = seconds }
         }
         switch kind {
-        case StudioAnnotationKind.arrow:
-            if let color = defaults.arrow.fill { fill = color }
-        case StudioAnnotationKind.line:
-            if let color = defaults.line.fill ?? defaults.arrow.fill { fill = color }
+        case StudioAnnotationKind.arrow, StudioAnnotationKind.line:
+            let ink = kind == StudioAnnotationKind.line && (defaults.line.fill != nil || defaults.line.style != nil)
+                ? defaults.line : defaults.arrow
+            applyInk(fill: ink.fill, style: ink.style)
         case StudioAnnotationKind.pointer:
             if let color = defaults.pointer.fill { fill = color }
             if let opacity = defaults.pointer.fillOpacity { fillOpacity = opacity }
@@ -273,13 +288,22 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
             if let color = defaults.text.textColor { textColor = color }
             if let opacity = defaults.text.fillOpacity { fillOpacity = opacity }
         case StudioAnnotationKind.checkmark, StudioAnnotationKind.xmark:
-            if let color = defaults.shape.fill { fill = color }
+            applyInk(fill: defaults.shape.fill, style: defaults.shape.style)
         case _ where StudioAnnotationKind.isShape(kind):
-            if let color = defaults.shape.fill { fill = color }
+            applyInk(fill: defaults.shape.fill, style: defaults.shape.style)
             if let color = defaults.shape.shapeFill { shapeFill = color }
             if let opacity = defaults.shape.shapeFillOpacity { shapeFillOpacity = opacity }
         default:
             break
+        }
+    }
+
+    private mutating func applyInk(fill: String?, style: StrokeGradient?) {
+        if let fill {
+            self.fill = fill
+        } else if let style {
+            self.fill = ""
+            self.style = style.studioStyle
         }
     }
 
@@ -1563,9 +1587,9 @@ enum StudioAnnotationGeometry {
         case .yellow: return ("#FFD60A", "#1C1C1E")
         case .white: return ("#FFFFFF", "#1C1C1E")
         case .dark: return ("#1C1C1E", "#FFFFFF")
-        case .lagoon: return ("#3547D4", "#FFFFFF")
-        case .berry: return ("#6027B9", "#FFFFFF")
-        case .sunrise: return ("#FF896E", "#192441")
+        case .lagoon: return (StrokeGradient.lagoon.stops.start, "#FFFFFF")
+        case .berry: return (StrokeGradient.berry.stops.start, "#FFFFFF")
+        case .sunrise: return (StrokeGradient.sunrise.stops.start, "#192441")
         case .sticker: return ("#5842B7", "#FFFFFF")
         case .neon: return ("#BCF643", "#192441")
         }

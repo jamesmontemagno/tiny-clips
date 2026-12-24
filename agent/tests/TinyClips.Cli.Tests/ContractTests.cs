@@ -176,6 +176,26 @@ public class ContractTests
             .Select(item => item!.GetValue<string>()));
     }
 
+    [Theory]
+    [InlineData("editor.annotate", "tinyclips_editor_annotate")]
+    [InlineData("screenshot.style.save", "tinyclips_screenshot_style_save")]
+    public void ScreenshotGradientsAreValidatedAndAdvertisedOnBothPlatforms(string operation, string toolName)
+    {
+        var command = Contract.Current.Find(operation)!;
+        var args = JsonNode.Parse(operation == "editor.annotate"
+            ? """{"path":"test.png","annotations":[{"type":"heart","bounds":{"x":1,"y":1,"width":40,"height":40},"style":"berry"}]}"""
+            : """{"name":"Sunrise","style":{"marks":{"style":"sunrise"}}}""")!.AsObject();
+        Assert.Null(Contract.Validate(command, args));
+        var mark = args["annotations"]?[0] ?? args["style"]!["marks"]!;
+        mark["style"] = "unknown";
+        Assert.NotNull(Contract.Validate(command, args));
+        foreach (var platform in new[] { "macos", "windows" })
+        {
+            var tool = McpServer.ListTools(platform).Single(item => item.Name == toolName);
+            Assert.True(JsonNode.DeepEquals(Contract.InputSchema(command), JsonNode.Parse(tool.InputSchema.GetRawText())));
+        }
+    }
+
     [Fact]
     public void ScreenshotCalloutIsExposedInCliAndMcpSchemas()
     {

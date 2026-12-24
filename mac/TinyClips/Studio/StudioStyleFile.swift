@@ -233,11 +233,11 @@ extension StudioStyle {
         let callout = fields.markPart("callout")
         let text = fields.markPart("text")
         return StudioMarkDefaults(
-            arrow: .init(fill: arrow.markColor("fill")),
-            line: .init(fill: line.markColor("fill")),
+            arrow: .init(fill: arrow.markColor("fill"), style: arrow.markGradient),
+            line: .init(fill: line.markColor("fill"), style: line.markGradient),
             pointer: .init(fill: pointer.markColor("fill"), fillOpacity: pointer.markNumber("fillOpacity")),
             shape: .init(
-                fill: shape.markColor("fill"),
+                fill: shape.markColor("fill"), style: shape.markGradient,
                 shapeFill: shape.markColor("shapeFill"),
                 shapeFillOpacity: shape.markNumber("shapeFillOpacity")
             ),
@@ -325,16 +325,19 @@ extension StudioStyle {
         if !marks.arrow.isEmpty {
             writer.beginObject("arrow")
             writer.optional("fill", marks.arrow.fill)
+            writer.optional("style", marks.arrow.style?.rawValue)
             writer.endObject()
         }
         if !marks.line.isEmpty {
             writer.beginObject("line")
             writer.optional("fill", marks.line.fill)
+            writer.optional("style", marks.line.style?.rawValue)
             writer.endObject()
         }
         if !marks.shape.isEmpty {
             writer.beginObject("shape")
             writer.optional("fill", marks.shape.fill)
+            writer.optional("style", marks.shape.style?.rawValue)
             writer.optional("shapeFill", marks.shape.shapeFill)
             if let opacity = marks.shape.shapeFillOpacity {
                 writer.raw("shapeFillOpacity", TemplateWriter.number(opacity))
@@ -440,6 +443,11 @@ struct StudioStyleFields {
     func markColor(_ key: String) -> String? {
         guard case .string(let text)? = present(key) else { return nil }
         return StudioMarkDefaults.normalizedColor(text)
+    }
+
+    var markGradient: StrokeGradient? {
+        guard case .string(let name)? = present("style") else { return nil }
+        return StrokeGradient(rawValue: name)
     }
 
     func markNumber(_ key: String) -> Double? {

@@ -14,7 +14,7 @@ enum AutomationAnnotations {
         "type", "bounds", "points", "text", "color", "textColor", "fillColor",
         "lineWidth", "fontSize", "redactionLevel", "redactionStyle", "emoji",
         "pointerStyle", "opacity", "shadow", "calloutShape", "pointerWidth", "cornerRadius", "padding", "zoom", "glassOptics",
-        "starPoints", "starInnerRatio", "polygonSides",
+        "starPoints", "starInnerRatio", "polygonSides", "style",
     ]
 
     /// Validates every annotation against `imagePixelSize` and returns editor annotations in
@@ -140,6 +140,13 @@ enum AutomationAnnotations {
             points: points.map { CGPoint(x: $0.x / size.width, y: $0.y / size.height) }
         )
 
+        if let value = object["style"] {
+            guard tool.usesGradient else { throw fail("style is only used by shapes, arrows and lines.") }
+            guard let name = value as? String, let gradient = StrokeGradient(rawValue: name) else {
+                throw fail("style must be lagoon, berry or sunrise.")
+            }
+            annotation.gradient = gradient
+        }
         if tool == .shape, let kind = ShapeKind(rawValue: type) {
             annotation.shapeKind = kind
             // Checkmarks and X marks are open strokes and are never filled.

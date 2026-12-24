@@ -58,6 +58,24 @@ public sealed partial class EditorCanvas : UserControl
         public UIElement Primary = null!;
         public UIElement? Secondary;
         public SolidColorBrush? StrokeBrush;
+        private LinearGradientBrush? _gradient;
+        private StrokeGradient? _preset;
+
+        public Brush Ink(Annotation ann, Point start, Point end)
+        {
+            if (ann.Gradient is not { } preset) return ann.Tool.UsesOutline() ? FillBrush! : StrokeBrush!;
+            if (_gradient is null || _preset != preset)
+            {
+                _preset = preset;
+                _gradient = SwatchColorPicker.GradientBrush(preset);
+                _gradient.MappingMode = BrushMappingMode.Absolute;
+            }
+            _gradient.StartPoint = start;
+            _gradient.EndPoint = end;
+            _gradient.Opacity = ann.Color.A / 255.0;
+            return _gradient;
+        }
+
         public SolidColorBrush? FillBrush;
         public SolidColorBrush? TextBrush;
         public EditorController.LensPreview? LensRequest;
@@ -1145,6 +1163,7 @@ public sealed partial class EditorCanvas : UserControl
         var ring = (ShapesPath)visual.Secondary!;
         if (closed)
         {
+            ring.Fill = visual.Ink(ann, new Point(bounds.X, bounds.Y), new Point(bounds.X + bounds.Width, bounds.Y + bounds.Height));
             using var shape = EditorController.CreateShapeGeometry(CanvasDevice.GetSharedDevice(), outline);
             using var area = EditorController.CreateAlignedStrokeArea(
                 shape, (float)thickness, ann.StrokeAlignment, ann.LineJoin, ShapeStrokeFlatteningTolerance);
@@ -1153,6 +1172,7 @@ public sealed partial class EditorCanvas : UserControl
         else
         {
             ring.Data = null;
+            path.Stroke = visual.Ink(ann, new Point(bounds.X, bounds.Y), new Point(bounds.X + bounds.Width, bounds.Y + bounds.Height));
         }
 
         foreach (var element in new[] { path, ring })
@@ -1255,6 +1275,7 @@ public sealed partial class EditorCanvas : UserControl
                 rect.RadiusX = radius;
                 rect.RadiusY = radius;
                 var ring = (ShapesPath)visual.Secondary!;
+                ring.Fill = visual.Ink(ann, tl, new Point(tl.X + bounds.Width, tl.Y + bounds.Height));
                 var strokeRing = StrokeAlignmentGeometry.RectangleRing(bounds, thickness, ann.StrokeAlignment, ann.LineJoin);
                 ring.Data = radius > 0 ? CreateRoundedRingGeometry(bounds, radius, strokeRing) : CreateRingGeometry(strokeRing);
                 if (ring.RenderTransform is RotateTransform ringRotation)
@@ -1284,6 +1305,8 @@ public sealed partial class EditorCanvas : UserControl
                 ellipse.StrokeThickness = thickness;
                 visual.StrokeBrush!.Color = ann.Color;
                 visual.FillBrush!.Color = ann.FillColor;
+                var local = new Point(tl.X - centerline.X, tl.Y - centerline.Y);
+                ellipse.Stroke = visual.Ink(ann, local, new Point(local.X + b.Width * scale, local.Y + b.Height * scale));
                 ApplyRotation(ellipse, ann.Rotation);
                 break;
             }
@@ -1294,7 +1317,7 @@ public sealed partial class EditorCanvas : UserControl
                 var end = ToCanvas(new Point(en.X, en.Y), scale, offX, offY);
                 var outline = LineGeometry.Outline(
                     new PointD(start.X, start.Y), new PointD(end.X, end.Y), ann.Thickness, ann.StartCap, ann.EndCap, scale);
-                PositionBody(ann, visual, outline, scale);
+                PositionBody(ann, visual, outline, start, end, scale);
                 break;
             }
             case EditTool.Arrow:
@@ -1512,7 +1535,7 @@ public sealed partial class EditorCanvas : UserControl
             ann.LineJoin,
             scale, ann.SizeScale);
 
-        PositionBody(ann, visual, outline.Points, scale);
+        PositionBody(ann, visual, outline.Points, start, end, scale);
     }
 
     /// <summary>
@@ -1520,11 +1543,12 @@ public sealed partial class EditorCanvas : UserControl
     /// the body and an outside one at double width behind it, both exact. XAML cannot clip to
     /// the body, so an inside outline is shown centered here; the export draws it exactly.
     /// </summary>
-    private static void PositionBody(Annotation ann, AnnotationVisual visual, IReadOnlyList<PointD> points, double scale)
+    private static void PositionBody(Annotation ann, AnnotationVisual visual, IReadOnlyList<PointD> points, Point start, Point end, double scale)
     {
         visual.FillBrush!.Color = ann.Color;
         var body = (Polygon)visual.Primary;
         SetPoints(body, points);
+        body.Fill = visual.Ink(ann, start, end);
 
         var outline = (Polygon)visual.Secondary!;
         var hasOutline = ann.OutlineWidth > 0 && points.Count >= 3;

@@ -6,6 +6,7 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Added
+- **Screenshot gradients:** Choose Lagoon, Berry, or Sunrise for shape outlines, arrows, and lines in the color picker. Save them in a screenshot style or bring them into Studio with **New from Screenshot Style**.
 - **Studio annotations:** Bend an arrow with its middle handle or the Curve slider. Try three gradients and two outlined presets alongside the solid colors. All new shapes start with equal sides, including squares and circles, even on portrait or zoomed recordings. Rotation shows degrees, caption imports and exports share a **Subtitles** menu, and the timeline button is now **Zoom**.
 - **Voice cleanup in Studio** adds **Reduce noise** and **Level voice** to the Sound inspector for microphone and narration tracks, each with its own strength. Cleanup learns room noise after silence without boosting it, and strength changes carry through to the next preview even when made while paused. Computer and mixed audio are unchanged unless you opt in. Cleanup is processed on your PC in preview and export, leaves recordings intact, and flags finished captions for review when the mix changes. Agents can set it with `studio.timeline.audio`. (#855)
 - **Image annotations in Studio** let you add a portable image to the Annotations lane, place and resize it on the canvas or screen without stretching it, and adjust rotation, opacity, corners, shadow and timing. Adding one updates the project to the current Studio format, so earlier versions of the app can't open it.

@@ -19,6 +19,7 @@ struct ScreenshotLookStyle: Codable, Equatable {
         case .stroke(let key):
             if let stroke = tools.strokes[key] {
                 paint.ink = stroke.ink
+                paint.gradient = stroke.gradient
                 paint.width = stroke.width
                 paint.fill = stroke.fill
                 paint.outline = stroke.outline
@@ -104,6 +105,7 @@ struct ScreenshotLookCanvas: Codable, Equatable {
 
 struct ScreenshotLookMarks: Equatable {
     var ink: ScreenshotLookColor
+    var gradient: StrokeGradient?
     var width: CGFloat
     var fill: ScreenshotLookColor
     var outline: ScreenshotLookColor
@@ -151,8 +153,10 @@ struct ScreenshotLookMarks: Equatable {
                 && !(fill.isClear && ScreenshotLookColor(mark.fillColor).isClear)
             let outlineChanged = outlined && (mark.outlineWidth != outlineWidth
                 || (outlineWidth > 0 && ScreenshotLookColor(mark.outlineColor) != outline))
-            guard ScreenshotLookColor(mark.color) != ink || mark.lineWidth != width || fillChanged || outlineChanged else { return nil }
+            let gradient = mark.tool.usesGradient ? self.gradient : nil
+            guard mark.gradient != gradient || ScreenshotLookColor(mark.color) != ink || mark.lineWidth != width || fillChanged || outlineChanged else { return nil }
             result.color = ink.color
+            result.gradient = gradient
             result.lineWidth = width
             if mark.isFillableShape { result.fillColor = fill.color }
             if outlined {
@@ -198,6 +202,7 @@ enum ScreenshotStyleSlot: Equatable {
 struct ScreenshotToolStyles: Codable, Equatable {
     struct Stroke: Codable, Equatable {
         var ink: ScreenshotLookColor
+        var gradient: StrokeGradient?
         var width: CGFloat
         var fill: ScreenshotLookColor
         var outline: ScreenshotLookColor
@@ -304,7 +309,7 @@ struct ScreenshotToolStyles: Codable, Equatable {
         for key in Self.strokeKeys {
             let previous = strokes[key]
             let outlined = key == "arrow" || key == "line"
-            strokes[key] = Stroke(ink: marks.ink, width: marks.width,
+            strokes[key] = Stroke(ink: marks.ink, gradient: key == EditTool.pencil.settingID ? nil : marks.gradient, width: marks.width,
                                   fill: ShapeKind(rawValue: key)?.isClosed == true ? marks.fill : .init(.clear),
                                   outline: marks.outline, outlineWidth: outlined ? marks.outlineWidth : 0,
                                   alignment: previous?.alignment ?? (outlined ? .outside : .center),
@@ -327,6 +332,7 @@ struct ScreenshotToolStyles: Codable, Equatable {
 
     var isValid: Bool {
         Set(strokes.keys) == Set(Self.strokeKeys) && strokes.values.allSatisfy(\.isValid)
+            && strokes[EditTool.pencil.settingID]?.gradient == nil
             && Set(labels.keys) == Set(Self.labelKeys) && labels.values.allSatisfy(\.isValid)
             && ShapeGeometry.cornerRadiusRange.contains(shapes.cornerRadius)
             && ShapeGeometry.starPointsRange.contains(shapes.starPoints)
@@ -386,6 +392,7 @@ struct ScreenshotDefaultToolPreferences {
                 if previous[keyPath: field] != next[keyPath: field] { stroke[keyPath: field] = next[keyPath: field] }
             }
             update(\.ink)
+            update(\.gradient)
             update(\.width)
             update(\.fill)
             update(\.outline)

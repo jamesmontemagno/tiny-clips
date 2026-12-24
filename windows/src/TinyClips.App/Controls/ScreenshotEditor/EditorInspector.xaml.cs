@@ -36,6 +36,7 @@ public sealed partial class EditorInspector : UserControl
     public EditorInspector()
     {
         InitializeComponent();
+        AnnotationColorPicker.GradientChanged += (_, preset) => _controller.SetStrokeGradient(preset);
     }
 
     internal event EventHandler? BackgroundImageRequested;
@@ -429,6 +430,7 @@ public sealed partial class EditorInspector : UserControl
         var primaryColor = _controller.SelectedAnnotation?.Color ??
             (_controller.Tool == EditTool.Text ? _controller.TextColorDefault : _controller.StrokeColor);
         AnnotationColorPicker.Color = primaryColor;
+        AnnotationColorPicker.ShowGradients((_controller.SelectedAnnotation?.Tool ?? _controller.Tool).UsesGradient(), _controller.CurrentGradient);
         BadgeOpacitySlider.Value = AnnotationColorMath.Opacity(primaryColor) * 100;
         StrokeOpacitySlider.Value = AnnotationColorMath.Opacity(primaryColor) * 100;
 

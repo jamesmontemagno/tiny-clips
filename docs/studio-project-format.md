@@ -101,7 +101,7 @@ A recording's frames are not always evenly spaced. The macOS recorder writes a f
 | `background.secondary` | color or null | `#2EE0BF` | | |
 | `background.gradientDirectionDegrees` | number | 45 | 0 to 360 | Direction from primary to secondary in frame pixel space; 0 is left to right and 90 is top to bottom |
 | `background.image` | string or null | null | | File name relative to the project folder |
-| `markDefaults` | object | absent | | Colors for **new** annotations: optional `arrow`, `line`, `pointer`, `shape`, `callout` and `text` objects of `#RRGGBB` colors and opacities, the `calloutShape` a new callout starts with, and the `fadeIn` and `fadeOut` seconds every new annotation but a redaction starts with. A non-object `markDefaults` or kind value, or a known property of the wrong type, reads as unset; it does not invalidate the project. Absent means the built-in styles. See [studio-style-format.md](studio-style-format.md#canvasmarkdefaults) |
+| `markDefaults` | object | absent | | Colors for **new** annotations: optional `arrow`, `line`, `pointer`, `shape`, `callout` and `text` objects of `#RRGGBB` colors and opacities, a gradient `style` for arrows, lines and shape strokes, the `calloutShape` a new callout starts with, and the `fadeIn` and `fadeOut` seconds every new annotation but a redaction starts with. A non-object `markDefaults` or kind value, or a known property of the wrong type, reads as unset; it does not invalidate the project. Absent means the built-in styles. See [studio-style-format.md](studio-style-format.md#canvasmarkdefaults) |
 
 Background drawing: `none` is black. `solid` fills with `primary`. `gradient` uses `gradientDirectionDegrees` from `primary` to `secondary`, matching the screenshot editors. `image` is aspect-filled and falls back to `primary` if the file is missing.
 
@@ -753,6 +753,14 @@ offset = (clamp(offsetX, -1, 1) * m, clamp(offsetY, -1, 1) * m)
 ```
 
 **Preset effects.** Without a custom `fill`, gradients run from tail to tip on arrows and lines, or diagonally from top left to bottom right across a shape or text/callout box. An outline adds a contrasting rim (35% of stroke width or 11% of font size). A shape's interior fill and the text color remain independent. Redactions never receive either effect. Older readers treat an unrecognized style as `red` and ignore `arrowBend`.
+
+**New-mark gradients (v1 through v4).** At project scope, `canvas.markDefaults.arrow.style`,
+`line.style` and `shape.style` can be `lagoon`, `berry` or `sunrise`. A valid `fill` in that
+kind wins; otherwise new marks copy the preset to their annotation `style` with no custom
+`fill`. A line with neither inherits the arrow's ink. The `shapeFill` and its opacity are
+independent of the gradient. For example, `"markDefaults":{"shape":{"style":"berry"}}`
+sets new outlines, not existing annotations. In v4 each added mark keeps its own style on
+its timeline clip. This is optional data, not a schema upgrade.
 
 **Arrow.** With `arrowBend = b`, the quadratic Bézier control point is the chord midpoint plus `2b × (dy, −dx)`, where `(dx, dy) = anchor − tail` in canvas pixels before rotation. The draggable handle is halfway along the curve at `t = 0.5`. Nonzero bends and preset effects use the screenshot editor's round-ended filled arrow outline, with a tangent-aligned head sized relative to stroke width rather than a fixed pixel minimum. Straight, solid arrows retain the original geometry:
 

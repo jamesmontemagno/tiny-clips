@@ -16,7 +16,7 @@ public sealed class ScreenshotStylePaletteException(string message) : Exception(
 public static class ScreenshotStylePalette
 {
     private static readonly string[] CanvasKeys = ["backdrop", "primary", "secondary", "direction", "padding", "corners", "shadow", "frame"];
-    private static readonly string[] MarksKeys = ["ink", "width", "fill", "outline", "outlineWidth", "numeral", "text"];
+    private static readonly string[] MarksKeys = ["ink", "style", "width", "fill", "outline", "outlineWidth", "numeral", "text"];
     private static readonly string[] TextKeys = ["foreground", "boxFill", "boxBorder"];
 
     private static readonly (string Name, ExportFramePreset Preset)[] Frames =
@@ -58,6 +58,14 @@ public static class ScreenshotStylePalette
             RejectUnknown(text, TextKeys, "marks.text");
         }
 
+        StrokeGradient? gradient = null;
+        if (marks?.ContainsKey("style") == true)
+        {
+            var name = marks["style"] is JsonValue value && value.TryGetValue(out string? id) ? id : null;
+            gradient = StrokeGradients.Parse(name)
+                ?? throw new ScreenshotStylePaletteException("marks.style must be lagoon, berry or sunrise.");
+        }
+
         var look = new ScreenshotLookStyle(
             ExpandCanvas(canvas),
             ScreenshotLookTools.Default.WithPaint(new ScreenshotLookMarks(
@@ -69,7 +77,7 @@ public static class ScreenshotStylePalette
                 ReadColor(marks, "numeral", "marks.numeral", White),
                 ReadNullableColor(text, "foreground", "marks.text.foreground", null),
                 ReadNullableColor(text, "boxFill", "marks.text.boxFill", null),
-                ReadNullableColor(text, "boxBorder", "marks.text.boxBorder", null))));
+                ReadNullableColor(text, "boxBorder", "marks.text.boxBorder", null)) { Gradient = gradient }));
         if (!look.IsValid)
         {
             throw new ScreenshotStylePaletteException("The style has values outside the allowed ranges.");
@@ -120,6 +128,7 @@ public static class ScreenshotStylePalette
                 ["boxBorder"] = box.Overrides.HasFlag(TextStyleOverrides.Border) ? Hex(box.BorderColor) : null,
             },
         };
+        if (tools.Strokes.Rectangle.Gradient is { } gradient) marks["style"] = gradient.Name();
         return new JsonObject { ["canvas"] = canvasNode, ["marks"] = marks };
     }
 

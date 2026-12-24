@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using TinyClips.Core.Editing;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Rendering;
 using Windows.System;
@@ -280,16 +281,27 @@ public sealed partial class StudioStyleEditor : UserControl
 
         var marks = Group("New marks", false);
         AddNote(marks, "What a new mark starts with when you add it in Studio. A line starts with the arrow color until you pick one. Every new mark but a redaction gets the fades.");
-        AddColor(marks, "Arrow color", "Arrow color", arrow?.Fill ?? "#E6332E", false,
-            hex => ChangeMarks(m => m with { Arrow = (m.Arrow ?? new StudioArrowMarkDefaults()) with { Fill = hex } }));
-        AddColor(marks, "Line color", "Line color", line?.Fill ?? arrow?.Fill ?? "#E6332E", false,
-            hex => ChangeMarks(m => m with { Line = (m.Line ?? new StudioLineMarkDefaults()) with { Fill = hex } }));
+        var defaults = _style.Canvas.MarkDefaults;
+        var arrowGradient = defaults?.Arrow?.Fill is null ? defaults?.Arrow?.Style : null;
+        var arrowPicker = AddInk(marks, "Arrow color", arrow?.Fill, arrowGradient,
+            (hex, preset) => ChangeMarks(m => m with { Arrow = (m.Arrow ?? new StudioArrowMarkDefaults()) with { Fill = hex, Style = preset } }));
+        var linePicker = AddInk(marks, "Line color", line?.Fill ?? arrow?.Fill, defaults?.Line?.Fill is null ? defaults?.Line?.Style ?? arrowGradient : null,
+            (hex, preset) => ChangeMarks(m => m with { Line = (m.Line ?? new StudioLineMarkDefaults()) with { Fill = hex, Style = preset } }));
+        void SyncInheritedLine()
+        {
+            var own = _style.Canvas.MarkDefaults?.Line;
+            if (own?.Fill is not null || own?.Style is not null) return;
+            linePicker.Color = arrowPicker.Color;
+            linePicker.ShowGradients(true, arrowPicker.Gradient);
+        }
+        arrowPicker.ColorChanged += (_, _) => SyncInheritedLine();
+        arrowPicker.GradientChanged += (_, _) => SyncInheritedLine();
         AddColor(marks, "Pointer color", "Pointer color", pointer?.Fill ?? StudioAnnotationGeometry.PointerFill, false,
             hex => ChangeMarks(m => m with { Pointer = (m.Pointer ?? new StudioPointerMarkDefaults()) with { Fill = hex } }));
         AddSlider(marks, "Pointer opacity", "Pointer opacity", 0, 1, 0.05, pointer?.FillOpacity ?? 1, Percent,
             value => ChangeMarks(m => m with { Pointer = (m.Pointer ?? new StudioPointerMarkDefaults()) with { FillOpacity = value } }));
-        AddColor(marks, "Shape outline", "Shape outline color", shape?.Fill ?? "#E6332E", false,
-            hex => ChangeMarks(m => m with { Shape = (m.Shape ?? new StudioShapeMarkDefaults()) with { Fill = hex } }));
+        AddInk(marks, "Shape outline", shape?.Fill, defaults?.Shape?.Fill is null ? defaults?.Shape?.Style : null,
+            (hex, preset) => ChangeMarks(m => m with { Shape = (m.Shape ?? new StudioShapeMarkDefaults()) with { Fill = hex, Style = preset } }));
         AddColor(marks, "Shape fill", "Shape fill color", shape is { ShapeFill.Length: > 0 } ? shape.Value.ShapeFill : "#00000000", true,
             hex => ChangeMarks(m => m with { Shape = (m.Shape ?? new StudioShapeMarkDefaults()) with { ShapeFill = hex } }));
         AddSlider(marks, "Shape fill opacity", "Shape fill opacity", 0, 1, 0.05, shape?.ShapeFillOpacity ?? 0.25, Percent,
@@ -486,8 +498,23 @@ public sealed partial class StudioStyleEditor : UserControl
             AllowTransparent = allowNone,
             Color = StudioStyleVisuals.ParseColor(hex, Color.FromArgb(255, 0, 0, 0)),
         };
-        AutomationProperties.SetName(picker, name);
         picker.ColorChanged += (_, color) => changed(allowNone && color.A == 0 ? null : StudioStyleVisuals.ToHex(color));
+        return AddPicker(panel, header, name, picker);
+    }
+
+    private static SwatchColorPicker AddInk(Panel panel, string header, string? hex, StrokeGradient? gradient, Action<string?, StrokeGradient?> changed)
+    {
+        var picker = new SwatchColorPicker { Color = StudioStyleVisuals.ParseColor(hex, Color.FromArgb(255, 230, 51, 46)) };
+        picker.ShowGradients(true, gradient);
+        picker.ColorChanged += (_, color) => changed(StudioStyleVisuals.ToHex(color), null);
+        picker.GradientChanged += (_, preset) => changed(null, preset);
+        AddPicker(panel, header, header, picker);
+        return picker;
+    }
+
+    private static StackPanel AddPicker(Panel panel, string header, string name, SwatchColorPicker picker)
+    {
+        AutomationProperties.SetName(picker, name);
         var row = new StackPanel { Spacing = 4 };
         row.Children.Add(new TextBlock { Text = header });
         row.Children.Add(picker);

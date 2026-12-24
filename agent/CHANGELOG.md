@@ -5,6 +5,7 @@ All notable changes to the Tiny Clips Agent CLI, MCP server, Agent Plugin, and s
 ## Unreleased
 
 ### Changed
+- Screenshot annotations and saved palettes on macOS and Windows now accept `style: "lagoon"`, `"berry"`, or `"sunrise"` for shape strokes, arrows, and lines. Studio styles and `canvas.markDefaults` can use the same presets for new marks.
 - `studio.project.edit` on macOS and Windows accepts `arrowBend` and gradient or outlined annotation styles through the CLI and MCP, with the same project and edit-scope restrictions.
 - On macOS, video, GIF, and Studio recordings with `mode=window` now follow only the selected window, as on Windows. If the window disappears before recording starts or restarts, `recording.status` reports `not_found`. Choose `mode=windowArea` for the previous fixed screen crop that includes visible overlays. No new parameters or scopes are required.
 - The recording lifecycle now lists both `processing` and `idle` after `recording.stop` on Windows, where saving can finish before the command returns. On macOS the command returns during `processing`.

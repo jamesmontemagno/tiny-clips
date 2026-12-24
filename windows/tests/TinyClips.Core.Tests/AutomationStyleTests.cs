@@ -24,6 +24,26 @@ public sealed class AutomationStyleTests : IDisposable
 
     private static string Code(Action action) => Assert.Throws<AutomationException>(action).Code;
 
+    [Fact]
+    public void GradientPalettePaintsOnlySupportedMarksAndRejectsUnknownPresets()
+    {
+        var look = ScreenshotStylePalette.Expand(Json("""{"marks":{"style":"berry"}}"""));
+        Assert.False(ScreenshotStylePalette.IsCustomized(look));
+        Assert.Equal(StrokeGradient.Berry, look.Tools.Strokes.Heart.Gradient);
+        Assert.Null(look.Tools.Strokes.Pen.Gradient);
+        var mark = new ScreenshotAnnotation { Tool = EditTool.Arrow };
+        Assert.True(look.Tools.Restyle(mark, true));
+        Assert.False(look.Tools.Restyle(mark, false));
+        Assert.Equal(StrokeGradient.Berry, mark.CaptureSnapshot().Gradient);
+        Assert.Throws<ScreenshotStylePaletteException>(() => ScreenshotStylePalette.Expand(Json("""{"marks":{"style":"red"}}""")));
+        Assert.Equal("invalid_params", Code(() => AutomationStudioStyles.ValidateMarkDefaults(Json("""{"canvas":{"markDefaults":{"line":{"style":"bad"}}}}"""))));
+        foreach (var (type, style) in new[] { ("redact", "lagoon"), ("heart", "other") })
+        {
+            var input = new JsonArray(new JsonObject { ["type"] = type, ["bounds"] = Json("""{"x":0,"y":0,"width":20,"height":20}"""), ["style"] = style });
+            Assert.Equal("invalid_params", Code(() => AutomationAnnotationParser.ValidateStructure(input)));
+        }
+    }
+
     // -- Palette ----------------------------------------------------------------------------
 
     [Fact]

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using TinyClips.Core.Editing;
 
 namespace TinyClips.Core.Studio;
 
@@ -432,12 +433,12 @@ public static class StudioStyleFile
         var pointer = MarkPart(marks, "pointer");
         return StudioMarkDefaults.Normalize(new StudioMarkDefaults
         {
-            Arrow = arrow is { } a ? new StudioArrowMarkDefaults { Fill = MarkColor(a, "fill") } : null,
-            Line = line is { } l ? new StudioLineMarkDefaults { Fill = MarkColor(l, "fill") } : null,
+            Arrow = arrow is { } a ? new StudioArrowMarkDefaults { Fill = MarkColor(a, "fill"), Style = MarkGradient(a) } : null,
+            Line = line is { } l ? new StudioLineMarkDefaults { Fill = MarkColor(l, "fill"), Style = MarkGradient(l) } : null,
             Shape = shape is { } s
                 ? new StudioShapeMarkDefaults
                 {
-                    Fill = MarkColor(s, "fill"),
+                    Fill = MarkColor(s, "fill"), Style = MarkGradient(s),
                     ShapeFill = MarkColor(s, "shapeFill"),
                     ShapeFillOpacity = MarkOpacity(s, "shapeFillOpacity"),
                 }
@@ -475,6 +476,7 @@ public static class StudioStyleFile
         {
             writer.WriteStartObject("arrow");
             WriteOptionalString(writer, "fill", arrow.Fill);
+            WriteOptionalString(writer, "style", arrow.Style?.Name());
             writer.WriteEndObject();
         }
 
@@ -482,6 +484,7 @@ public static class StudioStyleFile
         {
             writer.WriteStartObject("line");
             WriteOptionalString(writer, "fill", line.Fill);
+            WriteOptionalString(writer, "style", line.Style?.Name());
             writer.WriteEndObject();
         }
 
@@ -489,6 +492,7 @@ public static class StudioStyleFile
         {
             writer.WriteStartObject("shape");
             WriteOptionalString(writer, "fill", shape.Fill);
+            WriteOptionalString(writer, "style", shape.Style?.Name());
             WriteOptionalString(writer, "shapeFill", shape.ShapeFill);
             WriteOptionalNumber(writer, "shapeFillOpacity", shape.ShapeFillOpacity);
             writer.WriteEndObject();
@@ -540,6 +544,11 @@ public static class StudioStyleFile
                 "thought" => StudioCalloutShape.Thought,
                 _ => null,
             }
+            : null;
+
+    private static StrokeGradient? MarkGradient(JsonElement element) =>
+        Present(element, "style", out var value) && value.ValueKind == JsonValueKind.String
+            ? StrokeGradients.Parse(value.GetString())
             : null;
 
     private static string? MarkColor(JsonElement element, string name) =>

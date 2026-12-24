@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using TinyClips.Core.Editing;
 using TinyClips.Core.Studio;
 
 namespace TinyClips.Core.Tests;
@@ -13,6 +14,32 @@ public sealed class StudioMarkDefaultsTests
         Callout = new StudioCalloutMarkDefaults { Fill = "#444444", TextColor = "#555555" },
         Text = new StudioTextMarkDefaults { Fill = "#666666", TextColor = "#777777", FillOpacity = 0.8 },
     };
+
+    [Fact]
+    public void ScreenshotGradientsSurvivePortableStylesAndNativeV4()
+    {
+        var look = ScreenshotStylePalette.Expand(JsonNode.Parse("""{"marks":{"style":"berry","fill":"#FFD500"}}""")!.AsObject());
+        var strokes = look.Tools.Strokes;
+        look = look with { Tools = look.Tools with { Strokes = strokes with
+        {
+            Arrow = strokes.Arrow with { Gradient = StrokeGradient.Lagoon },
+            Line = strokes.Line with { Gradient = StrokeGradient.Sunrise },
+        } } };
+        var style = StudioStyleFromScreenshot.FromScreenshotLook(look).Style;
+        var portable = StudioStyleFile.Read(StudioStyleFile.Write("Marks", null, style)).Style;
+        var original = StudioProjectJson.ReadProject(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "StudioFixtures", "timeline", "native-recording-v4.json")));
+        var project = original with { Canvas = original.Canvas with { MarkDefaults = portable.Canvas.MarkDefaults } };
+        var saved = StudioProjectJson.WriteProject(project);
+        Assert.Equal("berry", (string?)JsonNode.Parse(saved)!["canvas"]!["markDefaults"]!["shape"]!["style"]);
+        var reopened = StudioProjectJson.ReadProject(saved);
+        Assert.Equal(4, reopened.SchemaVersion);
+        var marks = reopened.Canvas.MarkDefaults!;
+        var heart = AddedWith(marks, StudioAnnotationKinds.Heart);
+        Assert.Equal((StudioAnnotationStyle.Berry, "", "#FFD500"), (heart.Style, heart.Fill, heart.ShapeFill));
+        Assert.Equal(StudioAnnotationStyle.Sunrise, AddedWith(marks, StudioAnnotationKinds.Line).Style);
+        Assert.Equal(StudioAnnotationStyle.Lagoon, AddedWith(marks with { Line = null }, StudioAnnotationKinds.Line).Style);
+        Assert.Equal("#ABCDEF", AddedWith(marks with { Line = marks.Line! with { Fill = "#ABCDEF" } }, StudioAnnotationKinds.Line).Fill);
+    }
 
     [Fact]
     public void AProjectKeepsItsMarkDefaults_WritesColorsInCapitals_AndOmitsWhatIsNotSet()
