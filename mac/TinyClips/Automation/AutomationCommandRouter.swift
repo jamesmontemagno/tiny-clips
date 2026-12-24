@@ -1763,6 +1763,11 @@ final class AutomationCommandRouter {
             ("fillOpacity", [StudioAnnotationKind.text, StudioAnnotationKind.pointer, StudioAnnotationKind.line], "text, pointer and line"),
         ]
         let kind = item["kind"] as? String ?? StudioAnnotationKind.arrow
+        if StudioAnnotationKind.isKnown(kind), let value = item["arrowBend"] {
+            guard let bend = AutomationValue.double(value), bend.isFinite, (-1...1).contains(bend) else {
+                throw AutomationError(.invalidParams, "arrowBend must be a number from -1 to 1.")
+            }
+        }
         for field in fields {
             guard let value = item[field.key], !(value is NSNull) else { continue }
             if StudioAnnotationKind.isKnown(kind), !field.kinds.contains(kind) {

@@ -18,10 +18,10 @@ public sealed partial class StudioEditorModel
     /// <summary>How long an annotation lasts when it is added, in seconds, where there is room for it.</summary>
     public const double NewAnnotationDuration = 3;
 
-    /// <summary>How wide a rectangle, an ellipse or a redaction is when it is added, as a share of what is in view.</summary>
+    /// <summary>A new redaction's share of the visible width.</summary>
     public const double NewAreaWidth = 0.2;
 
-    /// <summary>How tall a rectangle, an ellipse or a redaction is when it is added, as a share of what is in view.</summary>
+    /// <summary>A new redaction's share of the visible height, or a new shape's share of the shorter visible side.</summary>
     public const double NewAreaHeight = 0.15;
 
     /// <summary>The smallest width or height the editor gives an area, as a share of the picture.</summary>
@@ -163,17 +163,15 @@ public sealed partial class StudioEditorModel
         {
             (width, height) = FitMediaWidth(NewMediaWidth, ratio);
         }
-        if (kind is not (StudioAnnotationKinds.Rectangle or StudioAnnotationKinds.Ellipse) && StudioAnnotationKinds.IsShape(kind))
+        else if (StudioAnnotationKinds.IsShape(kind))
         {
-            // A star, a heart and the rest are added square on the picture, so they are not stretched.
-            var (pixelsWide, pixelsHigh) = attach == StudioAnnotationAttach.Screen && frame.Screen is { } shown
-                && shown.Source.Width > 0 && shown.Source.Height > 0
-                ? (shown.Rect.Width / shown.Source.Width, shown.Rect.Height / shown.Source.Height)
-                : (canvas.Width, canvas.Height);
-            if (pixelsWide > 0 && pixelsHigh > 0)
-            {
-                width = Math.Min(1, NewAreaHeight * viewHeight * pixelsHigh / pixelsWide);
-            }
+            var pixels = StudioAnnotationGeometry.AreaReferenceSize(attach, frame, canvas.Width, canvas.Height);
+            var preferred = NewAreaHeight * Math.Min(viewWidth * pixels.Width, viewHeight * pixels.Height);
+            // Limit one pixel length, not the two stored shares independently, to avoid stretching the shape.
+            var minimum = MinimumAreaSize * Math.Max(pixels.Width, pixels.Height);
+            var side = Math.Min(Math.Min(pixels.Width, pixels.Height), Math.Max(minimum, preferred));
+            width = side / pixels.Width;
+            height = side / pixels.Height;
         }
 
         var annotation = new StudioAnnotation
@@ -652,6 +650,10 @@ public sealed partial class StudioEditorModel
         });
     }
 
+    public StudioAnnotationEditResult SetAnnotationArrowBend(int index, double bend) =>
+        !double.IsFinite(bend) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation =>
+            annotation.Kind == StudioAnnotationKinds.Arrow ? annotation with { ArrowBend = Math.Clamp(bend, -1, 1) } : annotation);
+
     public StudioAnnotationEditResult SetAnnotationRotation(int index, double rotation) =>
         !double.IsFinite(rotation) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => annotation with
         {
@@ -670,6 +672,7 @@ public sealed partial class StudioEditorModel
             Height = move.Height ?? annotation.Height,
             Scale = move.Scale ?? annotation.Scale,
             Rotation = move.Rotation ?? annotation.Rotation,
+            ArrowBend = move.ArrowBend ?? annotation.ArrowBend,
             Diameter = move.Diameter ?? annotation.Diameter,
         });
 

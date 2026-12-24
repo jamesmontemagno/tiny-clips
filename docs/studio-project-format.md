@@ -236,7 +236,8 @@ The recorder saves only display labels and their playable ranges as existing `ti
 | `zoom` | number | 2 | 1 to 5 | `magnify` only: factor relative to the composed picture |
 | `diameter` | number | 0.3 | 0.05 to 1 | `magnify` only: fraction of the shorter **canvas** side for either attachment |
 | `glassOptics` | bool | true | | `magnify` only: refraction, color fringe and highlight at the rim. Both modes have a soft shadow |
-| `style` | enum | `red` | | `red`, `blue`, `yellow`, `white`, or `dark` (section 6.10) |
+| `style` | enum | `red` | | Solid, gradient or outlined preset (section 6.10) |
+| `arrowBend` | number | 0 | −1 to 1 | Signed midpoint displacement relative to the arrow length; omitted at zero, ignored on other kinds |
 | `size` | enum | `medium` | | `small`, `medium`, or `large` (section 6.10) |
 | `fill` | string | `""` | | `#RRGGBB` in place of the style's fill, in either case. Anything else, an empty text included, leaves the style's. A pointer has no style: its fill is white when this is empty |
 | `textColor` | string | `""` | | `#RRGGBB` in place of the style's text color, in the same way. An arrow and a line do not use it. A pointer's outline: black when this is empty |
@@ -680,6 +681,11 @@ blue      #0A84FF  #FFFFFF
 yellow    #FFD60A  #1C1C1E
 white     #FFFFFF  #1C1C1E
 dark      #1C1C1E  #FFFFFF
+lagoon    #3547D4  #FFFFFF  gradient to #007968
+berry     #6027B9  #FFFFFF  gradient to #C51D63
+sunrise   #FF896E  #192441  gradient to #FFDF54
+sticker   #5842B7  #FFFFFF  rim #FFFFFF
+neon      #BCF643  #192441  rim #192441
 
 size      font       stroke
 small     m * 0.028  m * 0.006
@@ -746,7 +752,9 @@ In the editor, **Fade in** and **Fade out** are switches with a length each, fro
 offset = (clamp(offsetX, -1, 1) * m, clamp(offsetY, -1, 1) * m)
 ```
 
-**Arrow.**
+**Preset effects.** Without a custom `fill`, gradients run from tail to tip on arrows and lines, or diagonally from top left to bottom right across a shape or text/callout box. An outline adds a contrasting rim (35% of stroke width or 11% of font size). A shape's interior fill and the text color remain independent. Redactions never receive either effect. Older readers treat an unrecognized style as `red` and ignore `arrowBend`.
+
+**Arrow.** With `arrowBend = b`, the quadratic Bézier control point is the chord midpoint plus `2b × (dy, −dx)`, where `(dx, dy) = anchor − tail` in canvas pixels before rotation. The draggable handle is halfway along the curve at `t = 0.5`. Nonzero bends and preset effects use the screenshot editor's round-ended filled arrow outline, with a tangent-aligned head sized relative to stroke width rather than a fixed pixel minimum. Straight, solid arrows retain the original geometry:
 
 ```
 tail      = anchor + offset
@@ -869,6 +877,8 @@ attach screen:
 ```
 
 So a `screen` area grows and moves with a zoom, unlike the sizes of the other kinds, because it covers a part of the recording. It is drawn while any of it is in view, and is not clipped to the screen card. Everything is clipped to the canvas.
+
+When the editor adds a shape, it starts with equal sides in canvas pixels, normally 15% of the shorter visible side. The editor converts that length to separate `width` and `height` shares at the playhead. This is not an aspect lock: resizing, saved dimensions, and the file defaults for omitted dimensions are unchanged. Redactions keep their rectangular starting area.
 
 A **rectangle** is an outline of width `stroke` in the fill color, centered on the edge of `rect`, with corners of `radius = min(clamp(cornerRadius, 0, 0.5) * m, rect.width / 2, rect.height / 2)`. An **ellipse** is the same outline of the ellipse inside `rect`. The other shapes are the same outline of the screenshot editor's unit-box outlines stretched to `rect`, as given by the [shape fixture](../shared/screenshot/fixtures/shapes/shapes.json): a `star` with `starPoints` points and `starInnerRatio`, a regular `polygon` with `polygonSides` sides, a `triangle`, a `diamond`, and a `heart`. A `checkmark` and an `xmark` are open strokes with round caps and joins, and are never filled. When `shapeFill` is `#RRGGBB`, the inside of a closed shape is first filled with it at `clamp(shapeFillOpacity, 0, 1)`; otherwise it is left empty. `textColor` is not used. A reader older than these shapes keeps them and does not draw them.
 
@@ -1838,7 +1848,7 @@ V4 requires a `timeline` and **allows one optional** `timeline.finishedCaptions`
 | `overlay` | object | Same fields and defaults as `overlays.captions`, but independent. Drawing starts off. Regeneration retains this object, including its enabled setting. |
 | `reviewedMix` | required string | `mix1:` followed by 64 lowercase hexadecimal digits, as defined below. |
 
-**Review and Apply.** Listen locally to the pre-encode movie mix, not a rendered movie or the selected source: keep silent time in place, remove cuts, apply clip/track gains, mutes, the union of original silences, voice cleanup (section 18.1) and dissolve ramps. Non-1x pieces silence only the original. Add all overlapping narrations on the project clock and stop at picture end. **Import finished subtitles** accepts SRT or WebVTT on that clock, without a recognizer. Unlike a recording's “edited video” import, it does not map back through edits.
+**Review and Apply.** Listen locally to the pre-encode movie mix, not a rendered movie or the selected source: keep silent time in place, remove cuts, apply clip/track gains, mutes, the union of original silences, voice cleanup (section 18.1) and dissolve ramps. Non-1x pieces silence only the original. Add all overlapping narrations on the project clock and stop at picture end. **Subtitles → Import for Finished Video** accepts SRT or WebVTT on that clock, without a recognizer. Unlike a recording's “edited video” import, it does not map back through edits.
 
 Review never writes a track. Only **Apply** (or **Replace finished captions**) selects the proposal, after checking that the target and mix are still current. Readers through v3 cannot open v4, even without captions. Warn before upgrading older projects, not when adding a first track to v4. For v1, review a temporary one-clip timeline using the authorized original. Confirm conversion and any required private media copy, stage it as in section 16, then recheck the mix before publishing. Failure or cancellation rolls back the staged edit. One Undo restores the prior version, captions and output selection, so a new recording stays v4 without a track. Do not rewrite source defaults, overrides or stashes.
 

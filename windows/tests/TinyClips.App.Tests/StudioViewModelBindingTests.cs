@@ -259,6 +259,34 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
     }
 
     [Fact]
+    public async Task ArrowCurveUpdatesLiveAndUndoesAsOneGesture()
+    {
+        var vm = await OpenAsync(CreateEditedProject(), _controls);
+        Select(vm, nameof(vm.AnnotationArrowBend));
+        vm.AnnotationRotation = 45;
+        Pump();
+        Assert.Equal("45°", vm.AnnotationRotationText);
+        var changes = new List<string?>();
+        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        vm.BeginGesture();
+        vm.AnnotationArrowBend = 0.3;
+        vm.AnnotationArrowBend = -0.25;
+        Pump();
+        Assert.Contains(nameof(vm.AnnotationArrowBendText), changes);
+        Assert.Contains(nameof(vm.AnnotationHandles), changes);
+        Assert.DoesNotContain(string.Empty, changes);
+        Assert.Equal("-25%", vm.AnnotationArrowBendText);
+        Assert.Empty(_controls.OutOfStep());
+        vm.EndGesture();
+        Assert.Single(changes, name => name == string.Empty);
+        vm.Undo();
+        Pump();
+        Assert.Equal(0, vm.AnnotationArrowBend);
+        Assert.Equal(45, vm.AnnotationRotation);
+        await CloseAsync(vm);
+    }
+
+    [Fact]
     public async Task AMousePointerAndALine_ShowTheirOwnControls_AndTheirSlidersTakeTheGestureFastPath()
     {
         var vm = await OpenAsync(CreateEditedProject(), _controls);
@@ -1722,6 +1750,7 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
                 nameof(StudioViewModel.AnnotationPolygonSides) => 3,
                 nameof(StudioViewModel.AnnotationFillOpacity) => 4,
                 nameof(StudioViewModel.AnnotationPointerStyleIndex) => 5,
+                nameof(StudioViewModel.AnnotationArrowBend) => 7,
                 _ => 0,
             });
         }
@@ -1787,6 +1816,7 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
                 new StudioAnnotation { Id = "title", Kind = StudioAnnotationKinds.Text, Start = 2, End = 4, Text = "Title" },
                 new StudioAnnotation { Id = "pointer", Kind = StudioAnnotationKinds.Pointer, Start = 2, End = 4, PointerStyle = StudioPointerStyle.Hand },
                 new StudioAnnotation { Id = "line", Kind = StudioAnnotationKinds.Line, Start = 2, End = 4 },
+                new StudioAnnotation { Id = "arrow", Kind = StudioAnnotationKinds.Arrow, Start = 2, End = 4 },
             ],
         },
     });

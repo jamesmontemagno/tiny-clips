@@ -210,6 +210,8 @@
         "mediaStart": { "type": "number", "minimum": 0, "description": "Video only: start time within its registered source; must be below its duration." },
         "mediaLoop": { "type": "boolean", "description": "Video only: loop from mediaStart instead of holding the last frame." },
         "rotation": { "type": "number", "description": "Clockwise degrees about the resolved x/y anchor; omitted means zero. Ignored for magnify." },
+        "arrowBend": { "type": "number", "minimum": -1, "maximum": 1, "description": "Arrow only: signed midpoint displacement as a fraction of the tail-to-tip distance. Positive bends left toward the tip. Omit or use 0 for straight." },
+        "style": { "type": "string", "enum": ["red", "blue", "yellow", "white", "dark", "lagoon", "berry", "sunrise", "sticker", "neon"], "description": "Solids, gradients (lagoon, berry, sunrise) and outlines (sticker, neon). Clear fill to use the preset ink and textColor to use its text. Gradients and outlines apply to arrows, lines, shapes, text and callouts only." },
         "pointerStyle": { "type": "string", "enum": ["arrow", "hand", "text"], "description": "Pointer only: the cursor drawn, default arrow. arrow's tip, hand's fingertip and text's I-beam center are at x/y." },
         "calloutShape": { "type": "string", "enum": ["rectangle", "oval", "thought"], "description": "Callout only, ignored on other kinds: the bubble's shape, default rectangle. oval is an elliptical bubble and thought a cloud with small circles trailing to the callout's tip; both are the screenshot editor's callout styles." },
         "starPoints": { "type": "integer", "minimum": 4, "maximum": 12, "description": "Star only: number of points, default 5." },

@@ -246,11 +246,16 @@ public sealed class StudioEditorModelAnnotationTests
         model.AddAnnotation(StudioAnnotationKinds.Redact, 10, null);
 
         var (rectangle, ellipse, redaction) = (List(model)[0], List(model)[1], List(model)[2]);
-        Assert.Equal((StudioAnnotationAttach.Screen, StudioAnnotationStyle.Red, 0.2, 0.15, 0.0, string.Empty), (rectangle.Attach, rectangle.Style, rectangle.Width, rectangle.Height, rectangle.CornerRadius, rectangle.ShapeFill));
+        Assert.Equal((StudioAnnotationAttach.Screen, StudioAnnotationStyle.Red, 0.0, string.Empty), (rectangle.Attach, rectangle.Style, rectangle.CornerRadius, rectangle.ShapeFill));
+        Assert.Equal(rectangle.Height * 1080, rectangle.Width * 1920, 9);
+        Assert.Equal(0.15, rectangle.Height, 9);
         Assert.Equal((10, 13), (ellipse.Start, ellipse.End));
 
         // The zoom shows half the recording each way, so the area is half as big in it.
-        Assert.Equal((0.25, 0.25, 0.1, 0.075), (ellipse.X, ellipse.Y, ellipse.Width, ellipse.Height));
+        Assert.Equal((0.25, 0.25), (ellipse.X, ellipse.Y));
+        Assert.Equal(rectangle.Width / 2, ellipse.Width, 9);
+        Assert.Equal(rectangle.Height / 2, ellipse.Height, 9);
+        Assert.Equal((0.1, 0.075), (redaction.Width, redaction.Height));
         Assert.Equal((StudioAnnotationAttach.Screen, StudioAnnotationStyle.Dark, StudioRedactStyle.Blur, StudioRedactLevel.Medium), (redaction.Attach, redaction.Style, redaction.RedactStyle, redaction.RedactLevel));
         Assert.Equal(string.Empty, redaction.Text);
     }
@@ -270,14 +275,31 @@ public sealed class StudioEditorModelAnnotationTests
         Assert.False(model.SetAnnotationShapeOptions(1, null, null, 5).Changed);
     }
 
-    [Fact]
-    public void AStar_IsAddedSquareOnThePicture()
+    [Theory]
+    [InlineData(1, StudioAnnotationAttach.Screen)]
+    [InlineData(12, StudioAnnotationAttach.Frame)]
+    public void NewShapes_HaveEqualPixelSidesOnACroppedScreenAndAPortraitFrame(double time, StudioAnnotationAttach attach)
     {
-        var model = Model([]);
-        model.AddAnnotation(StudioAnnotationKinds.Star, 1, null);
-        var star = List(model)[0];
+        var project = Model().Project;
+        var model = new StudioEditorModel(project with
+        {
+            Canvas = project.Canvas with { Aspect = StudioCanvasAspect.Portrait9X16 },
+            Screen = project.Screen with { Crop = new StudioRect(0.45, 0, 0.1, 1) },
+            Zooms = [new StudioZoom { Start = 0, End = 5, Scale = 2, EaseIn = 0, EaseOut = 0 }],
+            Sources = project.Sources with { Camera = new StudioCameraSource { Width = 1280, Height = 720, Duration = 60 } },
+            Scenes = [.. project.Scenes, new StudioScene { Start = 10, Layout = StudioLayout.Camera }],
+        });
         var canvas = StudioCanvasMath.NaturalSize(model.Project);
-        Assert.Equal(star.Height * canvas.Height, star.Width * canvas.Width, 6);
+        var frame = StudioLayoutResolver.Resolve(model.Project, time, canvas.Width, canvas.Height);
+        foreach (var kind in StudioAnnotationKinds.Shapes)
+        {
+            Assert.True(model.AddAnnotation(kind, time, null).Changed);
+            var shape = List(model)[^1];
+            Assert.Equal(attach, shape.Attach);
+            Assert.True(StudioAnnotationGeometry.TryGetAreaRect(shape, frame, canvas.Width, canvas.Height, out var rect, out _));
+            Assert.Equal(rect.Width, rect.Height, 6);
+            Assert.True(Math.Min(shape.Width, shape.Height) >= StudioEditorModel.MinimumAreaSize - 1e-9);
+        }
     }
 
     [Fact]

@@ -337,7 +337,11 @@ struct StudioCaptionsInspectorSection: View {
                 } else if StudioAppleSpeech.isAvailable {
                     generateButton(isFirst: rows.isEmpty)
                 }
-                fileButtons
+                if #available(macOS 26, *) {
+                    subtitlesMenu.buttonSizing(.flexible)
+                } else {
+                    subtitlesMenu.frame(maxWidth: .infinity)
+                }
                 footnote(viewModel.usesFinishedCaptions
                          ? "SRT and WebVTT use the whole edited video."
                          : StudioCaptionText.exportNote)
@@ -592,53 +596,32 @@ struct StudioCaptionsInspectorSection: View {
 
     // MARK: Files
 
-    private var fileButtons: some View {
-        VStack(spacing: 8) {
-            Button {
+    private var subtitlesMenu: some View {
+        Menu {
+            Button("Import for Finished Video…") {
                 viewModel.importFinishedSubtitles()
-            } label: {
-                Label("Import finished subtitles…", systemImage: StudioSymbol.importCaptions)
-                    .frame(maxWidth: .infinity)
             }
             .disabled(!viewModel.canGenerateCaptions)
-            .help("Review an SRT or WebVTT file timed to the entire edited video, without changing clip captions")
-            .accessibilityHint("Reviews SRT or WebVTT subtitles in finished video time")
-            HStack(spacing: 8) {
-                if !viewModel.usesFinishedCaptions {
-                    Menu {
-                        Section("Selected recording") {
-                            Button("Timed to the Recording") {
-                                viewModel.importCaptions(timing: .recording)
-                            }
-                            Button("Timed to the Edited Video") {
-                                viewModel.importCaptions(timing: .editedVideo)
-                            }
-                        }
-                    } label: {
-                        Label("Import", systemImage: StudioSymbol.importCaptions)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .disabled(!viewModel.canGenerateCaptions)
-                    .help("Replace the selected recording’s captions with an SRT or WebVTT file")
-                    .accessibilityLabel("Import captions for selected recording")
+            if !viewModel.usesFinishedCaptions {
+                Menu("Import for Selected Clip") {
+                    Button("Timed to the Recording…") { viewModel.importCaptions(timing: .recording) }
+                    Button("Timed to the Edited Video…") { viewModel.importCaptions(timing: .editedVideo) }
                 }
-
-                Menu {
-                    Button("SubRip (.srt)") {
-                        viewModel.exportCaptions(.srt)
-                    }
-                    Button("WebVTT (.vtt)") {
-                        viewModel.exportCaptions(.vtt)
-                    }
-                } label: {
-                    Label(viewModel.usesFinishedCaptions ? "Export subtitles" : "Export", systemImage: StudioSymbol.exportCaptions)
-                }
-                .frame(maxWidth: .infinity)
-                .disabled(!viewModel.canExportCaptions)
-                .help(viewModel.activeCaptionsStale ? StudioCaptionPanelText.stale : "Save a separate SRT or WebVTT file")
-                .accessibilityLabel(viewModel.usesFinishedCaptions ? "Export subtitles for finished video" : "Export subtitles for selected clip")
+                .disabled(!viewModel.canGenerateCaptions)
             }
+            Divider()
+            Button("Export SubRip (.srt)…") { viewModel.exportCaptions(.srt) }
+                .disabled(!viewModel.canExportCaptions)
+            Button("Export WebVTT (.vtt)…") { viewModel.exportCaptions(.vtt) }
+                .disabled(!viewModel.canExportCaptions)
+        } label: {
+            Label("Subtitles", systemImage: StudioSymbol.importCaptions)
+                .frame(maxWidth: .infinity)
         }
+        .controlSize(.large)
+        .disabled(!viewModel.canGenerateCaptions && !viewModel.canExportCaptions)
+        .help(viewModel.activeCaptionsStale ? StudioCaptionPanelText.stale : "Import or export SRT or WebVTT subtitles")
+        .accessibilityHint(viewModel.usesFinishedCaptions ? "Export scope: finished video" : "Export scope: selected clip")
     }
 
     // MARK: In the Video

@@ -74,6 +74,7 @@ final class StudioAnnotationTests: XCTestCase {
         ] as [[String: Any]]]])
         let invalid: [[String: Any]] = [["kind": "rectangle", "starPoints": 5], ["kind": "polygon", "starInnerRatio": 0.5],
                                         ["kind": "star", "polygonSides": 6], ["kind": "star", "starPoints": "five"],
+                                        ["kind": "arrow", "arrowBend": -2], ["kind": "arrow", "arrowBend": "left"],
                                         ["kind": "callout", "fillOpacity": 0.5], ["kind": "text", "fillOpacity": "half"]]
         for item in invalid {
             XCTAssertThrowsError(try AutomationCommandRouter.validateAnnotationLenses(in: ["overlays": ["annotations": [item]]])) { error in
@@ -1538,6 +1539,38 @@ final class StudioAnnotationTests: XCTestCase {
         }
     }
 
+    func testDraggingARotatedMidpointChangesOnlyTheBend() throws {
+        for angle in [90.0, 180, 37] {
+            var arrow = StudioAnnotation(attach: .frame, offsetX: -0.4, offsetY: 0, rotation: angle)
+            arrow.arrowBend = -0.1
+            let radians = angle * .pi / 180
+            let move = try XCTUnwrap(moved(arrow, .bend, 60 * sin(radians), -60 * cos(radians)))
+            XCTAssertEqual(try XCTUnwrap(move.arrowBend), 0.2, accuracy: 1e-9)
+            XCTAssertEqual([move.x, move.y, move.offsetX, move.offsetY], [arrow.x, arrow.y, arrow.offsetX, arrow.offsetY])
+            XCTAssertNil(move.rotation)
+        }
+    }
+
+    @MainActor
+    func testArrowCurveSamplesTransferAndUndoAsOneGesture() throws {
+        var arrow = StudioAnnotation(end: 5)
+        arrow.style = .berry
+        var original = model([arrow])
+        original.beginEditingGroup()
+        let state = StudioEditorState(model: original)
+        XCTAssertTrue(state.applyAnnotationSample { $0.setAnnotationArrowBend(at: 0, to: 0.3) })
+        XCTAssertFalse(state.applyAnnotationSample { $0.setAnnotationArrowBend(at: 0, to: 0.3) })
+        XCTAssertTrue(state.applyAnnotationSample { $0.setAnnotationArrowBend(at: 0, to: -0.25) })
+        var edited = try XCTUnwrap(state.model)
+        edited.commitEditingGroup()
+        let transfer = StudioAnnotationTransfer(annotation: edited.previewProject.overlays.annotations[0], outputDurationSeconds: 5)
+        XCTAssertEqual(transfer.annotation.arrowBend, -0.25)
+        XCTAssertEqual(try StudioAnnotationTransfer.decode(transfer.encoded()), transfer)
+        edited.undo()
+        XCTAssertEqual(edited.project.overlays.annotations[0].arrowBend, 0)
+        XCTAssertEqual(edited.project.overlays.annotations[0].style, .berry)
+    }
+
     func testATurnedArrowKeepsWhatIsDraggedUnderThePointerAndTheOtherEndWhereItIs() throws {
         // Turned a quarter about its tip at (200, 100), the tail is drawn at (100, 200).
         let arrow = StudioAnnotation(attach: .frame, x: 0.2, y: 0.2, offsetX: 0.2, offsetY: 0.2, rotation: 90)
@@ -1687,15 +1720,40 @@ final class StudioAnnotationTests: XCTestCase {
         XCTAssertEqual(list[2].redactLevel, .medium)
         XCTAssertEqual(list[0].start, 1)
         XCTAssertEqual(list[0].end, 4)
-        XCTAssertEqual(list[0].width, 0.2, accuracy: 1e-9)
+        XCTAssertEqual(list[0].width * 1920, list[0].height * 1080, accuracy: 1e-9)
         XCTAssertEqual(list[0].height, 0.15, accuracy: 1e-9)
+        XCTAssertEqual(list[2].width, 0.2, accuracy: 1e-9)
+        XCTAssertEqual(list[2].height, 0.15, accuracy: 1e-9)
         XCTAssertEqual(list[3].x, 0.25, accuracy: 1e-9, "In the middle of the zoom")
-        XCTAssertEqual(list[3].width, 0.1, accuracy: 1e-9, "A fifth of the half that the zoom shows")
-        XCTAssertEqual(list[3].height, 0.075, accuracy: 1e-9)
+        XCTAssertEqual(list[3].width, list[0].width / 2, accuracy: 1e-9)
+        XCTAssertEqual(list[3].height, list[0].height / 2, accuracy: 1e-9)
 
         for count in [3, 2, 1, 0] {
             editor.undo()
             XCTAssertEqual(editor.project.overlays.annotations.count, count)
+        }
+    }
+
+    func testNewShapesHaveEqualPixelSidesOnACroppedScreenAndAPortraitFrame() throws {
+        var project = model().project
+        project.canvas.aspect = .portrait9x16
+        project.screen.crop = StudioRect(x: 0.45, y: 0, width: 0.1, height: 1)
+        project.zooms = [StudioZoom(start: 0, end: 5, scale: 2, easeIn: 0, easeOut: 0)]
+        project.sources.camera = StudioCameraSource(width: 1280, height: 720, duration: 60)
+        project.scenes.append(StudioScene(start: 10, layout: .camera))
+        var editor = StudioEditorModel(project: project)
+        let canvas = StudioCanvasMath.naturalCanvas(project: editor.project)
+        for time in [1.0, 12.0] {
+            let frame = StudioLayoutResolver.resolve(project: editor.project, time: time, canvasWidth: canvas.width, canvasHeight: canvas.height, events: nil)
+            for kind in StudioAnnotationKind.shapes {
+                let index = try XCTUnwrap(editor.addAnnotation(kind: kind, at: time, events: nil).index)
+                let shape = editor.project.overlays.annotations[index]
+                XCTAssertEqual(shape.attach, time == 1 ? .screen : .frame)
+                let resolved = try XCTUnwrap(StudioAnnotationGeometry.resolve(
+                    shape, index: index, frame: frame, time: time, canvasWidth: canvas.width, canvasHeight: canvas.height))
+                XCTAssertEqual(resolved.rect.width, resolved.rect.height, accuracy: 1e-6, kind)
+                XCTAssertGreaterThanOrEqual(min(shape.width, shape.height), StudioEditorModel.minimumAreaSize - 1e-9)
+            }
         }
     }
 
@@ -2080,6 +2138,26 @@ final class StudioAnnotationDrawingTests: XCTestCase {
         assertColor(drawn, 600, 80, black, "beside the shaft")
         assertColor(drawn, 950, 100, black, "past the tip")
         assertColor(drawn, 600, 619, black, "where an arrow drawn upside down would be")
+    }
+
+    func testCurvedArrowDrawsItsGradientAndRimOnTheBowedShaft() {
+        var curved = flatArrow
+        curved.arrowBend = -0.25
+        curved.effect = .berry
+        curved.fill = StudioAnnotationGeometry.colors(.berry).fill
+        let gradient = compositor.drawAnnotations([curved], over: background, renderSize: size)
+        assertColor(gradient, 600, 100, black, "no straight shaft")
+        let early = pixels(gradient, x: 450, y: 213)[0]
+        let late = pixels(gradient, x: 750, y: 213)[0]
+        XCTAssertGreaterThan(late[0], early[0] + 20)
+        XCTAssertGreaterThan(early[2], late[2] + 20)
+
+        curved.effect = .sticker
+        curved.fill = StudioAnnotationGeometry.colors(.sticker).fill
+        curved.opacity = 0.5
+        let outlined = compositor.drawAnnotations([curved], over: background, renderSize: size)
+        assertColor(outlined, 600, 250, [44, 33, 92], "the midpoint fades once")
+        assertColor(outlined, 600, 258, [128, 128, 128], "white rim beyond the curve")
     }
 
     func testAFadedAnnotationLetsThroughWhatIsUnderIt() {

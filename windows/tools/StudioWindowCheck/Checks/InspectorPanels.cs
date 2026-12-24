@@ -117,7 +117,7 @@ internal sealed partial class WindowChecks
             "StudioAnnotationCalloutStyleChoice", "StudioAnnotationCalloutStyleNone", "StudioAnnotationCalloutStyleRectangle", "StudioAnnotationCalloutStyleOval", "StudioAnnotationCalloutStyleThought",
             "StudioAnnotationPointerStyleChoice", "StudioAnnotationPointerStyleArrow", "StudioAnnotationPointerStyleHand", "StudioAnnotationPointerStyleText",
             "StudioAnnotationEmojiChoice", "StudioAnnotationEmojiTextBox", "StudioAnnotationMoreEmojiButton", "StudioAnnotationMoreEmojiHint", "StudioAnnotationShadowToggle",
-            "StudioAnnotationStyleChoice", "StudioAnnotationCustomNote", "StudioAnnotationFillColorPicker", "StudioAnnotationFillOpacitySlider", "StudioAnnotationTextColorPicker", "StudioAnnotationScaleSlider", "StudioAnnotationRotationSlider",
+            "StudioAnnotationStyleChoice", "StudioAnnotationCustomNote", "StudioAnnotationFillColorPicker", "StudioAnnotationFillOpacitySlider", "StudioAnnotationTextColorPicker", "StudioAnnotationScaleSlider", "StudioAnnotationCurveSlider", "StudioAnnotationRotationSlider",
             "StudioAnnotationRedactStyleChoice", "StudioAnnotationRedactStyleBlur", "StudioAnnotationRedactStylePixelate", "StudioAnnotationRedactStyleSolid",
             "StudioAnnotationRedactLevelChoice", "StudioAnnotationRedactLevelLight", "StudioAnnotationRedactLevelMedium", "StudioAnnotationRedactLevelHeavy",
             "StudioAnnotationRedactNote", "StudioAnnotationShapeFillCheckBox",
@@ -127,6 +127,7 @@ internal sealed partial class WindowChecks
             "StudioAnnotationStartLaterButton", "StudioAnnotationStartAtPlayheadButton", "StudioAnnotationEndText", "StudioAnnotationEndEarlierButton",
             "StudioAnnotationEndLaterButton", "StudioAnnotationEndAtPlayheadButton", "StudioBringAnnotationForwardButton", "StudioSendAnnotationBackButton",
             "StudioDeleteAnnotationButton");
+        Add(StudioInspectorPanel.Captions, CropGroup.None, "StudioSubtitlesButton");
         Add(StudioInspectorPanel.Audio, CropGroup.None,
             "StudioMuteCheckBox", "StudioVolumeSlider", "StudioInspectorNarrationButton", "StudioSoundChoice",
             "StudioAddSilenceButton", "StudioMuteNarration", "StudioNarrationVolume");

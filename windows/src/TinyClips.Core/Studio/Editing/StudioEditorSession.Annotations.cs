@@ -292,6 +292,9 @@ public sealed partial class StudioEditorSession
             ? EditAnnotation(index, model => model.SetAnnotationLens(index, zoom, diameter, glassOptics))
             : EditAnnotationSlider(index, model => model.SetAnnotationLens(index, zoom, diameter));
 
+    public StudioAnnotationEditResult SetAnnotationArrowBend(int index, double bend) =>
+        EditAnnotationSlider(index, model => model.SetAnnotationArrowBend(index, bend));
+
     public StudioAnnotationEditResult SetAnnotationRotation(int index, double rotation) =>
         EditAnnotationSlider(index, model => model.SetAnnotationRotation(index, rotation));
 
@@ -431,7 +434,7 @@ public sealed partial class StudioEditorSession
                 : resolved.IsEmoji
                 ? new StudioAnnotationHandle(index, resolved.Kind, resolved.Anchor, null, 0, StudioAnnotationTextMeasure.LayoutEmoji(resolved, canvasWidth, canvasHeight), 0)
                 : new StudioAnnotationHandle(index, resolved.Kind, resolved.Anchor, null, 0, StudioAnnotationTextMeasure.LayoutBox(resolved, canvasWidth, canvasHeight).Box, resolved.Radius);
-            handles.Add(handle with { Rotation = resolved.Rotation, CalloutShape = resolved.CalloutShape });
+            handles.Add(handle with { Rotation = resolved.Rotation, CalloutShape = resolved.CalloutShape, ArrowBend = resolved.ArrowBend });
         }
 
         return handles;
@@ -468,7 +471,7 @@ public sealed partial class StudioEditorSession
     }
 
     private void ApplyAnnotationDrag(int index, StudioAnnotationMove move) =>
-        EditAnnotationGesture(index, model => model.MoveAnnotation(index, move), slider: false);
+        EditAnnotationGesture(index, model => model.MoveAnnotation(index, move), slider: move.ArrowBend.HasValue);
 
     private StudioAnnotationEditResult EditAnnotationSlider(int index, Func<StudioEditorModel, StudioAnnotationEditResult> change) =>
         EditAnnotationGesture(index, change, slider: true);

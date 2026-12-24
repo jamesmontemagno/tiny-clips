@@ -143,6 +143,11 @@ public enum StudioAnnotationStyle
     Yellow,
     White,
     Dark,
+    Lagoon,
+    Berry,
+    Sunrise,
+    Sticker,
+    Neon,
 }
 
 [JsonConverter(typeof(StudioAnnotationSizeJsonConverter))]
@@ -834,6 +839,12 @@ public sealed record StudioAnnotation
     /// <summary>What <see cref="Size"/> is multiplied by.</summary>
     public double Scale { get; init; } = 1;
     public double Rotation { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double ArrowBend { get; init; }
+
+    [JsonIgnore]
+    public double ResolvedArrowBend => Kind == StudioAnnotationKinds.Arrow ? Math.Clamp(ArrowBend, -1, 1) : 0;
 
     /// <summary>For an area (rectangle, ellipse, redact): its width as a share of the picture, centered on <see cref="X"/>.</summary>
     public double Width { get; init; } = 0.2;

@@ -367,6 +367,7 @@ public sealed partial class StudioViewModel
         : StudioCaptionPanelText.GetGenerateButtonText(HasCaptions);
 
     public bool CanImportCaptions => _session.CanImportCaptions && !_isChoosingCaptionFile;
+    public bool CanManageSubtitles => CanImportCaptions || CanExportCaptions;
 
     public bool CanExportCaptions
     {
@@ -884,6 +885,7 @@ public sealed partial class StudioViewModel
         nameof(CanApplyFinishedCaptions),
         nameof(CanGenerateCaptions),
         nameof(CanImportCaptions),
+        nameof(CanManageSubtitles),
         nameof(IsCaptionEmptyHintVisible),
         nameof(IsCaptionNoticeRetryVisible),
     ];
@@ -1162,6 +1164,7 @@ public sealed partial class StudioViewModel
         _isChoosingCaptionFile = isChoosing;
         OnPropertyChanged(nameof(CanImportCaptions));
         OnPropertyChanged(nameof(CanExportCaptions));
+        OnPropertyChanged(nameof(CanManageSubtitles));
         OnPropertyChanged(nameof(CanGenerateCaptions));
     }
 

@@ -1131,7 +1131,7 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
 
         let rect = bitmap.rect(area.rect)
         let key = [
-            "area", area.kind, area.fill, area.shapeFill, bitmap.key(area.shapeFillOpacity),
+            "area", area.kind, area.fill, area.effect?.rawValue ?? "", area.shapeFill, bitmap.key(area.shapeFillOpacity),
             "\(Int(bitmap.width))x\(Int(bitmap.height))",
             bitmap.key(Double(rect.minX)), bitmap.key(Double(rect.minY)), bitmap.key(Double(rect.width)), bitmap.key(Double(rect.height)),
             bitmap.key(area.stroke), bitmap.key(area.radius),
@@ -1166,7 +1166,10 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
                 context.addPath(path)
                 context.fillPath()
             }
-            if area.stroke > 0 {
+            if area.stroke > 0, area.effect != nil {
+                Self.drawInk(area, in: context, path: path, stroke: CGFloat(area.stroke),
+                             from: CGPoint(x: rect.minX, y: rect.maxY), to: CGPoint(x: rect.maxX, y: rect.minY))
+            } else if area.stroke > 0 {
                 context.setStrokeColor(color)
                 context.setLineWidth(CGFloat(area.stroke))
                 if isOpenShape {
@@ -1190,6 +1193,8 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
         let height: Double
 
         init?(minX: Double, minY: Double, maxX: Double, maxY: Double, renderSize: CGSize, annotation: StudioResolvedAnnotation) {
+            let minX = minX - annotation.rim, minY = minY - annotation.rim
+            let maxX = maxX + annotation.rim, maxY = maxY + annotation.rim
             let bounds: StudioRect
             if annotation.rotation == 0 {
                 guard let clipped = StudioAnnotationGeometry.bitmapBounds(
@@ -1258,13 +1263,39 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
         }
     }
 
+    private static func drawInk(_ annotation: StudioResolvedAnnotation, in context: CGContext, path: CGPath,
+                                stroke: CGFloat = 0, from start: CGPoint, to end: CGPoint) {
+        context.saveGState()
+        defer { context.restoreGState() }
+        if let rim = annotation.effect?.outline {
+            context.setStrokeColor(annotationColor(rim))
+            context.setLineWidth(stroke + CGFloat(annotation.rim) * 2)
+            context.setLineCap(.round)
+            context.setLineJoin(.round)
+            context.addPath(path)
+            context.strokePath()
+        }
+        context.addPath(stroke == 0 ? path : path.copy(strokingWithWidth: stroke, lineCap: .round, lineJoin: .round, miterLimit: 10))
+        let color = annotationColor(annotation.fill)
+        if let last = annotation.effect?.gradientEnd, start != end,
+           let gradient = CGGradient(colorsSpace: color.colorSpace, colors: [color, annotationColor(last)] as CFArray, locations: nil) {
+            context.clip()
+            context.drawLinearGradient(gradient, start: start, end: end, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        } else {
+            context.setFillColor(color)
+            context.fillPath()
+        }
+    }
+
     private func arrowImage(_ arrow: StudioResolvedAnnotation, renderSize: CGSize) -> CIImage? {
-        let reach = arrow.stroke + arrow.halfWidth
+        let hasOutlinePath = arrow.arrowBend != 0 || arrow.effect != nil
+        let bounds = StudioAnnotationGeometry.arrowBounds(tail: arrow.tail, tip: arrow.anchor, bend: arrow.arrowBend)
+        let reach = hasOutlinePath ? arrow.stroke * 3.5 : arrow.stroke + arrow.halfWidth
         guard let bitmap = AnnotationBitmap(
-            minX: min(arrow.anchor.x, arrow.tail.x) - reach,
-            minY: min(arrow.anchor.y, arrow.tail.y) - reach,
-            maxX: max(arrow.anchor.x, arrow.tail.x) + reach,
-            maxY: max(arrow.anchor.y, arrow.tail.y) + reach,
+            minX: Double(bounds.minX) - reach,
+            minY: Double(bounds.minY) - reach,
+            maxX: Double(bounds.maxX) + reach,
+            maxY: Double(bounds.maxY) + reach,
             renderSize: renderSize,
             annotation: arrow
         ) else {
@@ -1278,10 +1309,20 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             "arrow", arrow.fill, "\(Int(bitmap.width))x\(Int(bitmap.height))",
             bitmap.key(Double(tip.x)), bitmap.key(Double(tip.y)), bitmap.key(Double(tail.x)), bitmap.key(Double(tail.y)),
             bitmap.key(arrow.stroke), bitmap.key(arrow.halfWidth), bitmap.key(Double(headBase.x)), bitmap.key(Double(headBase.y)),
-            "\(arrow.hasShaft)",
+            "\(arrow.hasShaft)", "\(arrow.arrowBend)", arrow.effect?.rawValue ?? "",
         ].joined(separator: "|")
         let image = StudioCompositorImageCache.shared.image(for: key, in: .annotation) {
             guard let context = bitmap.makeContext() else { return nil }
+            if hasOutlinePath {
+                // Bitmap Y is up; reverse the bend. Studio heads scale with the frame, without a pixel minimum.
+                let width = CGFloat(arrow.stroke)
+                var options = ArrowShapeOptions.classic
+                options.bend = CGFloat(-arrow.arrowBend)
+                options.headScale = width * ArrowGeometry.headLengthPerWidth / ArrowGeometry.headLength(width: width)
+                let outline = ArrowGeometry.build(start: tail, end: tip, width: width, options: options, startCap: .round, join: .round)
+                Self.drawInk(arrow, in: context, path: outline.path, from: tail, to: tip)
+                return context.makeImage().map { CIImage(cgImage: $0) }
+            }
             let color = Self.annotationColor(arrow.fill)
             let alongX = Double(headBase.x - tip.x)
             let alongY = Double(headBase.y - tip.y)
@@ -1330,10 +1371,17 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
         let key = [
             "line", line.fill, "\(Int(bitmap.width))x\(Int(bitmap.height))",
             bitmap.key(Double(start.x)), bitmap.key(Double(start.y)), bitmap.key(Double(end.x)), bitmap.key(Double(end.y)),
-            bitmap.key(line.stroke),
+            bitmap.key(line.stroke), line.effect?.rawValue ?? "",
         ].joined(separator: "|")
         let image = StudioCompositorImageCache.shared.image(for: key, in: .annotation) {
             guard let context = bitmap.makeContext() else { return nil }
+            if line.effect != nil {
+                let path = CGMutablePath()
+                path.move(to: start)
+                path.addLine(to: end)
+                Self.drawInk(line, in: context, path: path, stroke: CGFloat(line.stroke), from: end, to: start)
+                return context.makeImage().map { CIImage(cgImage: $0) }
+            }
             context.setStrokeColor(Self.annotationColor(line.fill))
             context.setLineWidth(CGFloat(line.stroke))
             context.setLineCap(.round)
@@ -1450,13 +1498,13 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
         let textRect = bitmap.rect(placed.textRect)
         var key = [
             "box", annotation.fill, annotation.textColor, annotation.text, bitmap.key(annotation.font), bitmap.key(annotation.radius),
-            bitmap.key(annotation.fillOpacity),
+            bitmap.key(annotation.fillOpacity), annotation.effect?.rawValue ?? "",
             "\(Int(bitmap.width))x\(Int(bitmap.height))",
             bitmap.key(Double(boxRect.minX)), bitmap.key(Double(boxRect.minY)),
             bitmap.key(Double(boxRect.width)), bitmap.key(Double(boxRect.height)),
         ]
         var triangle: [CGPoint]?
-        if let pointer = placed.pointer {
+        if let pointer = placed.pointer, outline == nil {
             let tip = bitmap.point(annotation.anchor)
             let a = bitmap.point(pointer.a)
             let b = bitmap.point(pointer.b)
@@ -1491,7 +1539,15 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
                 context.fillPath()
             }
             // Only a text box can be see-through, and it has no pointer to show through it.
-            if annotation.fillOpacity > 0 {
+            if annotation.fillOpacity > 0, annotation.effect != nil {
+                context.saveGState()
+                context.setAlpha(CGFloat(annotation.fillOpacity))
+                context.beginTransparencyLayer(auxiliaryInfo: nil)
+                Self.drawInk(annotation, in: context, path: turnedOutline ?? cgPath(for: boxRect, radius: annotation.radius, shape: .roundedRectangle),
+                             from: CGPoint(x: boxRect.minX, y: boxRect.maxY), to: CGPoint(x: boxRect.maxX, y: boxRect.minY))
+                context.endTransparencyLayer()
+                context.restoreGState()
+            } else if annotation.fillOpacity > 0 {
                 let fill = Self.annotationColor(annotation.fill)
                 context.setFillColor(annotation.fillOpacity < 1
                     ? fill.copy(alpha: fill.alpha * CGFloat(annotation.fillOpacity)) ?? fill

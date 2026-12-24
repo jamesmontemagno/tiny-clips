@@ -34,7 +34,7 @@ public sealed class StudioButtonIconTests
     [
         // The timeline row. Cut and Speed are short for what their names say.
         ("StudioTimeline.xaml", "StudioSplitSceneButton", nameof(StudioGlyphs.SplitScene), "Split scene", "Split scene"),
-        ("StudioTimeline.xaml", "StudioAddZoomButton", nameof(StudioGlyphs.AddZoom), "Add zoom effect", "Add zoom effect"),
+        ("StudioTimeline.xaml", "StudioAddZoomButton", nameof(StudioGlyphs.AddZoom), "Zoom", "Add zoom effect"),
         ("StudioTimeline.xaml", "StudioAddCutButton", nameof(StudioGlyphs.AddCut), "Cut", "Add cut"),
         ("StudioTimeline.xaml", "StudioAddSpeedButton", nameof(StudioGlyphs.AddSpeed), "Speed", "Add speed change"),
         ("StudioTimeline.xaml", "StudioStartHereButton", nameof(StudioGlyphs.TrimStart), "Start here", "Start here"),

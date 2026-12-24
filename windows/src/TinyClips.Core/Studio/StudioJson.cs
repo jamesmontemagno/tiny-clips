@@ -1947,6 +1947,11 @@ internal sealed class StudioAnnotationStyleJsonConverter : StudioEnumJsonConvert
         "yellow" => StudioAnnotationStyle.Yellow,
         "white" => StudioAnnotationStyle.White,
         "dark" => StudioAnnotationStyle.Dark,
+        "lagoon" => StudioAnnotationStyle.Lagoon,
+        "berry" => StudioAnnotationStyle.Berry,
+        "sunrise" => StudioAnnotationStyle.Sunrise,
+        "sticker" => StudioAnnotationStyle.Sticker,
+        "neon" => StudioAnnotationStyle.Neon,
         _ => null,
     };
     protected override string Write(StudioAnnotationStyle value) => value switch
@@ -1955,6 +1960,11 @@ internal sealed class StudioAnnotationStyleJsonConverter : StudioEnumJsonConvert
         StudioAnnotationStyle.Yellow => "yellow",
         StudioAnnotationStyle.White => "white",
         StudioAnnotationStyle.Dark => "dark",
+        StudioAnnotationStyle.Lagoon => "lagoon",
+        StudioAnnotationStyle.Berry => "berry",
+        StudioAnnotationStyle.Sunrise => "sunrise",
+        StudioAnnotationStyle.Sticker => "sticker",
+        StudioAnnotationStyle.Neon => "neon",
         _ => "red",
     };
 }

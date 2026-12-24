@@ -4,6 +4,7 @@ using Vortice.Direct2D1;
 using Vortice.Direct2D1.Effects;
 using Vortice.DirectWrite;
 using Vortice.Mathematics;
+using Ink = TinyClips.Core.Editing;
 
 namespace TinyClips.Core.Studio.Rendering;
 
@@ -219,6 +220,20 @@ public sealed partial class StudioSceneRenderer
     {
         var tip = ToVector(arrow.Anchor);
         var tail = ToVector(arrow.Tail);
+        if (arrow.ArrowBend != 0 || arrow.HasEffect)
+        {
+            var options = Ink.ArrowShapeOptions.Classic with { Bend = arrow.ArrowBend };
+            var outline = Ink.ArrowGeometry.Build(new(arrow.Tail.X, arrow.Tail.Y), new(arrow.Anchor.X, arrow.Anchor.Y),
+                arrow.Stroke, options, Ink.StrokeCap.Round, Ink.StrokeJoin.Round, sizeScale: 0);
+            if (outline.Points.Count == 0) return;
+            using var geometry = CreatePolygonGeometry(outline.Points.Select(p => new StudioPoint(p.X, p.Y)).ToArray());
+            var curveBounds = StudioAnnotationGeometry.ArrowBounds(arrow.Tail, arrow.Anchor, arrow.ArrowBend,
+                arrow.Stroke * Ink.ArrowGeometry.HeadLengthPerWidth + arrow.Rim + 1);
+            var fade = BeginFade((float)arrow.Opacity, curveBounds, null);
+            try { DrawInk(arrow, geometry, tail, tip); }
+            finally { EndFade(fade); }
+            return;
+        }
         var headBase = ToVector(arrow.HeadBase);
         var along = headBase - tip;
         var head = along.Length();
@@ -271,7 +286,7 @@ public sealed partial class StudioSceneRenderer
         var start = ToVector(line.Anchor);
         var end = ToVector(line.Tail);
         var stroke = (float)line.Stroke;
-        var reach = (stroke / 2) + 1;
+        var reach = (stroke / 2) + line.Rim + 1;
         var bounds = new StudioFrameRect(
             Math.Min(start.X, end.X) - reach,
             Math.Min(start.Y, end.Y) - reach,
@@ -282,7 +297,17 @@ public sealed partial class StudioSceneRenderer
         var fades = BeginFade((float)(line.Opacity * line.FillOpacity), bounds, null);
         try
         {
-            _context.DrawLine(start, end, _brush, stroke, GetRoundStroke());
+            if (line.HasEffect)
+            {
+                using var geometry = _factory.CreatePathGeometry();
+                using var sink = geometry.Open();
+                sink.BeginFigure(start, FigureBegin.Hollow);
+                sink.AddLine(end);
+                sink.EndFigure(FigureEnd.Open);
+                sink.Close();
+                DrawInk(line, geometry, end, start, stroke);
+            }
+            else _context.DrawLine(start, end, _brush, stroke, GetRoundStroke());
         }
         finally
         {
@@ -307,7 +332,7 @@ public sealed partial class StudioSceneRenderer
         }
 
         var bounds = new StudioFrameRect(box.X - reach, box.Y - reach, box.Width + (2 * reach), box.Height + (2 * reach));
-        using var geometry = CreatePointerGeometry(points);
+        using var geometry = CreatePolygonGeometry(points);
         var fades = BeginFade((float)(pointer.Opacity * pointer.FillOpacity), bounds, null);
         Shadow? shadow = null;
         try
@@ -342,11 +367,12 @@ public sealed partial class StudioSceneRenderer
         }
     }
 
-    private ID2D1PathGeometry CreatePointerGeometry(IReadOnlyList<StudioPoint> points)
+    private ID2D1PathGeometry CreatePolygonGeometry(IReadOnlyList<StudioPoint> points)
     {
         var geometry = _factory.CreatePathGeometry();
         using (var sink = geometry.Open())
         {
+            sink.SetFillMode(FillMode.Winding);
             sink.BeginFigure(ToVector(points[0]), FigureBegin.Filled);
             for (var i = 1; i < points.Count; i++)
             {
@@ -389,7 +415,7 @@ public sealed partial class StudioSceneRenderer
             {
                 var square = StudioAnnotationGeometry.GetPointerSquare(default, key.Style, key.Side);
                 var points = StudioAnnotationGeometry.GetPointerOutline(new StudioPoint(margin - square.X, margin - square.Y), key.Style, key.Side);
-                using var geometry = CreatePointerGeometry(points);
+                using var geometry = CreatePolygonGeometry(points);
                 DrawInto(picture, () =>
                 {
                     _context.Clear(new Color4(0, 0, 0, 0));
@@ -451,13 +477,35 @@ public sealed partial class StudioSceneRenderer
         DashStyle = DashStyle.Solid,
     });
 
+    private void DrawInk(in StudioResolvedAnnotation annotation, ID2D1Geometry geometry, Vector2 start, Vector2 end, float stroke = 0)
+    {
+        if (annotation.OutlineColor is { } rim)
+        {
+            _brush.Color = ParseColor(rim, White);
+            _context.DrawGeometry(geometry, _brush, stroke + 2 * (float)annotation.Rim, GetRoundStroke());
+        }
+
+        _brush.Color = ParseColor(annotation.Fill, White);
+        using var stops = annotation.GradientEnd is { } last && start != end
+            ? _context.CreateGradientStopCollection(new[] { new GradientStop(0, _brush.Color), new GradientStop(1, ParseColor(last, White)) })
+            : null;
+        using var gradient = stops is null ? null : _context.CreateLinearGradientBrush(new LinearGradientBrushProperties(start, end), stops);
+        ID2D1Brush ink = gradient is null ? _brush : gradient;
+        if (stroke > 0) _context.DrawGeometry(geometry, ink, stroke, GetRoundStroke());
+        else _context.FillGeometry(geometry, ink);
+    }
+
+    private void DrawInk(in StudioResolvedAnnotation annotation, ID2D1Geometry geometry, StudioFrameRect bounds, float stroke = 0) =>
+        DrawInk(annotation, geometry, new Vector2((float)bounds.X, (float)bounds.Y),
+            new Vector2((float)(bounds.X + bounds.Width), (float)(bounds.Y + bounds.Height)), stroke);
+
     private void DrawAnnotationBox(in StudioResolvedAnnotation annotation, int width, int height)
     {
         var layout = GetTextLayout(annotation.Text, (float)annotation.Font, (float)annotation.MaxTextWidth);
         var metrics = layout.Metrics;
         var placed = StudioAnnotationGeometry.LayoutBox(annotation, metrics.Width, metrics.Height, width, height);
         var box = placed.Box;
-        if (placed.Shape != StudioCalloutShape.Rectangle)
+        if (placed.Shape != StudioCalloutShape.Rectangle || annotation.HasEffect)
         {
             DrawCalloutBubble(annotation, placed, layout, metrics);
             return;
@@ -535,10 +583,22 @@ public sealed partial class StudioSceneRenderer
         }
 
         var fill = ParseColor(annotation.Fill, White);
-        var fades = BeginFade((float)annotation.Opacity, new StudioFrameRect(left - 1, top - 1, right - left + 2, bottom - top + 2), null);
+        var margin = annotation.Rim + 1;
+        var bounds = new StudioFrameRect(left - margin, top - margin, right - left + 2 * margin, bottom - top + 2 * margin);
+        var fades = BeginFade((float)annotation.Opacity, bounds, null);
         try
         {
-            if (annotation.FillOpacity > 0)
+            if (annotation.HasEffect && annotation.FillOpacity > 0)
+            {
+                using ID2D1Geometry geometry = annotation.Kind == StudioAnnotationKinds.Text
+                    ? _factory.CreateRoundedRectangleGeometry(new RoundedRectangle(new RawRectF((float)left, (float)top, (float)right, (float)bottom),
+                        (float)annotation.Radius, (float)annotation.Radius))
+                    : CreateCalloutGeometry(StudioAnnotationGeometry.GetCalloutContours(annotation, placed));
+                var backgroundFade = BeginFade((float)annotation.FillOpacity, bounds, null);
+                try { DrawInk(annotation, geometry, box); }
+                finally { EndFade(backgroundFade); }
+            }
+            else if (annotation.FillOpacity > 0)
             {
                 using var geometry = CreateCalloutGeometry(StudioAnnotationGeometry.GetCalloutContours(annotation, placed));
                 _brush.Color = annotation.FillOpacity < 1 ? new Color4(fill.R, fill.G, fill.B, fill.A * (float)annotation.FillOpacity) : fill;
@@ -716,7 +776,7 @@ public sealed partial class StudioSceneRenderer
 
         var rect = shape.Rect;
         var stroke = (float)shape.Stroke;
-        var reach = (stroke / 2) + 1;
+        var reach = (stroke / 2) + shape.Rim + 1;
         var bounds = new StudioFrameRect(rect.X - reach, rect.Y - reach, rect.Width + (2 * reach), rect.Height + (2 * reach));
         var edges = new RawRectF((float)rect.X, (float)rect.Y, (float)(rect.X + rect.Width), (float)(rect.Y + rect.Height));
         var isEllipse = shape.Kind == StudioAnnotationKinds.Ellipse;
@@ -744,7 +804,12 @@ public sealed partial class StudioSceneRenderer
                 }
             }
 
-            if (stroke > 0)
+            if (stroke > 0 && shape.HasEffect)
+            {
+                using ID2D1Geometry geometry = isEllipse ? _factory.CreateEllipseGeometry(ellipse) : _factory.CreateRoundedRectangleGeometry(rounded);
+                DrawInk(shape, geometry, rect, stroke);
+            }
+            else if (stroke > 0)
             {
                 _brush.Color = ParseColor(shape.Fill, White);
                 if (isEllipse)
@@ -779,7 +844,7 @@ public sealed partial class StudioSceneRenderer
             kind, new TinyClips.Core.Editing.RectD(rect.X, rect.Y, rect.Width, rect.Height), shape.ShapeOptions);
         var stroke = (float)shape.Stroke;
         // Sharp star tips can reach past the stroke's half width, up to its miter limit.
-        var reach = (outline.IsClosed ? stroke * 5 : stroke / 2) + 1;
+        var reach = (outline.IsClosed ? stroke * 5 : stroke / 2) + shape.Rim + 1;
         var bounds = new StudioFrameRect(rect.X - reach, rect.Y - reach, rect.Width + (2 * reach), rect.Height + (2 * reach));
         using var geometry = _factory.CreatePathGeometry();
         using (var sink = geometry.Open())
@@ -822,7 +887,11 @@ public sealed partial class StudioSceneRenderer
                 _context.FillGeometry(geometry, _brush);
             }
 
-            if (stroke > 0)
+            if (stroke > 0 && shape.HasEffect)
+            {
+                DrawInk(shape, geometry, rect, stroke);
+            }
+            else if (stroke > 0)
             {
                 _brush.Color = ParseColor(shape.Fill, White);
                 if (outline.IsClosed)

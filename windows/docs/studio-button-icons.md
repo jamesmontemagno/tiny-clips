@@ -76,7 +76,7 @@ as well, as the rail's are.
 | Button | Where | Glyph | The Mac's symbol | Name in `StudioGlyphs` |
 |---|---|---|---|---|
 | Split scene | timeline row, Scene panel | U+E90C DockLeft, a frame in two parts | `square.split.2x1` | `SplitScene` |
-| Add zoom effect, Add zoom | timeline row, Zoom panel | the Zoom panel's, U+E8A3 ZoomIn | the Zoom panel's | `AddZoom` |
+| Zoom, Add zoom | timeline row, Zoom panel | the Zoom panel's, U+E8A3 ZoomIn | the Zoom panel's | `AddZoom` |
 | Cut, Add cut | timeline row, Cut panel | the Cut panel's, U+E8C6 Cut | the Cut panel's | `AddCut` |
 | Speed, Add speed change | timeline row, Speed panel | the Speed panel's, U+EC4A SpeedHigh | the Speed panel's | `AddSpeed` |
 | Add narration, Add silence | Audio panel | U+E720 Microphone, U+E74F Mute | `mic`, `speaker.slash` | `AddNarration`, `AddSilence` |

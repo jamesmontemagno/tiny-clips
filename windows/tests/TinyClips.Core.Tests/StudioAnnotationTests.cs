@@ -10,6 +10,37 @@ public sealed class StudioAnnotationTests
     private const double Tolerance = 1e-6;
 
     [Theory]
+    [InlineData(90)]
+    [InlineData(180)]
+    [InlineData(37)]
+    public void DraggingARotatedMidpointChangesOnlyTheBend(double angle)
+    {
+        var arrow = new StudioAnnotation { Attach = StudioAnnotationAttach.Frame, OffsetX = -0.4, OffsetY = 0, Rotation = angle, ArrowBend = -0.1 };
+        var radians = angle * Math.PI / 180;
+        var move = StudioAnnotationGeometry.GetMoved(arrow, StudioAnnotationPart.Bend,
+            60 * Math.Sin(radians), -60 * Math.Cos(radians), default, 1000, 500)!.Value;
+        Assert.Equal(0.2, move.ArrowBend!.Value, 9);
+        Assert.Equal((arrow.X, arrow.Y, arrow.OffsetX, arrow.OffsetY), (move.X, move.Y, move.OffsetX, move.OffsetY));
+        Assert.Null(move.Rotation);
+    }
+
+    [Theory]
+    [InlineData(StudioAnnotationStyle.Lagoon)]
+    [InlineData(StudioAnnotationStyle.Neon)]
+    public void CurvedPresetSurvivesTransferAndCustomInkOverridesOnlyTheEffect(StudioAnnotationStyle style)
+    {
+        var arrow = new StudioAnnotation { Id = "a", Attach = StudioAnnotationAttach.Frame, End = 5, Style = style, ArrowBend = 0.4 };
+        var copy = StudioAnnotationClipboard.Decode(StudioAnnotationClipboard.Encode(new(arrow, 5))).Annotation;
+        Assert.Equal(style, copy.Style);
+        Assert.True(StudioAnnotationGeometry.TryResolve(copy, 0, default, 1, 1000, 500, out var preset));
+        Assert.True(preset.HasEffect);
+        Assert.True(StudioAnnotationGeometry.TryResolve(copy with { Fill = "#ABCDEF" }, 0, default, 1, 1000, 500, out var custom));
+        Assert.False(custom.HasEffect);
+        Assert.Equal(0.4, custom.ArrowBend);
+        Assert.Equal("#ABCDEF", custom.Fill);
+    }
+
+    [Theory]
     [InlineData("arrow")]
     [InlineData("callout")]
     [InlineData("text")]
@@ -482,6 +513,7 @@ public sealed class StudioAnnotationTests
     [InlineData("""{"kind":"callout","fillOpacity":0.5}""")]
     [InlineData("""{"kind":"text","fillOpacity":"half"}""")]
     [InlineData("""{"kind":"arrow","fillOpacity":0.5}""")]
+    [InlineData("""{"kind":"arrow","arrowBend":-2}""")]
     [InlineData("""{"kind":"arrow","pointerStyle":"hand"}""")]
     [InlineData("""{"kind":"line","pointerStyle":"arrow"}""")]
     [InlineData("""{"kind":"pointer","pointerStyle":"cross"}""")]

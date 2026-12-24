@@ -433,6 +433,20 @@ public class ContractTests
     }
 
     [Fact]
+    public void StudioEditsAcceptCurvedArrowsAndRejectInvalidBends()
+    {
+        var command = Contract.Current.Find("studio.project.edit")!;
+        var patch = JsonNode.Parse("""
+            {"projectId":"p","expectedModifiedAt":"now","expectedRevision":"rev","patch":{"overlays":{"annotations":[
+              {"kind":"arrow","style":"berry","arrowBend":-0.35}
+            ]}}}
+            """)!.AsObject();
+        Assert.Null(Contract.Validate(command, patch));
+        patch["patch"]!["overlays"]!["annotations"]![0]!["arrowBend"] = 1.1;
+        Assert.Contains("arrowBend", Contract.Validate(command, patch));
+    }
+
+    [Fact]
     public void StudioAnnotationFadesValidateAndReachBothMcpSchemas()
     {
         var command = Contract.Current.Find("studio.project.edit")!;

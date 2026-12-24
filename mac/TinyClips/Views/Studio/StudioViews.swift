@@ -2545,7 +2545,7 @@ private struct StudioTimelineView: View {
                 .accessibilityLabel("Split scene")
             }
 
-            Button("Add Zoom Effect", systemImage: StudioSymbol.addZoom) {
+            Button("Zoom", systemImage: StudioSymbol.addZoom) {
                 viewModel.addZoomAtPlayhead()
             }
             .disabled(!viewModel.canAddZoomAtPlayhead)

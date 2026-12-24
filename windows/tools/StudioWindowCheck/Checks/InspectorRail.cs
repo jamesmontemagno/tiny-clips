@@ -36,7 +36,7 @@ internal sealed partial class WindowChecks
         (StudioInspectorPanel.Annotate, "StudioAddArrowButton"),
         (StudioInspectorPanel.Cut, "StudioCutSectionAddButton"),
         (StudioInspectorPanel.Speed, "StudioSpeedSectionAddButton"),
-        (StudioInspectorPanel.Captions, "StudioCaptionsImportButton"),
+        (StudioInspectorPanel.Captions, "StudioSubtitlesButton"),
         (StudioInspectorPanel.Audio, "StudioMuteCheckBox"),
         (StudioInspectorPanel.Project, "StudioKeepProjectCheckBox"),
     ];

@@ -67,6 +67,8 @@
 
         <!--  A style to start from, showing the colors it gives. The ring marks the one in use.  -->
         <Style x:Key="StudioAnnotationStyleChipStyle" TargetType="ToggleButton">
+            <Setter Property="BorderBrush" Value="{ThemeResource ControlStrongStrokeColorDefaultBrush}" />
+            <Setter Property="BorderThickness" Value="1" />
             <Setter Property="HorizontalAlignment" Value="Stretch" />
             <Setter Property="Height" Value="32" />
             <Setter Property="IsTabStop" Value="True" />
@@ -121,8 +123,8 @@
                             <Border
                                 x:Name="Chip"
                                 Background="{TemplateBinding Background}"
-                                BorderBrush="{ThemeResource ControlStrongStrokeColorDefaultBrush}"
-                                BorderThickness="1"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
                                 CornerRadius="6">
                                 <ContentPresenter
                                     HorizontalAlignment="Center"
@@ -2405,6 +2407,18 @@
                                     Value="{x:Bind ViewModel.AnnotationScale, Mode=TwoWay}"
                                     Visibility="{x:Bind ViewModel.HasAnnotationScale, Mode=OneWay}" />
                                 <local:StudioSliderRow
+                                    Title="Curve"
+                                    GestureCompleted="{x:Bind ViewModel.EndGesture}"
+                                    GestureStarted="{x:Bind ViewModel.BeginGesture}"
+                                    Minimum="-1"
+                                    Maximum="1"
+                                    Step="0.01"
+                                    SliderAutomationId="StudioAnnotationCurveSlider"
+                                    ToolTipService.ToolTip="Bend the arrow or drag its middle handle. Set to zero for a straight arrow."
+                                    ValueText="{x:Bind ViewModel.AnnotationArrowBendText, Mode=OneWay}"
+                                    Value="{x:Bind ViewModel.AnnotationArrowBend, Mode=TwoWay}"
+                                    Visibility="{x:Bind ViewModel.HasAnnotationCurve, Mode=OneWay}" />
+                                <local:StudioSliderRow
                                     Title="Rotation"
                                     GestureCompleted="{x:Bind ViewModel.EndGesture}"
                                     GestureStarted="{x:Bind ViewModel.BeginGesture}"
@@ -3170,61 +3184,48 @@
                                 </StackPanel>
                             </Border>
 
-                            <Grid ColumnSpacing="8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="2*" />
-                                    <ColumnDefinition Width="3*" />
-                                </Grid.ColumnDefinitions>
-                                <DropDownButton
-                                    x:Name="CaptionImportButton"
-                                    HorizontalAlignment="Stretch"
-                                    AutomationProperties.AutomationId="StudioCaptionsImportButton"
-                                    Content="Import"
-                                    IsEnabled="{x:Bind ViewModel.CanImportCaptions, Mode=OneWay}"
-                                    ToolTipService.ToolTip="Import SRT or WebVTT for a recording or the finished video">
-                                    <DropDownButton.Flyout>
-                                        <MenuFlyout Placement="Bottom">
+                            <DropDownButton
+                                x:Name="SubtitlesButton"
+                                HorizontalAlignment="Stretch"
+                                AutomationProperties.AutomationId="StudioSubtitlesButton"
+                                AutomationProperties.HelpText="{x:Bind ViewModel.CaptionExportNote, Mode=OneWay}"
+                                Content="Subtitles"
+                                IsEnabled="{x:Bind ViewModel.CanManageSubtitles, Mode=OneWay}"
+                                ToolTipService.ToolTip="Import or export SRT or WebVTT subtitles">
+                                <DropDownButton.Flyout>
+                                    <MenuFlyout Placement="Bottom">
+                                        <MenuFlyoutItem
+                                            AutomationProperties.AutomationId="StudioCaptionsImportFinishedItem"
+                                            Click="OnImportFinishedSubtitles"
+                                            IsEnabled="{x:Bind ViewModel.CanImportCaptions, Mode=OneWay}"
+                                            Text="Import for finished video…" />
+                                        <MenuFlyoutSubItem
+                                            IsEnabled="{x:Bind ViewModel.CanImportCaptions, Mode=OneWay}"
+                                            Visibility="{x:Bind ViewModel.CanChooseRecording, Mode=OneWay}"
+                                            Text="Import for selected clip">
                                             <MenuFlyoutItem
                                                 AutomationProperties.AutomationId="StudioCaptionsImportRecordingItem"
                                                 Click="OnImportCaptionsTimedToRecording"
-                                                IsEnabled="{x:Bind ViewModel.CanChooseRecording, Mode=OneWay}"
-                                                Text="Timed to the recording" />
+                                                Text="Timed to the recording…" />
                                             <MenuFlyoutItem
                                                 AutomationProperties.AutomationId="StudioCaptionsImportVideoItem"
                                                 Click="OnImportCaptionsTimedToVideo"
-                                                IsEnabled="{x:Bind ViewModel.CanChooseRecording, Mode=OneWay}"
-                                                Text="Timed to the edited video" />
-                                            <MenuFlyoutSeparator />
-                                            <MenuFlyoutItem
-                                                AutomationProperties.AutomationId="StudioCaptionsImportFinishedItem"
-                                                Click="OnImportFinishedSubtitles"
-                                                Text="Import finished subtitles…" />
-                                        </MenuFlyout>
-                                    </DropDownButton.Flyout>
-                                </DropDownButton>
-                                <DropDownButton
-                                    Grid.Column="1"
-                                    HorizontalAlignment="Stretch"
-                                    AutomationProperties.AutomationId="StudioCaptionsExportButton"
-                                    AutomationProperties.Name="Export subtitles"
-                                    AutomationProperties.HelpText="{x:Bind ViewModel.CaptionExportNote, Mode=OneWay}"
-                                    IsEnabled="{x:Bind ViewModel.CanExportCaptions, Mode=OneWay}"
-                                    ToolTipService.ToolTip="Save a separate SRT or WebVTT file">
-                                    <TextBlock Text="Export subtitles" TextWrapping="Wrap" />
-                                    <DropDownButton.Flyout>
-                                        <MenuFlyout Placement="Bottom">
-                                            <MenuFlyoutItem
-                                                AutomationProperties.AutomationId="StudioCaptionsExportSrtItem"
-                                                Click="OnExportCaptionsAsSrt"
-                                                Text="SubRip (.srt)" />
-                                            <MenuFlyoutItem
-                                                AutomationProperties.AutomationId="StudioCaptionsExportVttItem"
-                                                Click="OnExportCaptionsAsVtt"
-                                                Text="WebVTT (.vtt)" />
-                                        </MenuFlyout>
-                                    </DropDownButton.Flyout>
-                                </DropDownButton>
-                            </Grid>
+                                                Text="Timed to the edited video…" />
+                                        </MenuFlyoutSubItem>
+                                        <MenuFlyoutSeparator />
+                                        <MenuFlyoutItem
+                                            AutomationProperties.AutomationId="StudioCaptionsExportSrtItem"
+                                            Click="OnExportCaptionsAsSrt"
+                                            IsEnabled="{x:Bind ViewModel.CanExportCaptions, Mode=OneWay}"
+                                            Text="Export SubRip (.srt)…" />
+                                        <MenuFlyoutItem
+                                            AutomationProperties.AutomationId="StudioCaptionsExportVttItem"
+                                            Click="OnExportCaptionsAsVtt"
+                                            IsEnabled="{x:Bind ViewModel.CanExportCaptions, Mode=OneWay}"
+                                            Text="Export WebVTT (.vtt)…" />
+                                    </MenuFlyout>
+                                </DropDownButton.Flyout>
+                            </DropDownButton>
                             <TextBlock Style="{StaticResource StudioCaptionStyle}" Text="{x:Bind ViewModel.CaptionExportNote, Mode=OneWay}" TextWrapping="Wrap" />
                         </StackPanel>
 

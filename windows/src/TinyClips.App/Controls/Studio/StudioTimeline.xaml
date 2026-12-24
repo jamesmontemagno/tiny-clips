@@ -150,7 +150,7 @@
                 Click="{x:Bind ViewModel.AddZoomAtPlayhead}"
                 IsEnabled="{x:Bind ViewModel.CanAddZoomAtPlayhead, Mode=OneWay}"
                 ToolTipService.ToolTip="Add a zoom effect to the video at the playhead (Z)">
-                <local:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.AddZoom}" Text="Add zoom effect" />
+                <local:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.AddZoom}" Text="Zoom" />
             </Button>
             <Button
                 x:Name="AddCutButton"

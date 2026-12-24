@@ -641,7 +641,14 @@ struct StudioAnnotationInspectorSection: View {
                 appearance(annotation)
             }
             if isKnown, annotation.kind != StudioAnnotationKind.magnify {
-                slider("Rotation", StudioAnnotationGeometry.normalizeRotation(annotation.rotation), -180...180, step: 1, accessibilityTitle: "Annotation rotation") {
+                if annotation.kind == StudioAnnotationKind.arrow {
+                    slider("Curve", annotation.resolvedArrowBend, -1...1, accessibilityTitle: "Arrow curve") {
+                        viewModel.setSelectedAnnotationArrowBend($0)
+                    }
+                    .help("Bend the arrow or drag its middle handle. Set to zero for a straight arrow.")
+                }
+                let rotation = StudioAnnotationGeometry.normalizeRotation(annotation.rotation)
+                slider("Rotation", rotation, -180...180, step: 1, accessibilityTitle: "Annotation rotation", valueText: "\(Int(rotation.rounded()))°") {
                     viewModel.setSelectedAnnotationRotation($0)
                 }
             }
@@ -1082,25 +1089,32 @@ struct StudioAnnotationInspectorSection: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            HStack(spacing: 6) {
-                ForEach(Self.styles, id: \.style) { entry in
-                    styleChip(entry.style, name: entry.name, kind: annotation.kind, isSelected: !isCustom && annotation.style == entry.style)
+            Grid(horizontalSpacing: 6, verticalSpacing: 6) {
+                ForEach(0..<(annotation.kind == StudioAnnotationKind.redact ? 1 : 2), id: \.self) { row in
+                    GridRow {
+                        ForEach(StudioAnnotationStyle.allCases.dropFirst(row * 5).prefix(5), id: \.self) { style in
+                            styleChip(style, kind: annotation.kind, isSelected: !isCustom && annotation.style == style)
+                        }
+                    }
                 }
             }
         }
     }
 
-    private static let styles: [(style: StudioAnnotationStyle, name: String)] = [
-        (.red, "Red"), (.blue, "Blue"), (.yellow, "Yellow"), (.white, "White"), (.dark, "Dark"),
-    ]
-
-    private func styleChip(_ style: StudioAnnotationStyle, name: String, kind: String, isSelected: Bool) -> some View {
+    private func styleChip(_ style: StudioAnnotationStyle, kind: String, isSelected: Bool) -> some View {
         let colors = StudioAnnotationGeometry.colors(style)
+        let name = style.rawValue.capitalized + (style.gradientEnd != nil ? " gradient" : style.outline != nil ? " outline" : "")
         return Button {
             viewModel.setSelectedAnnotationStyle(style)
         } label: {
             ZStack {
-                RoundedRectangle(cornerRadius: 6).fill(Self.color(colors.fill))
+                RoundedRectangle(cornerRadius: 6).fill(LinearGradient(
+                    colors: [Self.color(colors.fill), Self.color(style.gradientEnd ?? colors.fill)],
+                    startPoint: .topLeading, endPoint: .bottomTrailing
+                ))
+                if let outline = style.outline {
+                    RoundedRectangle(cornerRadius: 6).strokeBorder(Self.color(outline), lineWidth: 4)
+                }
                 if kind == StudioAnnotationKind.arrow || kind == StudioAnnotationKind.line || StudioAnnotationKind.isShape(kind) {
                     Image(systemName: kind == StudioAnnotationKind.arrow ? "arrow.up.right" : (kind == StudioAnnotationKind.line ? "line.diagonal" : StudioAnnotationLane.symbol(for: kind)))
                         .font(.system(size: 11, weight: .bold))
@@ -1286,7 +1300,7 @@ struct StudioAnnotationInspectorSection: View {
 
     /// The style a color comes from, as the pickers call it. Nil for one chosen by hand.
     private static func styleName(_ hex: String) -> String? {
-        styles.first { StudioAnnotationGeometry.colors($0.style).fill == hex }?.name
+        StudioAnnotationStyle.allCases.first { StudioAnnotationGeometry.colors($0).fill == hex }?.rawValue.capitalized
     }
 
     /// `#RRGGBB` as sRGB, which is what the format says it is, so a picker shows what is drawn.
@@ -1477,12 +1491,22 @@ struct StudioAnnotationHandle: Equatable, Identifiable {
     var rotation: Double = 0
     /// The shape of a callout's box, which is what can be taken hold of: an oval callout by its ellipse.
     var calloutShape: CalloutShape = .rectangle
+    var arrowBend: Double = 0
+
+    var curveControl: StudioAnnotationPoint {
+        let point = ArrowGeometry.control(start: (tail ?? tip).point, end: tip.point, bend: CGFloat(arrowBend))
+        return StudioAnnotationPoint(x: point.x, y: point.y)
+    }
 
     var selectionBounds: StudioRect {
         if let area { return area }
         if let box { return box }
         let end = tail ?? tip
         let reach = max(stroke * 3, 8)
+        if arrowBend != 0 {
+            let bounds = StudioAnnotationGeometry.arrowBounds(tail: end, tip: tip, bend: arrowBend).insetBy(dx: -reach, dy: -reach)
+            return StudioRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: bounds.height)
+        }
         return StudioRect(x: min(tip.x, end.x) - reach, y: min(tip.y, end.y) - reach,
                           width: abs(tip.x - end.x) + 2 * reach, height: abs(tip.y - end.y) + 2 * reach)
     }
@@ -1565,7 +1589,7 @@ struct StudioAnnotationPreviewLayer: View {
             let width = max(Self.shortestHitWidth, CGFloat(handle.stroke * 3 / scale))
             let line = Path { path in
                 path.move(to: view(handle.rotated(tail)))
-                path.addLine(to: view(handle.tip))
+                path.addQuadCurve(to: view(handle.tip), control: view(handle.rotated(handle.curveControl)))
             }.strokedPath(StrokeStyle(lineWidth: width, lineCap: .round))
             Color.clear
                 .contentShape(line)
@@ -1649,6 +1673,12 @@ struct StudioAnnotationPreviewLayer: View {
         }
         if let tail = handle.tail {
             dot(handle, part: .tail, at: handle.rotated(tail))
+            if handle.kind == StudioAnnotationKind.arrow,
+               hypot(handle.tip.x - tail.x, handle.tip.y - tail.y) >= 2 * Self.handleSize * geometry.canvasPixelsPerViewPoint {
+                let midpoint = ArrowGeometry.handle(start: tail.point, end: handle.tip.point, bend: CGFloat(handle.arrowBend))
+                dot(handle, part: .bend, at: handle.rotated(StudioAnnotationPoint(x: midpoint.x, y: midpoint.y)))
+                    .help("Drag to curve the arrow")
+            }
         }
     }
 
@@ -1680,8 +1710,8 @@ struct StudioAnnotationPreviewLayer: View {
         let center = view(point)
         let target = Self.handleSize + 10
         return Circle()
-            .fill(Color.white)
-            .overlay(Circle().strokeBorder(Color.accentColor, lineWidth: 2))
+            .fill(part == .bend ? Color.accentColor : .white)
+            .overlay(Circle().strokeBorder(part == .bend ? Color.white : .accentColor, lineWidth: 2))
             .frame(width: Self.handleSize, height: Self.handleSize)
             .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
             .frame(width: target, height: target)

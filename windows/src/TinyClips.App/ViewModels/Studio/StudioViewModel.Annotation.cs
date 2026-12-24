@@ -54,6 +54,9 @@ public sealed partial class StudioViewModel
         nameof(AnnotationScaleText),
         nameof(AnnotationRotation),
         nameof(AnnotationRotationText),
+        nameof(HasAnnotationCurve),
+        nameof(AnnotationArrowBend),
+        nameof(AnnotationArrowBendText),
         nameof(AnnotationAttachIndex),
         nameof(AnnotationX),
         nameof(AnnotationXText),
@@ -653,6 +656,7 @@ public sealed partial class StudioViewModel
 
         Notify(before.Scale != after.Scale, nameof(AnnotationScale), nameof(AnnotationScaleText));
         Notify(before.Rotation != after.Rotation, nameof(AnnotationRotation), nameof(AnnotationRotationText));
+        Notify(before.ArrowBend != after.ArrowBend, nameof(AnnotationArrowBend), nameof(AnnotationArrowBendText));
         Notify(before.Width != after.Width, nameof(AnnotationWidth), nameof(AnnotationWidthText));
         Notify(before.Height != after.Height, nameof(AnnotationHeight), nameof(AnnotationHeightText));
         Notify(before.X != after.X, nameof(AnnotationX), nameof(AnnotationXText));
@@ -967,7 +971,22 @@ public sealed partial class StudioViewModel
         }
     }
 
-    public string AnnotationRotationText => string.Create(CultureInfo.InvariantCulture, $"{AnnotationRotation:0} degrees");
+    public string AnnotationRotationText => string.Create(CultureInfo.InvariantCulture, $"{(int)Math.Round(AnnotationRotation, MidpointRounding.AwayFromZero)}°");
+
+    public bool HasAnnotationCurve => SelectedAnnotation?.Kind == StudioAnnotationKinds.Arrow;
+    public double AnnotationArrowBend
+    {
+        get => SelectedAnnotation?.ResolvedArrowBend ?? 0;
+        set
+        {
+            if (SelectedAnnotationIndex is { } index && IsRequest(value, AnnotationArrowBend))
+            {
+                _session.SetAnnotationArrowBend(index, value);
+            }
+        }
+    }
+
+    public string AnnotationArrowBendText => PercentText(AnnotationArrowBend);
 
     public void TransformAnnotation(int index, StudioAnnotation start, StudioAnnotationPart part, StudioPoint anchor, StudioPoint pressed, StudioPoint current) =>
         _session.TransformAnnotation(index, start, part, anchor, pressed, current);

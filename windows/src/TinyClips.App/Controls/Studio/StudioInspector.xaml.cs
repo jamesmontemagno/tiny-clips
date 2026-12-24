@@ -550,7 +550,7 @@ public sealed partial class StudioInspector : UserControl
     private void FocusAfterCaptionReview()
     {
         if (ViewModel.CanGenerateCaptions) CaptionGenerateButton.Focus(FocusState.Programmatic);
-        else CaptionImportButton.Focus(FocusState.Programmatic);
+        else SubtitlesButton.Focus(FocusState.Programmatic);
     }
 
     private void OnImportFinishedSubtitles(object sender, RoutedEventArgs e) =>
@@ -1332,9 +1332,11 @@ public sealed partial class StudioInspector : UserControl
             return;
         }
 
+        const int columns = 5;
         foreach (var style in Enum.GetValues<StudioAnnotationStyle>())
         {
             var (fill, text) = StudioAnnotationGeometry.GetStyleColors(style);
+            var (gradient, outline) = StudioAnnotationGeometry.GetStyleEffect(style);
             var chip = new ToggleButton
             {
                 Style = (Style)Resources["StudioAnnotationStyleChipStyle"],
@@ -1342,14 +1344,31 @@ public sealed partial class StudioInspector : UserControl
                 Foreground = new SolidColorBrush(ParseHex(text)),
                 Tag = style,
             };
-            var name = $"{style} style";
+            if (gradient is not null)
+            {
+                chip.Background = new LinearGradientBrush
+                {
+                    StartPoint = new Point(0, 0), EndPoint = new Point(1, 1),
+                    GradientStops = { new GradientStop { Color = ParseHex(fill), Offset = 0 }, new GradientStop { Color = ParseHex(gradient), Offset = 1 } },
+                };
+            }
+            if (outline is not null)
+            {
+                chip.BorderBrush = new SolidColorBrush(ParseHex(outline));
+                chip.BorderThickness = new Thickness(4);
+            }
+            var finish = gradient is not null ? " gradient" : outline is not null ? " outline" : string.Empty;
+            var name = $"{style}{finish} style";
             AutomationProperties.SetAutomationId(chip, $"StudioAnnotationStyle_{style}");
             AutomationProperties.SetName(chip, name);
             ToolTipService.SetToolTip(chip, name);
             chip.Checked += OnAnnotationStyleChipToggled;
             chip.Unchecked += OnAnnotationStyleChipToggled;
-            Grid.SetColumn(chip, _annotationStyleChips.Count);
-            AnnotationStyleChips.ColumnDefinitions.Add(new ColumnDefinition());
+            var index = _annotationStyleChips.Count;
+            if (index < columns) AnnotationStyleChips.ColumnDefinitions.Add(new ColumnDefinition());
+            if (index % columns == 0) AnnotationStyleChips.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Grid.SetColumn(chip, index % columns);
+            Grid.SetRow(chip, index / columns);
             AnnotationStyleChips.Children.Add(chip);
             _annotationStyleChips.Add(chip);
         }
@@ -1378,8 +1397,10 @@ public sealed partial class StudioInspector : UserControl
         // A box shows its letters on its fill, and the other kinds the glyph of their tool.
         var glyph = ViewModel.HasAnnotationTextColor ? null : ViewModel.AnnotationChipGlyph ?? StudioGlyphs.AddArrow;
         _isSyncingAnnotationChips = true;
+        AnnotationStyleChips.RowSpacing = ViewModel.HasAnnotationRedaction ? 0 : 6;
         foreach (var chip in _annotationStyleChips)
         {
+            chip.Visibility = Grid.GetRow(chip) > 0 && ViewModel.HasAnnotationRedaction ? Visibility.Collapsed : Visibility.Visible;
             chip.IsChecked = chip.Tag is StudioAnnotationStyle style && (int)style == chosen;
             var shown = chip.Content switch
             {

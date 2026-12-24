@@ -4070,6 +4070,11 @@ final class StudioViewModel: ObservableObject {
         }
     }
 
+    func setSelectedAnnotationArrowBend(_ bend: Double) {
+        guard let index = selectedAnnotationIndex else { return }
+        editAnnotationGesture(at: index) { $0.setAnnotationArrowBend(at: index, to: bend) }
+    }
+
     func setSelectedAnnotationRotation(_ rotation: Double) {
         guard let index = selectedAnnotationIndex else { return }
         editAnnotationGesture(at: index) { $0.setAnnotationRotation(at: index, to: rotation) }
@@ -4351,7 +4356,8 @@ final class StudioViewModel: ObservableObject {
         let frame = StudioLayoutResolver.resolve(project: project, time: playhead, canvasWidth: width, canvasHeight: height, events: events)
         return StudioAnnotationGeometry.resolveAll(project: project, frame: frame, time: playhead, canvasWidth: width, canvasHeight: height).map { resolved in
             if resolved.isArrow || resolved.isLine {
-                return StudioAnnotationHandle(index: resolved.index, kind: resolved.kind, tip: resolved.anchor, tail: resolved.tail, stroke: resolved.stroke, rotation: resolved.rotation)
+                return StudioAnnotationHandle(index: resolved.index, kind: resolved.kind, tip: resolved.anchor, tail: resolved.tail,
+                                              stroke: resolved.stroke, rotation: resolved.rotation, arrowBend: resolved.arrowBend)
             }
             if resolved.isPointer {
                 // Held by its hotspot, with the box of its outline to take hold of.

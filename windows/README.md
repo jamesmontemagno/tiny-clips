@@ -584,7 +584,7 @@ replacing the release highlights in `Views/WhatsNewWindow.xaml`.
   overlapping narration. [Whisper.net](https://github.com/sandrohanea/whisper.net) runs locally.
   Choose a model and approve its download if needed. Multilingual models detect the language;
   English models only understand English. Manage downloads in **Settings > Studio > Speech models for captions**.
-  **Import finished subtitles** reads SRT or WebVTT on the edited clock with no model.
+  **Subtitles → Import for finished video** reads SRT or WebVTT on the edited clock with no model.
 - **Review finished captions** lets you compare, replay and edit a draft before **Apply**.
   **Keep current** discards it. New Studio recordings start in [project format v4](../docs/studio-project-format.md#19-finished-captions-v4)
   without a finished track, so the first **Apply** needs no upgrade. Apps that support only v3
@@ -592,8 +592,8 @@ replacing the release highlights in `Views/WhatsNewWindow.xaml`.
   copying any referenced original. Undo restores the previous version and track. The finished track has its
   own **Caption style** and **Show in video** setting (initially off). The active track and
   checkbox appear above the transcript. Turning it on shows captions in preview and permanently
-  in the movie. The finished track hides clip captions even between cues. **Export subtitles**
-  saves a separate SRT or WebVTT file either way. If the audio changes, check the captions
+  in the movie. The finished track hides clip captions even between cues. The **Subtitles**
+  menu can export a separate SRT or WebVTT file either way. If the audio changes, check the captions
   and **Mark reviewed**, regenerate, or **Export without captions** for this movie only.
 - **The editor** has a live preview, an inspector, a scene lane, a zoom lane, a cut lane, and a
   speed lane above a trim bar, a Project menu, undo and redo, and Export. A recording without a
@@ -670,7 +670,7 @@ replacing the release highlights in `Views/WhatsNewWindow.xaml`.
   Playback follows the playhead until you pan away; play or seek to resume following.
   The **Fit timeline** icon (Ctrl+0) restores the full view. Narration follows edited project time; the other
   lanes and trim follow the selected source. Clip tiles and the project scrubber stay at overview
-  scale. Unlike **Add zoom effect**, this changes only the editor view, never the project or export.
+  scale. Unlike **Zoom**, this changes only the editor view, never the project or export.
   **Keep this project**, in the Project panel, pins a project against the storage
   cleanup; it is written at once and is not undone by `Ctrl+Z`.
   A project the editor cannot show says why, and where its screen recording is still there,

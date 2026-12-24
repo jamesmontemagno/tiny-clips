@@ -5,6 +5,7 @@ All notable changes to the Tiny Clips Agent CLI, MCP server, Agent Plugin, and s
 ## Unreleased
 
 ### Changed
+- `studio.project.edit` on macOS and Windows accepts `arrowBend` and gradient or outlined annotation styles through the CLI and MCP, with the same project and edit-scope restrictions.
 - On macOS, video, GIF, and Studio recordings with `mode=window` now follow only the selected window, as on Windows. If the window disappears before recording starts or restarts, `recording.status` reports `not_found`. Choose `mode=windowArea` for the previous fixed screen crop that includes visible overlays. No new parameters or scopes are required.
 - The recording lifecycle now lists both `processing` and `idle` after `recording.stop` on Windows, where saving can finish before the command returns. On macOS the command returns during `processing`.
 - `capture.scrolling.cancel` returns `busy` on macOS and Windows once a stop has begun, and the image is saved, instead of reporting a cancel that could not happen. `recording.status` and `app.status` follow the `recording` lifecycle on both platforms: while a take's recorder is still starting they report `idle` with `busy` true, and a stopped take reports `processing` until it is saved.

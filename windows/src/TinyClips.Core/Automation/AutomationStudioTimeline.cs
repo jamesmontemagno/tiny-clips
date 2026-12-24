@@ -171,6 +171,8 @@ public static class AutomationStudioTimeline
             throw Invalid("polygonSides is only used by polygon.");
         if (item.ContainsKey("fillOpacity") && kind is not (StudioAnnotationKinds.Text or StudioAnnotationKinds.Pointer or StudioAnnotationKinds.Line))
             throw Invalid("fillOpacity is only used by text, pointer and line.");
+        if (item.ContainsKey("arrowBend") && Number(item, "arrowBend") is < -1 or > 1)
+            throw Invalid("arrowBend must be a number from -1 to 1.");
         if (item.ContainsKey("pointerStyle"))
         {
             if (kind != StudioAnnotationKinds.Pointer) throw Invalid("pointerStyle is only used by pointer.");

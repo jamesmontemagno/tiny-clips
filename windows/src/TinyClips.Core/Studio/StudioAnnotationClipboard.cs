@@ -100,7 +100,7 @@ public static class StudioAnnotationClipboard
             throw Invalid("Unsupported annotation kind.");
         }
         Choice(annotation, "attach", ["screen", "frame"]);
-        Choice(annotation, "style", ["red", "blue", "yellow", "white", "dark"]);
+        Choice(annotation, "style", ["red", "blue", "yellow", "white", "dark", "lagoon", "berry", "sunrise", "sticker", "neon"]);
         Choice(annotation, "size", ["small", "medium", "large"]);
         Choice(annotation, "redactStyle", ["blur", "pixelate", "solid"]);
         Choice(annotation, "redactLevel", ["light", "medium", "heavy"]);
@@ -124,7 +124,7 @@ public static class StudioAnnotationClipboard
             throw Invalid("Invalid annotation glass optics.");
         if (annotation.TryGetProperty("zoom", out _)) _ = Number(annotation, "zoom");
         if (annotation.TryGetProperty("diameter", out _)) _ = Number(annotation, "diameter");
-        foreach (var field in new[] { "starPoints", "starInnerRatio", "polygonSides", "fillOpacity", "fadeIn", "fadeOut" })
+        foreach (var field in new[] { "starPoints", "starInnerRatio", "polygonSides", "fillOpacity", "fadeIn", "fadeOut", "arrowBend" })
         {
             if (annotation.TryGetProperty(field, out _)) _ = Number(annotation, field);
         }

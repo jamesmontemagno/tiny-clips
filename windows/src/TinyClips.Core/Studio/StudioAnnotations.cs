@@ -1,3 +1,5 @@
+using TinyClips.Core.Editing;
+
 namespace TinyClips.Core.Studio;
 
 /// <summary>A point in canvas pixels, with its origin at the top left.</summary>
@@ -79,6 +81,11 @@ public readonly record struct StudioResolvedAnnotation(
     string Text)
 {
     public bool IsArrow => Kind == StudioAnnotationKinds.Arrow;
+    public double ArrowBend { get; init; }
+    public string? GradientEnd { get; init; }
+    public string? OutlineColor { get; init; }
+    public bool HasEffect => GradientEnd is not null || OutlineColor is not null;
+    public double Rim => OutlineColor is null ? 0 : Math.Max(Stroke * 0.35, Font * 0.11);
 
     /// <summary>Whether it is a straight stroke with no head.</summary>
     public bool IsLine => Kind == StudioAnnotationKinds.Line;
@@ -159,6 +166,7 @@ public enum StudioAnnotationPart
     BottomRight,
     Rotate,
     LensRim,
+    Bend,
 }
 
 /// <summary>Where a drag leaves an annotation, in the numbers of the project, and whether it has settled on a center line of the canvas.</summary>
@@ -177,6 +185,7 @@ public readonly record struct StudioAnnotationMove(
     public double? Height { get; init; }
     public double? Scale { get; init; }
     public double? Rotation { get; init; }
+    public double? ArrowBend { get; init; }
     public double? Diameter { get; init; }
 }
 
@@ -194,6 +203,7 @@ public readonly record struct StudioAnnotationHandle(
     double Radius)
 {
     public double Rotation { get; init; }
+    public double ArrowBend { get; init; }
 
     /// <summary>The outline of a callout's box, which an oval or a thought bubble fills as an ellipse or a cloud does.</summary>
     public StudioCalloutShape CalloutShape { get; init; }
@@ -273,8 +283,25 @@ public static class StudioAnnotationGeometry
 
         var tail = handle.Tail ?? handle.Tip;
         var reach = Math.Max(handle.Stroke * 3, 8);
+        if (handle.ArrowBend != 0) return ArrowBounds(tail, handle.Tip, handle.ArrowBend, reach);
         return new(Math.Min(handle.Tip.X, tail.X) - reach, Math.Min(handle.Tip.Y, tail.Y) - reach,
             Math.Abs(handle.Tip.X - tail.X) + 2 * reach, Math.Abs(handle.Tip.Y - tail.Y) + 2 * reach);
+    }
+
+    public static StudioFrameRect ArrowBounds(StudioPoint tail, StudioPoint tip, double bend, double reach)
+    {
+        var control = ArrowGeometry.Control(ToPoint(tail), ToPoint(tip), bend);
+        var (left, right) = Extent(tail.X, control.X, tip.X);
+        var (top, bottom) = Extent(tail.Y, control.Y, tip.Y);
+        return new(left - reach, top - reach, right - left + 2 * reach, bottom - top + 2 * reach);
+
+        // Each axis of a quadratic has at most one interior extremum.
+        static (double Min, double Max) Extent(double start, double control, double end)
+        {
+            var t = (start - control) / (start - 2 * control + end);
+            var extreme = t > 0 && t < 1 ? start + t * (control - start) : start;
+            return (Math.Min(extreme, Math.Min(start, end)), Math.Max(extreme, Math.Max(start, end)));
+        }
     }
 
     public static StudioAnnotationMove? Transform(
@@ -335,6 +362,12 @@ public static class StudioAnnotationGeometry
 
         if (annotation.Kind != StudioAnnotationKinds.Magnify)
             resolved = resolved with { Rotation = NormalizeRotation(annotation.Rotation) };
+        if (GetCustomColor(annotation.Fill) is null && (resolved.IsStroke || StudioAnnotationKinds.IsShape(annotation.Kind)
+            || annotation.Kind is StudioAnnotationKinds.Text or StudioAnnotationKinds.Callout))
+        {
+            var (gradient, outline) = GetStyleEffect(annotation.Style);
+            resolved = resolved with { GradientEnd = gradient, OutlineColor = outline };
+        }
         if (fades && StudioAnnotationFade.Factor(annotation, time) is var factor && factor < 1)
             resolved = resolved with { Opacity = resolved.Opacity * factor };
         return true;
@@ -440,7 +473,10 @@ public static class StudioAnnotationGeometry
             var head = Math.Min(stroke * HeadLengthInStrokes, length);
             var headBase = new StudioPoint(anchor.X + (offset.X / length * head), anchor.Y + (offset.Y / length * head));
             resolved = new StudioResolvedAnnotation(
-                index, kind, opacity, fill, textColor, anchor, stroke, tail, headBase, head * HeadHalfWidthInLengths, head < length, default, 0, 0, 0, string.Empty);
+                index, kind, opacity, fill, textColor, anchor, stroke, tail, headBase, head * HeadHalfWidthInLengths, head < length, default, 0, 0, 0, string.Empty)
+            {
+                ArrowBend = annotation.ResolvedArrowBend,
+            };
             return true;
         }
 
@@ -654,8 +690,9 @@ public static class StudioAnnotationGeometry
                 var stayY = isTop ? bottom : top;
                 var signX = isLeft ? -1 : 1;
                 var signY = isTop ? -1 : 1;
+                var pixels = AreaReferenceSize(annotation.Attach, frame, canvasWidth, canvasHeight);
                 var side = Math.Min(
-                    LargestEvenSide(annotation.Attach, frame, canvasWidth, canvasHeight),
+                    Math.Min(pixels.Width, pixels.Height),
                     Math.Max(smallest, Math.Max(signX * (x - stayX), signY * (y - stayY))));
                 x = stayX + (signX * side);
                 y = stayY + (signY * side);
@@ -776,15 +813,12 @@ public static class StudioAnnotationGeometry
         };
     }
 
-    /// <summary>
-    /// The longest equal sides, in canvas pixels, that an area's width and height can both hold:
-    /// they are kept as shares of the canvas, or of the recording where it is fixed to the screen,
-    /// and neither share goes past 1.
-    /// </summary>
-    private static double LargestEvenSide(StudioAnnotationAttach attach, in StudioResolvedFrame frame, double canvasWidth, double canvasHeight) =>
+    /// <summary>Canvas pixels per unit of stored width and height, including the screen crop and zoom.</summary>
+    internal static StudioSize AreaReferenceSize(StudioAnnotationAttach attach, in StudioResolvedFrame frame, double canvasWidth, double canvasHeight) =>
         attach == StudioAnnotationAttach.Screen && frame.Screen is { } screen && screen.Source.Width > 0 && screen.Source.Height > 0
-            ? Math.Min(screen.Rect.Width / screen.Source.Width, screen.Rect.Height / screen.Source.Height)
-            : Math.Min(canvasWidth, canvasHeight);
+            && screen.Rect.Width > 0 && screen.Rect.Height > 0
+            ? new(screen.Rect.Width / screen.Source.Width, screen.Rect.Height / screen.Source.Height)
+            : new(canvasWidth, canvasHeight);
 
     /// <summary>The box of a callout or a text whose text measures <paramref name="textWidth"/> by <paramref name="textHeight"/>.</summary>
     public static StudioAnnotationBox LayoutBox(in StudioResolvedAnnotation resolved, double textWidth, double textHeight, double canvasWidth, double canvasHeight)
@@ -844,11 +878,11 @@ public static class StudioAnnotationGeometry
     public static double GetCalloutPointerWidth(double font) => 2 * font * PointerHalfBaseInFonts;
 
     /// <summary>
-    /// The filled outlines of an oval or a thought bubble in canvas pixels (<c>CalloutGeometry.Contours</c>): the
-    /// oval with its tail in one, and the thought bubble's cloud and then its dots. Empty for a rectangle.
+    /// Preset effects need a continuous outline around the box and tail. Only a solid rectangle
+    /// uses the original separate triangle; other callouts use the screenshot editor's contours.
     /// </summary>
     public static IReadOnlyList<TinyClips.Core.Editing.CalloutPath> GetCalloutContours(in StudioResolvedAnnotation resolved, in StudioAnnotationBox placed) =>
-        placed.Shape == StudioCalloutShape.Rectangle
+        placed.Shape == StudioCalloutShape.Rectangle && !resolved.HasEffect
             ? []
             : TinyClips.Core.Editing.CalloutGeometry.Contours(
                 ToRect(placed.Box), ToPoint(resolved.Anchor), resolved.Radius, GetCalloutPointerWidth(resolved.Font), ToEditingShape(placed.Shape));
@@ -1024,6 +1058,17 @@ public static class StudioAnnotationGeometry
         var far = new StudioPoint(anchor.X + (offsetX * shortSide), anchor.Y + (offsetY * shortSide));
         var isFarEnd = part == StudioAnnotationPart.Tail || (part == StudioAnnotationPart.Box && annotation.Kind == StudioAnnotationKinds.Callout);
         var rotation = NormalizeRotation(annotation.Rotation);
+        if (part == StudioAnnotationPart.Bend)
+        {
+            if (annotation.Kind != StudioAnnotationKinds.Arrow) return null;
+            var tail = ToPoint(Rotate(far, anchor, rotation));
+            var handle = ArrowGeometry.Handle(tail, ToPoint(anchor), annotation.ResolvedArrowBend);
+            var bend = ArrowGeometry.Bend(tail, ToPoint(anchor), new(handle.X + byX, handle.Y + byY));
+            return new StudioAnnotationMove(annotation.X, annotation.Y, annotation.OffsetX, annotation.OffsetY, false, false)
+            {
+                ArrowBend = Math.Abs(bend) < 0.01 ? 0 : bend,
+            };
+        }
 
         // A box pushed inside the canvas is not where its numbers say, and it is what was taken hold of.
         // A pointer is held by its hotspot, which is its anchor wherever the box around its outline is.
@@ -1267,7 +1312,22 @@ public static class StudioAnnotationGeometry
         StudioAnnotationStyle.Yellow => ("#FFD60A", "#1C1C1E"),
         StudioAnnotationStyle.White => ("#FFFFFF", "#1C1C1E"),
         StudioAnnotationStyle.Dark => ("#1C1C1E", "#FFFFFF"),
+        StudioAnnotationStyle.Lagoon => ("#3547D4", "#FFFFFF"),
+        StudioAnnotationStyle.Berry => ("#6027B9", "#FFFFFF"),
+        StudioAnnotationStyle.Sunrise => ("#FF896E", "#192441"),
+        StudioAnnotationStyle.Sticker => ("#5842B7", "#FFFFFF"),
+        StudioAnnotationStyle.Neon => ("#BCF643", "#192441"),
         _ => ("#FF453A", "#FFFFFF"),
+    };
+
+    public static (string? GradientEnd, string? Outline) GetStyleEffect(StudioAnnotationStyle style) => style switch
+    {
+        StudioAnnotationStyle.Lagoon => ("#007968", null),
+        StudioAnnotationStyle.Berry => ("#C51D63", null),
+        StudioAnnotationStyle.Sunrise => ("#FFDF54", null),
+        StudioAnnotationStyle.Sticker => (null, "#FFFFFF"),
+        StudioAnnotationStyle.Neon => (null, "#192441"),
+        _ => (null, null),
     };
 
     /// <summary>An emoji's font at a scale of 1, in canvas short sides.</summary>

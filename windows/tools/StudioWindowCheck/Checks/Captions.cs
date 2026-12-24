@@ -70,12 +70,13 @@ internal sealed partial class WindowChecks
         _report.Check("the active caption scope and Show in video are visible without opening a disclosure",
             Find(editor, "StudioCaptionsScope") is { Name: "Selected clip", IsOffscreen: false }
             && drawn is { Name: "Show in video", IsToggledOn: false, IsOffscreen: false }
-            && Find(editor, "StudioCaptionsExportButton") is { Name: "Export subtitles", IsEnabled: true });
+            && Find(editor, "StudioSubtitlesButton") is { Name: "Subtitles", IsEnabled: true });
         ProjectPicture(editor, "captions-off");
         var toggled = drawn?.Toggle() == true && Until(() => OnUi(() => editor.Window.ViewModel.AreCaptionsDrawn), value => value, 2);
         _report.Check("turning on video captions is visible and leaves subtitle export available",
             toggled && drawn is { IsToggledOn: true, IsOffscreen: false }
-            && Find(editor, "StudioCaptionsExportButton") is { IsEnabled: true });
+            && Find(editor, "StudioSubtitlesButton") is { IsEnabled: true }
+            && OnUi(() => editor.Window.ViewModel.CanExportCaptions));
         ProjectPicture(editor, "captions-on");
         var layout = OnUi(() =>
         {

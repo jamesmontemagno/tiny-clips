@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Shapes;
 using TinyClips.Core.Studio;
 using Windows.Foundation;
 using Windows.System;
+using ArrowGeometry = TinyClips.Core.Editing.ArrowGeometry;
 
 namespace TinyClips.App.Controls.Studio;
 
@@ -24,6 +25,7 @@ public sealed partial class StudioPreviewOverlay
     private const double AnnotationDragStart = 2;
 
     private readonly SolidColorBrush _hitBrush = new(Colors.Transparent);
+    private readonly SolidColorBrush _handleBrush = new(Colors.White);
     private int _visualIndex;
     private AnnotationGrip? _pressedAnnotation;
     private StudioAnnotation? _annotationAtPress;
@@ -97,6 +99,23 @@ public sealed partial class StudioPreviewOverlay
         if (handle.Tail is { } tail)
         {
             tail = StudioAnnotationGeometry.Rotate(tail, handle.Tip, handle.Rotation);
+            if (handle.ArrowBend != 0)
+            {
+                var curve = NextVisual(() => new Microsoft.UI.Xaml.Shapes.Path
+                {
+                    Stroke = _hitBrush, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+                    Data = new PathGeometry { Figures = { new PathFigure { IsFilled = false, Segments = { new QuadraticBezierSegment() } } } },
+                }, isGrip: true);
+                var control = ArrowGeometry.Control(new(tail.X, tail.Y), new(handle.Tip.X, handle.Tip.Y), handle.ArrowBend);
+                var figure = ((PathGeometry)curve.Data).Figures[0];
+                var segment = (QuadraticBezierSegment)figure.Segments[0];
+                figure.StartPoint = new(tail.X / pixelsPerDip, tail.Y / pixelsPerDip);
+                segment.Point1 = new(control.X / pixelsPerDip, control.Y / pixelsPerDip);
+                segment.Point2 = new(handle.Tip.X / pixelsPerDip, handle.Tip.Y / pixelsPerDip);
+                curve.StrokeThickness = Math.Max(ShortestArrowHitWidth, handle.Stroke * 3 / pixelsPerDip);
+                curve.Tag = new AnnotationGrip(handle.Index, StudioAnnotationPart.Body);
+                return;
+            }
             var line = NextVisual(() => new Line
             {
                 Stroke = _hitBrush,
@@ -181,6 +200,12 @@ public sealed partial class StudioPreviewOverlay
         {
             tail = StudioAnnotationGeometry.Rotate(tail, handle.Tip, handle.Rotation);
             UpdateGrip(tail, new AnnotationGrip(handle.Index, StudioAnnotationPart.Tail), pixelsPerDip);
+            if (handle.Kind == StudioAnnotationKinds.Arrow &&
+                double.Hypot(handle.Tip.X - tail.X, handle.Tip.Y - tail.Y) >= 2 * AnnotationHandleSize * pixelsPerDip)
+            {
+                var midpoint = ArrowGeometry.Handle(new(tail.X, tail.Y), new(handle.Tip.X, handle.Tip.Y), handle.ArrowBend);
+                UpdateGrip(new(midpoint.X, midpoint.Y), new AnnotationGrip(handle.Index, StudioAnnotationPart.Bend), pixelsPerDip);
+            }
         }
     }
 
@@ -191,12 +216,14 @@ public sealed partial class StudioPreviewOverlay
             var grid = new Grid { Width = AnnotationHandleTarget, Height = AnnotationHandleTarget, Background = _hitBrush };
             grid.Children.Add(new Ellipse
             {
-                Width = AnnotationHandleSize, Height = AnnotationHandleSize, Fill = new SolidColorBrush(Colors.White),
+                Width = AnnotationHandleSize, Height = AnnotationHandleSize,
                 StrokeThickness = 2, IsHitTestVisible = false,
             });
             return grid;
         }, isGrip: true);
-        ((Ellipse)target.Children[0]).Stroke = AnnotationGuideVertical.Fill;
+        var dot = (Ellipse)target.Children[0];
+        dot.Stroke = grip.Part == StudioAnnotationPart.Bend ? _handleBrush : AnnotationGuideVertical.Fill;
+        dot.Fill = grip.Part == StudioAnnotationPart.Bend ? AnnotationGuideVertical.Fill : _handleBrush;
         Canvas.SetLeft(target, (point.X / pixelsPerDip) - (AnnotationHandleTarget / 2));
         Canvas.SetTop(target, (point.Y / pixelsPerDip) - (AnnotationHandleTarget / 2));
         if (target.Tag is not AnnotationGrip previous || previous.Part != grip.Part)
@@ -206,6 +233,7 @@ public sealed partial class StudioPreviewOverlay
 
         var isCorner = grip.Part is StudioAnnotationPart.TopLeft or StudioAnnotationPart.TopRight or StudioAnnotationPart.BottomLeft or StudioAnnotationPart.BottomRight;
         var tip = grip.Part == StudioAnnotationPart.Rotate ? "Drag to rotate"
+            : grip.Part == StudioAnnotationPart.Bend ? "Drag to curve the arrow"
             : isCorner && isShape ? "Drag to resize. Hold Shift for a perfect shape."
             : isCorner || grip.Part == StudioAnnotationPart.LensRim ? "Drag to resize"
             : "Drag to move";

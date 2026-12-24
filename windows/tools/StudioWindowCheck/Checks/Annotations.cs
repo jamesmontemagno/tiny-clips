@@ -285,6 +285,15 @@ internal sealed partial class WindowChecks
             var rotation = Until(() => AnnotationsOf(editor)[selected].Rotation, value => Same(value, 45), 1.5);
             _report.Check($"{kinds[index]} has four resize grips, a rotation grip, and an accessible Rotation slider",
                 grips && slider && Same(rotation, 45), $"grips {grips}; slider {slider}; rotation {rotation}");
+            if (kinds[index] == StudioAnnotationKinds.Arrow)
+            {
+                var bent = SetSlider(editor, "StudioAnnotationCurveSlider", -0.25);
+                var bend = Until(() => AnnotationsOf(editor)[selected].ArrowBend, value => Same(value, -0.25), 1.5);
+                _report.Check("a rotated arrow has a bend grip and a keyboard-accessible Curve slider",
+                    bent && Same(bend, -0.25) && OnUi(() =>
+                        Descendant<Microsoft.UI.Xaml.FrameworkElement>(editor.Window.Content, "StudioAnnotationBendHandle") is not null));
+                Invoke(editor, "StudioUndoButton");
+            }
             Invoke(editor, "StudioUndoButton");
         }
 
