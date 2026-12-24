@@ -1400,7 +1400,7 @@ final class StudioViewModel: ObservableObject {
 
     /// Publishes an agent's take deletion, which drops media for good, so the editor forgets its history.
     /// Nil when the editor is busy or the project changed since the agent read it.
-    func applyAutomationTakeDeletion(_ updated: StudioProject, expectedModifiedAt: Date) -> StudioProject? {
+    func applyAutomationTakeDeletion(_ updated: StudioProject, expectedModifiedAt: Date) throws -> StudioProject? {
         guard isEditable, !isInGesture else { return nil }
         let typed = editor?.editableState
         commitCaptionText()
@@ -1425,6 +1425,8 @@ final class StudioViewModel: ObservableObject {
             seek(to: model.playbackStart)
             refreshPreview()
             return model.manifest
+        } catch StudioLibraryActionError.inUse {
+            throw StudioLibraryActionError.inUse
         } catch {
             return nil
         }
@@ -5642,7 +5644,11 @@ final class StudioViewModel: ObservableObject {
         isPlaying = false
 
         if deletesOnClose {
-            try? store.delete(id: projectID)
+            do {
+                try store.delete(id: projectID)
+            } catch {
+                SaveService.shared.showError("Studio could not delete the project: \(error.localizedDescription)")
+            }
             return
         }
 

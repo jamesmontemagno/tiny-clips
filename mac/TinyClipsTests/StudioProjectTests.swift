@@ -1896,6 +1896,26 @@ final class StudioProjectTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: openedURL.path))
     }
 
+    func testCleanupChecksLiveExportLeasesEvenAfterTheEditorCloses() throws {
+        let store = StudioProjectStore(rootURL: directoryURL, now: { self.fixedDate }, folderDateProvider: { _ in
+            self.fixedDate.addingTimeInterval(-(25 * 60 * 60))
+        })
+        let folder = directoryURL.appendingPathComponent(validID)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        store.beginUse(id: validID)
+        withExtendedLifetime(store.acquireExportLease(id: validID)) {
+            withExtendedLifetime(store.acquireExportLease(id: validID)) {
+                store.endUse(id: validID)
+                XCTAssertTrue(try store.cleanup(inUseProjectIDs: []).isEmpty)
+            }
+            XCTAssertThrowsError(try store.delete(id: validID)) {
+                XCTAssertEqual($0 as? StudioLibraryActionError, .inUse)
+            }
+            XCTAssertTrue(try store.cleanup(inUseProjectIDs: []).isEmpty)
+        }
+        XCTAssertEqual(try store.cleanup(inUseProjectIDs: []), [validID])
+    }
+
     func testCleanupSizeOrderingTiesAndDisabledRules() {
         let now = Date(timeIntervalSince1970: 1_000)
         let newest = summary(id: "newest", lastOpenedAt: now, isDraft: false, sizeOnDisk: 60)

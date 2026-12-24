@@ -70,6 +70,15 @@ public partial class App : IAutomationAppActions
 
     private async Task StopAgentControlForExitAsync()
     {
+        try
+        {
+            await _studioExportJobs.ShutdownAsync();
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Studio export cancellation failed during exit: {ex}");
+        }
+
         if (!_agentControlWired)
         {
             return;
@@ -398,7 +407,6 @@ public partial class App : IAutomationAppActions
         try
         {
             var frame = await service.StopAsync();
-            FinishScrollingCapture(null);
             var settings = Services.GetRequiredService<ICaptureSettings>();
             if (settings.ShowBrandingOverlay)
             {
@@ -409,6 +417,7 @@ public partial class App : IAutomationAppActions
                 Services.GetRequiredService<IScreenshotService>(),
                 frame,
                 alreadyBranded: true);
+            FinishScrollingCapture(null);
             ShowSaveToast(path);
             return path;
         }
@@ -474,7 +483,8 @@ public partial class App : IAutomationAppActions
         return true;
     }
 
-    Task IAutomationAppActions.DiscardRecordingForAutomationAsync() => DiscardActiveRecordingAsync();
+    Task IAutomationAppActions.DiscardRecordingForAutomationAsync() =>
+        DiscardActiveRecordingAsync(clearActiveSelection: true, throwOnFailure: true);
 
     async Task<string> IAutomationAppActions.OpenEditorForAutomationAsync(string path, CaptureType? type, bool studio, CancellationToken cancellationToken)
     {
@@ -1379,6 +1389,7 @@ public partial class App : IAutomationAppActions
                 cancellationToken);
             try
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 File.Move(temporaryPath, outputPath, overwrite: false);
             }
             catch (IOException) when (File.Exists(outputPath))

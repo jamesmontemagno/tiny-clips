@@ -1796,9 +1796,14 @@ public partial class App : Application
 
         // Another take, or its callback, still holds the recorder's result.
         if (_captureFlowCts is not null || _scrollingPanel is not null
+            || (type is CaptureType.Video or CaptureType.Gif && !_recording.CanApply(RecordingTrigger.Prepare))
             || (studioTake is not null && _studioTake is not null))
         {
             FinishStudioTake(studioTake);
+            if (automationSelection is not null)
+            {
+                throw new AutomationException(AutomationErrorCodes.Busy, "Another capture is in progress.");
+            }
             return;
         }
 
@@ -1962,15 +1967,17 @@ public partial class App : Application
                     EnsureAutomationDevicePermissions(videoOptions);
                 }
 
+                // A stopped GIF can still own the recorder while its frames are being encoded.
+                ownsRecordingTake = _recording.Begin(type);
+                if (!ownsRecordingTake)
+                {
+                    return;
+                }
+                _activeSegmentCue = segment?.Request.Cue;
+
                 // Pre-warm the whole recording pipeline (capture session, encoder, webcam, audio)
                 // while the countdown runs so the recording starts the instant it hits zero.
                 recorderPrepare = PrepareRecorderAsync(type, selection, videoOptions, captureFlowCts.Token);
-            }
-
-            if (type is CaptureType.Video or CaptureType.Gif)
-            {
-                _activeSegmentCue = segment?.Request.Cue;
-                ownsRecordingTake = _recording.Begin(type);
             }
 
             var showDisabledStopDuringCountdown = type is CaptureType.Video or CaptureType.Gif
@@ -2888,7 +2895,7 @@ public partial class App : Application
         });
         _scrollingFailedHandler = error => _dispatcher?.TryEnqueue(() =>
         {
-            if (!ReferenceEquals(_scrollingPanel, panel))
+            if (!ReferenceEquals(_scrollingPanel, panel) || (_scrollingWasAutomation && _scrollingStopping))
             {
                 return;
             }
@@ -2981,7 +2988,7 @@ public partial class App : Application
 
     private void CancelScrollingCapture()
     {
-        if (_scrollingPanel is null)
+        if (_scrollingPanel is null || (_scrollingWasAutomation && _scrollingStopping))
         {
             return;
         }
@@ -4301,19 +4308,7 @@ public partial class App : Application
         var (running, paused) = kind == CaptureType.Video
             ? (video.IsRecording, video.IsPaused)
             : (gif.IsRecording, gif.IsPaused);
-        if (!running)
-        {
-            _recording.Complete();
-            return;
-        }
-
-        _recording.Apply(RecordingTrigger.Abandon);
-        _recording.Begin(kind);
-        _recording.Apply(RecordingTrigger.Start);
-        if (paused)
-        {
-            _recording.Apply(RecordingTrigger.Pause);
-        }
+        _recording.SettleStop(running, paused);
     }
 
     private async Task StopActiveRecordingAsync(bool throwOnFailure = false)
@@ -4549,9 +4544,13 @@ public partial class App : Application
             }
         }
 
+        if (!await DiscardActiveRecordingAsync(clearActiveSelection: false, throwOnFailure))
+        {
+            return;
+        }
+
         try
         {
-            await DiscardActiveRecordingAsync(clearActiveSelection: false);
             _activeRecordingSelection = selection;
             _activeRecordingType = type;
             _activeRecordingWasStartedByAutomation = wasStartedByAutomation;
@@ -4615,26 +4614,30 @@ public partial class App : Application
 
     private Task DiscardActiveRecordingAsync() => DiscardActiveRecordingAsync(clearActiveSelection: true);
 
-    private async Task DiscardActiveRecordingAsync(bool clearActiveSelection)
+    private async Task<bool> DiscardActiveRecordingAsync(bool clearActiveSelection, bool throwOnFailure = false)
     {
         if (_cameraTake is not null)
         {
             await FinishCameraTakeAsync(discard: true);
-            return;
+            return true;
         }
 
-        // A restart keeps its take, which starts again; a discard ends it. A take already being
-        // finalized is not discarded: its recorder has stopped and its result is on the way.
-        if (_recording.Phase != RecordingPhase.Finalizing)
+        // A discard owns the recorder through cancellation and UI teardown, just like Stop.
+        var kind = _recording.Kind;
+        if (!_recording.Apply(clearActiveSelection ? RecordingTrigger.Stop : RecordingTrigger.Restart))
         {
-            _recording.Apply(clearActiveSelection ? RecordingTrigger.Abandon : RecordingTrigger.Restart);
+            if (throwOnFailure)
+            {
+                throw new AutomationException(AutomationErrorCodes.Busy, "The recording is not running.");
+            }
+            return false;
         }
 
+        var video = Services.GetRequiredService<IVideoRecordingService>();
+        var gif = Services.GetRequiredService<IGifRecordingService>();
+        var cancelled = false;
         try
         {
-            var video = Services.GetRequiredService<IVideoRecordingService>();
-            var gif = Services.GetRequiredService<IGifRecordingService>();
-
             if (video.IsRecording)
             {
                 await video.CancelAsync();
@@ -4647,33 +4650,61 @@ public partial class App : Application
             {
                 CancelCaptureFlow();
             }
+            if (video.IsRecording || gif.IsRecording)
+            {
+                throw new InvalidOperationException("The recorder is still running.");
+            }
+            cancelled = true;
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"Failed to discard active recording: {ex}");
+            if (throwOnFailure)
+            {
+                throw new AutomationException(AutomationErrorCodes.Internal, $"Could not discard the recording: {ex.Message}");
+            }
+            ShowMessageNotification("Could not discard the recording.");
+            return false;
         }
         finally
         {
-            HideProcessingIndicator();
-            HideRecordingIndicator();
-            CloseRecordingRegionIndicator();
-            UpdateRecordingState();
-            if (!IsAnyRecordingActive())
+            var running = video.IsRecording || gif.IsRecording;
+            if (!running)
             {
+                HideProcessingIndicator();
+                HideRecordingIndicator();
+                CloseRecordingRegionIndicator();
                 ReleaseDisplaySleepAssertion();
-            }
-            if (clearActiveSelection)
-            {
-                _activeRecordingSelection = null;
-                _activeRecordingType = null;
-
-                // A restart goes through here too and keeps its take: it records again.
-                if (!IsAnyRecordingActive())
+                if (clearActiveSelection || !cancelled)
                 {
+                    _activeRecordingSelection = null;
+                    _activeRecordingType = null;
                     AbandonStudioTake();
                 }
             }
+            UpdateRecordingState();
+            if (clearActiveSelection)
+            {
+                SettleStoppedRecordingTake(kind);
+            }
+            else if (!cancelled && !running)
+            {
+                _recording.Apply(RecordingTrigger.Abandon);
+            }
+            else if (running)
+            {
+                MarkRecordingTakeStarted(true);
+                if (kind == CaptureType.Video ? video.IsPaused : gif.IsPaused)
+                {
+                    _recording.Apply(RecordingTrigger.Pause);
+                }
+            }
+            if (running)
+            {
+                _recordingIndicator?.RestoreAfterFailedDiscard(_recording.Phase == RecordingPhase.Paused);
+            }
         }
+        return true;
     }
 
     private void ShowRecordingRegionIndicator(TargetSelection selection)

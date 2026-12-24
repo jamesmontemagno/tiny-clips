@@ -73,7 +73,8 @@ Try the new editors with the [Tiny Clips 3 Mac walkthrough](docs/tinyclips3-maco
 
 ### Fixed
 - Studio runs one export at a time. A step or highlight export no longer starts while the Export or Export Audio popover is open.
-- A Studio project that an agent is exporting can no longer be deleted or removed by storage cleanup before the render ends.
+- Agent exports protect the Studio project and its takes from deletion and storage cleanup until rendering ends. Cancelling an export or quitting Tiny Clips removes the unfinished movie.
+- Agent Control waits for video and GIF recorders to start before reporting `recording` or accepting Pause and Stop.
 - Screenshot previews stay anchored to the display where each capture was taken; adding or closing a preview no longer moves previews on other displays.
 - GIF exports keep every source frame while enforcing the minimum frame delay required for reliable playback.
 - Studio project round trips preserve unknown Highlight and anchor fields, normalize callout shapes across current and stashed clips, and apply the documented lenient defaults to malformed optional style fields.

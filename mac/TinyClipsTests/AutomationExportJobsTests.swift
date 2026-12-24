@@ -54,6 +54,49 @@ final class AutomationExportJobsTests: XCTestCase {
         XCTAssertEqual(try jobs.cancel(jobID: id)["state"] as? String, "cancelled")
     }
 
+    func testLateCancellationCannotPublishAnAlreadyRenderedMovie() async throws {
+        let jobs = AutomationExportJobs()
+        var rendered: CheckedContinuation<Void, Never>?
+        var published = false
+        let id = try jobID(jobs.start(projectID: "project", outputPath: "/Movies/out.mp4", publish: {
+            published = true
+        }) { _ in
+            await withCheckedContinuation { rendered = $0 }
+            return ["path": "/Movies/out.mp4"]
+        })
+        while rendered == nil { await Task.yield() }
+        rendered?.resume()
+        _ = try jobs.cancel(jobID: id)
+        try await jobs.waitUntilFinished(jobID: id)
+        XCTAssertFalse(published)
+        XCTAssertEqual(try jobs.status(jobID: id)["state"] as? String, "cancelled")
+    }
+
+    func testShutdownStopsAdmissionAndDrainsCleanup() async throws {
+        let jobs = AutomationExportJobs()
+        var cleanup: CheckedContinuation<Void, Never>?
+        var cleaned = false
+        let id = try jobID(jobs.start(projectID: "project", outputPath: "/Movies/out.mp4") { _ in
+            defer { cleaned = true }
+            await withCheckedContinuation { cleanup = $0 }
+            try Task.checkCancellation()
+            return [:]
+        })
+        while cleanup == nil { await Task.yield() }
+        let drain = try XCTUnwrap(jobs.shutdown())
+        XCTAssertTrue(drain.isCancelled)
+        XCTAssertFalse(cleaned)
+        XCTAssertEqual(try jobs.status(jobID: id)["state"] as? String, "running")
+        cleanup?.resume()
+        await drain.value
+        XCTAssertTrue(cleaned)
+        XCTAssertEqual(try jobs.status(jobID: id)["state"] as? String, "cancelled")
+        XCTAssertNil(jobs.shutdown())
+        XCTAssertThrowsError(try jobs.start(projectID: "project", outputPath: "/Movies/next.mp4") { _ in [:] }) {
+            XCTAssertEqual(($0 as? AutomationError)?.code, .busy)
+        }
+    }
+
     func testOneJobRunsAtATimeAndAFailureKeepsItsErrorCode() async throws {
         let jobs = AutomationExportJobs()
         var release: CheckedContinuation<Void, Never>?

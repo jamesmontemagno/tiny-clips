@@ -90,13 +90,15 @@ public class LifecycleContractTests
     public void ARecordingCanBeActedOnOnlyWhileItRecords()
     {
         var transitions = Root["lifecycles"]!["recording"]!["transitions"]!.AsArray().Select(node => node!.AsObject()).ToArray();
-        string[] From(string command) => transitions
-            .Where(transition => transition["command"]?.GetValue<string>() == command && transition["platforms"] is null)
+        string[] From(string command, string? platform = null) => transitions
+            .Where(transition => transition["command"]?.GetValue<string>() == command
+                && (transition["platforms"] is null || Strings(transition["platforms"]).Contains(platform)))
             .SelectMany(transition => Strings(transition["from"]))
             .Order()
             .ToArray();
 
-        Assert.Equal(["paused", "recording"], From("recording.stop"));
+        Assert.Equal(["paused", "recording"], From("recording.stop", "windows"));
+        Assert.Equal(["paused", "recording"], From("recording.stop", "macos"));
         Assert.Equal(["paused", "recording"], From("recording.togglePause"));
         Assert.Equal(["paused", "recording"], From("recording.restart"));
         Assert.Equal(["paused", "recording"], From("recording.discard"));

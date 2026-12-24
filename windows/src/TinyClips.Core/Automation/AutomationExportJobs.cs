@@ -24,6 +24,7 @@ public sealed class AutomationExportJobs
 
     private readonly object _gate = new();
     private readonly List<Job> _jobs = [];
+    private bool _shuttingDown;
 
     /// <summary>True while a job is running, so <see cref="Start"/> would return busy.</summary>
     public bool HasRunningJob
@@ -51,6 +52,11 @@ public sealed class AutomationExportJobs
         Job job;
         lock (_gate)
         {
+            if (_shuttingDown)
+            {
+                throw new AutomationException(AutomationErrorCodes.Busy, "Tiny Clips is quitting.");
+            }
+
             if (_jobs.Any(existing => existing.State == AutomationExportJobState.Running))
             {
                 throw new AutomationException(AutomationErrorCodes.Busy,
@@ -66,7 +72,7 @@ public sealed class AutomationExportJobs
             }
         }
 
-        job.Completion = RunAsync(job, render);
+        _ = RunAsync(job, render);
         return Status(job.Id);
     }
 
@@ -107,7 +113,32 @@ public sealed class AutomationExportJobs
     {
         lock (_gate)
         {
-            return Find(jobId).Completion ?? Task.CompletedTask;
+            return Find(jobId).Completion.Task;
+        }
+    }
+
+    /// <summary>Block new jobs and wait for the running renderer's cleanup before exiting.</summary>
+    public async Task ShutdownAsync()
+    {
+        Job? running;
+        lock (_gate)
+        {
+            _shuttingDown = true;
+            running = _jobs.FirstOrDefault(job => job.State == AutomationExportJobState.Running);
+            if (running is null)
+            {
+                return;
+            }
+            running.CancelRequested = true;
+        }
+
+        try
+        {
+            await running.Cancellation.CancelAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            await running.Completion.Task.ConfigureAwait(false);
         }
     }
 
@@ -135,6 +166,10 @@ public sealed class AutomationExportJobs
         {
             Finish(job, AutomationExportJobState.Failed, null,
                 new AutomationException(AutomationErrorCodes.Internal, $"Studio export failed: {ex.Message}"));
+        }
+        finally
+        {
+            job.Completion.SetResult();
         }
     }
 
@@ -201,7 +236,8 @@ public sealed class AutomationExportJobs
 
         public CancellationTokenSource Cancellation { get; } = new();
 
-        public Task? Completion { get; set; }
+        // Shutdown can see this job before Start has entered the renderer.
+        public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public JsonObject ToJson()
         {

@@ -98,8 +98,9 @@ final class AutomationController: ObservableObject {
         return enabled && previous == nil
     }
 
-    func shutdown() {
+    func shutdown() -> Task<Void, Never>? {
         stopServer()
+        return router.drainExportForQuit()
     }
 
     func revoke(_ client: AutomationClient) {

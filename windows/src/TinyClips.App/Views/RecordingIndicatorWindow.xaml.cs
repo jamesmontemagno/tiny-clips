@@ -311,6 +311,12 @@ public sealed partial class RecordingIndicatorWindow : Window
             : "Mark moment (M). Jump here later in Studio or the trimmer.");
     }
 
+    public void RestoreAfterFailedDiscard(bool paused)
+    {
+        _finishRequested = false;
+        SetPaused(paused);
+    }
+
     public void UpdateStopHint(string stopHint)
     {
         _stopHintText = string.IsNullOrWhiteSpace(stopHint)
@@ -433,14 +439,7 @@ public sealed partial class RecordingIndicatorWindow : Window
         _finishRequested = true;
         StopCameraCountdown(completed: false);
         SetControlsEnabled(false);
-        StopRequested = null;
-        PauseRequested = null;
-        ResumeRequested = null;
-        RestartRequested = null;
-        DiscardRequested = null;
-        MarkMomentRequested = null;
-        SystemAudioMuteChanged = null;
-        MicrophoneMuteChanged = null;
+        // ClosePanel releases the callbacks. A failed discard may still need them.
         callback?.Invoke();
     }
 

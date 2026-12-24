@@ -60,6 +60,41 @@ public sealed class AutomationExportJobsTests
     }
 
     [Fact]
+    public async Task Shutdown_BlocksNewJobsAndWaitsForRendererCleanupEvenDuringStart()
+    {
+        var jobs = new AutomationExportJobs();
+        var cleanup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Task? drain = null;
+        var cleaned = false;
+        var jobId = jobs.Start("project", "out.mp4", async (_, token) =>
+        {
+            try
+            {
+                drain = jobs.ShutdownAsync();
+                token.ThrowIfCancellationRequested();
+                return new JsonObject();
+            }
+            finally
+            {
+                await cleanup.Task;
+                cleaned = true;
+            }
+        })["jobId"]!.GetValue<string>();
+
+        Assert.NotNull(drain);
+        Assert.False(drain.IsCompleted);
+        Assert.True(jobs.Status(jobId)["cancelRequested"]!.GetValue<bool>());
+        cleanup.SetResult();
+        await drain;
+        Assert.True(cleaned);
+        Assert.Equal("cancelled", State(jobs.Status(jobId)));
+        await jobs.ShutdownAsync();
+        var error = Assert.Throws<AutomationException>(() =>
+            jobs.Start("project", "another.mp4", (_, _) => Task.FromResult(new JsonObject())));
+        Assert.Equal(AutomationErrorCodes.Busy, error.Code);
+    }
+
+    [Fact]
     public async Task OneJobRunsAtATime_AndAFailureKeepsItsErrorCode()
     {
         var jobs = new AutomationExportJobs();

@@ -56,6 +56,9 @@ public enum RecordingTrigger
 
     /// <summary>Discard, cancel, or failure from any phase: back to Idle. Idle stays Idle.</summary>
     Abandon,
+
+    /// <summary>A failed stop or discard left the recorder running.</summary>
+    StopFailed,
 }
 
 /// <summary>
@@ -90,6 +93,7 @@ public sealed class RecordingLifecycle
         (RecordingPhase.Recording or RecordingPhase.Paused, RecordingTrigger.Stop) => RecordingPhase.Finalizing,
         (RecordingPhase.Recording or RecordingPhase.Paused, RecordingTrigger.Restart) => RecordingPhase.Starting,
         (RecordingPhase.Finalizing, RecordingTrigger.Finish) => RecordingPhase.Idle,
+        (RecordingPhase.Finalizing, RecordingTrigger.StopFailed) => RecordingPhase.Recording,
         (_, RecordingTrigger.Abandon) => RecordingPhase.Idle,
         _ => null,
     };
@@ -160,5 +164,14 @@ public sealed class RecordingLifecycle
         }
 
         return Apply(RecordingTrigger.Finish);
+    }
+
+    /// <summary>Reconcile Stop or Discard without briefly yielding ownership of a live recorder.</summary>
+    public void SettleStop(bool running, bool paused)
+    {
+        if (Apply(running ? RecordingTrigger.StopFailed : RecordingTrigger.Finish) && running && paused)
+        {
+            Apply(RecordingTrigger.Pause);
+        }
     }
 }

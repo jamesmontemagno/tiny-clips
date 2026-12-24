@@ -462,6 +462,16 @@ final class StudioEditorPlanTests: XCTestCase {
         let expected = StudioEditableState(project: live)
         let removal = try StudioPlanEditing.deleteTake(live, segmentID: "intro", takeID: "take-intro-1")
         XCTAssertEqual(removal.removedSourceIDs, ["intro-1-source"])
+        withExtendedLifetime(store.acquireExportLease(id: fixture.id)) {
+            XCTAssertThrowsError(try store.deleteLibraryProject(id: fixture.id)) {
+                XCTAssertEqual($0 as? StudioLibraryActionError, .inUse)
+            }
+            XCTAssertThrowsError(try store.commitMediaRemoval(StudioEditableState(project: removal.project),
+                                                              id: fixture.id, expected: expected)) {
+                XCTAssertEqual($0 as? StudioLibraryActionError, .inUse)
+            }
+            XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appendingPathComponent(files[0]).path))
+        }
         let saved = try store.commitMediaRemoval(StudioEditableState(project: removal.project), id: fixture.id,
                                                  expected: expected)
         XCTAssertEqual(saved.mediaSources?.map(\.id), ["intro-2-source", "demo-source"])

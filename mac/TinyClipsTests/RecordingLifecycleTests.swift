@@ -19,13 +19,13 @@ final class RecordingLifecycleTests: XCTestCase {
     private func nativeMoves(for transition: AutomationContract.Lifecycle.Transition, from: String) -> [[RecordingTrigger]] {
         switch (transition.command, transition.event) {
         case ("recording.startVideo"?, _), ("recording.startGif"?, _), ("studio.timeline.record"?, _), ("studio.plan.segment.record"?, _):
-            return [[.prepare, .beginCountdown], [.prepare, .start]]
+            return [[.prepare, .beginCountdown], [.prepare, .reserve, .start]]
         case ("recording.togglePause"?, _):
             return from == "recording" ? [[.pause]] : [[.resume]]
         case ("recording.stop"?, _): return [[.stop]]
-        case ("recording.restart"?, _): return [[.restart, .start]]
+        case ("recording.restart"?, _): return [[.restart, .reserve, .start]]
         case ("recording.discard"?, _): return [[.abandon]]
-        case (_, "countdownElapsed"?): return [[.start]]
+        case (_, "countdownElapsed"?): return [[.reserve, .start]]
         case (_, "stoppedByItself"?): return [[.stop]]
         case (_, "saved"?): return [[.finish]]
         case (_, "failed"?): return [[.abandon]]
@@ -40,7 +40,7 @@ final class RecordingLifecycleTests: XCTestCase {
         XCTAssertEqual(Set(lifecycle.states), Set(RecordingPhase.allCases.map(\.contractState)))
         XCTAssertEqual(lifecycle.initial, RecordingLifecycle().phase.contractState)
 
-        for transition in lifecycle.transitions {
+        for transition in lifecycle.transitions where transition.platforms?.contains("macos") ?? true {
             for from in transition.from {
                 // A start needs idle with nothing else in progress: the native idle phase, not starting.
                 let phases = RecordingPhase.allCases.filter {
@@ -61,7 +61,7 @@ final class RecordingLifecycleTests: XCTestCase {
     }
 
     func testCommandsThatActOnATakeAreAcceptedOnlyInTheStatesTheContractAllows() throws {
-        let transitions = try contractLifecycle("recording").transitions
+        let transitions = try contractLifecycle("recording").transitions.filter { $0.platforms?.contains("macos") ?? true }
         let cases: [(RecordingTrigger, String, String?)] = [
             (.pause, "recording.togglePause", "recording"),
             (.resume, "recording.togglePause", "paused"),
@@ -82,6 +82,14 @@ final class RecordingLifecycleTests: XCTestCase {
         XCTAssertFalse(lifecycle.apply(.stop))
         XCTAssertEqual(lifecycle.phase, .countdown)
 
+        XCTAssertTrue(lifecycle.apply(.reserve, sessionID: 7))
+        XCTAssertEqual(lifecycle.phase.contractState, "idle")
+        XCTAssertEqual(lifecycle.activeSessionID, 7)
+        XCTAssertFalse(lifecycle.isRecorderRunning)
+        XCTAssertFalse(lifecycle.apply(.pause))
+        XCTAssertFalse(lifecycle.apply(.stop))
+        XCTAssertFalse(lifecycle.apply(.reserve, sessionID: 8))
+        XCTAssertFalse(lifecycle.apply(.start, sessionID: 8))
         XCTAssertTrue(lifecycle.apply(.start, sessionID: 7))
         XCTAssertTrue(lifecycle.apply(.stop))
         XCTAssertFalse(lifecycle.apply(.stop))
@@ -90,11 +98,23 @@ final class RecordingLifecycleTests: XCTestCase {
         XCTAssertEqual(lifecycle.phase, .finalizing)
     }
 
+    func testFailureDuringSetupFinalizesWithoutPublishingRecording() {
+        var lifecycle = RecordingLifecycle()
+        lifecycle.apply(.prepare)
+        XCTAssertTrue(lifecycle.apply(.reserve, sessionID: 1))
+        XCTAssertTrue(lifecycle.apply(.endSetup))
+        XCTAssertNil(lifecycle.activeSessionID)
+        XCTAssertEqual(lifecycle.finalizingSessionID, 1)
+        XCTAssertFalse(lifecycle.apply(.start, sessionID: 1))
+        XCTAssertTrue(lifecycle.apply(.finish))
+    }
+
     func testSessionFollowsTheTakeFromStartThroughFinalizing() {
         var lifecycle = RecordingLifecycle()
         lifecycle.apply(.prepare)
         XCTAssertNil(lifecycle.activeSessionID)
 
+        lifecycle.apply(.reserve, sessionID: 4)
         lifecycle.apply(.start, sessionID: 4)
         lifecycle.apply(.pause)
         lifecycle.apply(.resume)
@@ -113,11 +133,14 @@ final class RecordingLifecycleTests: XCTestCase {
     func testRestartDropsTheOldSessionUntilTheNewRecorderStarts() {
         var lifecycle = RecordingLifecycle()
         lifecycle.apply(.prepare)
+        lifecycle.apply(.reserve, sessionID: 1)
         lifecycle.apply(.start, sessionID: 1)
         lifecycle.apply(.restart)
         XCTAssertEqual(lifecycle.phase, .starting)
         XCTAssertNil(lifecycle.sessionID)
 
+        lifecycle.apply(.reserve, sessionID: 2)
+        XCTAssertFalse(lifecycle.apply(.start, sessionID: 1))
         lifecycle.apply(.start, sessionID: 2)
         XCTAssertEqual(lifecycle.activeSessionID, 2)
         XCTAssertTrue(lifecycle.apply(.abandon))

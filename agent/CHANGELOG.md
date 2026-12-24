@@ -5,6 +5,7 @@ All notable changes to the Tiny Clips Agent CLI, MCP server, Agent Plugin, and s
 ## Unreleased
 
 ### Changed
+- The recording lifecycle now lists both `processing` and `idle` after `recording.stop` on Windows, where saving can finish before the command returns. On macOS the command returns during `processing`.
 - `capture.scrolling.cancel` returns `busy` on macOS and Windows once a stop has begun, and the image is saved, instead of reporting a cancel that could not happen. `recording.status` and `app.status` follow the `recording` lifecycle on both platforms: while a take's recorder is still starting they report `idle` with `busy` true, and a stopped take reports `processing` until it is saved.
 - Windows now rejects unknown parameters for `studio.style.*` and `screenshot.style.*` commands instead of silently ignoring them, matching macOS validation.
 - `studio.project.edit` now documents how agents can edit image and video annotations on single-source projects, including preserving `mediaSourceId` and updating opacity, timing, looping and geometry. It clarifies that the source registry is read-only and multi-clip media annotations are edited in Studio. The shared CLI and MCP schemas expose these fields on both platforms.

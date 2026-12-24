@@ -17,9 +17,9 @@ public sealed class RecordingLifecycleTests
                 [[.. StartTake, RecordingTrigger.BeginCountdown], [.. StartTake, RecordingTrigger.Start]],
             ("recording.togglePause", _, "recording") => [[RecordingTrigger.Pause]],
             ("recording.togglePause", _, "paused") => [[RecordingTrigger.Resume]],
-            ("recording.stop", _, _) => [[RecordingTrigger.Stop]],
+            ("recording.stop", _, _) => [[RecordingTrigger.Stop], [RecordingTrigger.Stop, RecordingTrigger.Finish]],
             ("recording.restart", _, _) => [[RecordingTrigger.Restart, RecordingTrigger.Start]],
-            ("recording.discard", _, _) => [[RecordingTrigger.Abandon]],
+            ("recording.discard", _, _) => [[RecordingTrigger.Stop, RecordingTrigger.Finish]],
             (_, "countdownElapsed", _) => [[RecordingTrigger.Start]],
             (_, "stoppedByItself", _) => [[RecordingTrigger.Stop]],
             (_, "saved", _) => [[RecordingTrigger.Finish]],
@@ -34,7 +34,7 @@ public sealed class RecordingLifecycleTests
         Assert.Equal(contract.States.Order(), Enum.GetValues<RecordingPhase>().Select(RecordingLifecycle.ContractState).Distinct().Order());
         Assert.Equal(contract.Initial, RecordingLifecycle.ContractState(new RecordingLifecycle().Phase));
 
-        foreach (var transition in contract.Transitions)
+        foreach (var transition in contract.Transitions.Where(transition => transition.AppliesTo("windows")))
         {
             foreach (var from in transition.From)
             {
@@ -67,7 +67,7 @@ public sealed class RecordingLifecycleTests
         RecordingTrigger trigger, string command, string? onlyFrom)
     {
         var allowed = AutomationContract.Default.Lifecycles["recording"].Transitions
-            .Where(transition => transition.Command == command)
+            .Where(transition => transition.Command == command && transition.AppliesTo("windows"))
             .SelectMany(transition => transition.From)
             .Where(from => onlyFrom is null || from == onlyFrom)
             .Order();
@@ -108,6 +108,28 @@ public sealed class RecordingLifecycleTests
                 (RecordingPhase.Finalizing, RecordingTrigger.Prepare),
             },
             rejected);
+    }
+
+    [Fact]
+    public void Discard_RejectsStartsThroughTeardown_AndKeepsOwnershipIfTheRecorderSurvives()
+    {
+        var lifecycle = new RecordingLifecycle();
+        lifecycle.Begin(CaptureType.Gif);
+        lifecycle.Apply(RecordingTrigger.Start);
+        lifecycle.Apply(RecordingTrigger.Pause);
+        var phases = new List<RecordingPhase>();
+        lifecycle.Changed += (_, phase) => phases.Add(phase);
+
+        lifecycle.Apply(RecordingTrigger.Stop);
+        Assert.False(lifecycle.Begin(CaptureType.Video));
+        lifecycle.SettleStop(running: true, paused: true);
+        Assert.Equal(RecordingPhase.Paused, lifecycle.Phase);
+        Assert.Equal(CaptureType.Gif, lifecycle.Kind);
+        Assert.DoesNotContain(RecordingPhase.Idle, phases);
+
+        lifecycle.Apply(RecordingTrigger.Stop);
+        lifecycle.SettleStop(running: false, paused: false);
+        Assert.True(lifecycle.Begin(CaptureType.Video));
     }
 
     [Fact]

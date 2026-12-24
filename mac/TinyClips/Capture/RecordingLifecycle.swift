@@ -34,8 +34,12 @@ enum RecordingTrigger: String, CaseIterable {
     case prepare
     /// The countdown began: starting to countdown.
     case beginCountdown
-    /// The recorder is running: starting or countdown to recording.
+    /// Setup owns a session, with any countdown now over.
+    case reserve
+    /// The recorder finished starting.
     case start
+    /// A recorder callback ended the session during setup.
+    case endSetup
     /// Recording to paused.
     case pause
     /// Paused to recording.
@@ -55,14 +59,14 @@ enum RecordingTrigger: String, CaseIterable {
 /// instead of combining recorder flags.
 struct RecordingLifecycle: Equatable {
     private(set) var phase: RecordingPhase = .idle
-    /// The session of the take whose recorder started, until that take is finished or abandoned.
+    /// The session reserved for setup, until that take is finished or abandoned.
     private(set) var sessionID: UInt64?
 
     /// True while a recorder is running, paused or not.
     var isRecorderRunning: Bool { phase == .recording || phase == .paused }
 
-    /// The session whose recorder is running; nil once it stops.
-    var activeSessionID: UInt64? { isRecorderRunning ? sessionID : nil }
+    /// Setup callbacks belong to this session too, but only a running recorder accepts controls.
+    var activeSessionID: UInt64? { phase == .starting || isRecorderRunning ? sessionID : nil }
 
     /// The session being finalized after Stop.
     var finalizingSessionID: UInt64? { phase == .finalizing ? sessionID : nil }
@@ -72,7 +76,9 @@ struct RecordingLifecycle: Equatable {
         switch (phase, trigger) {
         case (.idle, .prepare): return .starting
         case (.starting, .beginCountdown): return .countdown
-        case (.starting, .start), (.countdown, .start): return .recording
+        case (.starting, .reserve), (.countdown, .reserve): return .starting
+        case (.starting, .start): return .recording
+        case (.starting, .endSetup): return .finalizing
         case (.recording, .pause): return .paused
         case (.paused, .resume): return .recording
         case (.recording, .stop), (.paused, .stop): return .finalizing
@@ -87,19 +93,15 @@ struct RecordingLifecycle: Equatable {
         Self.next(from: phase, on: trigger) != nil
     }
 
-    /// Applies `trigger`, or leaves the take unchanged and returns false. `start` records the
-    /// session whose recorder is now running; a new or restarted take has none until then.
+    /// Only the session that reserved setup can publish its successful start.
     @discardableResult
-    mutating func apply(_ trigger: RecordingTrigger, sessionID startedSessionID: UInt64? = nil) -> Bool {
+    mutating func apply(_ trigger: RecordingTrigger, sessionID id: UInt64? = nil) -> Bool {
         guard let next = Self.next(from: phase, on: trigger) else { return false }
+        if trigger == .reserve && (sessionID != nil || id == nil) { return false }
+        if trigger == .start && (sessionID == nil || sessionID != id) { return false }
         phase = next
-        switch next {
-        case .idle, .starting:
-            sessionID = nil
-        case .recording where trigger == .start:
-            sessionID = startedSessionID
-        default:
-            break
+        if next == .idle || next == .starting {
+            sessionID = trigger == .reserve ? id : nil
         }
         return true
     }
