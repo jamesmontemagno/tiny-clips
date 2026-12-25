@@ -136,6 +136,19 @@ public static class RegionDragGeometry
     }
 
     /// <summary>
+    /// The region corner nearest the dragged corner on each axis. A locked ratio or the frame can
+    /// stop the region short of the pointer; the magnifier then shows this corner instead.
+    /// </summary>
+    public static (int X, int Y) NearestCorner(PixelRect region, (int X, int Y) corner)
+    {
+        var right = region.X + region.Width;
+        var bottom = region.Y + region.Height;
+        return (
+            Math.Abs(corner.X - right) <= Math.Abs(corner.X - region.X) ? right : region.X,
+            Math.Abs(corner.Y - bottom) <= Math.Abs(corner.Y - region.Y) ? bottom : region.Y);
+    }
+
+    /// <summary>
     /// The capture pixel inside the region at its corner nearest <paramref name="edge"/>, for the
     /// magnifier while dragging. It changes only when the edge does, not with every sub-pixel move
     /// of the pointer.

@@ -119,6 +119,15 @@ public sealed class RegionDragGeometryTests
     }
 
     [Fact]
+    public void NearestCornerIsTheRegionEdgeNearestTheDraggedCornerOnEachAxis()
+    {
+        // A square from (80, 10) towards (98, 60) ends at y = 30, short of the pointer.
+        Assert.Equal((100, 30), RegionDragGeometry.NearestCorner(new PixelRect(80, 10, 20, 20), (98, 60)));
+        Assert.Equal((10, 20), RegionDragGeometry.NearestCorner(new PixelRect(10, 20, 30, 40), (5, 25)));
+        Assert.Equal((40, 20), RegionDragGeometry.NearestCorner(new PixelRect(10, 20, 30, 40), (40, 20)));
+    }
+
+    [Fact]
     public void OppositeCornerIsDiagonalFromThePointerWithThePixelInside()
     {
         var region = new PixelRect(10, 20, 30, 40);

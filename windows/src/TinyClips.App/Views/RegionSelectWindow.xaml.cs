@@ -524,6 +524,16 @@ public sealed partial class RegionSelectWindow : Window
         (pointer.X + _cornerOffset.X, pointer.Y + _cornerOffset.Y);
 
     /// <summary>
+    /// The region corner the magnifier and crosshair follow while dragging. A locked ratio or the
+    /// frame can stop the region short of the pointer.
+    /// </summary>
+    private (int X, int Y) DraggedRegionCorner(PixelRect region, (int X, int Y) pointer) =>
+        RegionDragGeometry.NearestCorner(region, DragCorner(pointer));
+
+    private bool UsesStoredEdge =>
+        _interaction.IsKeyboardOwned || _interaction.State is RegionSelectionState.Anchored or RegionSelectionState.Ready;
+
+    /// <summary>
     /// After Space stopped the region at the frame, puts the pointer back on the dragged corner,
     /// so the drag carries on from where the region is.
     /// </summary>
@@ -778,9 +788,11 @@ public sealed partial class RegionSelectWindow : Window
             return;
         }
 
-        var point = _interaction.IsKeyboardOwned || _interaction.State is RegionSelectionState.Anchored or RegionSelectionState.Ready
+        var point = UsesStoredEdge
             ? PointForEdge(_interaction.Aim)
-            : _current;
+            : IsMouseDragging && _mouseRegion is { } region
+                ? PointForEdge(DraggedRegionCorner(region, ToEdge(_current)))
+                : _current;
         var half = VirtualCrosshair.Width / 2;
         Canvas.SetLeft(VirtualCrosshair, point.X - half);
         Canvas.SetTop(VirtualCrosshair, point.Y - half);
@@ -1396,6 +1408,11 @@ public sealed partial class RegionSelectWindow : Window
             return;
         }
 
+        if (!UsesStoredEdge && IsMouseDragging && _mouseRegion is { } region)
+        {
+            position = PointForEdge(DraggedRegionCorner(region, ToEdge(position)));
+        }
+
         var available = MagnifierAvailable;
 
         if (!available && !_magnifierFailureLogged)
@@ -1437,16 +1454,25 @@ public sealed partial class RegionSelectWindow : Window
         }
 
         var scale = CurrentScale;
-        var useStoredEdge = _interaction.IsKeyboardOwned
-            || _interaction.State is RegionSelectionState.Anchored or RegionSelectionState.Ready;
+        var useStoredEdge = UsesStoredEdge;
         var edge = useStoredEdge
             ? _interaction.Aim
             : RegionSelectionGeometry.Boundary(_current.X, _current.Y, scale, frame.Width, frame.Height);
-        // The outlined pixel follows the edge, so it doesn't flip around the crosshair as the
-        // pointer moves within a pixel: inside the region at the dragged corner, else after the edge.
-        var pixel = !useStoredEdge && IsMouseDragging && _mouseRegion is { } region
-            ? RegionDragGeometry.CornerPixel(region, DragCorner(edge))
-            : RegionSelectionGeometry.PixelAtEdge(edge.X, edge.Y, frame.Width, frame.Height);
+        // While dragging, the magnifier shows the region's corner, which a locked ratio or the frame
+        // can stop short of the pointer. The outlined pixel follows the edge, so it doesn't flip
+        // around the crosshair as the pointer moves within a pixel: inside the region at that
+        // corner, else after the edge.
+        (int X, int Y) pixel;
+        if (!useStoredEdge && IsMouseDragging && _mouseRegion is { } region)
+        {
+            edge = DraggedRegionCorner(region, edge);
+            pixel = RegionDragGeometry.CornerPixel(region, edge);
+        }
+        else
+        {
+            pixel = RegionSelectionGeometry.PixelAtEdge(edge.X, edge.Y, frame.Width, frame.Height);
+        }
+
         DrawMagnifier(sender, args, frame, edge, pixel);
     }
 
