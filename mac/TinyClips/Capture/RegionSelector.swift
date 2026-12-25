@@ -3,6 +3,15 @@ import CoreMedia
 import CoreVideo
 import ScreenCaptureKit
 
+/// The selector's monospaced label fonts, created once. On macOS 27, measuring text in a
+/// monospaced system font that was released and created again can throw inside CoreText and
+/// crash; the magnifier redraws its labels many times a second, so it hit this within seconds.
+enum RegionLabelFont {
+    static let monospaced10 = NSFont.monospacedSystemFont(ofSize: 10, weight: .medium)
+    static let monospaced11 = NSFont.monospacedSystemFont(ofSize: 11, weight: .medium)
+    static let monospaced12 = NSFont.monospacedSystemFont(ofSize: 12, weight: .medium)
+}
+
 struct RegionMagnifierState {
     private(set) var isActive = false
     private(set) var generation = 0
@@ -1597,7 +1606,7 @@ private class RegionSelectionView: NSView {
             text = "X \(selection.point.x), Y \(selection.point.y)  ·  \(preview?.width ?? 0) × \(preview?.height ?? 0) px"
         }
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .medium),
+            .font: RegionLabelFont.monospaced11,
             .foregroundColor: NSColor.white,
         ]
         let size = (text as NSString).size(withAttributes: attributes)
@@ -1786,7 +1795,7 @@ private class RegionSelectionView: NSView {
         guard showRegionCaptureInstructions, let region = captureRegion(for: frame) else { return }
         let text = "\(snapLabel) · \(region.pixelWidth) × \(region.pixelHeight)"
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .medium),
+            .font: RegionLabelFont.monospaced12,
             .foregroundColor: NSColor.white,
         ]
         let size = (text as NSString).size(withAttributes: attributes)
@@ -1846,7 +1855,7 @@ private class RegionSelectionView: NSView {
             }
             let text = "\(Int(edge.x)), \(Int(edge.y)) px"
             let attributes: [NSAttributedString.Key: Any] = [
-                .font: NSFont.monospacedSystemFont(ofSize: 10, weight: .medium),
+                .font: RegionLabelFont.monospaced10,
                 .foregroundColor: NSColor.white,
             ]
             let size = (text as NSString).size(withAttributes: attributes)
@@ -1958,7 +1967,7 @@ private class RegionSelectionView: NSView {
         let y = Int((region.sourceRect.minY * region.scaleFactor).rounded())
         let text = "X \(x), Y \(y)  ·  \(pixelWidth) × \(pixelHeight) px"
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .medium),
+            .font: RegionLabelFont.monospaced12,
             .foregroundColor: NSColor.white,
         ]
         let size = (text as NSString).size(withAttributes: attrs)

@@ -16,6 +16,7 @@ All notable changes to this project will be documented in this file.
 - macOS nightlies no longer fail the exported app's identity check because its internal bundle name differs from the nightly display name.
 - Sparkle no longer checks for updates during a capture, and a check that is loading when a capture starts stops before showing or downloading anything. Automatic updates no longer install and relaunch Tiny Clips during a capture or while an editor or Studio is open; they wait until you finish.
 - The region magnifier on macOS keeps up with the pointer. Its crosshair and pixel box no longer flicker ahead of the image, and it no longer flashes **Loading magnifier…** while you move quickly.
+- The region picker no longer crashes on macOS 27 after a few seconds of moving the pointer with the magnifier on.
 
 ## v2.5.1-mac - 2026-12-16
 
