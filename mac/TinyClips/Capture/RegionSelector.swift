@@ -123,6 +123,12 @@ struct RegionMagnifierGeometry: Equatable {
         sampleBounds(forImageBoundary: imageBoundary(forViewPoint: point), side: side)
     }
 
+    /// Live samples cover more than the panel shows: a sample taken a frame before a fast move still
+    /// holds the pixels the panel needs now, so the panel stays filled instead of going dark at the edges.
+    func liveSampleBounds(forImageBoundary edge: CGPoint) -> CGRect {
+        sampleBounds(forImageBoundary: edge, side: 112)
+    }
+
     func sampleBounds(forImageBoundary edge: CGPoint, side: Int = 16) -> CGRect {
         let width = min(max(1, side), pixelWidth)
         let height = min(max(1, side), pixelHeight)
@@ -1148,7 +1154,7 @@ private class RegionSelectorController {
         guard !samplerFailed, samplerReady, let sampler, let geometry = view.magnifierGeometry else { return }
         let request = RegionMagnifierRequest(
             token: magnifierState.nextRequest(),
-            bounds: geometry.sampleBounds(forImageBoundary: view.magnifierImageBoundary(geometry))
+            bounds: geometry.liveSampleBounds(forImageBoundary: view.magnifierImageBoundary(geometry))
         )
         sampler.update(request)
     }

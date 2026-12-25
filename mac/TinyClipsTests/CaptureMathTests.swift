@@ -144,6 +144,21 @@ final class CaptureMathTests: XCTestCase {
         )
     }
 
+    func testRegionMagnifierLiveSamplesCoverThePanelAfterAFastMove() {
+        let geometry = RegionMagnifierGeometry(
+            screenFrame: CGRect(x: 0, y: 0, width: 400, height: 300),
+            contentRect: CGRect(x: 0, y: 0, width: 400, height: 300),
+            scale: 2
+        )
+        let sampled = geometry.liveSampleBounds(forImageBoundary: CGPoint(x: 400, y: 300))
+        XCTAssertEqual(sampled, CGRect(x: 344, y: 244, width: 112, height: 112))
+        // The pointer moved 40 pixels before the sample arrived: the panel is still inside it.
+        XCTAssertTrue(sampled.contains(geometry.sampleBounds(forImageBoundary: CGPoint(x: 440, y: 260))))
+        // Near the screen edge the sample stays on screen and still covers the panel.
+        let corner = CGPoint(x: 799, y: 599)
+        XCTAssertTrue(geometry.liveSampleBounds(forImageBoundary: corner).contains(geometry.sampleBounds(forImageBoundary: corner)))
+    }
+
     func testRegionMagnifierUsesCropBoundariesAfterFlippingY() {
         let geometry = RegionMagnifierGeometry(
             screenFrame: CGRect(x: -1920, y: 300, width: 100, height: 50),
