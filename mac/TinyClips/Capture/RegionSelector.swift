@@ -612,9 +612,9 @@ private final class RegionCursorController {
         if let slowDisplay, slowDisplay != display {
             end()
         }
-        guard slowDisplay != nil else {
-            begin(on: display, at: location)
-            return (display.global(forPixel: precision.lastWarp), true)
+        if slowDisplay == nil {
+            // Start where the pointer was before this event, so its own move is slowed too.
+            begin(on: display, at: location, before: CGPoint(x: event.deltaX * scale, y: event.deltaY * scale))
         }
 
         residual.x += event.deltaX * scale
@@ -693,11 +693,14 @@ private final class RegionCursorController {
         return display.global(forPixel: target)
     }
 
-    private func begin(on display: Display, at location: CGPoint) {
+    private func begin(on display: Display, at location: CGPoint, before move: CGPoint) {
         var start = display.pixel(forGlobal: location)
         if offsetDisplay == display {
-            start = display.clamp(RegionPixelPoint(x: start.x + offset.x, y: start.y + offset.y))
+            start = RegionPixelPoint(x: start.x + offset.x, y: start.y + offset.y)
         }
+        start = display.clamp(RegionPixelPoint(
+            x: start.x - Int(move.x.rounded()), y: start.y - Int(move.y.rounded())
+        ))
         slowDisplay = display
         _ = precision.next(start)
         residual = .zero
@@ -1702,10 +1705,12 @@ private class RegionSelectionView: NSView {
     var isDragging: Bool { startPoint != nil }
     var isMouseDragging: Bool { startPoint != nil }
 
-    /// The capture-pixel grid of this display: the magnifier's when it matches, else the screen's.
+    /// The capture-pixel grid of this display: the magnifier's or keyboard aiming's when it matches,
+    /// so a drag after aiming stays on the grid it aimed on, else the screen's.
     private var pointerGeometry: RegionMagnifierGeometry? {
         guard let screen = window?.screen else { return nil }
         return magnifierGeometry.flatMap { $0.screenFrame == screen.frame ? $0 : nil }
+            ?? keyboardGeometry.flatMap { $0.screenFrame == screen.frame ? $0 : nil }
             ?? RegionMagnifierGeometry(
                 screenFrame: screen.frame,
                 contentRect: CGRect(origin: .zero, size: screen.frame.size),
@@ -1822,15 +1827,22 @@ private class RegionSelectionView: NSView {
         let size = geometry.selectionSize
         var corner = dragCorner(for: pointer)
         if moveHeld, let previous = lastPointerEdge {
+            // Move the region as shown, then drag on from its fitted corners, so a region a ratio
+            // or the centre anchor fitted to an edge keeps its size instead of regrowing.
             let previousCorner = dragCorner(for: previous)
             let current = dragRegion ?? shapedRegion(anchor: anchor, corner: previousCorner, size: size)
-            (anchor, corner) = RegionDragGeometry.moveRegion(
-                current, anchor: anchor, corner: previousCorner,
-                dx: pointer.x - previous.x, dy: pointer.y - previous.y,
+            let moved = RegionDragGeometry.translate(
+                current, dx: pointer.x - previous.x, dy: pointer.y - previous.y,
                 frameWidth: size.width, frameHeight: size.height
+            )
+            (anchor, corner) = RegionDragGeometry.endpoints(
+                of: moved, anchor: anchor, towards: previousCorner, fromCenter: modifiers.contains(.option)
             )
             dragAnchor = anchor
             cornerOffset = RegionPixelPoint(x: corner.x - pointer.x, y: corner.y - pointer.y)
+            lastPointerEdge = pointer
+            dragRegion = moved
+            return
         }
         lastPointerEdge = pointer
         dragRegion = shapedRegion(anchor: anchor, corner: corner, size: size)
@@ -1863,15 +1875,25 @@ private class RegionSelectionView: NSView {
     /// after the edge. It follows the edge, so it doesn't flip around the crosshair as the pointer
     /// moves within a pixel.
     private func magnifierImagePixel(_ geometry: RegionMagnifierGeometry) -> CGPoint {
-        if !keyboardSelectionActive, isMouseDragging, freeform, let region = dragRegion, let pointer = lastPointerEdge {
-            let pixel = RegionDragGeometry.cornerPixel(of: region, at: dragCorner(for: pointer))
-            return geometry.imagePixel(forSelectionPixel: pixel)
+        if let region = dragRegion, let edge = dragMagnifierEdge {
+            return geometry.imagePixel(forSelectionPixel: RegionDragGeometry.cornerPixel(of: region, at: edge))
         }
         let edge = magnifierImageBoundary(geometry)
         return CGPoint(x: min(edge.x, CGFloat(geometry.pixelWidth - 1)), y: min(edge.y, CGFloat(geometry.pixelHeight - 1)))
     }
 
+    /// While dragging, the region corner under the dragged corner. A locked ratio, the centre anchor
+    /// or the frame can stop the region short of the pointer; the magnifier shows where it ends.
+    private var dragMagnifierEdge: RegionPixelPoint? {
+        guard !keyboardSelectionActive, isMouseDragging, freeform, let region = dragRegion,
+              let pointer = lastPointerEdge else { return nil }
+        return RegionDragGeometry.nearestCorner(of: region, to: dragCorner(for: pointer))
+    }
+
     func magnifierImageBoundary(_ geometry: RegionMagnifierGeometry) -> CGPoint {
+        if let edge = dragMagnifierEdge {
+            return geometry.imageBoundary(forSelectionPoint: edge)
+        }
         guard keyboardSelectionActive, let point = keyboardSelection?.point else {
             return geometry.imageBoundary(forViewPoint: magnifierPoint)
         }
@@ -2267,7 +2289,14 @@ private class RegionSelectionView: NSView {
     }
 
     func moveMagnifier(to point: NSPoint) {
-        magnifierPoint = clampedPoint(point)
+        if let edge = dragMagnifierEdge, let geometry = pointerGeometry {
+            magnifierPoint = NSPoint(
+                x: CGFloat(edge.x) / geometry.scale,
+                y: geometry.screenFrame.height - CGFloat(edge.y) / geometry.scale
+            )
+        } else {
+            magnifierPoint = clampedPoint(point)
+        }
         needsDisplay = true
     }
 
@@ -2366,6 +2395,8 @@ private class RegionSelectionView: NSView {
         if let geometry, !magnifierUnavailable {
             if keyboardSelectionActive, let point = keyboardSelection?.point {
                 labelEdge = CGPoint(x: CGFloat(point.x), y: CGFloat(point.y))
+            } else if let edge = dragMagnifierEdge {
+                labelEdge = CGPoint(x: CGFloat(edge.x), y: CGFloat(edge.y))
             } else {
                 labelEdge = geometry.imageBoundary(forViewPoint: magnifierPoint)
             }

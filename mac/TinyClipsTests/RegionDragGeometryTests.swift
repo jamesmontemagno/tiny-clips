@@ -77,35 +77,50 @@ final class RegionDragGeometryTests: XCTestCase {
         }
     }
 
-    private func move(
-        _ region: RegionPixelRect, _ anchor: RegionPixelPoint, _ corner: RegionPixelPoint, _ dx: Int, _ dy: Int
-    ) -> (anchor: RegionPixelPoint, corner: RegionPixelPoint) {
-        RegionDragGeometry.moveRegion(region, anchor: anchor, corner: corner, dx: dx, dy: dy, frameWidth: 100, frameHeight: 100)
+    private func translate(_ region: RegionPixelRect, _ dx: Int, _ dy: Int) -> RegionPixelRect {
+        RegionDragGeometry.translate(region, dx: dx, dy: dy, frameWidth: 100, frameHeight: 100)
     }
 
-    func testMoveRegionMovesAnchorAndCornerTogether() {
-        let moved = move(rect(10, 20, 30, 40), point(10, 20), point(40, 60), 5, -2)
-        XCTAssertEqual(moved.anchor, point(15, 18))
-        XCTAssertEqual(moved.corner, point(45, 58))
+    func testTranslateMovesTheRegion() {
+        XCTAssertEqual(translate(rect(10, 20, 30, 40), 5, -2), rect(15, 18, 30, 40))
     }
 
-    func testMoveRegionKeepsItsSizeAtTheFrameOnEitherSide() {
-        // Towards the anchor's side: the anchor reaches the frame first, and the corner must stop too.
-        let towardsAnchor = move(rect(10, 20, 30, 40), point(10, 20), point(40, 60), -50, -50)
-        XCTAssertEqual(towardsAnchor.anchor, point(0, 0))
-        XCTAssertEqual(towardsAnchor.corner, point(30, 40))
-        XCTAssertEqual(region(towardsAnchor.anchor, towardsAnchor.corner), rect(0, 0, 30, 40))
-        // Towards the corner's side.
-        let towardsCorner = move(rect(10, 20, 30, 40), point(10, 20), point(40, 60), 80, 80)
-        XCTAssertEqual(region(towardsCorner.anchor, towardsCorner.corner), rect(70, 60, 30, 40))
+    func testTranslateKeepsTheSizeAtTheFrameOnEitherSide() {
+        XCTAssertEqual(translate(rect(10, 20, 30, 40), -50, -50), rect(0, 0, 30, 40))
+        XCTAssertEqual(translate(rect(10, 20, 30, 40), 80, 80), rect(70, 60, 30, 40))
     }
 
-    func testMoveRegionUsesTheShapedRegionForTheFrame() {
-        // From the centre the region reaches past the corner on the far side of the anchor.
-        let shaped = region(point(30, 50), point(50, 60), fromCenter: true)
-        XCTAssertEqual(shaped, rect(10, 40, 40, 20))
-        let moved = move(shaped, point(30, 50), point(50, 60), -30, 0)
-        XCTAssertEqual(region(moved.anchor, moved.corner, fromCenter: true), rect(0, 40, 40, 20))
+    func testMovingAFittedRegionKeepsItsSize() {
+        // From the centre, the left frame edge fits the drag to 20 × 40; moving must not regrow it.
+        let centred = region(point(10, 50), point(40, 70), fromCenter: true)
+        XCTAssertEqual(centred, rect(0, 30, 20, 40))
+        let moved = translate(centred, 1, 0)
+        XCTAssertEqual(moved, rect(1, 30, 20, 40))
+        let ends = RegionDragGeometry.endpoints(of: moved, anchor: point(10, 50), towards: point(40, 70), fromCenter: true)
+        XCTAssertEqual(ends.anchor, point(11, 50))
+        XCTAssertEqual(ends.corner, point(21, 70))
+        XCTAssertEqual(region(ends.anchor, ends.corner, fromCenter: true), moved)
+
+        // A locked ratio fitted to the right frame edge.
+        let square = region(point(80, 10), point(98, 60), ratio: RegionDragGeometry.square)
+        XCTAssertEqual(square, rect(80, 10, 20, 20))
+        let left = translate(square, -5, 3)
+        let squareEnds = RegionDragGeometry.endpoints(of: left, anchor: point(80, 10), towards: point(98, 60), fromCenter: false)
+        XCTAssertEqual(squareEnds.anchor, point(75, 13))
+        XCTAssertEqual(squareEnds.corner, point(95, 33))
+        XCTAssertEqual(region(squareEnds.anchor, squareEnds.corner, ratio: RegionDragGeometry.square), left)
+    }
+
+    func testEndpointsKeepTheDraggedSide() {
+        let ends = RegionDragGeometry.endpoints(of: rect(10, 20, 30, 40), anchor: point(40, 60), towards: point(5, 5), fromCenter: false)
+        XCTAssertEqual(ends.anchor, point(40, 60))
+        XCTAssertEqual(ends.corner, point(10, 20))
+    }
+
+    func testNearestCornerIsWhereTheRegionEnds() {
+        // A square stops at y = 30 while the pointer is at y = 60.
+        XCTAssertEqual(RegionDragGeometry.nearestCorner(of: rect(80, 10, 20, 20), to: point(98, 60)), point(100, 30))
+        XCTAssertEqual(RegionDragGeometry.nearestCorner(of: rect(10, 20, 30, 40), to: point(10, 20)), point(10, 20))
     }
 
     func testOppositeCornerIsDiagonalFromThePointerWithThePixelInside() {

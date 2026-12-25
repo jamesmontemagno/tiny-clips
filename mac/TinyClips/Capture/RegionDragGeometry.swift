@@ -89,18 +89,40 @@ enum RegionDragGeometry {
         )
     }
 
-    /// Moves the whole region by the pointer's move while Space is held. The move stops where the
-    /// region meets the frame, so the region keeps its size; the dragged corner then stays behind
-    /// the pointer instead of following it.
-    static func moveRegion(
-        _ region: RegionPixelRect, anchor: RegionPixelPoint, corner: RegionPixelPoint,
-        dx: Int, dy: Int, frameWidth: Int, frameHeight: Int
-    ) -> (anchor: RegionPixelPoint, corner: RegionPixelPoint) {
+    /// Moves the whole region by `dx` and `dy`, stopping where it meets the frame, so it keeps its
+    /// size even when a locked ratio or a centre anchor had already fitted it to an edge.
+    static func translate(
+        _ region: RegionPixelRect, dx: Int, dy: Int, frameWidth: Int, frameHeight: Int
+    ) -> RegionPixelRect {
         let moveX = clamp(dx, -region.x, max(-region.x, frameWidth - region.x - region.width))
         let moveY = clamp(dy, -region.y, max(-region.y, frameHeight - region.y - region.height))
-        return (
-            RegionPixelPoint(x: anchor.x + moveX, y: anchor.y + moveY),
-            RegionPixelPoint(x: corner.x + moveX, y: corner.y + moveY)
+        return RegionPixelRect(x: region.x + moveX, y: region.y + moveY, width: region.width, height: region.height)
+    }
+
+    /// The anchor and dragged corner that rebuild `region`, with the corner on the side
+    /// `towards` points to from `anchor`. From the centre, the anchor is the region's centre.
+    static func endpoints(
+        of region: RegionPixelRect, anchor: RegionPixelPoint, towards corner: RegionPixelPoint, fromCenter: Bool
+    ) -> (anchor: RegionPixelPoint, corner: RegionPixelPoint) {
+        let left = region.x, right = region.x + region.width
+        let top = region.y, bottom = region.y + region.height
+        let towardsRight = corner.x >= anchor.x
+        let towardsBottom = corner.y >= anchor.y
+        let dragged = RegionPixelPoint(x: towardsRight ? right : left, y: towardsBottom ? bottom : top)
+        if fromCenter {
+            return (RegionPixelPoint(x: left + region.width / 2, y: top + region.height / 2), dragged)
+        }
+        return (RegionPixelPoint(x: towardsRight ? left : right, y: towardsBottom ? top : bottom), dragged)
+    }
+
+    /// The region corner nearest `edge`. A locked ratio or a frame edge can stop the region short
+    /// of the pointer; the magnifier shows this corner, where the region actually ends.
+    static func nearestCorner(of region: RegionPixelRect, to edge: RegionPixelPoint) -> RegionPixelPoint {
+        let right = region.x + region.width
+        let bottom = region.y + region.height
+        return RegionPixelPoint(
+            x: abs(edge.x - region.x) < abs(edge.x - right) ? region.x : right,
+            y: abs(edge.y - region.y) < abs(edge.y - bottom) ? region.y : bottom
         )
     }
 
