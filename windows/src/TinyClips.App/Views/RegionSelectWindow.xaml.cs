@@ -487,20 +487,24 @@ public sealed partial class RegionSelectWindow : Window
             BeginFreeform();
         }
 
-        // Space moves the whole region with the pointer; at the frame it stops and keeps its size.
-        var corner = DragCorner(pointerEdge);
+        // Space moves the shown region with the pointer; at the frame it stops and keeps its size,
+        // also when the frame had already shrunk it.
+        PixelRect region;
         if (_moveHeld && _lastPointerEdge is { } previous)
         {
             var previousCorner = DragCorner(previous);
             var current = _mouseRegion ?? ShapedRegion(_anchorEdge, previousCorner);
-            (_anchorEdge, corner) = RegionDragGeometry.MoveRegion(
+            (region, _anchorEdge, var corner) = RegionDragGeometry.MoveRegion(
                 current, _anchorEdge, previousCorner, pointerEdge.X - previous.X, pointerEdge.Y - previous.Y,
-                _monitor.Width, _monitor.Height);
+                IsKeyDown(VirtualKey.Menu), _monitor.Width, _monitor.Height);
             _cornerOffset = (corner.X - pointerEdge.X, corner.Y - pointerEdge.Y);
+        }
+        else
+        {
+            region = ShapedRegion(_anchorEdge, DragCorner(pointerEdge));
         }
 
         _lastPointerEdge = pointerEdge;
-        var region = ShapedRegion(_anchorEdge, corner);
         _mouseRegion = region;
         RenderSelection(region);
         UpdateCoordinateReadout(region);

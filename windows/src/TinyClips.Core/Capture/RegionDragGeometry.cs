@@ -110,17 +110,29 @@ public static class RegionDragGeometry
     }
 
     /// <summary>
-    /// Moves the whole region by the pointer's move while Space is held. The move stops where the
-    /// region meets the frame, so the region keeps its size; the dragged corner then stays behind
-    /// the pointer instead of following it.
+    /// Moves the region as shown by the pointer's move while Space is held. The move stops where
+    /// the region meets the frame, so the region keeps its size; the dragged corner then stays
+    /// behind the pointer instead of following it. The anchor and corner are rebased onto the
+    /// moved region, so a region the frame had shrunk keeps that size when resizing carries on.
     /// </summary>
-    public static ((int X, int Y) Anchor, (int X, int Y) Corner) MoveRegion(
+    public static (PixelRect Region, (int X, int Y) Anchor, (int X, int Y) Corner) MoveRegion(
         PixelRect region, (int X, int Y) anchor, (int X, int Y) corner, int deltaX, int deltaY,
-        int frameWidth, int frameHeight)
+        bool fromCenter, int frameWidth, int frameHeight)
     {
         var moveX = Math.Clamp(deltaX, -region.X, Math.Max(-region.X, frameWidth - region.X - region.Width));
         var moveY = Math.Clamp(deltaY, -region.Y, Math.Max(-region.Y, frameHeight - region.Y - region.Height));
-        return ((anchor.X + moveX, anchor.Y + moveY), (corner.X + moveX, corner.Y + moveY));
+        var moved = region with { X = region.X + moveX, Y = region.Y + moveY };
+        var (anchorX, cornerX) = Rebase(moved.X, moved.Width, corner.X < anchor.X, fromCenter);
+        var (anchorY, cornerY) = Rebase(moved.Y, moved.Height, corner.Y < anchor.Y, fromCenter);
+        return (moved, (anchorX, anchorY), (cornerX, cornerY));
+    }
+
+    private static (int Anchor, int Corner) Rebase(int start, int length, bool cornerBefore, bool fromCenter)
+    {
+        var end = start + length;
+        var corner = cornerBefore ? start : end;
+        var anchor = fromCenter ? start + (length / 2) : cornerBefore ? end : start;
+        return (anchor, corner);
     }
 
     /// <summary>

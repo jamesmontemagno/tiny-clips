@@ -53,7 +53,8 @@ public sealed class RegionDragGeometryTests
     [Fact]
     public void MoveRegionMovesAnchorAndCornerTogether()
     {
-        var moved = RegionDragGeometry.MoveRegion(new PixelRect(10, 20, 30, 40), (10, 20), (40, 60), 5, -2, 100, 100);
+        var moved = RegionDragGeometry.MoveRegion(new PixelRect(10, 20, 30, 40), (10, 20), (40, 60), 5, -2, false, 100, 100);
+        Assert.Equal(new PixelRect(15, 18, 30, 40), moved.Region);
         Assert.Equal((15, 18), moved.Anchor);
         Assert.Equal((45, 58), moved.Corner);
     }
@@ -62,12 +63,12 @@ public sealed class RegionDragGeometryTests
     public void MoveRegionKeepsItsSizeAtTheFrameOnEitherSide()
     {
         // Towards the anchor's side: the anchor reaches the frame first, and the corner must stop too.
-        var towardsAnchor = RegionDragGeometry.MoveRegion(new PixelRect(10, 20, 30, 40), (10, 20), (40, 60), -50, -50, 100, 100);
+        var towardsAnchor = RegionDragGeometry.MoveRegion(new PixelRect(10, 20, 30, 40), (10, 20), (40, 60), -50, -50, false, 100, 100);
         Assert.Equal((0, 0), towardsAnchor.Anchor);
         Assert.Equal((30, 40), towardsAnchor.Corner);
         Assert.Equal(new PixelRect(0, 0, 30, 40), RegionDragGeometry.Region(towardsAnchor.Anchor, towardsAnchor.Corner, false, null, 100, 100));
         // Towards the corner's side.
-        var towardsCorner = RegionDragGeometry.MoveRegion(new PixelRect(10, 20, 30, 40), (10, 20), (40, 60), 80, 80, 100, 100);
+        var towardsCorner = RegionDragGeometry.MoveRegion(new PixelRect(10, 20, 30, 40), (10, 20), (40, 60), 80, 80, false, 100, 100);
         Assert.Equal(new PixelRect(70, 60, 30, 40), RegionDragGeometry.Region(towardsCorner.Anchor, towardsCorner.Corner, false, null, 100, 100));
     }
 
@@ -77,8 +78,44 @@ public sealed class RegionDragGeometryTests
         // From the centre the region reaches past the corner on the far side of the anchor.
         var shaped = RegionDragGeometry.Region((30, 50), (50, 60), true, null, 100, 100);
         Assert.Equal(new PixelRect(10, 40, 40, 20), shaped);
-        var moved = RegionDragGeometry.MoveRegion(shaped, (30, 50), (50, 60), -30, 0, 100, 100);
+        var moved = RegionDragGeometry.MoveRegion(shaped, (30, 50), (50, 60), -30, 0, true, 100, 100);
         Assert.Equal(new PixelRect(0, 40, 40, 20), RegionDragGeometry.Region(moved.Anchor, moved.Corner, true, null, 100, 100));
+    }
+
+    [Fact]
+    public void MoveRegionKeepsTheSizeTheFrameClippedFromTheCenter()
+    {
+        // Alt from (10, 50) towards (40, 70) is clipped to 20 x 40 by the left frame side.
+        var shaped = RegionDragGeometry.Region((10, 50), (40, 70), true, null, 100, 100);
+        Assert.Equal(new PixelRect(0, 30, 20, 40), shaped);
+        var moved = RegionDragGeometry.MoveRegion(shaped, (10, 50), (40, 70), 1, 0, true, 100, 100);
+        Assert.Equal(new PixelRect(1, 30, 20, 40), moved.Region);
+        Assert.Equal((11, 50), moved.Anchor);
+        Assert.Equal((21, 70), moved.Corner);
+        // Resizing after Space is released carries on from the moved region.
+        Assert.Equal(moved.Region, RegionDragGeometry.Region(moved.Anchor, moved.Corner, true, null, 100, 100));
+    }
+
+    [Fact]
+    public void MoveRegionKeepsTheSizeTheFrameClippedWithALockedRatio()
+    {
+        // A square from (80, 10) towards (98, 60) is clipped to 20 x 20 by the right frame side.
+        var shaped = RegionDragGeometry.Region((80, 10), (98, 60), false, RegionDragGeometry.Square, 100, 100);
+        Assert.Equal(new PixelRect(80, 10, 20, 20), shaped);
+        var moved = RegionDragGeometry.MoveRegion(shaped, (80, 10), (98, 60), -1, 0, false, 100, 100);
+        Assert.Equal(new PixelRect(79, 10, 20, 20), moved.Region);
+        Assert.Equal((79, 10), moved.Anchor);
+        Assert.Equal((99, 30), moved.Corner);
+        Assert.Equal(moved.Region, RegionDragGeometry.Region(moved.Anchor, moved.Corner, false, RegionDragGeometry.Square, 100, 100));
+    }
+
+    [Fact]
+    public void MoveRegionRebasesOntoTheDraggedSide()
+    {
+        // Dragged up and left of the anchor: the corner stays on the top-left.
+        var moved = RegionDragGeometry.MoveRegion(new PixelRect(10, 20, 30, 40), (40, 60), (10, 20), 2, 3, false, 100, 100);
+        Assert.Equal((42, 63), moved.Anchor);
+        Assert.Equal((12, 23), moved.Corner);
     }
 
     [Fact]
