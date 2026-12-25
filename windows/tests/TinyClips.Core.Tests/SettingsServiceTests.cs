@@ -26,6 +26,15 @@ public sealed class SettingsServiceTests
     }
 
     [Fact]
+    public void LargeTextForEditing_UnpackagedHostCanReadMissingEditorDefaults()
+    {
+        var settings = new SettingsService();
+        var key = $"editorDefaults-{Guid.NewGuid():N}";
+
+        Assert.Equal("defaults", settings.GetLargeTextForEditing(key, "defaults"));
+    }
+
+    [Fact]
     public void LargeText_RoundTripsThroughFileBackedStorage()
     {
         var directory = CreateTemporaryDirectory();
@@ -79,6 +88,27 @@ public sealed class SettingsServiceTests
         finally
         {
             File.Delete(invalidDirectory);
+        }
+    }
+
+    [Fact]
+    public void LargeTextForEditing_SurfacesWriteFailureInsteadOfSavingOnlyInMemory()
+    {
+        var invalidDirectory = Path.GetTempFileName();
+        try
+        {
+            var settings = new SettingsService(invalidDirectory);
+
+            Assert.ThrowsAny<IOException>(() => settings.SetLargeTextForEditing("toolDefaults", "Unsaved defaults"));
+            File.Delete(invalidDirectory);
+            Directory.CreateDirectory(invalidDirectory);
+            File.WriteAllText(Path.Combine(invalidDirectory, "toolDefaults.txt"), "Previously saved defaults");
+            Assert.Equal("Previously saved defaults", settings.GetLargeTextForEditing("toolDefaults", string.Empty));
+        }
+        finally
+        {
+            if (Directory.Exists(invalidDirectory)) Directory.Delete(invalidDirectory, recursive: true);
+            else File.Delete(invalidDirectory);
         }
     }
 

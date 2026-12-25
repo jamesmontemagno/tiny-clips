@@ -11,13 +11,13 @@ class CountdownWindow: NSPanel {
     private var remaining: Int
     private var didComplete = false
 
-    init(duration: Int, onCancel: (() -> Void)? = nil, completion: @escaping () -> Void) {
+    init(duration: Int, onCancel: @escaping () -> Void, completion: @escaping () -> Void) {
         let initialRemaining = max(1, duration)
         self.remaining = initialRemaining
         self.countdownState = CountdownState(remaining: initialRemaining)
         self.onCancel = onCancel
         self.completion = completion
-        let size = NSSize(width: 120, height: onCancel == nil ? 120 : 152)
+        let size = NSSize(width: 120, height: 120)
         super.init(
             contentRect: NSRect(origin: .zero, size: size),
             styleMask: [.borderless, .nonactivatingPanel],
@@ -33,12 +33,14 @@ class CountdownWindow: NSPanel {
 
         let hostingView = NSHostingView(rootView: CountdownView(
             state: countdownState,
-            cancel: onCancel == nil ? nil : { [weak self] in self?.requestCancel() }
+            cancel: { [weak self] in self?.cancel() }
         ))
         hostingView.frame = NSRect(origin: .zero, size: size)
         self.contentView = hostingView
         updateDisplay()
     }
+
+    override var canBecomeKey: Bool { true }
 
     func show(on screen: NSScreen? = nil) {
         if let screen = screen ?? NSScreen.main {
@@ -47,21 +49,20 @@ class CountdownWindow: NSPanel {
             setFrameOrigin(NSPoint(x: x, y: y))
         }
         alphaValue = 0
-        orderFront(nil)
+        makeKeyAndOrderFront(nil)
+        NSApp.activate()
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.18
             animator().alphaValue = 1
         }
         startCountdown()
-        if onCancel != nil {
-            localEscapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                guard event.keyCode == 53 else { return event }
-                self?.requestCancel()
-                return nil
-            }
-            globalEscapeMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                if event.keyCode == 53 { self?.requestCancel() }
-            }
+        localEscapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard event.keyCode == 53, let self else { return event }
+            if !event.isARepeat { self.cancel() }
+            return nil
+        }
+        globalEscapeMonitor = NSEvent.addGlobalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            if event.keyCode == 53, !event.isARepeat { self?.cancel() }
         }
     }
 
@@ -95,12 +96,6 @@ class CountdownWindow: NSPanel {
         countdownState.remaining = remaining
     }
 
-    private func requestCancel() {
-        guard !didComplete, let callback = onCancel else { return }
-        cancel()
-        callback()
-    }
-
     private func removeEscapeMonitors() {
         if let localEscapeMonitor { NSEvent.removeMonitor(localEscapeMonitor) }
         if let globalEscapeMonitor { NSEvent.removeMonitor(globalEscapeMonitor) }
@@ -109,6 +104,7 @@ class CountdownWindow: NSPanel {
     }
 
     func cancel() {
+        guard !didComplete, let callback = onCancel else { return }
         didComplete = true
         countdownTimer?.invalidate()
         countdownTimer = nil
@@ -116,6 +112,7 @@ class CountdownWindow: NSPanel {
         onCancel = nil
         removeEscapeMonitors()
         orderOut(nil)
+        callback()
     }
 }
 
@@ -129,43 +126,35 @@ private final class CountdownState: ObservableObject {
 
 private struct CountdownView: View {
     @ObservedObject var state: CountdownState
-    var cancel: (() -> Void)?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @State private var isHovered = false
+    let cancel: () -> Void
 
     var body: some View {
-        let remaining = state.remaining
-
-        VStack(spacing: 0) {
-            countdown(remaining)
-            if let cancel {
-                Button("Cancel", action: cancel)
-                    .keyboardShortcut(.cancelAction)
-                    .accessibilityLabel("Cancel segment recording")
-                    .frame(height: 32)
+        Button(action: cancel) {
+            VStack(spacing: 2) {
+                Text("\(state.remaining)")
+                    .font(.system(size: 46, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .contentTransition(.numericText(countsDown: true))
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state.remaining)
+                Label("Cancel", systemImage: "escape")
+                    .font(.system(size: 11, weight: .medium))
+                    .opacity(isHovered ? 1 : 0.85)
             }
+            .foregroundStyle(.white)
+            .frame(width: 112, height: 112)
+            .background(.black.opacity(reduceTransparency ? 1 : 0.82), in: Circle())
+            .overlay { Circle().strokeBorder(.white.opacity(isHovered ? 0.7 : 0.25), lineWidth: 1.5) }
+            .contentShape(Circle())
         }
-    }
-
-    private func countdown(_ remaining: Int) -> some View {
-        ZStack {
-            Circle()
-                .fill(.black.opacity(0.75))
-                .frame(width: 100, height: 100)
-                .overlay {
-                    Circle()
-                        .strokeBorder(.white.opacity(0.3), lineWidth: 2)
-                }
-
-            Text("\(remaining)")
-                .font(.system(size: 48, weight: .bold, design: .rounded))
-                .foregroundStyle(.white)
-                .contentTransition(.numericText())
-                .scaleEffect(remaining == 1 ? 1.25 : 1)
-                .opacity(remaining == 1 ? 1 : 0.92)
-                .animation(.spring(response: 0.28, dampingFraction: 0.72), value: remaining)
-                .accessibilityLabel("Countdown")
-                .accessibilityValue("\(remaining) seconds")
-        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+        .keyboardShortcut(.cancelAction)
+        .help("Cancel capture (Esc)")
+        .accessibilityLabel("Cancel capture")
+        .accessibilityValue("Countdown: \(state.remaining) seconds")
         .frame(width: 120, height: 120)
-        .transition(.opacity.combined(with: .scale(scale: 0.92)))
     }
 }

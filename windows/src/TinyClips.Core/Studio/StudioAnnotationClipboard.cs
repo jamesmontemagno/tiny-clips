@@ -10,14 +10,16 @@ public static class StudioAnnotationClipboard
     public const string Format = "com.tinyclips.studio.annotation.v1";
     public const int MaximumPayloadBytes = 1024 * 1024;
 
-    public static bool IsSupportedKind(string? kind) => StudioAnnotationKinds.IsKnown(kind);
+    public static bool IsSupportedKind(string? kind) =>
+        StudioAnnotationKinds.IsKnown(kind) && !StudioAnnotationKinds.IsMedia(kind);
 
     public static byte[] Encode(StudioAnnotationTransfer transfer)
     {
         ArgumentNullException.ThrowIfNull(transfer);
         if (transfer.Annotation is not { } source || !Enum.IsDefined(source.Attach)
             || !Enum.IsDefined(source.Style) || !Enum.IsDefined(source.Size)
-            || !Enum.IsDefined(source.RedactStyle) || !Enum.IsDefined(source.RedactLevel))
+            || !Enum.IsDefined(source.RedactStyle) || !Enum.IsDefined(source.RedactLevel) || !Enum.IsDefined(source.PointerStyle)
+            || !Enum.IsDefined(source.CalloutShape))
         {
             throw Invalid("Unsupported annotation enum value.");
         }
@@ -98,10 +100,21 @@ public static class StudioAnnotationClipboard
             throw Invalid("Unsupported annotation kind.");
         }
         Choice(annotation, "attach", ["screen", "frame"]);
-        Choice(annotation, "style", ["red", "blue", "yellow", "white", "dark"]);
+        Choice(annotation, "style", ["red", "blue", "yellow", "white", "dark", "lagoon", "berry", "sunrise", "sticker", "neon"]);
         Choice(annotation, "size", ["small", "medium", "large"]);
         Choice(annotation, "redactStyle", ["blur", "pixelate", "solid"]);
         Choice(annotation, "redactLevel", ["light", "medium", "heavy"]);
+        // Optional: left out of a project, and so out of the payload, when it is an arrow.
+        if (annotation.TryGetProperty("pointerStyle", out var pointerStyle)
+            && (pointerStyle.ValueKind != JsonValueKind.String || !(pointerStyle.GetString() is "arrow" or "hand" or "text")))
+        {
+            throw Invalid("Unsupported annotation pointerStyle.");
+        }
+        if (annotation.TryGetProperty("calloutShape", out var calloutShape)
+            && (calloutShape.ValueKind != JsonValueKind.String || !(calloutShape.GetString() is "rectangle" or "oval" or "thought")))
+        {
+            throw Invalid("Unsupported annotation calloutShape.");
+        }
         if (Required(annotation, "shadow").ValueKind is not (JsonValueKind.True or JsonValueKind.False))
         {
             throw Invalid("Invalid annotation shadow.");
@@ -111,7 +124,7 @@ public static class StudioAnnotationClipboard
             throw Invalid("Invalid annotation glass optics.");
         if (annotation.TryGetProperty("zoom", out _)) _ = Number(annotation, "zoom");
         if (annotation.TryGetProperty("diameter", out _)) _ = Number(annotation, "diameter");
-        foreach (var field in new[] { "starPoints", "starInnerRatio", "polygonSides", "fillOpacity" })
+        foreach (var field in new[] { "starPoints", "starInnerRatio", "polygonSides", "fillOpacity", "fadeIn", "fadeOut", "arrowBend" })
         {
             if (annotation.TryGetProperty(field, out _)) _ = Number(annotation, field);
         }

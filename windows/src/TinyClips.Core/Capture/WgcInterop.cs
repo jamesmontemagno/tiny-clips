@@ -293,16 +293,28 @@ internal static partial class WgcInterop
         }
     }
 
-    /// <summary>Best-effort toggle of cursor capture and the capture border.</summary>
-    internal static void TryConfigureSession(GraphicsCaptureSession session, bool includeCursor)
+    /// <summary>
+    /// Best-effort toggle of cursor capture and the capture border. True only when the pointer was
+    /// asked to be left out and the session accepted that, so its frames have no pointer in them.
+    /// </summary>
+    internal static bool TryConfigureSession(GraphicsCaptureSession session, bool includeCursor)
     {
+        var cursorExcluded = false;
         try
         {
             if (ApiInformation.IsPropertyPresent("Windows.Graphics.Capture.GraphicsCaptureSession", "IsCursorCaptureEnabled"))
             {
                 session.IsCursorCaptureEnabled = includeCursor;
+                cursorExcluded = !includeCursor && !session.IsCursorCaptureEnabled;
             }
+        }
+        catch
+        {
+            // Capability toggles are best-effort; ignore if the runtime rejects them.
+        }
 
+        try
+        {
             if (ApiInformation.IsPropertyPresent("Windows.Graphics.Capture.GraphicsCaptureSession", "IsBorderRequired"))
             {
                 session.IsBorderRequired = false;
@@ -312,6 +324,8 @@ internal static partial class WgcInterop
         {
             // Capability toggles are best-effort; ignore if the runtime rejects them.
         }
+
+        return cursorExcluded;
     }
 }
 

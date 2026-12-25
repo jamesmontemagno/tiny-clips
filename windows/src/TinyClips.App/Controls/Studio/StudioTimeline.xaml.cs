@@ -5,13 +5,17 @@ using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using TinyClips.App.ViewModels.Studio;
+using TinyClips.Core.Editing;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
 using Windows.System;
 
 namespace TinyClips.App.Controls.Studio;
 
-/// <summary>The transport and clip strip, scrollable narration and editing lanes, and pinned trim bar.</summary>
+/// <summary>
+/// The transport and clip strip, the selected highlight's bar, scrollable narration and editing
+/// lanes, and the pinned Highlights lane and trim bar.
+/// </summary>
 public sealed partial class StudioTimeline : UserControl
 {
     public StudioTimeline(StudioViewModel viewModel)
@@ -27,6 +31,7 @@ public sealed partial class StudioTimeline : UserControl
         PastEndNarration.Height = StudioTimelineLayout.RowHeight;
         AddTrackIcon(PastEndNarration, StudioGlyphs.AddNarration, "Narration");
         AddTrackIcon(TrimRow, "\uE78A", "Trim selected clip");
+        InitializeHighlights();
         ClipStrip = new StudioClipStripView(viewModel, CreateNavigation());
         LanesStack.PointerWheelChanged += OnTrackWheel;
         TrimBar.PointerWheelChanged += OnTrackWheel;
@@ -68,6 +73,11 @@ public sealed partial class StudioTimeline : UserControl
         {
             PlayPauseButton.Focus(FocusState.Keyboard);
         }
+        else if (held is StudioHighlightLane { IsTabStop: false })
+        {
+            // The Highlights lane stays, but with nothing on it, it is no stop; its button to start one is.
+            FocusHighlightLane();
+        }
     }
 
     private readonly StudioTimelineViewport _viewport = new();
@@ -80,11 +90,21 @@ public sealed partial class StudioTimeline : UserControl
     private bool _updatingScale;
     private int _narrationRows;
 
-    private FrameworkElement CreateNavigation()
+    private StackPanel CreateNavigation()
     {
         var navigation = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        var pan = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, HorizontalAlignment = HorizontalAlignment.Center };
-        var zoom = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };
+        var pan = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, HorizontalAlignment = HorizontalAlignment.Center };
+        var zoom = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, HorizontalAlignment = HorizontalAlignment.Center };
+        var title = new TextBlock
+        {
+            Text = "Timeline zoom",
+            Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
+            Margin = new Thickness(0, 0, 4, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        AutomationProperties.SetAccessibilityView(title, AccessibilityView.Raw);
+        AutomationProperties.SetHelpText(_scale, "Magnify the timeline without changing the video.");
+        pan.Children.Add(title);
         navigation.Children.Add(pan);
         navigation.Children.Add(zoom);
         AutomationProperties.SetAutomationId(navigation, "StudioTimelineNavigation");
@@ -146,8 +166,10 @@ public sealed partial class StudioTimeline : UserControl
     private void OnTrackWheel(object sender, PointerRoutedEventArgs e)
     {
         var point = e.GetCurrentPoint(TrimBar);
+
+        // The pinned rows do not scroll up and down, so a plain wheel over them scrolls in time.
         e.Handled = HandleWheel(point.Position.X, point.Properties.MouseWheelDelta, point.Properties.IsHorizontalMouseWheel,
-            ReferenceEquals(sender, TrimBar), e.KeyModifiers);
+            ReferenceEquals(sender, TrimBar) || ReferenceEquals(sender, HighlightLane), e.KeyModifiers);
     }
 
     internal bool HandleWheel(double x, int wheelDelta, bool horizontal, bool overTrim, VirtualKeyModifiers modifiers)
@@ -172,7 +194,8 @@ public sealed partial class StudioTimeline : UserControl
         e.Handled = true;
     }
 
-    private IEnumerable<StudioLane> Lanes() => LanesStack.Children.OfType<Grid>().SelectMany(row => row.Children.OfType<StudioLane>());
+    private IEnumerable<StudioLane> Lanes() =>
+        LanesStack.Children.OfType<Grid>().SelectMany(row => row.Children.OfType<StudioLane>()).Append(HighlightLane);
 
     private void UpdateViewport(bool refresh)
     {
@@ -226,6 +249,10 @@ public sealed partial class StudioTimeline : UserControl
             UpdateTrimBar();
             UpdateLanes();
         }
+        else if (e.PropertyName == nameof(StudioViewModel.TrimDraft))
+        {
+            UpdateTrimBar();
+        }
         else if (e.PropertyName == nameof(StudioViewModel.PlayheadText))
         {
             // Raised with the playhead, after it: both are current by now.
@@ -234,23 +261,62 @@ public sealed partial class StudioTimeline : UserControl
         }
     }
 
+    private void OnMomentsClick(object sender, RoutedEventArgs e)
+    {
+        var menu = new MenuFlyout();
+        foreach (var (index, moment) in ViewModel.MarkedMoments.Index())
+        {
+            var item = new MenuFlyoutItem { Text = $"Moment {index + 1} at {VideoTrimRange.FormatTime(moment.ProjectTime)}" };
+            item.Click += (_, _) => ViewModel.JumpToMoment(index, moment);
+            menu.Items.Add(item);
+        }
+        if (menu.Items.Count == 0) return;
+
+        menu.Items.Add(new MenuFlyoutSeparator());
+        var clear = new MenuFlyoutItem
+        {
+            Text = "Clear all marks",
+            Icon = new FontIcon { Glyph = StudioGlyphs.Delete },
+        };
+        AutomationProperties.SetAutomationId(clear, "StudioClearMarksMenuItem");
+        clear.Click += (_, _) =>
+        {
+            // The button goes away with the last mark, so the focus it had is given to the play button.
+            if (ViewModel.ClearMarkedMoments() > 0) PlayPauseButton.Focus(FocusState.Programmatic);
+        };
+        menu.Items.Add(clear);
+        menu.ShowAt(MomentsButton);
+    }
+
     // The bar is given what the editor holds after every change, so a handle that was asked for
     // a place it did not get, as it can be once there are cuts, shows where it really is.
     private void UpdateTrimBar()
     {
-        ViewModel.LoadOriginalAudioPeaks();
-        TrimBar.SetWaveform(ViewModel.OriginalAudioPeaks, ViewModel.Project);
+        var draft = ViewModel.TrimDraft;
+        if (draft is null)
+        {
+            ViewModel.LoadOriginalAudioPeaks();
+            TrimBar.SetWaveform(ViewModel.OriginalAudioPeaks, ViewModel.Project);
+            var moments = ViewModel.MarkedMoments;
+            MomentsButton.Visibility = moments.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            MomentsButton.IsEnabled = ViewModel.IsEditable;
+            MomentCount.Text = moments.Count.ToString(System.Globalization.CultureInfo.CurrentCulture);
+            AutomationProperties.SetItemStatus(MomentsButton, moments.Count == 1 ? "1 marked moment" : $"{MomentCount.Text} marked moments");
+            var selected = ViewModel.SelectedClipId ?? StudioTimelineMap.SingleRecordingClipId;
+            TrimBar.SetMoments(moments.Where(moment => moment.ClipId == selected).Select(moment => moment.SourceTime).ToArray());
+        }
         TrimBar.Update(
             ViewModel.SourceDuration,
             ViewModel.TrimStart,
             ViewModel.TrimEnd,
             ViewModel.KeptSegments,
-            ViewModel.Playhead,
+            draft?.Edge ?? ViewModel.Playhead,
             ViewModel.FrameDuration,
             ViewModel.TrimStep,
             ViewModel.TrimStartText,
             ViewModel.TrimEndText,
-            ViewModel.PlayheadText);
+            draft is null ? ViewModel.PlayheadText
+                : $"{StudioEditorModel.FormatTime(draft.Map.SourceToOutput(draft.Edge))} of {StudioEditorModel.FormatTime(draft.Map.OutputDuration)}");
     }
 
     // Keep the label outside the track: drags, handles and playheads share the same origin and width.
@@ -292,19 +358,12 @@ public sealed partial class StudioTimeline : UserControl
         var project = ViewModel.ClipStrip.Count > 1 ? ViewModel.Manifest : ViewModel.Project;
         LaneViewport.Height = project is null ? 0 : StudioTimelineLayout.ViewportHeight(project, pastEnd ? 1 : count);
         LaneViewport.Visibility = LaneViewport.Height > 0 ? Visibility.Visible : Visibility.Collapsed;
+        HighlightLane.IsTabStop = ViewModel.LaneHighlights.Count > 0;
         UpdateViewport(refresh: true);
         if (count > 0) _ = ViewModel.LoadNarrationPeaksAsync();
     }
 
     private void OnPastEndNarrationClick(object sender, RoutedEventArgs e) => ViewModel.SelectSound(ViewModel.Narrations[0].Id);
-
-    private void OnClipMenuOpening(object sender, object e)
-    {
-        if (ClipStrip.Track.SelectedItem is { } clip)
-        {
-            ClipStrip.Track.FillClipMenu((MenuFlyout)sender, clip);
-        }
-    }
 
     // A paused playhead goes on to where the new scene has been entered, and no scene can be
     // split again that close to its end. Split is then switched off by what it did. The focus
@@ -329,4 +388,24 @@ public sealed partial class StudioTimeline : UserControl
     private void OnTrimEndRequested(object? sender, double sourceTime) => ViewModel.SetTrimEnd(sourceTime);
 
     private void OnScrubRequested(object? sender, double sourceTime) => ViewModel.Scrub(sourceTime);
+
+    /// <summary>Raised when a Frame menu item is chosen. The window hands the frame on.</summary>
+    internal event EventHandler<StudioFrameAction>? FrameActionRequested;
+
+    /// <summary>Puts keyboard focus back on the Frame menu, where a frame action came from.</summary>
+    internal bool FocusFrameMenu() => FrameMenuButton.Focus(FocusState.Programmatic);
+
+    private void OnAnnotateFrameClick(object sender, RoutedEventArgs e) => FrameActionRequested?.Invoke(this, StudioFrameAction.Annotate);
+
+    private void OnCopyFrameClick(object sender, RoutedEventArgs e) => FrameActionRequested?.Invoke(this, StudioFrameAction.Copy);
+
+    private void OnSaveFrameClick(object sender, RoutedEventArgs e) => FrameActionRequested?.Invoke(this, StudioFrameAction.Save);
+}
+
+/// <summary>What the Frame menu does with the finished frame at the playhead.</summary>
+internal enum StudioFrameAction
+{
+    Annotate,
+    Copy,
+    Save,
 }

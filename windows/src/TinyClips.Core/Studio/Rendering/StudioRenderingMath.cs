@@ -71,7 +71,8 @@ public static class StudioRenderingMath
     /// instant a paused preview shows for that frame. A last partial frame is dropped, so no frame
     /// ever shows a moment outside the kept range.
     /// </summary>
-    public static IReadOnlyList<StudioExportFrame> BuildFramePlan(StudioProject project, double frameRate)
+    public static IReadOnlyList<StudioExportFrame> BuildFramePlan(StudioProject project, double frameRate,
+        StudioHighlightRange? excerpt = null)
     {
         ArgumentNullException.ThrowIfNull(project);
         if (!double.IsFinite(frameRate) || frameRate <= 0)
@@ -81,17 +82,25 @@ public static class StudioRenderingMath
 
         var map = StudioTimeMap.FromProject(project);
         var timeline = project.SchemaVersion >= 2 ? StudioTimelineProjection.Map(project) : null;
-        var frameCount = CheckedFrameCount(timeline?.Duration ?? map.OutputDuration, frameRate);
+        var duration = timeline?.Duration ?? map.OutputDuration;
+        if (excerpt is { } range && (timeline is null || !(range.Start >= 0 && range.End <= duration && range.End > range.Start)))
+            throw new StudioProjectInvalidException("The highlight is outside the edited step. Review its bounds.");
+        var frameCount = CheckedFrameCount(excerpt?.Duration ?? duration, frameRate);
         var frames = new StudioExportFrame[frameCount];
         for (var index = 0; index < frameCount; index++)
         {
-            var outputTime = (index + 0.5) / frameRate;
+            var outputTime = (excerpt?.Start ?? 0) + (index + 0.5) / frameRate;
             frames[index] = new StudioExportFrame(index, outputTime,
                 timeline?.SourcePositionAt(outputTime)?.SourceTime ?? map.OutputToSource(outputTime));
         }
 
         return frames;
     }
+
+    // Keep only PCM samples in [In, Out); the audio pump writes the result from sample zero.
+    internal static (long Start, long End) ExcerptAudio(StudioHighlightRange range, int rate, long totalSamples) =>
+        (Math.Min(totalSamples, (long)Math.Ceiling(range.Start * rate - 1e-9)),
+         Math.Min(totalSamples, (long)Math.Ceiling(range.End * rate - 1e-9)));
 
     public static int CheckedFrameCount(double outputDurationSeconds, double frameRate)
     {
@@ -355,7 +364,10 @@ public static class StudioRenderingMath
         return true;
     }
 
-    /// <summary>The ring a click draws at <paramref name="sourceTimeSeconds"/>, following section 6.7 of the format.</summary>
+    /// <summary>
+    /// The ring of the ring style that a click draws at <paramref name="sourceTimeSeconds"/>,
+    /// following section 6.7 of the format, whatever style the clicks have.
+    /// </summary>
     public static bool TryComputeClickRing(
         StudioClickEvent click,
         double sourceTimeSeconds,
@@ -364,10 +376,71 @@ public static class StudioRenderingMath
         StudioResolvedScreen screen,
         out StudioClickRing ring)
     {
+        ring = default;
+        if (!TryResolveClick(click, sourceTimeSeconds, events, project, screen, out var resolved))
+        {
+            return false;
+        }
+
+        var overlay = project.Overlays.Clicks;
+        var diameter = Math.Max(0, overlay.Size) * resolved.Scale;
+        var radius = (diameter / 2) + (diameter * 0.58 * resolved.Progress);
+        var stroke = Math.Max(0, overlay.StrokeWidth) * resolved.Scale;
+        var alpha = (1 - resolved.Progress) * Math.Clamp(overlay.Opacity, 0, 1);
+
+        ring = new StudioClickRing(resolved.CenterX, resolved.CenterY, radius, stroke, alpha);
+        return alpha > 1e-12 && stroke > 0 && double.IsFinite(radius) && double.IsFinite(resolved.CenterX) && double.IsFinite(resolved.CenterY);
+    }
+
+    /// <summary>
+    /// Adds what a click draws at <paramref name="sourceTimeSeconds"/>, in the style of the
+    /// project's clicks, to <paramref name="primitives"/>, following section 6.7 of the format.
+    /// Returns whether the click drew anything.
+    /// </summary>
+    public static bool TryComputeClickEffect(
+        StudioClickEvent click,
+        double sourceTimeSeconds,
+        StudioEvents events,
+        StudioProject project,
+        StudioResolvedScreen screen,
+        List<StudioClickPrimitive> primitives)
+    {
+        ArgumentNullException.ThrowIfNull(primitives);
+        if (!TryResolveClick(click, sourceTimeSeconds, events, project, screen, out var resolved))
+        {
+            return false;
+        }
+
+        var overlay = project.Overlays.Clicks;
+        var before = primitives.Count;
+        StudioClickEffects.Append(
+            primitives,
+            overlay.Style,
+            resolved.CenterX,
+            resolved.CenterY,
+            Math.Max(0, overlay.Size) * resolved.Scale,
+            Math.Max(0, overlay.StrokeWidth) * resolved.Scale,
+            overlay.Opacity,
+            resolved.Progress,
+            click.T);
+        return primitives.Count > before;
+    }
+
+    /// <summary>Where a click draws, how large a point of its size is, and how far through its duration it is, as every style needs them.</summary>
+    private readonly record struct ResolvedClick(double CenterX, double CenterY, double Scale, double Progress);
+
+    private static bool TryResolveClick(
+        StudioClickEvent click,
+        double sourceTimeSeconds,
+        StudioEvents events,
+        StudioProject project,
+        StudioResolvedScreen screen,
+        out ResolvedClick resolved)
+    {
         ArgumentNullException.ThrowIfNull(click);
         ArgumentNullException.ThrowIfNull(events);
         ArgumentNullException.ThrowIfNull(project);
-        ring = default;
+        resolved = default;
         var overlay = project.Overlays.Clicks;
         if (!overlay.Enabled || !(overlay.Duration > 0) || !(overlay.Opacity > 0))
         {
@@ -394,16 +467,57 @@ public static class StudioRenderingMath
         var captureScale = events.Capture.Scale > 0 ? events.Capture.Scale : 1;
         var captureRatio = events.Capture.Width > 0 ? project.Sources.Screen.Width / (double)events.Capture.Width : 1;
         var k = captureScale * captureRatio * (screen.Rect.Width / (source.Width * project.Sources.Screen.Width));
-        var diameter = Math.Max(0, overlay.Size) * k;
-        var progress = elapsed / overlay.Duration;
-        var radius = (diameter / 2) + (diameter * 0.58 * progress);
-        var stroke = Math.Max(0, overlay.StrokeWidth) * k;
-        var alpha = (1 - progress) * Math.Clamp(overlay.Opacity, 0, 1);
         var centerX = screen.Rect.X + (((click.X - source.X) / source.Width) * screen.Rect.Width);
         var centerY = screen.Rect.Y + (((click.Y - source.Y) / source.Height) * screen.Rect.Height);
+        resolved = new ResolvedClick(centerX, centerY, k, elapsed / overlay.Duration);
+        return true;
+    }
 
-        ring = new StudioClickRing(centerX, centerY, radius, stroke, alpha);
-        return alpha > 1e-12 && stroke > 0 && double.IsFinite(radius) && double.IsFinite(centerX) && double.IsFinite(centerY);
+    /// <summary>
+    /// The pointer Studio draws at <paramref name="sourceTimeSeconds"/> and the canvas rectangle
+    /// its image fills, following section 6.11 of the format. The state's opacity is that of an
+    /// idle pointer fading; the screen layer's opacity applies on top of it.
+    /// </summary>
+    public static bool TryComputePointerRect(
+        StudioProject project,
+        StudioEvents? events,
+        double sourceTimeSeconds,
+        StudioResolvedScreen? screen,
+        out StudioPointerState state,
+        out StudioCursorShape? shape,
+        out StudioFrameRect rect)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        rect = default;
+        shape = null;
+        if (!StudioPointer.TryGetState(project, events, sourceTimeSeconds, out state))
+        {
+            return false;
+        }
+
+        if (screen is not { } shown || !(shown.Opacity > 0))
+        {
+            return false;
+        }
+
+        shape = StudioPointer.FindShape(events!, state.Shape);
+        var source = shown.Source;
+        if (shape is null || !(source.Width > 0) || !(source.Height > 0) || project.Sources.Screen.Width <= 0)
+        {
+            return false;
+        }
+
+        var capture = events!.Capture;
+        var captureScale = capture.Scale > 0 ? capture.Scale : 1;
+        var captureRatio = capture.Width > 0 ? project.Sources.Screen.Width / (double)capture.Width : 1;
+        var k = captureScale * captureRatio * (shown.Rect.Width / (source.Width * project.Sources.Screen.Width));
+        // The shape is in points, as the real pointer was, so 100% is as large on the screen as
+        // the pointer was while recording.
+        var s = k * Math.Clamp(project.Overlays.Cursor.Size, StudioPointer.SmallestSize, StudioPointer.LargestSize) * state.BounceScale;
+        var centerX = shown.Rect.X + (((state.X - source.X) / source.Width) * shown.Rect.Width);
+        var centerY = shown.Rect.Y + (((state.Y - source.Y) / source.Height) * shown.Rect.Height);
+        rect = new StudioFrameRect(centerX - (shape.HotX * s), centerY - (shape.HotY * s), shape.Width * s, shape.Height * s);
+        return double.IsFinite(rect.X) && double.IsFinite(rect.Y) && double.IsFinite(rect.Width) && double.IsFinite(rect.Height);
     }
 
     private static int GreatestCommonDivisor(int a, int b)

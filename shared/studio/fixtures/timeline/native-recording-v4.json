@@ -1,0 +1,26 @@
+{
+  "schemaVersion": 4,
+  "id": "2d4b1dc8-36f3-4511-a724-bbe8d1716d75",
+  "name": "Studio recording",
+  "sources": {
+    "screen": { "file": "screen.mp4", "width": 64, "height": 48, "frameRate": 24, "duration": 1, "audioTracks": ["microphone"] },
+    "camera": { "file": "camera.mp4", "width": 64, "height": 48, "duration": 1, "startOffset": 0.125 },
+    "events": "events.json"
+  },
+  "mediaSources": [
+    { "id": "source-2d4b1dc8-36f3-4511-a724-bbe8d1716d75", "kind": "nativeRecording", "sources": {
+      "screen": { "file": "screen.mp4", "width": 64, "height": 48, "frameRate": 24, "duration": 1, "audioTracks": ["microphone"] },
+      "camera": { "file": "camera.mp4", "width": 64, "height": 48, "duration": 1, "startOffset": 0.125 },
+      "events": "events.json"
+    } }
+  ],
+  "edits": { "trimStart": 0.125 },
+  "timeline": {
+    "clips": [
+      { "id": "clip-2d4b1dc8-36f3-4511-a724-bbe8d1716d75", "sourceId": "source-2d4b1dc8-36f3-4511-a724-bbe8d1716d75",
+        "name": "Studio recording", "sourceStart": 0, "sourceEnd": 1, "edits": { "trimStart": 0.125 },
+        "scenes": [{ "start": 0, "layout": "bubble" }] }
+    ],
+    "futureLane": "retained"
+  }
+}

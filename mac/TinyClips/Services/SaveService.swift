@@ -377,10 +377,10 @@ enum SavedCaptureNotification {
         options: []
     )
 
-    static func content(type: CaptureType, url: URL) -> UNNotificationContent {
+    static func content(type: CaptureType, url: URL, detail: String? = nil) -> UNNotificationContent {
         let content = UNMutableNotificationContent()
         content.title = "\(type.label) Saved"
-        content.body = url.lastPathComponent
+        content.body = detail.map { "\(url.lastPathComponent)\n\($0)" } ?? url.lastPathComponent
         content.sound = .default
         content.userInfo = [urlKey: url.path]
         // Exporting all GIF frames reports a folder, which can only be revealed.
@@ -720,7 +720,7 @@ class SaveService: NSObject, UNUserNotificationCenterDelegate {
 #endif
 
     @MainActor
-    func handleSavedFile(url: URL, type: CaptureType, copyToClipboard: Bool = true) {
+    func handleSavedFile(url: URL, type: CaptureType, copyToClipboard: Bool = true, detail: String? = nil) {
         let settings = CaptureSettings.shared
         RecentCaptureStore.shared.record(url: url, type: type)
 
@@ -735,7 +735,7 @@ class SaveService: NSObject, UNUserNotificationCenterDelegate {
         }
 
         if settings.showSaveNotifications {
-            showNotification(type: type, url: url)
+            showNotification(type: type, url: url, detail: detail)
         }
     }
 
@@ -814,7 +814,7 @@ class SaveService: NSObject, UNUserNotificationCenterDelegate {
     }
 
     @MainActor
-    func copyTextToClipboard(_ text: String) -> Bool {
+    func copyTextToClipboard(_ text: String, privateCopy: Bool = false) -> Bool {
         guard !text.isEmpty else { return false }
 
         let pasteboard = NSPasteboard.general
@@ -827,8 +827,20 @@ class SaveService: NSObject, UNUserNotificationCenterDelegate {
             }
             return copy
         }
-        pasteboard.clearContents()
-        guard pasteboard.setString(text, forType: .string) else {
+        let copied: Bool
+        if privateCopy {
+            let item = NSPasteboardItem()
+            let transient = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
+            guard item.setString(text, forType: .string), item.setData(Data(), forType: transient) else {
+                return false
+            }
+            pasteboard.prepareForNewContents(with: .currentHostOnly)
+            copied = pasteboard.writeObjects([item])
+        } else {
+            pasteboard.clearContents()
+            copied = pasteboard.setString(text, forType: .string)
+        }
+        guard copied else {
             if let previousItems, !previousItems.isEmpty {
                 pasteboard.clearContents()
                 _ = pasteboard.writeObjects(previousItems)
@@ -838,10 +850,10 @@ class SaveService: NSObject, UNUserNotificationCenterDelegate {
         return true
     }
 
-    private func showNotification(type: CaptureType, url: URL) {
+    private func showNotification(type: CaptureType, url: URL, detail: String? = nil) {
         let request = UNNotificationRequest(
             identifier: UUID().uuidString,
-            content: SavedCaptureNotification.content(type: type, url: url),
+            content: SavedCaptureNotification.content(type: type, url: url, detail: detail),
             trigger: nil
         )
 

@@ -75,6 +75,7 @@ struct TeleprompterSettingsSection: View {
             .disabled(!settings.teleprompterEnabled)
             .help("Choose the teleprompter text size.")
             .accessibilityLabel("Teleprompter text size")
+            .settingsSearchAnchor("Text size")
 
             Picker("Panel height", selection: $settings.teleprompterPanelHeight) {
                 ForEach(TeleprompterDisplaySize.allCases, id: \.rawValue) { size in
@@ -84,6 +85,7 @@ struct TeleprompterSettingsSection: View {
             .disabled(!settings.teleprompterEnabled)
             .help("Choose the teleprompter panel height.")
             .accessibilityLabel("Teleprompter panel height")
+            .settingsSearchAnchor("Panel height")
         }
 
         SettingsFormSection(

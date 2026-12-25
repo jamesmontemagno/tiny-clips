@@ -148,16 +148,19 @@ final class ScreenshotRedactionTests: XCTestCase {
         )
 
         XCTAssertTrue(editor.applyCrop())
-        let actual = try XCTUnwrap(
+        let output = try XCTUnwrap(editor.renderFinalImage(includesExportDecorations: false))
+        XCTAssertEqual(output.pixelsWide, expected.width)
+        XCTAssertEqual(output.pixelsHigh, expected.height)
+        // The source keeps every pixel, so the crop can be widened or undone later.
+        let unchanged = try XCTUnwrap(
             editor.originalImage?.cgImage(forProposedRect: nil, context: nil, hints: nil)
         )
-        XCTAssertEqual(actual.width, expected.width)
-        XCTAssertEqual(actual.height, expected.height)
+        XCTAssertEqual(unchanged.width, 20)
+        XCTAssertEqual(unchanged.height, 12)
 
         let expectedBitmap = NSBitmapImageRep(cgImage: expected)
-        let actualBitmap = NSBitmapImageRep(cgImage: actual)
         let expectedColor = try XCTUnwrap(expectedBitmap.colorAt(x: 5, y: 3)?.usingColorSpace(.sRGB))
-        let actualColor = try XCTUnwrap(actualBitmap.colorAt(x: 5, y: 3)?.usingColorSpace(.sRGB))
+        let actualColor = try XCTUnwrap(output.colorAt(x: 5, y: 3)?.usingColorSpace(.sRGB))
         XCTAssertEqual(actualColor.redComponent, expectedColor.redComponent, accuracy: 0.05)
         XCTAssertEqual(actualColor.greenComponent, expectedColor.greenComponent, accuracy: 0.05)
         XCTAssertEqual(actualColor.blueComponent, expectedColor.blueComponent, accuracy: 0.05)
@@ -231,6 +234,70 @@ final class ScreenshotRedactionTests: XCTestCase {
     }
 
     @MainActor
+    func testPhraseBatchHidesLensOnlyForReviewAndProtectsPreviewCopyAndSave() async throws {
+        let source = try makeColorQuadrants(width: 200, height: 100)
+        let (editor, cleanup) = try makeEditor(source: source, scaleFactor: 2)
+        defer { cleanup() }
+        editor.expandsCanvasForAnnotations = false
+        editor.saveScale = 100
+        editor.saveFormat = .png
+        editor.selectedTool = .magnify
+        editor.updateLens(MagnifyLens(), sizePercent: 80)
+        editor.placeLens(at: CGPoint(x: 0.45, y: 0.25))
+        let lens = try XCTUnwrap(editor.annotations.first)
+        _ = try XCTUnwrap(editor.lensPreview(for: lens))
+        let matches = [CGRect(x: 0.48, y: 0.23, width: 0.015, height: 0.04),
+                       CGRect(x: 0.75, y: 0.20, width: 0.10, height: 0.10),
+                       CGRect(x: 0.75, y: 0.70, width: 0.10, height: 0.10)]
+            .map { SensitiveTextSuggestion(kind: .phrase, text: "Ann Lee", rect: $0) }
+        editor.selectedTool = .blur
+        editor.setRedactionPhrase("Ann Lee")
+        let finished = expectation(description: "Phrase scanned")
+        let observer = editor.$isFindingSensitiveText.dropFirst().filter { !$0 }.prefix(1)
+            .sink { _ in finished.fulfill() }
+        editor.findSensitiveText(recognize: { image in
+            let scanned = NSBitmapImageRep(cgImage: image)
+            let color = try XCTUnwrap(scanned.colorAt(x: 105, y: 25)?.usingColorSpace(.sRGB))
+            XCTAssertGreaterThan(color.greenComponent, 0.9)
+            return matches
+        })
+        await fulfillment(of: [finished], timeout: 2)
+        withExtendedLifetime(observer) {}
+        XCTAssertTrue(editor.previewAnnotationsInDrawOrder.isEmpty)
+        XCTAssertEqual(editor.approvedSensitiveTextCount, 0)
+        editor.approveSensitiveText(matches[0].id)
+        editor.dismissSensitiveText(matches[1].id)
+        editor.approveSensitiveText(matches[2].id)
+        editor.applyApprovedSensitiveText()
+        XCTAssertNil(editor.redactionPhrase)
+        XCTAssertFalse(editor.hidesLensesForReview)
+        XCTAssertEqual(editor.annotations.count, 3)
+        XCTAssertTrue(editor.annotations.dropFirst().allSatisfy { $0.isOpaqueRedaction && $0.text.isEmpty })
+        let preview = try XCTUnwrap(editor.lensPreview(for: lens))
+        XCTAssertLessThan(try luminance(NSBitmapImageRep(cgImage: preview), x: preview.width / 2 + 15, y: preview.height / 2), 0.01)
+        editor.undo()
+        XCTAssertEqual(editor.annotations.map(\.id), [lens.id])
+        editor.redo()
+        XCTAssertEqual(editor.annotations.count, 3)
+
+        let bitmap = try XCTUnwrap(editor.renderFinalImage())
+        let image = NSImage(size: bitmap.size)
+        image.addRepresentation(bitmap)
+        let clipboard = try XCTUnwrap(SaveService.clipboardRepresentations(for: image))
+        let copied = try XCTUnwrap(NSBitmapImageRep(data: clipboard.pngData))
+        let output = try XCTUnwrap(editor.save(to: editor.sourceURL))
+        let saved = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: output)))
+        for result in [bitmap, copied, saved] {
+            // (105, 25) is outside the first mask, inside its magnified copy.
+            for (x, y) in [(97, 25), (105, 25), (160, 75)] {
+                XCTAssertLessThan(try luminance(result, x: x, y: y), 0.01)
+                XCTAssertEqual(result.colorAt(x: x, y: y)?.alphaComponent, 1)
+            }
+            XCTAssertGreaterThan(try luminance(result, x: 160, y: 25), 0.5)
+        }
+    }
+
+    @MainActor
     func testLensMasksBeforeMagnifyingInPreviewExportAndCrop() throws {
         let source = try makeColorQuadrants(width: 200, height: 100)
         let (editor, cleanup) = try makeEditor(source: source)
@@ -258,10 +325,239 @@ final class ScreenshotRedactionTests: XCTestCase {
         editor.selectedTool = .crop
         editor.handleDragEnd(start: CGPoint(x: 0.5, y: 0.2), end: CGPoint(x: 0.8, y: 0.6))
         XCTAssertTrue(editor.applyCrop())
+        // A lens straddling the crop reads only applied pixels, so red from outside never leaks in.
         let crop = try XCTUnwrap(editor.renderFinalImage(includesExportDecorations: false))
-        XCTAssertLessThan(try luminance(crop, x: 5, y: 5), 0.01)
+        XCTAssertEqual(crop.pixelsWide, 60)
+        XCTAssertEqual(crop.pixelsHigh, 40)
+        let leaked = try XCTUnwrap(crop.colorAt(x: 5, y: 5)?.usingColorSpace(.sRGB))
+        XCTAssertLessThan(leaked.redComponent * leaked.alphaComponent, 0.5)
         editor.undo()
+        XCTAssertNil(editor.appliedCropPixelRect)
         XCTAssertEqual(editor.annotations.last?.rect, lens.rect)
+    }
+
+    @MainActor
+    func testMovedFieldNeedsFreshReviewAndIsMaskedBeforeMagnificationInSavedCopy() throws {
+        func field(at x: Int, scale: Int) throws -> CGImage {
+            let ctx = try XCTUnwrap(CGContext(data: nil, width: 200 * scale, height: 100 * scale,
+                                              bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(),
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            ctx.scaleBy(x: CGFloat(scale), y: CGFloat(scale))
+            ctx.setFillColor(gray: 1, alpha: 1)
+            ctx.fill(CGRect(x: 0, y: 0, width: 200, height: 100))
+            ctx.setFillColor(red: 1, green: 0, blue: 0, alpha: 1)
+            ctx.fill(CGRect(x: x, y: 73, width: 3, height: 4))
+            return try XCTUnwrap(ctx.makeImage())
+        }
+        let (editor, cleanup) = try makeEditor(source: field(at: 20, scale: 1))
+        let (other, cleanupOther) = try makeEditor(source: field(at: 96, scale: 2), scaleFactor: 2)
+        let copy = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent("\(UUID()).png")
+        defer { cleanup(); cleanupOther(); try? FileManager.default.removeItem(at: copy) }
+        let originalBytes = try Data(contentsOf: editor.sourceURL)
+        let replacementBytes = try Data(contentsOf: other.sourceURL)
+        editor.saveFormat = .png
+        editor.saveScale = 100
+        editor.expandsCanvasForAnnotations = false
+        editor.selectedTool = .magnify
+        editor.updateLens(MagnifyLens(), sizePercent: 80)
+        editor.placeLens(at: CGPoint(x: 0.45, y: 0.25))
+        editor.annotations.append(ScreenshotAnnotation(tool: .blur, rect: CGRect(x: 0.1, y: 0.23, width: 0.015, height: 0.04),
+                                                       color: .black, lineWidth: 0, text: "", points: [], isOpaqueRedaction: true))
+        let frame = try ScreenshotReplacement.decode(other.sourceURL)
+        let source = try ScreenshotReplacement(image: frame.image, scale: frame.scale, fileURL: other.sourceURL)
+        XCTAssertTrue(editor.applyReplacement(source, preview: editor.replacementPreview(source)))
+        XCTAssertFalse(editor.canPublishImage)
+        XCTAssertNil(editor.save(to: editor.sourceURL))
+        XCTAssertThrowsError(try editor.saveReplacement(to: copy, createNew: true))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: copy.path))
+        let unmasked = try XCTUnwrap(editor.renderFinalImage(includesExportDecorations: false))
+        let exposedField = try XCTUnwrap(unmasked.colorAt(x: 210, y: 50)?.usingColorSpace(.sRGB))
+        XCTAssertGreaterThan(exposedField.redComponent, 0.9)
+        XCTAssertLessThan(exposedField.greenComponent, 0.1)
+        editor.confirmPrivacyReview()
+        editor.annotations[1].rect.origin.x = 0.48
+        XCTAssertFalse(editor.canPublishImage)
+        editor.confirmPrivacyReview()
+        XCTAssertThrowsError(try editor.saveReplacement(to: other.sourceURL, createNew: true))
+        try editor.saveReplacement(to: copy, createNew: true)
+        let saved = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: copy)))
+        XCTAssertEqual(saved.pixelsWide, 400)
+        XCTAssertEqual(saved.pixelsHigh, 200)
+        XCTAssertLessThan(try luminance(saved, x: 195, y: 50), 0.01)
+        XCTAssertLessThan(try luminance(saved, x: 210, y: 50), 0.01)
+        editor.annotations[0].rect.origin.x += 0.01
+        XCTAssertThrowsError(try editor.saveReplacement(to: copy, createNew: false))
+        editor.confirmPrivacyReview()
+        XCTAssertThrowsError(try editor.saveReplacement(to: copy, createNew: true))
+        XCTAssertThrowsError(try editor.saveReplacement(to: editor.sourceURL, createNew: false))
+        try editor.saveReplacement(to: copy, createNew: false)
+        try originalBytes.write(to: copy, options: .atomic)
+        XCTAssertThrowsError(try editor.saveReplacement(to: copy, createNew: false))
+        XCTAssertEqual(try Data(contentsOf: copy), originalBytes)
+        XCTAssertEqual(try Data(contentsOf: editor.sourceURL), originalBytes)
+        XCTAssertEqual(try Data(contentsOf: other.sourceURL), replacementBytes)
+    }
+
+    @MainActor
+    func testSameSizeReplacementDropsLensAndBlurPixelsInBothDirections() throws {
+        let (editor, cleanup) = try makeEditor(source: makeBars(width: 200, height: 100, barWidth: 200))
+        defer { cleanup() }
+        editor.placeLens(at: CGPoint(x: 0.25, y: 0.25))
+        let mask = ScreenshotAnnotation(tool: .blur, rect: CGRect(x: 0.65, y: 0.15, width: 0.2, height: 0.2),
+                                        color: .black, lineWidth: 0, text: "", points: [])
+        editor.annotations.append(mask)
+        let source = try ScreenshotReplacement(image: makeColorQuadrants(width: 200, height: 100), scale: 1)
+        for step in 0...2 {
+            if step == 1 { XCTAssertTrue(editor.applyReplacement(source, preview: editor.replacementPreview(source))) }
+            if step == 2 { editor.undo() }
+            let lens = try XCTUnwrap(editor.lensPreview(for: editor.annotations[0]))
+            let patch = try XCTUnwrap(editor.redactionPatch(for: mask))
+            for image in [lens, patch.image] {
+                let value = try luminance(NSBitmapImageRep(cgImage: image), x: image.width / 2, y: image.height / 2)
+                if step == 1 { XCTAssertGreaterThan(value, 0.1) }
+                else { XCTAssertLessThan(value, 0.01) }
+            }
+        }
+    }
+
+    @MainActor
+    func testLookSwitchRestyleMoveAndCropRoundTripTheMaskedExportsAfterDeletion() throws {
+        let source = try makeColorQuadrants(width: 200, height: 100)
+        let (editor, cleanup) = try makeEditor(source: source, scaleFactor: 2)
+        defer { cleanup() }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let output = folder.appendingPathComponent("Result.png")
+        editor.saveScale = 100
+        editor.saveFormat = .png
+        let catalog = ScreenshotLookCatalog(url: folder.appendingPathComponent("Looks.json"))
+        let navy = ScreenshotLookColor(rawValue: 0xFF0C204C)
+        let coral = ScreenshotLookColor(rawValue: 0xFFFF7A6B)
+        var style = editor.lookStyle
+        func paint(_ ink: ScreenshotLookColor, _ width: CGFloat) {
+            style.tools.applySharedPaint(.init(ink: ink, width: width, fill: .init(.clear), outline: .init(.black),
+                                                outlineWidth: 0, numeral: .init(.white)))
+        }
+        paint(navy, 2)
+        style.canvas.backdrop = .solid(ScreenshotLookColor(.white))
+        style.canvas.layout.expand = false
+        style.tools.lensSize = 80
+        let docs = try catalog.create(name: "Product docs", style: style)
+        paint(coral, 7)
+        style.canvas = ScreenshotLookCanvas(backdrop: .gradient(coral, navy, 35), padding: 12, corners: 6, shadow: 2,
+                                            layout: .init(expand: false))
+        let demo = try catalog.create(name: "Client demo", style: style)
+        editor.expandsCanvasForAnnotations = false
+        editor.applyLook(docs)
+        XCTAssertEqual(editor.canvasPadding, 0)
+        editor.selectedTool = .magnify
+        editor.updateLens(MagnifyLens(), sizePercent: 80)
+        editor.placeLens(at: CGPoint(x: 0.45, y: 0.25))
+        let lens = try XCTUnwrap(editor.annotations.first)
+        let mask = ScreenshotAnnotation(tool: .blur, rect: CGRect(x: 0.48, y: 0.23, width: 0.015, height: 0.04),
+                                        color: .black, lineWidth: 0, text: "", points: [], isOpaqueRedaction: true)
+        let mark = ScreenshotAnnotation(tool: .rectangle, rect: CGRect(x: 0.12, y: 0.56, width: 0.2, height: 0.25),
+                                        color: .white, lineWidth: 3, text: "", points: [])
+        editor.annotations = [mark, lens, mask]
+        editor.selectedTool = .number
+        editor.placeNumberAnnotation(at: CGPoint(x: 0.75, y: 0.68))
+        let ids = editor.annotations.map(\.id)
+        editor.selectedTool = .move
+        editor.selectedAnnotationIndex = 0
+        XCTAssertFalse(editor.isModified(docs))
+
+        func render() throws -> Data {
+            let bitmap = try XCTUnwrap(editor.renderFinalImage())
+            let frame = try XCTUnwrap(editor.visiblePixelRect)
+            let padding = Int(editor.canvasPadding)
+            XCTAssertEqual(bitmap.pixelsWide, Int(frame.width) + padding * 2)
+            XCTAssertEqual(bitmap.pixelsHigh, Int(frame.height) + padding * 2)
+            let layout = editor.displayLayout(in: CGSize(width: 800, height: 600), backingScale: 2)
+            XCTAssertEqual(layout.frameSize.width * 2, CGFloat(bitmap.pixelsWide), accuracy: 0.01)
+            XCTAssertEqual(layout.frameSize.height * 2, CGFloat(bitmap.pixelsHigh), accuracy: 0.01)
+            XCTAssertEqual(editor.save(to: output), output)
+            let saved = try XCTUnwrap(ImagePixelDensity.loadImage(contentsOf: output))
+            XCTAssertEqual(ImagePixelDensity.scaleFactor(for: saved), 2, accuracy: 0.01)
+            // This is outside the solid patch but inside its magnified copy.
+            let x = 105 - Int(frame.minX) + padding, y = 25 - Int(frame.minY) + padding
+            XCTAssertLessThan(try luminance(bitmap, x: x, y: y), 0.01)
+            let png = try Data(contentsOf: output)
+            let decoded = try XCTUnwrap(NSBitmapImageRep(data: png))
+            XCTAssertEqual(decoded.pixelsWide, bitmap.pixelsWide)
+            XCTAssertEqual(decoded.pixelsHigh, bitmap.pixelsHigh)
+            XCTAssertLessThan(try luminance(decoded, x: x, y: y), 0.01)
+            let preview = try XCTUnwrap(editor.lensRaster(for: editor.annotations[1], preview: true).render(source: source))
+            XCTAssertLessThan(try luminance(NSBitmapImageRep(cgImage: preview), x: preview.width / 2 + 15, y: preview.height / 2), 0.01)
+            XCTAssertEqual(editor.annotations.map(\.id), ids)
+            XCTAssertEqual(editor.annotations[2].rect, mask.rect)
+            XCTAssertTrue(editor.annotations[2].isOpaqueRedaction)
+            XCTAssertEqual(editor.annotations[1].lens, lens.lens)
+            XCTAssertEqual(editor.annotations[1].rect, lens.rect)
+            XCTAssertEqual(editor.annotations[3].text, "1")
+            XCTAssertEqual(editor.nextNumberLabel, 2)
+            return png
+        }
+
+        let before = try render()
+        editor.applyLook(demo)
+        let switched = try render()
+        XCTAssertEqual(editor.selectedAnnotationIndex, 0)
+        XCTAssertEqual(editor.selectedTool, .move)
+        XCTAssertEqual(editor.annotations[0].color, .white)
+        XCTAssertEqual(ScreenshotLookColor(editor.annotations[3].color), navy)
+        XCTAssertEqual(editor.restyleCount, 2)
+        editor.restyleExistingMarkup()
+        let restyled = try render()
+        XCTAssertNotEqual(restyled, switched)
+        XCTAssertEqual(editor.restyleCount, 0)
+        let center = CGPoint(x: mark.rect.midX, y: mark.rect.midY)
+        let end = CGPoint(x: center.x + 0.05, y: center.y)
+        let displaySize = CGSize(width: 800, height: 400)
+        editor.handleDrag(start: center, current: end, displaySize: displaySize)
+        editor.applyLook(docs)
+        XCTAssertEqual(editor.lookStyle.tools.badge, coral)
+        editor.handleDragEnd(start: center, end: end, displaySize: displaySize)
+        let moved = try render()
+        XCTAssertNotEqual(moved, restyled)
+        editor.selectedTool = .crop
+        editor.selectEntireImageForCrop()
+        editor.adjustCropSelection(growingBy: CGSize(width: -40, height: -20))
+        editor.adjustCropSelection(movingBy: CGSize(width: 20, height: 10))
+        let draft = editor.cropRect
+        editor.applyLook(docs)
+        XCTAssertEqual(editor.cropRect, draft)
+        XCTAssertEqual(editor.lookStyle.tools.badge, coral)
+        XCTAssertTrue(editor.applyCrop())
+        let cropped = try render()
+        try catalog.delete(demo)
+        XCTAssertNil(editor.activeLook(in: catalog))
+        for previous in [moved, restyled, switched, before] {
+            editor.undo()
+            XCTAssertEqual(try render(), previous)
+            if previous == restyled {
+                editor.markSaved()
+                editor.restyleExistingMarkup()
+                XCTAssertTrue(editor.canRedo)
+                XCTAssertFalse(editor.hasUnsavedChanges)
+            }
+        }
+        XCTAssertEqual(editor.activeLook(in: catalog), docs)
+        XCTAssertEqual(editor.lookStyle.tools.badge, navy)
+        editor.markSaved()
+        editor.applyLook(docs)
+        var defaultsOnly = docs
+        defaultsOnly.style.tools.strokes["rectangle"]?.width = 9
+        editor.applyLook(defaultsOnly)
+        XCTAssertTrue(editor.canRedo)
+        XCTAssertFalse(editor.hasUnsavedChanges)
+        for next in [switched, restyled, moved, cropped] {
+            editor.redo()
+            XCTAssertEqual(try render(), next)
+        }
+        XCTAssertNil(editor.activeLook(in: catalog))
+        XCTAssertEqual(editor.lookStyle.tools.badge, coral)
+        editor.placeNumberAnnotation(at: CGPoint(x: 0.35, y: 0.5))
+        XCTAssertEqual(editor.annotations.last?.text, "2")
     }
 
     @MainActor
@@ -749,10 +1045,11 @@ final class ScreenshotRedactionTests: XCTestCase {
     // MARK: - Helpers
 
     @MainActor
-    private func makeEditor(source: CGImage? = nil) throws -> (ScreenshotEditorViewModel, () -> Void) {
+    private func makeEditor(source: CGImage? = nil, scaleFactor: CGFloat = 1) throws -> (ScreenshotEditorViewModel, () -> Void) {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("ScreenshotRedactionTests-\(UUID().uuidString).png")
         let bitmap = try NSBitmapImageRep(cgImage: source ?? makeBars(width: 400, height: 200))
+        bitmap.size = ImagePixelDensity.logicalSize(pixelWidth: bitmap.pixelsWide, pixelHeight: bitmap.pixelsHigh, scaleFactor: scaleFactor)
         try XCTUnwrap(bitmap.representation(using: .png, properties: [:])).write(to: url)
         let editor = ScreenshotEditorViewModel(url: url)
         XCTAssertNotNil(editor.originalImage)

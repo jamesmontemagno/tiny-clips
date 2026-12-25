@@ -290,7 +290,8 @@ public static class StudioProjectFolder
     /// one counted <c>.tinyclips</c> file, that file reads as a project, and everything else
     /// in the folder, hidden or not, is a plain file, not a folder and not a link, that the
     /// project names (its screen recording, its camera recording when it has a camera, its
-    /// events file or <c>events.json</c> when it names none, its background image) or that is
+    /// events file or <c>events.json</c> when it names none, its background image, its image
+    /// annotation files) or that is
     /// the poster, or one of the files a system leaves in folders by itself:
     /// <c>.DS_Store</c>, <c>Thumbs.db</c>, <c>desktop.ini</c>, and any name that starts with
     /// <c>._</c>. Names are compared without case. So a folder that only happens to have one

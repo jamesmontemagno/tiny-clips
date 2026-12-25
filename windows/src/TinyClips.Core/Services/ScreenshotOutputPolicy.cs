@@ -1,5 +1,12 @@
 namespace TinyClips.Core.Services;
 
+public enum ScreenshotPreviewMode
+{
+    WhenNoEditor,
+    Always,
+    Never,
+}
+
 public enum ScreenshotOutput
 {
     SaveToDisk,

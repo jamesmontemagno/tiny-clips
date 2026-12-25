@@ -32,6 +32,12 @@ public static class StudioGlyphs
     /// <summary>Arrow, in the Annotate panel: an arrow (Forward).</summary>
     public static string AddArrow => "\uE72A";
 
+    /// <summary>Line, in the Annotate panel: a straight stroke, a dash like the screenshot editor's Line.</summary>
+    public static string AddLine => "\uE73C";
+
+    /// <summary>Mouse pointer, in the Annotate panel: a pointer, as in the screenshot editor (TouchPointer).</summary>
+    public static string AddPointer => "\uE7C9";
+
     /// <summary>Callout, in the Annotate panel: a speech bubble (Message).</summary>
     public static string AddCallout => "\uE8BD";
 
@@ -54,6 +60,9 @@ public static class StudioGlyphs
     public static string AddEmoji => "\uE76E";
 
     public static string AddMagnify => "\uE721";
+
+    /// <summary>Video, in the Annotate panel and on a video overlay's block in the Annotations lane: a camera (Video).</summary>
+    public static string AddVideo => "\uE714";
 
     /// <summary>Bring forward: an arrow up (Up).</summary>
     public static string BringForward => "\uE74A";
@@ -85,9 +94,6 @@ public static class StudioGlyphs
     /// <summary>Show scene, on the Camera panel while the camera is hidden: the Scene panel's glyph.</summary>
     public static string ShowScene => StudioInspectorPanels.GetGlyph(StudioInspectorPanel.Scene);
 
-    /// <summary>Save as default look: a palette (Color).</summary>
-    public static string SaveDefaultLook => "\uE790";
-
     /// <summary>Save screen recording, on a project that cannot be shown: a disk (Save).</summary>
     public static string SaveRecording => "\uE74E";
 
@@ -100,6 +106,12 @@ public static class StudioGlyphs
     /// <summary>Save project: the disk that saves the screen recording.</summary>
     public static string SaveProject => SaveRecording;
 
+    /// <summary>The palette on the header's Styles button.</summary>
+    public static string Styles => "\uE790";
+
+    /// <summary>Highlights: a marker pen (Highlight), on the Highlights lane's menu, its bar and Make GIF.</summary>
+    public static string Highlight => "\uE7E6";
+
     /// <summary>Delete project: the bin of the other Delete buttons.</summary>
     public static string DeleteProject => Delete;
 
@@ -107,8 +119,8 @@ public static class StudioGlyphs
     public static IReadOnlyList<string> All =>
     [
         .. StudioInspectorPanels.All.Select(StudioInspectorPanels.GetGlyph),
-        SplitScene, AddZoom, AddCut, AddSpeed, AddArrow, AddCallout, AddText, AddRectangle, AddEllipse, AddShape, AddRedaction, AddEmoji, AddMagnify, BringForward, SendBack, SuggestZooms, RemoveSuggestions, Delete, MergeCaptions,
-        TrimStart, TrimEnd, ResetCrop, ShowScene, SaveDefaultLook, SaveRecording, AddSilence, AddNarration,
-        OpenProject, OpenRecentProject, SaveProject, DeleteProject,
+        SplitScene, AddZoom, AddCut, AddSpeed, AddArrow, AddLine, AddPointer, AddCallout, AddText, AddRectangle, AddEllipse, AddShape, AddRedaction, AddEmoji, AddMagnify, AddVideo, BringForward, SendBack, SuggestZooms, RemoveSuggestions, Delete, MergeCaptions,
+        TrimStart, TrimEnd, ResetCrop, ShowScene, SaveRecording, AddSilence, AddNarration,
+        OpenProject, OpenRecentProject, SaveProject, DeleteProject, Styles, Highlight,
     ];
 }

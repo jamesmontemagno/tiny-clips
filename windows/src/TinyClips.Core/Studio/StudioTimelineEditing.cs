@@ -1,6 +1,10 @@
+using TinyClips.Core.Editing;
+
 namespace TinyClips.Core.Studio;
 
 public readonly record struct StudioTimelinePosition(string ClipId, string SourceId, double SourceTime);
+
+public readonly record struct StudioMoment(string ClipId, double SourceTime, double ProjectTime);
 
 public sealed record StudioTimelineJoin(StudioClipTransition Kind, double Start, double End);
 
@@ -93,6 +97,54 @@ public sealed class StudioTimelineMap
     public double Duration { get; }
 
     public IReadOnlyList<StudioTimelineMapClip> Clips => _clips;
+
+    /// <summary>The clip a single recording's marks belong to: it plays as one clip, which has no ID.</summary>
+    public const string SingleRecordingClipId = "";
+
+    /// <summary>Kept source intervals are half-open, so a mark at a split belongs to the second clip only.</summary>
+    public IReadOnlyList<StudioMoment> GetMoments(IReadOnlyList<StudioMediaSource> sources)
+    {
+        var bySource = new Dictionary<string, IReadOnlyList<double>>(StringComparer.Ordinal);
+        foreach (var source in sources)
+        {
+            if (PlayableMarks(source.Sources.Screen) is { Count: > 0 } marks) bySource[source.Id] = marks;
+        }
+        if (bySource.Count == 0) return [];
+        var result = new List<StudioMoment>();
+        foreach (var clip in _clips)
+        {
+            if (!bySource.TryGetValue(clip.SourceId, out var marks)) continue;
+            foreach (var time in marks)
+            {
+                if (IsKept(clip.TimeMap, time))
+                    result.Add(new(clip.ClipId, time, clip.ProjectStart + clip.TimeMap.SourceToOutput(time)));
+            }
+        }
+        // Two clips can overlap during a dissolve.
+        return result.OrderBy(mark => mark.ProjectTime).ToArray();
+    }
+
+    /// <summary>
+    /// The marks of a single recording (a v1 project) that its trim and cuts keep, under
+    /// <see cref="SingleRecordingClipId"/>. Its project time is its output time.
+    /// </summary>
+    public static IReadOnlyList<StudioMoment> GetMoments(StudioScreenSource screen, StudioTimeMap timeMap)
+    {
+        ArgumentNullException.ThrowIfNull(screen);
+        ArgumentNullException.ThrowIfNull(timeMap);
+        return PlayableMarks(screen)
+            .Where(time => IsKept(timeMap, time))
+            .Select(time => new StudioMoment(SingleRecordingClipId, time, timeMap.SourceToOutput(time)))
+            .ToArray();
+    }
+
+    private static IReadOnlyList<double> PlayableMarks(StudioScreenSource screen) =>
+        screen.Moments is { Length: > 0 } marks
+            ? RecordingMoments.Playable(marks.OfType<double>(), screen.Duration, 1 / screen.FrameRate)
+            : [];
+
+    private static bool IsKept(StudioTimeMap timeMap, double time) =>
+        timeMap.Segments.Any(segment => segment.Start <= time && time < segment.End);
 
     public StudioTimelinePosition? SourcePositionAt(double projectTime, string? preferredClipId = null)
     {

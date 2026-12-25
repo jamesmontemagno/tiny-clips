@@ -13,8 +13,10 @@ public enum StudioInspectorPanel
     /// <summary>What is behind the screen and the camera, and how much of it shows around them.</summary>
     Background,
 
-    /// <summary>The screen recording: corners, shadow, click highlights and crop.</summary>
+    /// <summary>The screen recording: corners, shadow and crop.</summary>
     Screen,
+
+    Pointer,
 
     /// <summary>The camera: where it is in the scene, how it looks, and its crop.</summary>
     Camera,
@@ -52,6 +54,7 @@ public static class StudioInspectorPanels
     private const string MoviesGlyph = "\uE8B2";
     private const string PictureGlyph = "\uE8B9";
     private const string MonitorGlyph = "\uE7F4";
+    private const string PointerGlyph = "\uE962";
     private const string WebcamGlyph = "\uE8B8";
     private const string ZoomInGlyph = "\uE8A3";
     private const string CutGlyph = "\uE8C6";
@@ -66,6 +69,7 @@ public static class StudioInspectorPanels
         StudioInspectorPanel.Scene,
         StudioInspectorPanel.Background,
         StudioInspectorPanel.Screen,
+        StudioInspectorPanel.Pointer,
         StudioInspectorPanel.Camera,
     ];
 
@@ -73,6 +77,7 @@ public static class StudioInspectorPanels
     [
         StudioInspectorPanel.Background,
         StudioInspectorPanel.Screen,
+        StudioInspectorPanel.Pointer,
     ];
 
     private static readonly StudioInspectorPanel[] TimelineEdits =
@@ -104,6 +109,7 @@ public static class StudioInspectorPanels
         StudioInspectorPanel.Scene => "Scene",
         StudioInspectorPanel.Background => "Background",
         StudioInspectorPanel.Screen => "Screen",
+        StudioInspectorPanel.Pointer => "Pointer",
         StudioInspectorPanel.Camera => "Camera",
         StudioInspectorPanel.Zoom => "Zoom",
         StudioInspectorPanel.Cut => "Cut",
@@ -121,6 +127,7 @@ public static class StudioInspectorPanels
         StudioInspectorPanel.Scene => MoviesGlyph,
         StudioInspectorPanel.Background => PictureGlyph,
         StudioInspectorPanel.Screen => MonitorGlyph,
+        StudioInspectorPanel.Pointer => PointerGlyph,
         StudioInspectorPanel.Camera => WebcamGlyph,
         StudioInspectorPanel.Zoom => ZoomInGlyph,
         StudioInspectorPanel.Cut => CutGlyph,
@@ -140,7 +147,8 @@ public static class StudioInspectorPanels
     {
         StudioInspectorPanel.Scene => "Scene: layout, splits, and transitions",
         StudioInspectorPanel.Background => "Background and padding",
-        StudioInspectorPanel.Screen => "Screen: corners, shadow, clicks, and crop",
+        StudioInspectorPanel.Screen => "Screen: corners, shadow, and crop",
+        StudioInspectorPanel.Pointer => "Pointer: size, motion, and click highlights",
         StudioInspectorPanel.Camera => "Camera: placement, appearance, and crop",
         StudioInspectorPanel.Zoom => "Zooms",
         StudioInspectorPanel.Cut => "Cuts",
@@ -148,7 +156,7 @@ public static class StudioInspectorPanels
         StudioInspectorPanel.Annotate => "Annotations: arrows, callouts, text, shapes, emoji, redaction, and magnifying lenses",
         StudioInspectorPanel.Captions => "Captions: import, edit, and export",
         StudioInspectorPanel.Audio => "Audio: narration, silences, mute and volume",
-        StudioInspectorPanel.Project => "Project: badge, storage, and default look",
+        StudioInspectorPanel.Project => "Project: badge, storage, and project folder",
         _ => string.Empty,
     };
 

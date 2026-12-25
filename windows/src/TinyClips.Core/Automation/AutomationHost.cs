@@ -448,7 +448,10 @@ public sealed class AutomationHost
         parameters = new JsonObject();
         error = string.Empty;
         if ((definition.Name.StartsWith("studio.timeline.", StringComparison.Ordinal)
-            || definition.Name.StartsWith("studio.plan.", StringComparison.Ordinal)) && supplied is not null)
+            || definition.Name.StartsWith("studio.plan.", StringComparison.Ordinal)
+            || definition.Name.StartsWith("studio.annotation.", StringComparison.Ordinal)
+            || definition.Name.StartsWith("studio.style.", StringComparison.Ordinal)
+            || definition.Name.StartsWith("screenshot.style.", StringComparison.Ordinal)) && supplied is not null)
         {
             foreach (var (key, value) in supplied)
             {

@@ -19,12 +19,22 @@ public sealed class StudioViewModelCaptionGenerationTests : StudioViewModelTestB
 
         public StudioCaptionModel? Requested { get; private set; }
 
+        public StudioProject? FinishedInput { get; private set; }
+
         public IProgress<StudioCaptionProgress>? Progress { get; private set; }
 
         /// <summary>Goes on after being told to stop, as speech recognition does for a while.</summary>
         public bool StopsLate { get; set; }
 
         public bool IsModelInstalled(StudioCaptionModel model) => Installed.Contains(model.Id);
+
+        public Task<StudioGeneratedCaptions> GenerateFinishedAsync(
+            StudioProject project, StudioProjectPaths paths, StudioCaptionModel model,
+            IProgress<StudioCaptionProgress>? progress, CancellationToken cancellationToken)
+        {
+            FinishedInput = project;
+            return GenerateAsync(project, paths, model, progress, cancellationToken);
+        }
 
         public async Task<StudioGeneratedCaptions> GenerateAsync(
             StudioProject project,
@@ -127,6 +137,67 @@ public sealed class StudioViewModelCaptionGenerationTests : StudioViewModelTestB
 
         Assert.Equal(StudioCaptionText.GetGenerateActionText(model, isInstalled: true), viewModel.CaptionGenerateActionText);
         Assert.Equal(StudioCaptionText.GetModelNote(model, isInstalled: true), viewModel.CaptionModelNote);
+    }
+
+    [Fact]
+    public async Task ChoosingFinishedVideoAndAnEnglishOnlyModelDoesNotEditOrDownloadUntilAsked()
+    {
+        var (viewModel, generator) = await OpenWithGeneratorAsync();
+        Assert.Equal((int)StudioCaptionInput.SelectedRecording, viewModel.CaptionInputIndex);
+        viewModel.CaptionInputIndex = (int)StudioCaptionInput.FinishedVideo;
+        viewModel.SelectedCaptionModelIndex = viewModel.CaptionModelOptions.ToList().FindIndex(option => option.Model.IsEnglishOnly);
+        Assert.Contains("English only", viewModel.CaptionModelNote);
+        Assert.Contains("Download", viewModel.CaptionGenerateActionText);
+        Assert.Contains("narration", viewModel.CaptionInputNote);
+        Assert.Null(generator.Requested);
+        Assert.False(viewModel.CanUndo);
+
+        var generating = viewModel.GenerateCaptionsAsync();
+        Assert.Equal(1, generator.FinishedInput!.SchemaVersion);
+        generator.Finish(Heard);
+        await FinishAsync(generating);
+        Assert.True(viewModel.HasFinishedCaptionDraft);
+        Assert.Equal("Hello", viewModel.CaptionDraftText);
+        Assert.Empty(viewModel.CaptionRows);
+        Assert.False(viewModel.CanExportCaptions);
+        Assert.False(viewModel.CanUndo);
+        viewModel.KeepCurrentCaptions();
+        Assert.False(viewModel.HasFinishedCaptionDraft);
+        Assert.False(viewModel.CanUndo);
+        Assert.Equal(1, viewModel.Manifest!.SchemaVersion);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BufferedCorrectionsWinOverRecognitionAndApply(bool duringReview)
+    {
+        var (viewModel, generator) = await OpenWithGeneratorAsync(project =>
+        {
+            var timeline = StudioTimelineEditing.ToTimelineProject(project);
+            return StudioFinishedCaptionTrack.Apply(timeline, "en", [Heard with { Text = "Old" }],
+                StudioFinishedCaptionTrack.Fingerprint(timeline));
+        });
+        Assert.True(viewModel.UsesFinishedCaptions);
+        Assert.Equal((int)StudioCaptionInput.FinishedVideo, viewModel.CaptionInputIndex);
+        viewModel.SelectCaptionRow(0);
+        var generating = viewModel.GenerateCaptionsAsync();
+        if (!duringReview) viewModel.SetPendingCaptionText("My correction");
+        generator.Finish(Heard);
+        await FinishAsync(generating);
+        Assert.Equal(duringReview, viewModel.HasFinishedCaptionDraft);
+        if (duringReview)
+        {
+            Assert.Equal("Replace finished captions", viewModel.CaptionDraftApplyText);
+            viewModel.SetPendingCaptionText("My correction");
+            await viewModel.ApplyFinishedCaptionsAsync();
+        }
+
+        Assert.Equal(StudioCaptionNoticeKind.Problem, viewModel.CaptionNoticeKind);
+        Assert.Equal("My correction", Assert.Single(viewModel.CaptionRows).Text);
+        Assert.Equal("My correction", Assert.Single(viewModel.Manifest!.Timeline!.FinishedCaptions!.Cues).Text);
+        viewModel.Undo();
+        Assert.Equal("Old", Assert.Single(viewModel.CaptionRows).Text);
     }
 
     [Fact]

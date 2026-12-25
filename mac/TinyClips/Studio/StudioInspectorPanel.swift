@@ -6,6 +6,7 @@ enum StudioInspectorPanel: String, CaseIterable, Identifiable {
     case scene
     case background
     case screen
+    case pointer
     case camera
     case zoom
     case annotate
@@ -22,6 +23,7 @@ enum StudioInspectorPanel: String, CaseIterable, Identifiable {
         case .scene: return "Scene"
         case .background: return "Background"
         case .screen: return "Screen"
+        case .pointer: return "Pointer"
         case .camera: return "Camera"
         case .zoom: return "Zoom"
         case .cut: return "Cut"
@@ -39,6 +41,7 @@ enum StudioInspectorPanel: String, CaseIterable, Identifiable {
         case .scene: return "rectangle.inset.bottomright.filled"
         case .background: return "photo"
         case .screen: return "macwindow"
+        case .pointer: return "cursorarrow.click"
         case .camera: return "video"
         case .zoom: return "plus.magnifyingglass"
         case .cut: return "scissors"
@@ -55,7 +58,8 @@ enum StudioInspectorPanel: String, CaseIterable, Identifiable {
         switch self {
         case .scene: return "Scene: layout, splits, and transitions"
         case .background: return "Background and padding"
-        case .screen: return "Screen: corners, shadow, clicks, and crop"
+        case .screen: return "Screen: corners, shadow, and crop"
+        case .pointer: return "Pointer: size, motion, and click highlights"
         case .camera: return "Camera: placement, appearance, and crop"
         case .zoom: return "Zooms"
         case .cut: return "Cuts"
@@ -72,8 +76,8 @@ enum StudioInspectorPanel: String, CaseIterable, Identifiable {
     /// layout and nothing to place, so it has neither a Scene nor a Camera panel.
     static func groups(hasCamera: Bool) -> [[StudioInspectorPanel]] {
         let look: [StudioInspectorPanel] = hasCamera
-            ? [.scene, .background, .screen, .camera]
-            : [.background, .screen]
+            ? [.scene, .background, .screen, .pointer, .camera]
+            : [.background, .screen, .pointer]
         return [look, [.zoom, .annotate, .cut, .speed, .captions], [.audio, .project]]
     }
 
@@ -204,7 +208,8 @@ enum StudioSymbol {
     static let trimEnd = "arrow.right.to.line"
     static let resetCrop = "arrow.counterclockwise"
     static let showScene = StudioInspectorPanel.scene.symbolName
-    static let saveDefaultLook = "paintpalette"
+    /// The header's Styles menu. It is not a panel of the rail.
+    static let styles = "paintpalette"
     static let saveRecording = "square.and.arrow.down"
     static let generateCaptions = "waveform"
     static let noSpeech = "waveform.slash"
@@ -221,7 +226,7 @@ enum StudioSymbol {
     static var all: [String] {
         StudioInspectorPanel.allCases.map(\.symbolName) + [
             splitScene, addZoom, addCut, addSpeed, addArrow, addCallout, addText, addRectangle, addEllipse, addRedaction, addEmoji, addMagnify, bringForward, sendBack, suggestZooms, removeSuggestions, delete,
-            trimStart, trimEnd, resetCrop, showScene, saveDefaultLook, saveRecording, addNarration, addSilence,
+            trimStart, trimEnd, resetCrop, showScene, styles, saveRecording, addNarration, addSilence,
             generateCaptions, noSpeech, importCaptions, exportCaptions, splitCaption, mergeCaption,
             captionProblem, autoFixCaptions, nextCaptionProblem, searchCaptions,
         ]

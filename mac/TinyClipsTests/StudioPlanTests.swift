@@ -3,6 +3,101 @@ import XCTest
 
 /// Section 17 of the project format, against the fixtures Windows is held to as well.
 final class StudioPlanTests: XCTestCase {
+    func testChapterReviewUsesThePlaybackLaneNotThePlanOrTakeStash() throws {
+        let stash = try StudioPlanFixtures.project("planned-with-stash.json")
+        let review = try chapters(stash)
+        XCTAssertEqual(StudioPlanChapters.preview(review.rows.map { ($0, $0.suggestedTitle, true) }).text, "00:00 Intro")
+        XCTAssertEqual(review.rows.map(\.clipID), ["intro-2-clip"])
+        XCTAssertTrue(try chapters(StudioPlanFixtures.project("plan-only.json")).rows.isEmpty)
+
+        let split = try StudioJSON.makeDecoder().decode(ReconcileFixture.self,
+            from: Data(contentsOf: StudioPlanFixtures.url("reconcile/reorder-and-split.json"))).project
+        let rows = try chapters(split).rows
+        XCTAssertEqual(rows.map(\.suggestedTitle), ["Demo", "Intro", "Demo"])
+        XCTAssertEqual(rows.map(\.start), [0, 4, 16])
+        XCTAssertEqual(rows.map(\.end), [4, 16, 21])
+        XCTAssertEqual(Set(rows.map(\.id)).count, 3)
+        XCTAssertNil(try StudioPlanChapters(manifest: split, map: StudioTimelineMap(project: stash)))
+    }
+
+    func testPlanHighlightsAndAnchorsPreserveUnknownProperties() throws {
+        struct Fixture: Decodable {
+            let project: StudioProject
+        }
+        let fixture = try JSONDecoder().decode(
+            Fixture.self,
+            from: Data(contentsOf: StudioPlanFixtures.url("highlights.json"))
+        )
+        let project = fixture.project
+        let highlight = try XCTUnwrap(project.plan?.segments.first?.highlights.first)
+        XCTAssertEqual(highlight.extra["futureHighlightField"], .object(["version": .number(2)]))
+        XCTAssertEqual(highlight.start.extra["futureAnchorField"], .string("in"))
+        XCTAssertEqual(highlight.end.extra["futureAnchorField"], .string("out"))
+
+        let encoded = try StudioPlanFixtures.write(project)
+        let roundTrip = try StudioPlanFixtures.read(encoded)
+        let restored = try XCTUnwrap(roundTrip.plan?.segments.first?.highlights.first)
+        XCTAssertEqual(restored, highlight)
+        XCTAssertEqual(restored.start.extra["futureAnchorField"], .string("in"))
+        XCTAssertEqual(restored.end.extra["futureAnchorField"], .string("out"))
+    }
+
+    func testChapterReviewUsesEditedJoinBoundariesAndProtectsPublicLabels() throws {
+        var source = try StudioPlanFixtures.project("../timeline/narration.json")
+        var lane = try XCTUnwrap(source.timeline)
+        var next = try XCTUnwrap(source.mediaSources?.first)
+        next.id = "second-screen"
+        source.mediaSources?.append(next)
+        lane.clips[0].name = "Intro"
+        lane.clips[1].sourceId = next.id
+        lane.clips[1].name = "Private.mov"
+        source.timeline = lane
+        var project = try StudioPlanEditing.createPlan(source)
+        let review = try chapters(project)
+        XCTAssertEqual(review.rows.map(\.start), [0, 2.5])
+        XCTAssertEqual(review.rows.map(\.end), [2.5, 4])
+        let first = review.rows[0]
+        let second = review.rows[1]
+        XCTAssertEqual(second.suggestedTitle, "")
+        XCTAssertEqual(StudioPlanChapters.preview([(first, "Intro", true), (second, #"C:\private\Demo"#, true)]).text, "")
+        XCTAssertEqual(StudioPlanChapters.preview([(first, "Intro", true), (second, "Connect\nthe device", true)]).text,
+                       "00:00 Intro\n00:02.500 Connect the device")
+        XCTAssertEqual(StudioPlanChapters.preview([(first, "", false), (second, "Connect", true)]).text, "00:02.500 Connect")
+        let near = StudioPlanChapter(id: second.id, takeID: second.takeID, clipID: second.clipID,
+                                     start: 0.0004, end: second.end, workingTitle: "Demo")
+        XCTAssertEqual(StudioPlanChapters.preview([(first, "Intro", true), (near, "Demo", true)]).text, "")
+        XCTAssertEqual(StudioPlanChapters.formatTime(3599.9996), "01:00:00")
+
+        project.timeline?.clips[1].transitionIn = .fadeThroughBlack
+        XCTAssertEqual(try chapters(project).rows[1].start, 3)
+    }
+
+    private func chapters(_ project: StudioProject) throws -> StudioPlanChapters {
+        try XCTUnwrap(StudioPlanChapters(manifest: project, map: StudioTimelineMap(project: project)))
+    }
+
+    func testChapterTitlesAcceptDecimalsAndVersionsWithoutCopyingFileLikeLabels() throws {
+        struct Cases: Decodable {
+            let accepted: [String]
+            let blocked: [String]
+        }
+        let cases = try JSONDecoder().decode(Cases.self, from: Data(contentsOf: StudioPlanFixtures.url("chapter-titles.json")))
+        func chapter(_ title: String) -> StudioPlanChapter {
+            StudioPlanChapter(id: "segment", takeID: "take", clipID: "clip", start: 0, end: 1, workingTitle: title)
+        }
+        for title in cases.accepted {
+            let preview = StudioPlanChapters.preview([(chapter(""), title, true)])
+            XCTAssertEqual(preview.text, "00:00 \(title)")
+            XCTAssertNil(preview.message)
+        }
+        for title in cases.blocked {
+            XCTAssertEqual(chapter(title).suggestedTitle, "", title)
+            let preview = StudioPlanChapters.preview([(chapter(""), title, true)])
+            XCTAssertEqual(preview.text, "", title)
+            XCTAssertEqual(preview.message, "Replace blank or file-like titles, or leave them out.", title)
+        }
+    }
+
     func testReconcileFixturesMatchTheirExpectedPlanAndTimeline() throws {
         let files = try StudioPlanFixtures.files(in: "reconcile")
         XCTAssertEqual(files.count, 4)

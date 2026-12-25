@@ -1,4 +1,5 @@
 import XCTest
+import Combine
 @testable import TinyClips
 
 final class StudioEditorModelTests: XCTestCase {
@@ -378,10 +379,10 @@ final class StudioEditorModelTests: XCTestCase {
         model.undo()
         XCTAssertEqual(model.project.camera.cutout, .none)
 
-        // It is part of the look, so a saved look brings it to the next recording.
+        // It is part of the style, so a saved style brings it to the next recording.
         model.redo()
         var next = StudioEditorModel(project: makeProject())
-        next.applyLook(StudioLook(canvas: model.project.canvas, screen: model.project.screen, camera: model.project.camera))
+        next.applyStyle(model.currentStyle)
         XCTAssertEqual(next.project.camera.cutout, .blur)
 
         XCTAssertEqual(
@@ -443,26 +444,20 @@ final class StudioEditorModelTests: XCTestCase {
         XCTAssertEqual(model.project.scenes[0].bubble.offsetY, 0)
     }
 
-    // MARK: - Looks
+    // MARK: - Styles
 
-    func testLooksNeverCarryCropsOrCanvasSize() {
+    func testApplyingAStyleNeverTouchesCropsOrCanvasSize() {
         var project = makeProject()
         project.canvas.size = .fullHD
         project.screen.crop = StudioRect(x: 0.1, y: 0.2, width: 0.5, height: 0.5)
         project.camera.crop = StudioRect(x: 0.2, y: 0.1, width: 0.4, height: 0.4)
         var model = StudioEditorModel(project: project)
 
-        var look = model.currentLook
-        XCTAssertNil(look.canvas.size)
-        XCTAssertNil(look.screen.crop)
-        XCTAssertNil(look.camera.crop)
-        look.screen.crop = StudioRect(x: 0, y: 0, width: 0.1, height: 0.1)
-        look.camera.crop = StudioRect(x: 0, y: 0, width: 0.1, height: 0.1)
-        look.canvas.padding = 0.25
-        look.canvas.size = StudioCanvasSize(width: 1080, height: 1080)
-        look.screen.cornerRadius = 0.1
-        look.camera.shape = .squircle
-        model.applyLook(look)
+        var style = model.currentStyle
+        style.canvas.padding = 0.25
+        style.screen.cornerRadius = 0.1
+        style.camera.shape = .squircle
+        model.applyStyle(style, sections: StudioStyleSection.allSections)
 
         XCTAssertEqual(model.project.canvas.padding, 0.25, accuracy: 1e-9)
         XCTAssertEqual(model.project.canvas.size, .fullHD)
@@ -476,6 +471,134 @@ final class StudioEditorModelTests: XCTestCase {
     }
 
     // MARK: - Trim and Time
+
+    @MainActor
+    func testTrimDraftKeepsTheLastValidEdgeWithoutPublishingOrChangingHistory() throws {
+        var project = makeProject()
+        project.edits.cuts = [StudioTimeRange(start: 0.05, end: 3)]
+        var original = StudioEditorModel(project: project)
+        original.beginEditingGroup()
+        let state = StudioEditorState(model: original)
+        var notifications = 0
+        let subscription = state.objectWillChange.sink { notifications += 1 }
+        defer { subscription.cancel() }
+
+        XCTAssertTrue(state.applyTrimSample(isStart: false, to: 5))
+        XCTAssertTrue(state.applyTrimSample(isStart: false, to: 4))
+        XCTAssertFalse(state.applyTrimSample(isStart: false, to: 4))
+        XCTAssertFalse(state.applyTrimSample(isStart: false, to: 2))
+        let draft = try XCTUnwrap(state.trimDraft)
+        XCTAssertEqual(draft.edge, 4)
+        XCTAssertEqual(notifications, 0)
+        var edited = try XCTUnwrap(state.model)
+        XCTAssertEqual(edited.trimEnd, 10)
+        XCTAssertFalse(edited.canUndo)
+        edited.setTrimEnd(draft.edge)
+        edited.commitEditingGroup()
+        XCTAssertEqual(edited.trimEnd, 4)
+        edited.undo()
+        XCTAssertEqual(edited.trimEnd, 10)
+        XCTAssertFalse(edited.canUndo)
+    }
+
+    func testTrimStartDraftMatchesTheClampedCommit() throws {
+        var model = StudioEditorModel(project: makeProject())
+        model.setTrimEnd(4)
+        let draft = try XCTUnwrap(model.trimTiming(isStart: true, to: 9))
+        XCTAssertEqual(draft.trimStart, 3.9, accuracy: 1e-9)
+        XCTAssertEqual(model.trimStart, 0)
+        model.setTrimStart(9)
+        XCTAssertEqual(model.project.edits, draft)
+    }
+
+    func testChaseSeekRunsOneSeekAtATimeAndKeepsOnlyTheNewestTarget() {
+        var chase = StudioChaseSeek()
+        let generation = chase.generation
+
+        XCTAssertEqual(chase.request(1), 1)
+        XCTAssertNil(chase.request(2))
+        XCTAssertNil(chase.request(3))
+        XCTAssertEqual(chase.finish(generation: generation), 3)
+        XCTAssertNil(chase.request(4))
+        XCTAssertEqual(chase.finish(generation: generation), 4)
+        XCTAssertNil(chase.finish(generation: generation))
+        XCTAssertEqual(chase.request(5), 5)
+    }
+
+    func testChaseSeekIgnoresTheEndOfASeekFromBeforeAReset() {
+        var chase = StudioChaseSeek()
+        let stale = chase.generation
+        XCTAssertEqual(chase.request(1), 1)
+        XCTAssertNil(chase.request(2))
+
+        chase.reset()
+        XCTAssertNil(chase.finish(generation: stale))
+        XCTAssertEqual(chase.request(3), 3)
+        XCTAssertNil(chase.finish(generation: stale))
+        XCTAssertNil(chase.request(4))
+        XCTAssertEqual(chase.finish(generation: chase.generation), 4)
+    }
+
+    func testTrimPreviewShowsTheFirstAndLastFrameTheHandlesKeepInsideTheClip() {
+        let clip = trimPreviewClip(edits: StudioEdits(trimStart: 2, trimEnd: 12))
+        XCTAssertEqual(clip.projectEnd, 20, accuracy: 1e-9)
+
+        func time(_ edge: Double, isStart: Bool) -> Double {
+            StudioTrimPreview.projectTime(edge: edge, isStart: isStart, clip: clip, frameDuration: 0.1)
+        }
+        XCTAssertEqual(time(5, isStart: true), 13, accuracy: 1e-9)
+        XCTAssertEqual(time(8, isStart: false), 15.95, accuracy: 1e-9)
+        // Outward, past what the clip holds now, the picture stays on the clip's own first and
+        // last frame: it never shows the previous or the next clip.
+        XCTAssertEqual(time(1, isStart: true), 10, accuracy: 1e-9)
+        XCTAssertEqual(time(15, isStart: true), 19.95, accuracy: 1e-9)
+        XCTAssertEqual(time(18, isStart: false), 19.95, accuracy: 1e-9)
+        XCTAssertEqual(time(1, isStart: false), 10, accuracy: 1e-9)
+    }
+
+    func testTrimPreviewFollowsTheCutsAndSpeedOfTheClip() {
+        let cut = trimPreviewClip(edits: StudioEdits(trimStart: 2, trimEnd: 12, cuts: [StudioTimeRange(start: 4, end: 6)]))
+        // A handle inside a cut shows the nearest frame that is kept on the side it keeps.
+        XCTAssertEqual(
+            StudioTrimPreview.projectTime(edge: 5, isStart: true, clip: cut, frameDuration: 0.1),
+            cut.projectStart + 2, accuracy: 1e-9)
+        XCTAssertEqual(
+            StudioTrimPreview.projectTime(edge: 5, isStart: false, clip: cut, frameDuration: 0.1),
+            cut.projectStart + 2 - 0.05, accuracy: 1e-9)
+
+        let fast = trimPreviewClip(edits: StudioEdits(trimStart: 2, trimEnd: 12, speed: [StudioSpeedRange(start: 2, end: 12, rate: 2)]))
+        XCTAssertEqual(fast.projectEnd - fast.projectStart, 5, accuracy: 1e-9)
+        XCTAssertEqual(
+            StudioTrimPreview.projectTime(edge: 8, isStart: false, clip: fast, frameDuration: 0.1),
+            fast.projectStart + 3 - 0.05, accuracy: 1e-9)
+    }
+
+    func testTrimDragSeeksMayLandOnlyTowardTheInsideOfTheClip() {
+        let clip = trimPreviewClip(edits: StudioEdits(trimStart: 2, trimEnd: 12))
+
+        let start = StudioTrimPreview.dragTolerance(at: 13, isStart: true, clip: clip, frameDuration: 0.1)
+        XCTAssertEqual(start.before, 0, accuracy: 1e-9)
+        XCTAssertEqual(start.after, 0.2, accuracy: 1e-9)
+        let lastFrame = StudioTrimPreview.dragTolerance(at: 19.95, isStart: true, clip: clip, frameDuration: 0.1)
+        XCTAssertEqual(lastFrame.after, 0, accuracy: 1e-9)
+
+        let end = StudioTrimPreview.dragTolerance(at: 15.95, isStart: false, clip: clip, frameDuration: 0.1)
+        XCTAssertEqual(end.before, 0.2, accuracy: 1e-9)
+        XCTAssertEqual(end.after, 0, accuracy: 1e-9)
+        let firstFrame = StudioTrimPreview.dragTolerance(at: 10, isStart: false, clip: clip, frameDuration: 0.1)
+        XCTAssertEqual(firstFrame.before, 0, accuracy: 1e-9)
+    }
+
+    /// A clip that starts 10 seconds into the project, cut from a recording 20 seconds long.
+    private func trimPreviewClip(edits: StudioEdits) -> StudioTimelineMap.Clip {
+        let timeMap = StudioTimeMap(sourceDuration: 20, edits: edits)
+        return StudioTimelineMap.Clip(
+            id: "clip", sourceId: "source",
+            projectStart: 10, projectEnd: 10 + timeMap.outputDuration,
+            sourceStart: timeMap.trimStart, sourceEnd: timeMap.trimEnd,
+            timeMap: timeMap, entry: nil
+        )
+    }
 
     func testTrimStaysInsideTheRecordingAndKeepsAMinimumLength() {
         var model = StudioEditorModel(project: makeProject(duration: 10))
@@ -1247,29 +1370,25 @@ final class StudioEditorModelTests: XCTestCase {
         XCTAssertEqual(natural.height, 270, accuracy: 1e-9)
     }
 
-    func testADefaultLookKeepsTheBackgroundColorsButNotTheImage() {
+    func testASavedStyleKeepsTheBackgroundColorsButNotTheImage() {
         var model = StudioEditorModel(project: makeProject(camera: false))
         model.setBackground(
             style: .image, preset: nil, primary: "#112233", secondary: "#445566",
             image: "background-0123456789abcdef.png", gradientDirectionDegrees: 90
         )
 
-        let background = model.currentLook.canvas.background
+        let background = model.currentStyle.canvas.background
 
         XCTAssertEqual(background.style, .gradient)
-        XCTAssertNil(background.image)
         XCTAssertEqual(background.primary, model.project.canvas.background.primary)
         XCTAssertEqual(background.secondary, model.project.canvas.background.secondary)
         XCTAssertEqual(model.project.canvas.background.image, "background-0123456789abcdef.png")
     }
 
-    func testCropsCanBeClearedAndUndoneAndStayOutOfASavedLook() {
+    func testCropsCanBeClearedAndUndone() {
         var model = StudioEditorModel(project: makeProject())
         model.setScreenCrop(StudioRect(x: 0.1, y: 0.1, width: 0.5, height: 0.5))
         model.setCameraCrop(StudioRect(x: 0.2, y: 0.2, width: 0.5, height: 0.5))
-
-        XCTAssertNil(model.currentLook.screen.crop)
-        XCTAssertNil(model.currentLook.camera.crop)
 
         model.clearScreenCrop()
         model.clearCameraCrop()
@@ -3506,6 +3625,103 @@ final class StudioEditorModelTests: XCTestCase {
         XCTAssertEqual(editor.selectedClip?.id, second.id)
         XCTAssertTrue(editor.project.audio.muted)
         XCTAssertEqual(editor.previewProject, editor.manifest)
+    }
+
+    func testClearingMarksIsOneUndoStepThatTakesThemFromEveryRecordingAndLeavesOtherEditsAlone() throws {
+        var legacy = makeProject()
+        legacy.sources.screen.moments = [1, 3]
+        var project = StudioTimelineEditing.timelineProject(from: legacy)
+        let first = try XCTUnwrap(project.mediaSources?.first)
+        var second = first
+        second.id = "second-recording"
+        second.sources.screen.moments = [2]
+        project.mediaSources?.append(second)
+        var editor = StudioEditorModel(project: project)
+        editor.setMuted(true)
+        XCTAssertEqual(editor.markCount, 3, "A recording's marks count once, whatever the clips that play it")
+
+        editor.clearMarks()
+        XCTAssertEqual(editor.markCount, 0)
+        XCTAssertNil(editor.manifest.sources.screen.moments)
+        XCTAssertEqual(editor.manifest.mediaSources?.count, 2)
+        XCTAssertTrue(editor.manifest.mediaSources?.allSatisfy { $0.sources.screen.moments == nil } ?? false)
+        let map = try XCTUnwrap(StudioTimelineMap(project: editor.manifest))
+        XCTAssertEqual(map.moments(in: editor.manifest.mediaSources ?? []), [])
+        XCTAssertTrue(editor.project.audio.muted, "The other edits stay")
+
+        editor.undo()
+        XCTAssertEqual(editor.markCount, 3)
+        XCTAssertEqual(editor.manifest.sources.screen.moments, [1, 3])
+        XCTAssertEqual(editor.manifest.mediaSources?.map { $0.sources.screen.moments ?? [] }, [[1, 3], [2]])
+        XCTAssertTrue(editor.project.audio.muted, "One undo step brings back the marks and nothing else")
+
+        editor.redo()
+        XCTAssertEqual(editor.markCount, 0)
+        editor.undo()
+        editor.undo()
+        XCTAssertFalse(editor.project.audio.muted)
+        XCTAssertEqual(editor.markCount, 3)
+    }
+
+    func testClearingMarksWhereThereAreNoneChangesNothingAndLeavesNoUndoStep() {
+        var editor = StudioEditorModel(project: StudioTimelineEditing.timelineProject(from: makeProject()))
+        let before = editor.editableState
+        XCTAssertEqual(editor.markCount, 0)
+        XCTAssertEqual(editor.clearMarks(), 0)
+        XCTAssertFalse(editor.canUndo)
+        XCTAssertEqual(editor.editableState, before)
+
+        var legacy = StudioEditorModel(project: makeProject())
+        XCTAssertEqual(legacy.markCount, 0)
+        XCTAssertEqual(legacy.clearMarks(), 0)
+        XCTAssertFalse(legacy.canUndo)
+    }
+
+    func testASingleRecordingShowsTheMarksItsEditsKeepAndClearsThemAsOneUndoStep() {
+        var legacy = makeProject()
+        legacy.sources.screen.moments = [1, 3, 4, 5, 9]
+        legacy.edits = StudioEdits(trimStart: 2, cuts: [StudioTimeRange(start: 3, end: 5)])
+        let shown = StudioTimelineMap.moments(
+            of: legacy.sources.screen, timeMap: StudioTimeMap(sourceDuration: 10, edits: legacy.edits))
+        XCTAssertEqual(shown.map(\.sourceTime), [5, 9], "The trim and the cut hide marks; a cut's end plays")
+        XCTAssertEqual(shown.map(\.projectTime), [1, 5])
+        XCTAssertTrue(shown.allSatisfy { $0.clipID == StudioTimelineMap.singleRecordingClipID })
+
+        var editor = StudioEditorModel(project: legacy)
+        editor.setMuted(true)
+        XCTAssertEqual(editor.markCount, 5)
+        XCTAssertEqual(editor.clearMarks(), 5)
+        XCTAssertEqual(editor.markCount, 0)
+        XCTAssertEqual(editor.manifest.schemaVersion, 1)
+        XCTAssertNil(editor.manifest.sources.screen.moments)
+        XCTAssertNil(editor.editableState.applied(to: legacy).sources.screen.moments, "Saving keeps the marks cleared")
+        XCTAssertTrue(editor.project.audio.muted, "The other edits stay")
+
+        editor.undo()
+        XCTAssertEqual(editor.manifest.sources.screen.moments, [1, 3, 4, 5, 9])
+        XCTAssertTrue(editor.project.audio.muted, "One undo step brings back the marks and nothing else")
+        editor.redo()
+        XCTAssertEqual(editor.markCount, 0)
+    }
+
+    func testAdoptingAnOwnedCopyOfTheFootageKeepsTheEditorsMarks() {
+        var external = makeProject(camera: false)
+        external.sources.screen.external = true
+        external.sources.screen.file = "/Videos/take.mov"
+        external.sources.screen.moments = [1, 2]
+        var editor = StudioEditorModel(project: external)
+        editor.clearMarks()
+        var saved = external
+        saved.sources.screen.external = false
+        saved.sources.screen.file = "screen.mov"
+
+        editor.adoptOwnedScreen(from: saved)
+
+        XCTAssertFalse(editor.manifest.sources.screen.external)
+        XCTAssertEqual(editor.manifest.sources.screen.file, "screen.mov")
+        XCTAssertNil(editor.manifest.sources.screen.moments, "Clearing the marks is an edit, which a copy of the file does not undo")
+        editor.undo()
+        XCTAssertEqual(editor.manifest.sources.screen.moments, [1, 2])
     }
 
     func testDissolvesOnBothSidesOfAShortClipUseEditedTimeAndSurviveHistory() throws {

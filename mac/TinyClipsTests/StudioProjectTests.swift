@@ -274,6 +274,61 @@ final class StudioProjectTests: XCTestCase {
         XCTAssertEqual(unknown.audio, StudioAudio())
     }
 
+    func testMarkedMomentsSurviveReopeningAndFollowKeptFramesAcrossSplitAndReorder() throws {
+        let store = StudioProjectStore(rootURL: directoryURL, now: { self.fixedDate })
+        var request = creationRequest()
+        request.screenFrameRate = 2
+        request.moments = [6, 0.1, 1, 1.004, 3, 4, 5, 8, 11, -1, .nan]
+        let original = try store.completeRecording(id: store.beginRecording().id, request: request)
+        var project = try store.load(id: original.id)
+        XCTAssertEqual(project.schemaVersion, 4)
+        let source = try XCTUnwrap(project.mediaSources?.first)
+        XCTAssertEqual(source.sources.screen.moments, [0.1, 1, 3, 4, 5, 6, 8, 9.5])
+        XCTAssertEqual(source.sources.screen.moments, project.sources.screen.moments)
+        let lane = try XCTUnwrap(project.timeline)
+        XCTAssertEqual(lane.clips[0].overlays?.annotations, [])
+        var split = try XCTUnwrap(StudioTimelineEditing.splitClip(id: lane.clips[0].id, at: 5, in: lane))
+        split.clips[0].edits.cuts = [StudioTimeRange(start: 3, end: 4)]
+        split.clips[1].edits.trimEnd = 8
+        split.clips[1].edits.speed = [StudioSpeedRange(start: 5, end: 7, rate: 2)]
+        split.clips.reverse()
+        project.timeline = split
+        try store.save(project)
+        let reopened = try store.load(id: original.id)
+        let map = try XCTUnwrap(StudioTimelineMap(project: reopened))
+        let marks = map.moments(in: try XCTUnwrap(reopened.mediaSources))
+        XCTAssertEqual(marks.map(\.sourceTime), [5, 6, 1, 4])
+        XCTAssertEqual(marks.map(\.projectTime), [0, 0.5, 2.75, 4.75])
+        XCTAssertEqual(marks.first?.clipID, split.clips[0].id)
+        XCTAssertEqual(source.sources.screen.moments, reopened.mediaSources?.first?.sources.screen.moments)
+    }
+
+    func testClearedMarksStaySavedWhenTheProjectIsReopenedAndComeBackWithUndo() throws {
+        let store = StudioProjectStore(rootURL: directoryURL, now: { self.fixedDate })
+        var request = creationRequest()
+        request.moments = [1, 3]
+        let created = try store.completeRecording(id: store.beginRecording().id, request: request)
+        let saved = try store.load(id: created.id)
+        XCTAssertEqual(saved.mediaSources?.first?.sources.screen.moments, [1, 3])
+        var editor = StudioEditorModel(project: saved)
+        XCTAssertEqual(editor.markCount, 2)
+
+        XCTAssertEqual(editor.clearMarks(), 2)
+        _ = try store.saveEdits(editor.editableState, id: saved.id, expected: StudioEditableState(project: saved))
+        let cleared = try store.load(id: saved.id)
+        XCTAssertNil(cleared.sources.screen.moments)
+        XCTAssertNil(cleared.mediaSources?.first?.sources.screen.moments)
+        let map = try XCTUnwrap(StudioTimelineMap(project: cleared))
+        XCTAssertEqual(map.moments(in: cleared.mediaSources ?? []), [])
+        XCTAssertEqual(StudioEditorModel(project: cleared).markCount, 0)
+
+        editor.undo()
+        _ = try store.saveEdits(editor.editableState, id: saved.id, expected: StudioEditableState(project: cleared))
+        let restored = try store.load(id: saved.id)
+        XCTAssertEqual(restored.sources.screen.moments, [1, 3])
+        XCTAssertEqual(restored.mediaSources?.first?.sources.screen.moments, [1, 3])
+    }
+
     func testTheVolumeOfTheWholeSoundIsReadAndWritten() throws {
         let decoder = StudioJSON.makeDecoder()
         let encoder = StudioJSON.makeEncoder()
@@ -413,15 +468,323 @@ final class StudioProjectTests: XCTestCase {
         XCTAssertThrowsError(try decodeProject(json.replacingOccurrences(of: "\"schemaVersion\": 3", with: "\"schemaVersion\": 2")))
     }
 
+    func testNativeV4WithoutATrackIsNotAnEmptyReviewedTrack() throws {
+        let file = StudioPlanFixtures.url("../timeline/native-recording-v4.json")
+        let json = try String(contentsOf: file, encoding: .utf8)
+        for input in [json, json.replacingOccurrences(of: #""clips":"#, with: #""finishedCaptions": null, "clips":"#)] {
+            let saved = try StudioPlanFixtures.write(decodeProject(input))
+            XCTAssertFalse(saved.contains(#""finishedCaptions""#))
+            let reopened = try decodeProject(saved)
+            XCTAssertEqual(reopened.schemaVersion, 4)
+            XCTAssertNil(reopened.timeline?.finishedCaptions)
+            XCTAssertFalse(StudioFinishedCaptionTrack.isStale(reopened))
+            XCTAssertEqual(reopened.timeline?.extra["futureLane"], .string("retained"))
+            XCTAssertEqual(try StudioTimelineMap(project: reopened)?.duration, 0.875)
+        }
+
+        var project = try decodeProject(json)
+        let mix = try StudioFinishedCaptionTrack.fingerprint(project)
+        project.timeline?.finishedCaptions = StudioFinishedCaptions(active: true, reviewedMix: mix)
+        let reviewed = try decodeProject(StudioPlanFixtures.write(project))
+        XCTAssertEqual(reviewed.timeline?.finishedCaptions?.active, true)
+        XCTAssertEqual(reviewed.timeline?.finishedCaptions?.cues, [])
+        XCTAssertThrowsError(try decodeProject(json.replacingOccurrences(of: #""clips":"#, with: #""finishedCaptions": {}, "clips":"#)))
+        XCTAssertThrowsError(try decodeProject(json.replacingOccurrences(of: #""mediaSources""#, with: #""other""#)))
+        XCTAssertThrowsError(try decodeProject(#"{"schemaVersion":4,"id":"plan","plan":{}}"#))
+        project.timeline = nil
+        XCTAssertThrowsError(try StudioPlanFixtures.write(project))
+    }
+
+    func testSingleRecordingProjectsTheNativeClipButNotTimelineOnlyEdits() throws {
+        var project = try StudioPlanFixtures.project("../timeline/native-recording-v4.json")
+        project.timeline?.clips[0].audio = StudioAudio(volume: 0.25)
+        let local = try XCTUnwrap(StudioTimelineEditing.singleRecording(from: project))
+        XCTAssertEqual(local.schemaVersion, 1)
+        XCTAssertNil(local.timeline)
+        XCTAssertNil(local.mediaSources)
+        XCTAssertEqual(local.audio.volume, 0.25)
+        XCTAssertEqual(local.edits.trimStart, 0.125)
+        XCTAssertNil(local.edits.trimEnd)
+        XCTAssertEqual(StudioTimelineEditing.singleRecording(from: local), local)
+
+        func reject(_ change: (inout StudioProject) -> Void, line: UInt = #line) {
+            var changed = project
+            change(&changed)
+            XCTAssertNil(StudioTimelineEditing.singleRecording(from: changed), line: line)
+        }
+        let mix = try StudioFinishedCaptionTrack.fingerprint(project)
+        let voice = StudioAudioSource(id: "voice", file: "narration-voice.wav", duration: 1)
+        var another = try XCTUnwrap(project.timeline?.clips.first)
+        another.id = "another"
+        reject { $0.timeline?.finishedCaptions = StudioFinishedCaptions(reviewedMix: mix) }
+        reject { $0.timeline?.audioSources = [voice] }
+        reject {
+            $0.timeline?.audioSources = [voice]
+            $0.timeline?.audioClips = [StudioAudioClip(id: "line", sourceId: voice.id, sourceEnd: 1)]
+        }
+        reject { $0.timeline?.clips[0].audio?.silences = [StudioTimeRange(start: 0.2, end: 0.3)] }
+        reject { $0.timeline?.clips[0].sourceStart = 0.1 }
+        reject { $0.timeline?.clips[0].sourceEnd = 0.9 }
+        reject { $0.timeline?.clips.append(another) }
+        reject { $0.plan = StudioPlan() }
+        reject { $0.schemaVersion = 2 }
+        reject { $0.schemaVersion = 3 }
+        reject { $0.mediaSources?[0].kind = .flatVideo }
+    }
+
+    func testPortableFinishedCaptionsUseOneClockForDrawingAndSubtitles() throws {
+        let source = try StudioPlanFixtures.project("../timeline/finished-captions.json")
+        let project = try StudioPlanFixtures.read(StudioPlanFixtures.write(source))
+        let track = try XCTUnwrap(project.timeline?.finishedCaptions)
+        XCTAssertEqual(try StudioFinishedCaptionTrack.fingerprint(project), track.reviewedMix)
+        XCTAssertEqual(track.extra["futureTrack"], .string("retained"))
+        XCTAssertEqual(track.overlay.extra["futureStyle"], .bool(true))
+        XCTAssertEqual(track.cues[0].words[1].extra["futureWord"], .bool(true))
+        let resolved = StudioCaptionResolver.resolve(project: project)
+        XCTAssertEqual(resolved, [
+            StudioResolvedCaption(start: 1.25, end: 1.9, text: "Click Save"),
+            StudioResolvedCaption(start: 2.4, end: 3.25, text: "Next"),
+            StudioResolvedCaption(start: 3.5, end: 4, text: "Done")
+        ])
+        let drawn = try XCTUnwrap(StudioRenderState(project: project).finishedCaptions)
+        XCTAssertEqual(drawn.cues, resolved)
+        XCTAssertNil(StudioCaptionResolver.index(in: drawn.cues, at: 2))
+        XCTAssertEqual(StudioCaptionResolver.index(in: drawn.cues, at: 2.5), 1)
+        XCTAssertEqual(StudioCaptionResolver.index(in: drawn.cues, at: 3), 1)
+        XCTAssertEqual(StudioCaptionResolver.index(in: drawn.cues, at: 3.75), 2)
+        for file in [StudioCaptionFiles.writeSRT(resolved), StudioCaptionFiles.writeVTT(resolved)] {
+            XCTAssertFalse(file.contains("Delete"))
+            XCTAssertEqual(StudioCaptionFiles.read(file).cues.map {
+                StudioResolvedCaption(start: $0.start, end: $0.end, text: $0.text)
+            }, resolved)
+        }
+        var model = StudioEditorModel(project: project)
+        model.setCaptionsDrawn(false)
+        XCTAssertEqual(StudioRenderState(project: model.manifest).finishedCaptions?.cues, [])
+        XCTAssertEqual(StudioCaptionResolver.resolve(project: model.manifest), resolved)
+        model.setFinishedCaptionsActive(false)
+        XCTAssertEqual(model.editingCaptions.cues.first?.text, "Click Delete")
+        XCTAssertEqual(model.editingCaptions.cues.first?.words.count, 2)
+        XCTAssertEqual(model.editingCaptionOverlay.position, .top)
+        XCTAssertTrue(model.setCaptionText(at: 0, to: "Click Cancel"))
+        XCTAssertEqual(model.manifest.captions.cues.first?.text, "Click Delete")
+        XCTAssertEqual(model.project.captions.cues.first?.text, "Click Cancel")
+        model.setFinishedCaptionsActive(true)
+        XCTAssertEqual(model.editingCaptions.cues.first?.text, "Click Save")
+        XCTAssertEqual(model.manifest.timeline?.clips[1].captions?.cues.first?.text, "Previous take")
+    }
+
+    func testFinishedCaptionsPreservePreciseSoundAndBlockStaleTextUntilReview() throws {
+        var project = try StudioPlanFixtures.project("../timeline/finished-captions.json")
+        project.id = "different"
+        project.mediaSources?[0].sources.screen.file = "copy.mp4"
+        project = try StudioTimelineSound.edit(project, clipID: "a", silences: [StudioTimeRange(start: 2.25, end: 3.75)])
+        project = try StudioTimelineSound.edit(project, clipID: "first", sourceEnd: 3.75)
+        XCTAssertFalse(StudioFinishedCaptionTrack.isStale(project))
+        let changed = try StudioTimelineSound.edit(project, clipID: "a", silences: [StudioTimeRange(start: 2.2501, end: 3.75)])
+        XCTAssertEqual(changed.schemaVersion, 4)
+        XCTAssertTrue(StudioFinishedCaptionTrack.isStale(try StudioPlanFixtures.read(StudioPlanFixtures.write(changed))))
+        let added = try StudioTimelineSound.add(project, source: StudioAudioSource(id: "more", file: "narration-more.wav", duration: 1),
+                                               name: "More", start: 2)
+        XCTAssertEqual(added.schemaVersion, 4)
+        XCTAssertTrue(StudioFinishedCaptionTrack.isStale(added))
+        var model = StudioEditorModel(project: project)
+        model.setVolume(0.9)
+        XCTAssertTrue(model.finishedCaptionsStale)
+        XCTAssertTrue(StudioFinishedCaptionTrack.wouldDrawStale(model.manifest))
+        XCTAssertTrue(StudioCaptionResolver.resolve(project: model.manifest).isEmpty)
+        let omitted = StudioFinishedCaptionTrack.omittingForMovie(model.manifest)
+        XCTAssertTrue(StudioFinishedCaptionTrack.isStale(omitted))
+        XCTAssertFalse(StudioFinishedCaptionTrack.wouldDrawStale(omitted))
+        XCTAssertEqual(StudioRenderState(project: omitted).finishedCaptions?.cues, [])
+        XCTAssertTrue(model.editingCaptionOverlay.enabled)
+        model.undo()
+        XCTAssertFalse(model.finishedCaptionsStale)
+        model.redo()
+        XCTAssertTrue(model.finishedCaptionsStale)
+        XCTAssertTrue(model.setCaptionText(at: 0, to: "My correction"))
+        XCTAssertTrue(model.finishedCaptionsStale)
+        model.markFinishedCaptionsReviewed()
+        XCTAssertEqual(StudioCaptionResolver.resolve(project: model.manifest).first?.text, "My correction")
+        model.undo()
+        XCTAssertTrue(model.finishedCaptionsStale)
+    }
+
+    func testVoiceCleanupRoundTripsAndOnlyActiveEffectsChangeTheReviewedMix() throws {
+        let project = try StudioPlanFixtures.read(StudioPlanFixtures.write(try StudioPlanFixtures.project("../timeline/voice-cleanup.json")))
+        let first = try XCTUnwrap(project.timeline?.clips[0].audio?.cleanup)
+        XCTAssertEqual(first.microphone?.noiseStrength, 0.75)
+        XCTAssertEqual(first.microphone?.extra["futureEffect"], .number(1))
+        XCTAssertEqual(project.timeline?.clips[1].audio?.cleanup?.microphone?.noiseStrength, StudioVoiceCleanup.defaultStrength)
+        XCTAssertEqual(project.timeline?.audioClips[0].cleanup?.levelStrength, 1)
+        XCTAssertNil(project.audio.cleanup)
+        XCTAssertFalse(try StudioPlanFixtures.write(StudioPlanFixtures.project("../timeline/narration.json")).contains("cleanup"))
+        let mix = try StudioFinishedCaptionTrack.fingerprint(project)
+        XCTAssertEqual(mix, project.timeline?.finishedCaptions?.reviewedMix)
+
+        // Off, or on but muted, hashes as if cleanup were absent: older vectors keep their value.
+        var absent = project
+        for index in 0..<2 { absent.timeline?.clips[index].audio?.cleanup = nil }
+        for index in 0..<2 { absent.timeline?.audioClips[index].cleanup = nil }
+        var off = project
+        off.timeline?.clips[0].audio?.cleanup?.microphone?.reduceNoise = false
+        off.timeline?.clips[1].audio?.cleanup?.microphone?.levelVoice = false
+        off.timeline?.audioClips[0].cleanup = StudioVoiceCleanup(noiseStrength: 0.1, levelStrength: 0.9)
+        XCTAssertEqual(try StudioFinishedCaptionTrack.fingerprint(off), try StudioFinishedCaptionTrack.fingerprint(absent))
+        XCTAssertNotEqual(mix, try StudioFinishedCaptionTrack.fingerprint(absent))
+
+        // The strength of an effect that is off, and system cleanup without a system track, do not count.
+        var unheard = project
+        unheard.timeline?.clips[0].audio?.cleanup?.microphone?.levelStrength = 0.9
+        unheard.timeline?.clips[0].audio?.cleanup?.system = StudioVoiceCleanup(reduceNoise: true)
+        XCTAssertEqual(try StudioFinishedCaptionTrack.fingerprint(unheard), mix)
+        var stronger = project
+        stronger.timeline?.clips[0].audio?.cleanup?.microphone?.noiseStrength = 0.8
+        XCTAssertNotEqual(try StudioFinishedCaptionTrack.fingerprint(stronger), mix)
+
+        let file = StudioPlanFixtures.url("../timeline/voice-cleanup.json")
+        let json = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertThrowsError(try decodeProject(json.replacingOccurrences(of: #""noiseStrength": 0.75"#, with: #""noiseStrength": 1.5"#)))
+        XCTAssertThrowsError(try StudioTimelineSound.edit(project, clipID: "first", systemCleanup: StudioVoiceCleanup(reduceNoise: true)))
+        XCTAssertThrowsError(try StudioTimelineSound.edit(project, clipID: "a", voiceCleanup: StudioVoiceCleanup(levelStrength: -1)))
+        let narrated = try StudioTimelineSound.edit(project, clipID: "first", voiceCleanup: StudioVoiceCleanup())
+        XCTAssertEqual(narrated.timeline?.audioClips[0].cleanup, StudioVoiceCleanup())
+        let system = try StudioTimelineSound.edit(project, clipID: "a", systemCleanup: StudioVoiceCleanup(levelVoice: true))
+        XCTAssertEqual(system.timeline?.clips[0].audio?.cleanup?.microphone, first.microphone)
+        XCTAssertEqual(system.timeline?.clips[0].audio?.cleanup?.system?.levelVoice, true)
+    }
+
+    func testVoiceCleanupIsOneUndoStepThatFinishedCaptionsReviewFollows() throws {
+        var project = try StudioPlanFixtures.project("../timeline/finished-captions.json")
+        project.mediaSources?[0].sources.screen.audioTracks = ["system", "microphone"]
+        let reviewed = try StudioFinishedCaptionTrack.fingerprint(project)
+        project.timeline?.finishedCaptions?.reviewedMix = reviewed
+        var model = StudioEditorModel(project: project)
+        XCTAssertEqual(model.voiceCleanupTargets, [.microphone, .system])
+        XCTAssertFalse(model.finishedCaptionsStale)
+        model.setVoiceCleanup(.microphone) { $0.reduceNoise = true }
+        XCTAssertTrue(model.finishedCaptionsStale)
+        XCTAssertNil(model.manifest.timeline?.clips[0].audio?.cleanup?.system, "The computer's sound stays as recorded.")
+
+        // A strength drag is one step, and the review follows on release, not during it.
+        model.beginEditingGroup()
+        for value in [0.6, 0.7, 0.8] { model.setVoiceCleanup(.microphone) { $0.noiseStrength = value } }
+        model.commitEditingGroup()
+        XCTAssertEqual(model.voiceCleanup(.microphone).noiseStrength, 0.8)
+        model.undo()
+        XCTAssertEqual(model.voiceCleanup(.microphone).noiseStrength, StudioVoiceCleanup.defaultStrength)
+        XCTAssertTrue(model.voiceCleanup(.microphone).reduceNoise)
+
+        // Turning it back off returns to the reviewed mix without a review.
+        model.setVoiceCleanup(.microphone) { $0.reduceNoise = false }
+        XCTAssertFalse(model.finishedCaptionsStale)
+        model.undo()
+        XCTAssertTrue(model.finishedCaptionsStale)
+        model.undo()
+        XCTAssertFalse(model.finishedCaptionsStale)
+        XCTAssertNil(model.manifest.timeline?.clips[0].audio?.cleanup)
+
+        var single = project
+        single.mediaSources?[0].sources.screen.audioTracks = nil
+        XCTAssertEqual(StudioEditorModel(project: single).voiceCleanupTargets, [.system])
+        single.mediaSources?[0].sources.screen.audioTracks = []
+        XCTAssertEqual(StudioEditorModel(project: single).voiceCleanupTargets, [])
+    }
+
+    func testNarrationCleanupSamplesUpdateOneClipAndCommitOneUndoStep() throws {
+        let project = try StudioPlanFixtures.project("../timeline/voice-cleanup.json")
+        let clips = try XCTUnwrap(project.timeline?.audioClips)
+        let id = try XCTUnwrap(clips.first?.id)
+        var model = StudioEditorModel(project: project)
+        XCTAssertFalse(try model.applyNarrationCleanupSample(id, noise: nil, level: 0.7))
+        model.beginEditingGroup()
+        for strength in [0.6, 0.7, 0.8] {
+            XCTAssertTrue(try model.applyNarrationCleanupSample(id, noise: nil, level: strength))
+            XCTAssertEqual(model.manifest.timeline?.audioClips.first?.cleanup?.levelStrength, strength)
+            XCTAssertFalse(model.canUndo)
+            XCTAssertFalse(model.finishedCaptionsStale)
+        }
+        XCTAssertThrowsError(try model.applyNarrationCleanupSample(id, noise: nil, level: 1.5))
+        XCTAssertEqual(model.manifest.timeline?.audioClips.first?.cleanup?.levelStrength, 0.8)
+        XCTAssertEqual(model.manifest.timeline?.audioClips.dropFirst().first, clips.dropFirst().first)
+        try StudioTimelineSound.validate(model.manifest)
+        model.commitEditingGroup()
+        XCTAssertTrue(model.finishedCaptionsStale)
+        model.undo()
+        XCTAssertEqual(model.manifest.timeline?.audioClips, clips)
+        XCTAssertFalse(model.canUndo)
+        XCTAssertFalse(model.finishedCaptionsStale)
+    }
+
+    func testOnlyApplyingUpgradesAndReplacingCorrectedTextIsOneUndoStep() throws {
+        let project = try StudioPlanFixtures.project("../timeline/narration.json")
+        let mix = try StudioFinishedCaptionTrack.fingerprint(project)
+        XCTAssertEqual(mix, "mix1:45c64658fff3417e9997152f42efa59ea923e52aa3fbec9e8fa8cc259d659dfd")
+        let cues = StudioCaptionFiles.read("WEBVTT\n\n00:03.500 --> 00:04.000\nDone\n").cues
+        XCTAssertEqual(try StudioPlanFixtures.read(StudioPlanFixtures.write(project)).schemaVersion, 3)
+        let changed = try StudioTimelineSound.edit(project, clipID: "first", muted: true)
+        XCTAssertThrowsError(try StudioFinishedCaptionTrack.applying(to: changed, language: nil, cues: cues, reviewedMix: mix))
+        XCTAssertThrowsError(try StudioFinishedCaptionTrack.applying(to: project, language: nil, cues: [], reviewedMix: mix))
+        var model = StudioEditorModel(project: project)
+        let applied = try StudioFinishedCaptionTrack.applying(to: project, language: nil, cues: cues, reviewedMix: mix)
+        model.applyManifestEdit(StudioEditableState(project: applied))
+        XCTAssertTrue(model.usesFinishedCaptions)
+        XCTAssertFalse(model.editingCaptionOverlay.enabled)
+        XCTAssertEqual(model.manifest.schemaVersion, 4)
+        model.undo()
+        XCTAssertEqual(model.manifest.schemaVersion, 3)
+        XCTAssertNil(model.manifest.timeline?.finishedCaptions)
+        model.redo()
+        model.setCaptionsDrawn(true)
+        model.setCaptionSize(.large)
+        XCTAssertTrue(model.setCaptionText(at: 0, to: "Corrected"))
+        let replaced = try StudioFinishedCaptionTrack.applying(to: model.manifest, language: "en", cues: cues, reviewedMix: mix)
+        model.applyManifestEdit(StudioEditableState(project: replaced))
+        XCTAssertEqual(StudioCaptionResolver.resolve(project: model.manifest).first?.text, "Done")
+        XCTAssertTrue(model.editingCaptionOverlay.enabled)
+        XCTAssertEqual(model.editingCaptionOverlay.size, .large)
+        model.undo()
+        XCTAssertEqual(StudioCaptionResolver.resolve(project: model.manifest).first?.text, "Corrected")
+    }
+
+    func testOnlyAnActiveRetakeChangesTheMixNotItsChapterTitle() throws {
+        var project = try StudioPlanFixtures.project("planned-with-stash.json")
+        project.timeline?.clips[0].sourceEnd = 4
+        let mix = try StudioFinishedCaptionTrack.fingerprint(project)
+        project = try StudioFinishedCaptionTrack.applying(to: project, language: nil,
+            cues: [StudioCaptionCue(start: 0, end: 1, text: "Intro")], reviewedMix: mix)
+        project.plan?.segments[0].title = "New chapter"
+        project.plan?.segments[0].notes = "For me"
+        let renamed = try StudioPlanFixtures.read(StudioPlanFixtures.write(project))
+        XCTAssertFalse(StudioFinishedCaptionTrack.isStale(renamed))
+        XCTAssertEqual(renamed.plan?.segments[0].takes[0].clips?.first?.edits.trimStart, 0.5)
+        let next = try StudioPlanEditing.selectTake(renamed, segmentID: "intro", takeID: "take-intro-1")
+        XCTAssertEqual(try StudioTimelineMap(project: renamed)?.duration, try StudioTimelineMap(project: next)?.duration)
+        XCTAssertTrue(StudioFinishedCaptionTrack.isStale(next))
+        let restored = try StudioPlanEditing.selectTake(next, segmentID: "intro", takeID: "take-intro-2")
+        XCTAssertFalse(StudioFinishedCaptionTrack.isStale(restored))
+    }
+
+    func testAmbiguousFinishedTracksAreRejected() throws {
+        let file = StudioPlanFixtures.url("../timeline/finished-captions.json")
+        let json = try String(contentsOf: file, encoding: .utf8)
+        for (field, invalid) in [
+            (#""schemaVersion": 4"#, #""schemaVersion": 3"#), (#""reviewedMix""#, #""other""#),
+            (#""active": true"#, #""active": null"#), ("mix1:", "mix2:"), (#""end": 1.9"#, #""end": -1"#)
+        ] {
+            XCTAssertThrowsError(try decodeProject(json.replacingOccurrences(of: field, with: invalid)), field)
+        }
+    }
+
     func testRequiredPropertiesAndUnsupportedSchemaVersion() {
         XCTAssertThrowsError(try decodeProject("""
         { "schemaVersion": 1, "sources": { "screen": { "width": 1, "height": 1, "duration": 1 } } }
         """))
 
         XCTAssertThrowsError(try decodeProject("""
-        { "schemaVersion": 4, "id": "\(validID)", "sources": { "screen": { "width": 1, "height": 1, "duration": 1 } } }
+        { "schemaVersion": 5, "id": "\(validID)", "sources": { "screen": { "width": 1, "height": 1, "duration": 1 } } }
         """)) { error in
-            XCTAssertEqual(error as? StudioProjectError, .unsupportedVersion(4))
+            XCTAssertEqual(error as? StudioProjectError, .unsupportedVersion(5))
         }
     }
 
@@ -584,7 +947,24 @@ final class StudioProjectTests: XCTestCase {
 
         let project = try store.completeRecording(id: started.id, request: creationRequest())
         XCTAssertEqual(project.id, started.id)
-        XCTAssertEqual(project.edits.trimStart, 0.25)
+        let reopened = try StudioProjectStore(rootURL: directoryURL).load(id: started.id)
+        XCTAssertEqual(reopened.schemaVersion, 4)
+        XCTAssertNil(reopened.timeline?.finishedCaptions)
+        XCTAssertEqual(reopened.mediaSources?.count, 1)
+        let source = try XCTUnwrap(reopened.mediaSources?.first)
+        XCTAssertEqual(source.kind, .nativeRecording)
+        XCTAssertEqual(source.sources, reopened.sources)
+        XCTAssertNil(source.sources.events)
+        XCTAssertEqual(source.sources.camera?.startOffset, 0.25)
+        XCTAssertEqual(reopened.timeline?.clips.count, 1)
+        let clip = try XCTUnwrap(reopened.timeline?.clips.first)
+        XCTAssertEqual(clip.sourceId, source.id)
+        XCTAssertEqual(clip.sourceStart, 0)
+        XCTAssertEqual(clip.sourceEnd, 10)
+        XCTAssertEqual(clip.scenes?.first?.layout, .bubble)
+        XCTAssertEqual(clip.edits.trimStart, 0.25)
+        XCTAssertEqual(try StudioTimelineMap(project: reopened)?.duration, 9.75)
+        XCTAssertEqual(clip.overlays?.branding, true)
 
         let normalPaths = try store.paths(for: project)
         XCTAssertEqual(normalPaths.cameraURL?.lastPathComponent, "camera.mp4")
@@ -593,10 +973,18 @@ final class StudioProjectTests: XCTestCase {
         let flatVideo = directoryURL.appendingPathComponent("external.mp4")
         XCTAssertTrue(FileManager.default.createFile(atPath: flatVideo.path, contents: Data()))
         let flat = try store.getOrCreateFlatProject(request: flatRequest(videoURL: flatVideo))
+        XCTAssertEqual(flat.schemaVersion, 1)
         let flatPaths = try store.paths(for: flat)
         XCTAssertEqual(flatPaths.screenURL.path, flatVideo.standardizedFileURL.path)
         XCTAssertNil(flatPaths.cameraURL)
         XCTAssertNotNil((try store.paths(forID: flat.id)).cameraURL)
+    }
+
+    func testLateCameraDoesNotTrimAwayTheWholeRecording() throws {
+        let store = StudioProjectStore(rootURL: directoryURL)
+        let camera = StudioCameraCreationInfo(width: 640, height: 480, duration: 1, startOffset: 10)
+        let project = try store.completeRecording(id: validID, request: creationRequest(camera: camera))
+        XCTAssertEqual(try StudioTimelineMap(project: project)?.duration, 10)
     }
 
     func testFolderNameWinsOverProjectJSONIDAndNonIDFoldersAreIgnored() throws {
@@ -722,7 +1110,7 @@ final class StudioProjectTests: XCTestCase {
                 screenFirstSampleTime: nil, cameraFirstSampleTime: nil,
                 recordedAudioTracks: [], mouseClicks: [], cameraCornerChanges: [],
                 clickOverlayStyle: .init(colorHex: "#FFFFFF", size: 10, strokeWidth: 2, opacity: 1, duration: 0.5),
-                branding: false, appVersion: "test", look: nil
+                branding: false, appVersion: "test", style: nil
             )
             XCTFail("A directory at project.json must prevent the project write")
         } catch {
@@ -751,7 +1139,7 @@ final class StudioProjectTests: XCTestCase {
                 screenFirstSampleTime: nil, cameraFirstSampleTime: nil,
                 recordedAudioTracks: [.microphone], mouseClicks: [], cameraCornerChanges: [],
                 clickOverlayStyle: .init(colorHex: "#FFFFFF", size: 10, strokeWidth: 2, opacity: 1, duration: 0.5),
-                branding: false, appVersion: "test", look: nil, requiresCompleteLayers: true
+                branding: false, appVersion: "test", style: nil, requiresCompleteLayers: true
             )
         }
         try fm.createDirectory(at: coordinator.paths.eventsURL, withIntermediateDirectories: false)
@@ -763,9 +1151,11 @@ final class StudioProjectTests: XCTestCase {
         }
         try fm.removeItem(at: coordinator.paths.eventsURL)
         let project = try await finish()
-        XCTAssertEqual(project.sources.screen.audioTracks, ["microphone"])
-        XCTAssertNotNil(project.sources.camera)
-        XCTAssertNotNil(project.sources.events)
+        XCTAssertEqual(project.schemaVersion, 4)
+        let source = try XCTUnwrap(project.mediaSources?.first)
+        XCTAssertEqual(source.sources.screen.audioTracks, ["microphone"])
+        XCTAssertNotNil(source.sources.camera)
+        XCTAssertEqual(source.sources.events, coordinator.paths.eventsURL.lastPathComponent)
         XCTAssertEqual(try store.load(id: project.id), project)
         XCTAssertEqual(try store.loadEvents(id: project.id).capture.kind, .region)
     }
@@ -776,15 +1166,16 @@ final class StudioProjectTests: XCTestCase {
         let url = directoryURL.appendingPathComponent("Example.mp4")
         _ = try store.completeRecording(id: validID, request: creationRequest())
         var live = try store.recordExport(id: validID, path: url.path)
-        let savedTrim = live.edits.trimStart
-        live.edits.trimStart = 1.5
+        let savedTrim = live.timeline?.clips.first?.edits.trimStart
+        live.timeline?.clips[0].edits.trimStart = 1.5
         let chosen = try await StudioLibraryVideoSelection.resolve(url: url, store: store) { id in
             XCTAssertEqual(id, self.validID)
             return live
         }
         XCTAssertEqual(chosen.recording, live)
         XCTAssertEqual(chosen.url, url)
-        XCTAssertEqual(try store.load(id: validID).edits.trimStart, savedTrim)
+        XCTAssertEqual(StudioTimelineEditing.singleRecording(from: live)?.edits.trimStart, 1.5)
+        XCTAssertEqual(try store.load(id: validID).timeline?.clips.first?.edits.trimStart, savedTrim)
 
         live.schemaVersion = 2
         live.timeline = StudioTimeline(clips: [
@@ -862,6 +1253,188 @@ final class StudioProjectTests: XCTestCase {
         XCTAssertTrue(first.sources.screen.external)
         XCTAssertNil(first.sources.camera)
         XCTAssertNil(first.sources.events)
+    }
+
+    func testStudioKeepsFullUnsavedTakeWithoutPathAndCanRestoreItsSoundAndRange() throws {
+        let store = StudioProjectStore(rootURL: directoryURL)
+        let url = directoryURL.appendingPathComponent("temporary-take-01234.mp4")
+        let original = Data("complete take and audio".utf8)
+        try original.write(to: url)
+        let identity = try store.videoSourceIdentity(at: url)
+        var request = flatRequest(videoURL: url)
+        request.identityBeforeReadingMetadata = identity
+        request.duration = 10
+        let plan = VideoTrimPlan(duration: 10, start: 2, end: 8, speed: 2, sourceIsSaved: false)
+        let transfer = try StudioTrimmerHandoff(url: url, source: identity, plan: plan, playhead: 5, frame: 1.0 / 30)
+        XCTAssertThrowsError(try store.commitTrimmerDraft(store.prepareFlatVideo(request: request, forTrimmer: true),
+                                                         handoff: transfer, useSelectedSpeed: true, expectedMatchID: nil))
+        request.copyVideo = true
+        let staged = try store.prepareFlatVideo(request: request, forTrimmer: true)
+        let draft = try XCTUnwrap(store.commitTrimmerDraft(staged, handoff: transfer, useSelectedSpeed: true, expectedMatchID: nil))
+        XCTAssertTrue(draft.matches(transfer))
+        XCTAssertEqual(try Data(contentsOf: url), original)
+        try FileManager.default.removeItem(at: url)
+        let reopened = StudioProjectStore(rootURL: directoryURL)
+        let project = try reopened.load(id: draft.project.id)
+        let paths = try reopened.paths(for: project)
+        XCTAssertEqual(try reopened.videoSourceIdentity(at: paths.screenURL), draft.media)
+        XCTAssertEqual(try Data(contentsOf: paths.screenURL), original)
+        XCTAssertFalse(try String(contentsOf: paths.projectJSONURL, encoding: .utf8).contains("temporary-take"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: paths.projectDirectory.appendingPathComponent("imported-video-source.json").path))
+        XCTAssertNil(try reopened.savedDestination(id: project.id))
+        XCTAssertEqual(project.schemaVersion, 1)
+        XCTAssertEqual(project.sources.extra["mediaKind"], .string("flatVideo"))
+        XCTAssertFalse(project.sources.screen.external)
+        XCTAssertEqual(project.sources.screen.duration, 10)
+        XCTAssertNil(project.sources.camera)
+        XCTAssertNil(project.sources.events)
+        XCTAssertFalse(project.audio.muted)
+        var editor = StudioEditorModel(project: project)
+        XCTAssertEqual(editor.outputDuration, 3)
+        XCTAssertEqual(editor.outputTime(forSourceTime: transfer.initialSourceTime), 1.5)
+        _ = editor.setSpeedRate(at: 0, to: 1)
+        XCTAssertFalse(editor.project.audio.muted)
+        editor.setTrim(start: 0, end: nil)
+        XCTAssertEqual(editor.outputDuration, 10)
+    }
+
+    func testSavedTrimmerSelectionBecomesTheNormalImportWithEitherOwnershipPolicy() throws {
+        let store = StudioProjectStore(rootURL: directoryURL)
+        for owned in [false, true] {
+            let url = directoryURL.appendingPathComponent(owned ? "owned.mov" : "reference.mov")
+            try Data("full video".utf8).write(to: url)
+            let source = try store.videoSourceIdentity(at: url)
+            var request = flatRequest(videoURL: url)
+            request.identityBeforeReadingMetadata = source
+            request.copyVideo = owned
+            let plan = VideoTrimPlan(duration: 5, start: 0.12345, end: 4.75, speed: 2, sourceIsSaved: true)
+            let handoff = try StudioTrimmerHandoff(url: url, source: source, plan: plan, playhead: 2, frame: 1.0 / 30)
+            let prepared = try store.prepareFlatVideo(request: request, forTrimmer: true)
+            let draft = try XCTUnwrap(store.commitTrimmerDraft(prepared, handoff: handoff, useSelectedSpeed: false, expectedMatchID: nil))
+            let reopened = try store.getOrCreateFlatProject(request: request)
+            XCTAssertEqual(reopened.id, draft.project.id)
+            XCTAssertEqual(try store.trimmerMatch(request: request)?.id, reopened.id)
+            XCTAssertEqual(reopened.sources.screen.external, !owned)
+            XCTAssertEqual(reopened.edits, StudioEdits(trimStart: plan.start, trimEnd: plan.end))
+            XCTAssertFalse(reopened.audio.muted)
+            XCTAssertEqual(try store.videoSourceIdentity(at: store.paths(for: reopened).screenURL), draft.media)
+        }
+    }
+
+    func testTrimmerDraftKeepsTheTakesMarksOnTheFullSourceAndStaysAV1Draft() throws {
+        let store = StudioProjectStore(rootURL: directoryURL)
+        let url = directoryURL.appendingPathComponent("marked.mov")
+        try Data("marked take".utf8).write(to: url)
+        let source = try store.videoSourceIdentity(at: url)
+        var request = flatRequest(videoURL: url)
+        request.identityBeforeReadingMetadata = source
+        request.duration = 10
+        // The draft plays the whole take, so marks outside the 2-8 selection are kept, only hidden.
+        let plan = VideoTrimPlan(duration: 10, start: 2, end: 8, speed: 1, sourceIsSaved: true)
+        let handoff = try StudioTrimmerHandoff(url: url, source: source, plan: plan, playhead: 3, frame: 1.0 / 30,
+                                               moments: [9, 1, -1, .nan, 1.004, 5, 12])
+        let prepared = try store.prepareFlatVideo(request: request, forTrimmer: true)
+        let draft = try XCTUnwrap(store.commitTrimmerDraft(prepared, handoff: handoff, useSelectedSpeed: false, expectedMatchID: nil))
+
+        let project = try store.load(id: draft.project.id)
+        XCTAssertEqual(project.schemaVersion, 1)
+        XCTAssertNil(project.mediaSources)
+        let moments = try XCTUnwrap(project.sources.screen.moments)
+        XCTAssertEqual(moments.count, 4)
+        XCTAssertEqual(Array(moments.prefix(3)), [1, 5, 9])
+        XCTAssertEqual(moments[3], 10 - 1.0 / 30, accuracy: 1e-9)
+        XCTAssertEqual(StudioEditorModel(project: project).markCount, 4)
+        let shown = StudioTimelineMap.moments(
+            of: project.sources.screen, timeMap: StudioTimeMap(sourceDuration: 10, edits: project.edits))
+        XCTAssertEqual(shown.map(\.sourceTime), [5])
+        XCTAssertEqual(shown.map(\.projectTime), [3])
+
+        let plain = directoryURL.appendingPathComponent("unmarked.mov")
+        try Data("unmarked take".utf8).write(to: plain)
+        let plainSource = try store.videoSourceIdentity(at: plain)
+        var plainRequest = flatRequest(videoURL: plain)
+        plainRequest.identityBeforeReadingMetadata = plainSource
+        plainRequest.duration = 10
+        let unmarked = try StudioTrimmerHandoff(url: plain, source: plainSource, plan: plan, playhead: 3, frame: 1.0 / 30)
+        let plainDraft = try XCTUnwrap(store.commitTrimmerDraft(
+            store.prepareFlatVideo(request: plainRequest, forTrimmer: true), handoff: unmarked,
+            useSelectedSpeed: false, expectedMatchID: nil))
+        XCTAssertNil(try store.load(id: plainDraft.project.id).sources.screen.moments, "A take without marks writes none")
+    }
+
+    func testTrimmerRechecksExportAndImportMatchesAndNeverEditsTheirProjects() throws {
+        let store = StudioProjectStore(rootURL: directoryURL)
+        let url = directoryURL.appendingPathComponent("clip.mov")
+        try Data("video".utf8).write(to: url)
+        let identity = try store.videoSourceIdentity(at: url)
+        var request = flatRequest(videoURL: url)
+        request.identityBeforeReadingMetadata = identity
+        let plan = VideoTrimPlan(duration: 5, start: 0.12345, end: 4.75, speed: 1.1, removeAudio: true, sourceIsSaved: true)
+        let transfer = try StudioTrimmerHandoff(url: url, source: identity, plan: plan, playhead: 3, frame: 1.0 / 30)
+        XCTAssertNil(try store.trimmerMatch(request: request))
+        let prepared = try store.prepareFlatVideo(request: request, forTrimmer: true)
+        var reference = try store.getOrCreateFlatProject(request: request)
+        reference.edits.trimStart = 1
+        try store.save(reference)
+        var liveEditor = StudioEditorModel(project: reference)
+        liveEditor.setTrim(start: 2, end: nil)
+        store.beginUse(id: reference.id)
+        defer { store.endUse(id: reference.id) }
+        XCTAssertNil(try store.commitTrimmerDraft(prepared, handoff: transfer, useSelectedSpeed: true, expectedMatchID: nil))
+        XCTAssertEqual(try store.trimmerMatch(request: request)?.id, reference.id)
+        request.copyVideo = true
+        let staged = try store.prepareFlatVideo(request: request, forTrimmer: true)
+        let recording = try store.completeRecording(id: validID, request: creationRequest())
+        var movie = StudioTimelineEditing.timelineProject(from: recording)
+        let timeline = try XCTUnwrap(movie.timeline)
+        movie.timeline = try XCTUnwrap(StudioTimelineEditing.splitClip(id: timeline.clips[0].id, at: 2, in: timeline))
+        try store.save(movie)
+        let linked = try store.recordExport(id: recording.id, path: url.path)
+        let linkedPath = try store.paths(for: linked).projectJSONURL
+        let before = try Data(contentsOf: linkedPath)
+        XCTAssertNil(try store.commitTrimmerDraft(staged, handoff: transfer, useSelectedSpeed: true, expectedMatchID: reference.id))
+        XCTAssertEqual(try store.trimmerMatch(request: request, preferredID: reference.id)?.id, linked.id)
+        let draft = try XCTUnwrap(store.commitTrimmerDraft(staged, handoff: transfer, useSelectedSpeed: true, expectedMatchID: linked.id))
+        let project = try store.load(id: draft.project.id)
+        XCTAssertNotEqual(project.name, reference.name)
+        XCTAssertNil(project.timeline)
+        XCTAssertTrue(project.exports.isEmpty)
+        XCTAssertFalse(project.sources.screen.external)
+        XCTAssertTrue(project.audio.muted)
+        XCTAssertEqual(project.edits.speed, [StudioSpeedRange(start: plan.start, end: plan.end, rate: 1.1)])
+        var editor = StudioEditorModel(project: project)
+        _ = editor.setSpeedRate(at: 0, to: 1)
+        XCTAssertTrue(editor.project.audio.muted)
+        editor.setMuted(false)
+        XCTAssertFalse(editor.project.audio.muted)
+        XCTAssertEqual(try Data(contentsOf: linkedPath), before)
+        XCTAssertEqual(try store.findProjectID(exportedPath: url.path), linked.id)
+        XCTAssertTrue(try store.load(id: reference.id).sources.screen.external)
+        XCTAssertEqual(try store.load(id: reference.id).edits.trimStart, 1)
+        XCTAssertEqual(liveEditor.trimStart, 2)
+        liveEditor.undo()
+        XCTAssertEqual(liveEditor.trimStart, 1)
+        request.copyVideo = false
+        XCTAssertEqual(try store.getOrCreateFlatProject(request: request).id, reference.id)
+        XCTAssertEqual(try store.listSummaries().count, 3)
+    }
+
+    func testTrimmerDoesNotPublishAReplacedTakeOrLoseItsOriginal() throws {
+        let store = StudioProjectStore(rootURL: directoryURL)
+        let url = directoryURL.appendingPathComponent("take.mp4")
+        try Data([1]).write(to: url)
+        var request = flatRequest(videoURL: url)
+        let source = try store.videoSourceIdentity(at: url)
+        request.identityBeforeReadingMetadata = source
+        request.copyVideo = true
+        let plan = VideoTrimPlan(duration: 5, start: 0, end: 5, sourceIsSaved: false)
+        let transfer = try StudioTrimmerHandoff(url: url, source: source, plan: plan, playhead: 1, frame: 1.0 / 30)
+        let staged = try store.prepareFlatVideo(request: request, forTrimmer: true)
+        try Data([2]).write(to: url, options: .atomic)
+        XCTAssertThrowsError(try store.trimmerMatch(request: request))
+        XCTAssertThrowsError(try store.commitTrimmerDraft(staged, handoff: transfer, useSelectedSpeed: true, expectedMatchID: nil))
+        XCTAssertTrue(try store.listSummaries().isEmpty)
+        XCTAssertEqual(try Data(contentsOf: url), Data([2]))
     }
 
     func testCopyPromotesEditedReferenceInPlaceAndSurvivesWithoutOriginal() throws {
@@ -1321,6 +1894,26 @@ final class StudioProjectTests: XCTestCase {
         store.endUse(id: openedID)
         XCTAssertEqual(try store.cleanup(inUseProjectIDs: []), [openedID])
         XCTAssertFalse(FileManager.default.fileExists(atPath: openedURL.path))
+    }
+
+    func testCleanupChecksLiveExportLeasesEvenAfterTheEditorCloses() throws {
+        let store = StudioProjectStore(rootURL: directoryURL, now: { self.fixedDate }, folderDateProvider: { _ in
+            self.fixedDate.addingTimeInterval(-(25 * 60 * 60))
+        })
+        let folder = directoryURL.appendingPathComponent(validID)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        store.beginUse(id: validID)
+        try withExtendedLifetime(store.acquireExportLease(id: validID)) { () throws -> Void in
+            try withExtendedLifetime(store.acquireExportLease(id: validID)) { () throws -> Void in
+                store.endUse(id: validID)
+                XCTAssertTrue(try store.cleanup(inUseProjectIDs: []).isEmpty)
+            }
+            XCTAssertThrowsError(try store.delete(id: validID)) {
+                XCTAssertEqual($0 as? StudioLibraryActionError, .inUse)
+            }
+            XCTAssertTrue(try store.cleanup(inUseProjectIDs: []).isEmpty)
+        }
+        XCTAssertEqual(try store.cleanup(inUseProjectIDs: []), [validID])
     }
 
     func testCleanupSizeOrderingTiesAndDisabledRules() {
@@ -1971,55 +2564,49 @@ final class StudioProjectTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: outputURL.deletingLastPathComponent().path))
     }
 
-    func testSavedLookAppliesStylesAndResetsCrops() throws {
+    func testNewProjectTakesEverySectionOfTheDefaultStyle() throws {
         let store = StudioProjectStore(rootURL: directoryURL, now: { self.fixedDate })
-        let look = StudioLook(
-            canvas: StudioCanvas(size: StudioCanvasSize(width: 720, height: 1280), aspect: .square, padding: 0.2, background: StudioBackground(style: .solid, preset: "custom", primary: "#000000", secondary: "#111111", image: "bad/path.png")),
-            screen: StudioScreenStyle(cornerRadius: 0.08, shadow: 0.1, crop: StudioRect(x: 0.1, y: 0.1, width: 0.5, height: 0.5)),
-            camera: StudioCameraStyle(shape: .rectangle, mirror: false, shadow: 0.2, crop: StudioRect(x: 0.2, y: 0.2, width: 0.5, height: 0.5))
-        )
-        let project = try store.completeRecording(id: validID, request: creationRequest(look: look))
+        var style = StudioStyle()
+        style.canvas.aspect = .square
+        style.canvas.padding = 0.2
+        style.canvas.background = .init(style: .solid, primary: "#000000", secondary: nil, gradientDirectionDegrees: 45)
+        style.canvas.markDefaults.arrow = .init(fill: "#FF0000")
+        style.screen = .init(cornerRadius: 0.08, shadow: 0.1)
+        style.camera.shape = .rectangle
+        style.camera.mirror = false
+        style.camera.shadow = 0.2
+        style.clicks.color = "#00FF00"
+        style.captions.position = .top
+        let project = try store.completeRecording(id: validID, request: creationRequest(style: style))
 
         XCTAssertEqual(project.canvas.aspect, .square)
         XCTAssertEqual(project.canvas.size, .fullHD)
         XCTAssertEqual(project.canvas.padding, 0.2)
+        XCTAssertEqual(project.canvas.background.style, .solid)
+        XCTAssertNil(project.canvas.background.preset)
         XCTAssertNil(project.canvas.background.image)
+        XCTAssertEqual(project.canvas.markDefaults.arrow.fill, "#FF0000")
         XCTAssertEqual(project.screen.cornerRadius, 0.08)
         XCTAssertEqual(project.screen.shadow, 0.1)
         XCTAssertNil(project.screen.crop)
         XCTAssertEqual(project.camera.shape, .rectangle)
         XCTAssertFalse(project.camera.mirror)
         XCTAssertNil(project.camera.crop)
+        XCTAssertTrue(project.overlays.clicks.enabled, "the recording decides whether clicks show")
+        XCTAssertEqual(project.overlays.clicks.color, "#00FF00")
+        XCTAssertEqual(project.overlays.captions.position, .top)
     }
 
-    func testLookSettingsTextRoundTripsWithoutCrops() throws {
-        let look = StudioLook(
-            canvas: StudioCanvas(size: .fullHD, aspect: .portrait9x16, padding: 0.1, background: StudioBackground(style: .solid, preset: "ink", primary: "#141719", secondary: nil)),
-            screen: StudioScreenStyle(cornerRadius: 0.05, shadow: 0.8, crop: StudioRect(x: 0.1, y: 0.1, width: 0.5, height: 0.5)),
-            camera: StudioCameraStyle(shape: .squircle, mirror: false, borderWidth: 0.01, shadow: 0.6, crop: StudioRect(x: 0.2, y: 0.2, width: 0.5, height: 0.5))
-        )
+    func testNewProjectWithoutAStyleKeepsTheBuiltInLookAndTheRequestsClicks() throws {
+        let store = StudioProjectStore(rootURL: directoryURL, now: { self.fixedDate })
+        let project = try store.completeRecording(id: validID, request: creationRequest())
 
-        let text = try XCTUnwrap(look.settingsText())
-        let restored = try XCTUnwrap(StudioLook(settingsText: text))
-
-        XCTAssertEqual(restored, look.stylingOnly)
-        XCTAssertNil(restored.canvas.size)
-        XCTAssertNil(restored.screen.crop)
-        XCTAssertNil(restored.camera.crop)
-        XCTAssertEqual(restored.canvas.aspect, .portrait9x16)
-        XCTAssertEqual(restored.camera.shape, .squircle)
-    }
-
-    func testLookSettingsTextFillsMissingPartsAndRejectsOtherText() throws {
-        let partial = try XCTUnwrap(StudioLook(settingsText: #"{"canvas":{"padding":0.2}}"#))
-        XCTAssertEqual(partial.canvas.padding, 0.2)
-        XCTAssertEqual(partial.canvas.background, StudioBackground())
-        XCTAssertEqual(partial.screen, StudioScreenStyle())
-        XCTAssertEqual(partial.camera, StudioCameraStyle())
-
-        XCTAssertNil(StudioLook(settingsText: ""))
-        XCTAssertNil(StudioLook(settingsText: "not json"))
-        XCTAssertNil(StudioLook(settingsText: "[1, 2]"))
+        var expected = StudioStyle.builtIn
+        expected.clicks.color = "#FF0000"
+        XCTAssertEqual(StudioStyle.snapshot(of: project).clicks.color, "#FF0000")
+        XCTAssertEqual(StudioStyle.snapshot(of: project).canvas, expected.canvas)
+        XCTAssertEqual(StudioStyle.snapshot(of: project).screen, expected.screen)
+        XCTAssertEqual(StudioStyle.snapshot(of: project).camera, expected.camera)
     }
 
     func testGenericNullAndMissingGuardForProjectsAndEvents() throws {
@@ -2149,7 +2736,7 @@ final class StudioProjectTests: XCTestCase {
 
     private func creationRequest(
         camera: StudioCameraCreationInfo? = StudioCameraCreationInfo(width: 640, height: 480, duration: 10, startOffset: 0.25),
-        look: StudioLook? = nil
+        style: StudioStyle? = nil
     ) -> StudioProjectCreationRequest {
         StudioProjectCreationRequest(
             name: "Test",
@@ -2161,12 +2748,265 @@ final class StudioProjectTests: XCTestCase {
             clickOverlay: StudioClickOverlay(enabled: true, color: "#FF0000"),
             branding: true,
             appVersion: "1.0",
-            look: look
+            style: style
         )
     }
 
     private func flatRequest(videoURL: URL) -> StudioFlatProjectRequest {
         StudioFlatProjectRequest(videoURL: videoURL, width: 1920, height: 1080, duration: 5, appVersion: "1.0")
+    }
+
+    func testCursorOverlayDefaultsWhenMissingOrNullAndKeepsUnknownKeys() throws {
+        let decoder = StudioJSON.makeDecoder()
+        let missing = try decoder.decode(StudioOverlays.self, from: Data("{}".utf8))
+        XCTAssertEqual(missing.cursor, StudioCursorOverlay())
+        XCTAssertEqual(missing.cursor.size, 1)
+        XCTAssertEqual(missing.cursor.smoothing, 0.5)
+        XCTAssertEqual(missing.cursor.idleDelay, 2)
+        XCTAssertTrue(missing.cursor.enabled)
+        XCTAssertFalse(missing.cursor.hideWhenIdle)
+        XCTAssertEqual(try decoder.decode(StudioOverlays.self, from: Data(#"{"cursor":null}"#.utf8)).cursor, StudioCursorOverlay())
+
+        let json = #"{"cursor":{"enabled":false,"size":2,"smoothing":0,"hideWhenIdle":true,"idleDelay":5,"future":"kept"}}"#
+        let overlays = try decoder.decode(StudioOverlays.self, from: Data(json.utf8))
+        XCTAssertEqual(overlays.cursor.enabled, false)
+        XCTAssertEqual(overlays.cursor.size, 2)
+        XCTAssertEqual(overlays.cursor.smoothing, 0)
+        XCTAssertTrue(overlays.cursor.hideWhenIdle)
+        XCTAssertEqual(overlays.cursor.idleDelay, 5)
+        let encoded = try XCTUnwrap(JSONSerialization.jsonObject(with: StudioJSON.makeEncoder().encode(overlays)) as? [String: Any])
+        let cursor = try XCTUnwrap(encoded["cursor"] as? [String: Any])
+        XCTAssertEqual(cursor["future"] as? String, "kept")
+        XCTAssertEqual(cursor["idleDelay"] as? Double, 5)
+        XCTAssertEqual(try decoder.decode(StudioOverlays.self, from: StudioJSON.makeEncoder().encode(overlays)), overlays)
+    }
+
+    func testClickStyleAndBounceSettingsAreWrittenOnlyWhenTheyAreNotTheDefault() throws {
+        let decoder = StudioJSON.makeDecoder()
+        let encoder = StudioJSON.makeEncoder()
+        func written(_ overlays: StudioOverlays) throws -> (clicks: [String: Any], cursor: [String: Any]) {
+            let object = try XCTUnwrap(JSONSerialization.jsonObject(with: encoder.encode(overlays)) as? [String: Any])
+            let clicks = try XCTUnwrap(object["clicks"] as? [String: Any])
+            let cursor = try XCTUnwrap(object["cursor"] as? [String: Any])
+            return (clicks, cursor)
+        }
+
+        // A file that says nothing about them stays as it was after a round trip.
+        let plain = try decoder.decode(StudioOverlays.self, from: Data("{}".utf8))
+        XCTAssertEqual(plain.clicks.style, .ring)
+        XCTAssertEqual(plain.cursor.clickBounceStyle, .pop)
+        XCTAssertEqual(plain.cursor.clickBounceAmount, 0.35)
+        let plainJSON = try written(plain)
+        XCTAssertNil(plainJSON.clicks["style"])
+        XCTAssertNil(plainJSON.cursor["clickBounceStyle"])
+        XCTAssertNil(plainJSON.cursor["clickBounceAmount"])
+
+        // The default written out by name or number reads the same and is left out again.
+        let named = #"{"clicks":{"style":"ring"},"cursor":{"clickBounceStyle":"pop","clickBounceAmount":0.35}}"#
+        let namedOverlays = try decoder.decode(StudioOverlays.self, from: Data(named.utf8))
+        XCTAssertEqual(namedOverlays, plain)
+        let namedJSON = try written(namedOverlays)
+        XCTAssertNil(namedJSON.clicks["style"])
+        XCTAssertNil(namedJSON.cursor["clickBounceStyle"])
+        XCTAssertNil(namedJSON.cursor["clickBounceAmount"])
+
+        for style in StudioClickStyle.allCases where style != .ring {
+            var overlays = plain
+            overlays.clicks.style = style
+            XCTAssertEqual(try written(overlays).clicks["style"] as? String, style.rawValue)
+            XCTAssertEqual(try decoder.decode(StudioOverlays.self, from: encoder.encode(overlays)), overlays)
+        }
+        for style in StudioClickBounceStyle.allCases where style != .pop {
+            var overlays = plain
+            overlays.cursor.clickBounceStyle = style
+            XCTAssertEqual(try written(overlays).cursor["clickBounceStyle"] as? String, style.rawValue)
+            XCTAssertEqual(try decoder.decode(StudioOverlays.self, from: encoder.encode(overlays)), overlays)
+        }
+        var custom = plain
+        custom.cursor.clickBounceAmount = 0.6
+        XCTAssertEqual(try written(custom).cursor["clickBounceAmount"] as? Double, 0.6)
+        XCTAssertEqual(try decoder.decode(StudioOverlays.self, from: encoder.encode(custom)).cursor.clickBounceAmount, 0.6)
+    }
+
+    func testAnUnknownClickStyleOrBounceStyleReadsAsTheDefaultAndOtherKeysStay() throws {
+        let decoder = StudioJSON.makeDecoder()
+        for value in [#""sparkle""#, "5", "true", "null", "[]", #""""#, #""Burst""#] {
+            let json = #"{"clicks":{"style":\#(value),"future":"kept"},"cursor":{"clickBounceStyle":\#(value)}}"#
+            let overlays = try decoder.decode(StudioOverlays.self, from: Data(json.utf8))
+            XCTAssertEqual(overlays.clicks.style, .ring, value)
+            XCTAssertEqual(overlays.cursor.clickBounceStyle, .pop, value)
+            XCTAssertEqual(overlays.clicks.extra["future"], .string("kept"), value)
+        }
+
+        let known = #"{"clicks":{"style":"confetti"},"cursor":{"clickBounceStyle":"spring","clickBounceAmount":0.6}}"#
+        let overlays = try decoder.decode(StudioOverlays.self, from: Data(known.utf8))
+        XCTAssertEqual(overlays.clicks.style, .confetti)
+        XCTAssertEqual(overlays.cursor.clickBounceStyle, .spring)
+        XCTAssertEqual(overlays.cursor.clickBounceAmount, 0.6)
+        // The amount is stored as written and held to 0.1 to 0.8 where it is used.
+        let wild = try decoder.decode(StudioOverlays.self, from: Data(#"{"cursor":{"clickBounceAmount":9}}"#.utf8))
+        XCTAssertEqual(wild.cursor.clickBounceAmount, 9)
+        XCTAssertEqual(StudioPointer.clampedBounceAmount(wild.cursor.clickBounceAmount), 0.8)
+        let text = try decoder.decode(StudioOverlays.self, from: Data(#"{"cursor":{"clickBounceAmount":"big"}}"#.utf8))
+        XCTAssertEqual(text.cursor.clickBounceAmount, 0.35)
+    }
+
+    func testClickStyleAndBounceSettingsAreSingleUndoableEdits() {
+        var model = StudioEditorModel(project: makeProject(id: validID))
+        model.setClickStyle(.confetti)
+        model.setCursorClickBounceStyle(.spring)
+        model.setCursorClickBounceAmount(0.6)
+        XCTAssertEqual(model.project.overlays.clicks.style, .confetti)
+        XCTAssertEqual(model.project.overlays.cursor.clickBounceStyle, .spring)
+        XCTAssertEqual(model.project.overlays.cursor.clickBounceAmount, 0.6)
+
+        model.undo()
+        XCTAssertEqual(model.project.overlays.cursor.clickBounceAmount, StudioCursorOverlay.defaultClickBounceAmount)
+        XCTAssertEqual(model.project.overlays.cursor.clickBounceStyle, .spring)
+        model.undo()
+        XCTAssertEqual(model.project.overlays.cursor.clickBounceStyle, .pop)
+        XCTAssertEqual(model.project.overlays.clicks.style, .confetti)
+        model.undo()
+        XCTAssertEqual(model.project.overlays.clicks.style, .ring)
+        XCTAssertFalse(model.canUndo)
+
+        model.setCursorClickBounceAmount(5)
+        XCTAssertEqual(model.project.overlays.cursor.clickBounceAmount, 0.8)
+        model.setCursorClickBounceAmount(0)
+        XCTAssertEqual(model.project.overlays.cursor.clickBounceAmount, 0.1)
+        model.setCursorClickBounceAmount(.nan)
+        XCTAssertEqual(model.project.overlays.cursor.clickBounceAmount, 0.1)
+    }
+
+    func testPointerEventFieldsRoundTripAndOldFilesStayAsTheyWere() throws {
+        let old = #"{"schemaVersion":1,"capture":{"width":100,"height":50,"scale":2,"kind":"display"},"cursor":[{"t":0,"x":0.1,"y":0.2}]}"#
+        let oldEvents = try StudioJSON.makeDecoder().decode(StudioEvents.self, from: Data(old.utf8))
+        XCTAssertNil(oldEvents.capture.cursorInVideo)
+        XCTAssertNil(oldEvents.pointerTrack)
+        let oldJSON = try XCTUnwrap(EventDocument.encode(EventDocument(events: oldEvents)) as? [String: Any])
+        XCTAssertNil((oldJSON["capture"] as? [String: Any])?["cursorInVideo"])
+        XCTAssertNil(oldJSON["cursorShapes"])
+        let oldSample = try XCTUnwrap((oldJSON["cursor"] as? [[String: Any]])?.first)
+        XCTAssertNil(oldSample["shape"])
+        XCTAssertNil(oldSample["hidden"])
+
+        let new = """
+        {"schemaVersion":1,
+         "capture":{"width":100,"height":50,"scale":2,"kind":"display","cursorInVideo":false},
+         "cursor":[{"t":0,"x":0.1,"y":0.2,"shape":"1"},{"t":1,"x":0.1,"y":0.2,"shape":"1","hidden":true},{"t":2,"x":0.3,"y":0.2,"hidden":false}],
+         "cursorShapes":[{"id":"1","image":"AAAA","width":17,"height":23,"hotX":4,"hotY":3,"tint":"kept"}]}
+        """
+        let events = try StudioJSON.makeDecoder().decode(StudioEvents.self, from: Data(new.utf8))
+        XCTAssertEqual(events.capture.cursorInVideo, false)
+        XCTAssertEqual(events.cursor.map(\.shape), ["1", "1", nil])
+        XCTAssertEqual(events.cursor.map(\.isHidden), [false, true, false])
+        XCTAssertEqual(events.cursorShapes.first?.hotY, 3)
+        XCTAssertNotNil(events.pointerTrack)
+        let json = try XCTUnwrap(EventDocument.encode(EventDocument(events: events)) as? [String: Any])
+        XCTAssertEqual((json["capture"] as? [String: Any])?["cursorInVideo"] as? Bool, false)
+        let samples = try XCTUnwrap(json["cursor"] as? [[String: Any]])
+        XCTAssertEqual(samples[1]["hidden"] as? Bool, true)
+        XCTAssertNil(samples[2]["hidden"])
+        XCTAssertEqual((json["cursorShapes"] as? [[String: Any]])?.first?["tint"] as? String, "kept")
+    }
+
+    func testAPointerSettingChangeIsOneUndoStep() {
+        var model = StudioEditorModel(project: makeProject(id: validID))
+        model.setClickRing(\.size, to: 78)
+        model.setCursorClickBounce(true)
+        XCTAssertTrue(model.project.overlays.cursor.clickBounce)
+        model.undo()
+        XCTAssertFalse(model.project.overlays.cursor.clickBounce)
+        XCTAssertEqual(model.project.overlays.clicks.size, 78)
+        model.undo()
+        XCTAssertFalse(model.canUndo)
+        let before = model.project.overlays.cursor
+        model.setCursorOverlaySize(2)
+        model.setCursorOverlayHideWhenIdle(true)
+        model.setCursorOverlayIdleDelay(60)
+        XCTAssertEqual(model.project.overlays.cursor.size, 2)
+        XCTAssertTrue(model.project.overlays.cursor.hideWhenIdle)
+        XCTAssertEqual(model.project.overlays.cursor.idleDelay, StudioPointer.longestIdleDelay)
+        model.undo()
+        XCTAssertEqual(model.project.overlays.cursor.idleDelay, 2)
+        XCTAssertTrue(model.project.overlays.cursor.hideWhenIdle)
+        model.undo()
+        XCTAssertFalse(model.project.overlays.cursor.hideWhenIdle)
+        XCTAssertEqual(model.project.overlays.cursor.size, 2)
+        model.undo()
+        XCTAssertEqual(model.project.overlays.cursor, before)
+        XCTAssertFalse(model.canUndo)
+    }
+
+    func testThePointerSizeGoesFromAQuarterToTenAndAnOlderSizeStaysAsItWas() throws {
+        var model = StudioEditorModel(project: makeProject(id: validID))
+        model.setCursorOverlaySize(10)
+        XCTAssertEqual(model.project.overlays.cursor.size, 10)
+        model.setCursorOverlaySize(40)
+        XCTAssertEqual(model.project.overlays.cursor.size, 10)
+        model.setCursorOverlaySize(0.1)
+        XCTAssertEqual(model.project.overlays.cursor.size, 0.25)
+        model.setCursorOverlaySize(.nan)
+        XCTAssertEqual(model.project.overlays.cursor.size, 0.25)
+
+        let older = try StudioJSON.makeDecoder().decode(StudioOverlays.self, from: Data(#"{"cursor":{"size":3}}"#.utf8))
+        XCTAssertEqual(older.cursor.size, 3)
+        let largest = try StudioJSON.makeDecoder().decode(StudioOverlays.self, from: Data(#"{"cursor":{"size":10}}"#.utf8))
+        XCTAssertEqual(largest.cursor.size, 10)
+    }
+
+    func testAPointerSizeDraggedThroughManySizesIsOneUndoStep() {
+        var model = StudioEditorModel(project: makeProject(id: validID))
+        let before = model.project.overlays.cursor
+        model.beginEditingGroup()
+        for position in stride(from: 15, through: 67, by: 4) {
+            model.setCursorOverlaySize(StudioPointerSizeScale.size(at: Double(position)))
+        }
+        model.commitEditingGroup()
+        XCTAssertEqual(model.project.overlays.cursor.size, 10)
+        model.undo()
+        XCTAssertEqual(model.project.overlays.cursor, before)
+        XCTAssertFalse(model.canUndo)
+        model.redo()
+        XCTAssertEqual(model.project.overlays.cursor.size, 10)
+    }
+
+    func testThePointerSizeSliderStopsEveryFivePercentThenEveryTwentyFive() {
+        XCTAssertEqual(StudioPointerSizeScale.lastPosition, 67)
+        XCTAssertEqual(StudioPointerSizeScale.size(at: 0), 0.25)
+        XCTAssertEqual(StudioPointerSizeScale.size(at: Double(StudioPointerSizeScale.defaultPosition)), 1)
+        XCTAssertEqual(StudioPointerSizeScale.size(at: 35), 2)
+        XCTAssertEqual(StudioPointerSizeScale.size(at: 36), 2.25)
+        XCTAssertEqual(StudioPointerSizeScale.size(at: 39), 3)
+        XCTAssertEqual(StudioPointerSizeScale.size(at: 67), 10)
+        XCTAssertEqual(StudioPointerSizeScale.size(at: 500), 10)
+        XCTAssertEqual(StudioPointerSizeScale.size(at: -3), 0.25)
+        XCTAssertEqual(StudioPointerSizeScale.size(at: .nan), 1)
+        for position in 0...StudioPointerSizeScale.lastPosition {
+            let size = StudioPointerSizeScale.size(at: Double(position))
+            XCTAssertEqual(StudioPointerSizeScale.position(for: size), Double(position), "\(size)")
+        }
+
+        // A size no stop has reads as the nearest, and is not changed until the slider moves.
+        XCTAssertEqual(StudioPointerSizeScale.position(for: 1.375), 23)
+        XCTAssertEqual(StudioPointerSizeScale.position(for: 40), 67)
+        XCTAssertEqual(StudioPointerSizeScale.position(for: 0.1), 0)
+        XCTAssertEqual(StudioPointerSizeScale.text(for: 1), "100%")
+        XCTAssertEqual(StudioPointerSizeScale.text(for: 10), "1000%")
+        XCTAssertEqual(StudioPointerSizeScale.text(for: 1.375), "137.5%")
+        XCTAssertEqual(StudioPointerSizeScale.text(for: 40), "1000%")
+    }
+
+    func testThePointerSizeSettingOfTheSystemIsAScaleFromOneToFour() {
+        XCTAssertEqual(StudioCursorShapeRecorder.pointerScale(fromSetting: nil), 1)
+        XCTAssertEqual(StudioCursorShapeRecorder.pointerScale(fromSetting: NSNumber(value: 1.0)), 1)
+        XCTAssertEqual(StudioCursorShapeRecorder.pointerScale(fromSetting: NSNumber(value: 2.5)), 2.5)
+        XCTAssertEqual(StudioCursorShapeRecorder.pointerScale(fromSetting: NSNumber(value: 4)), 4)
+        XCTAssertEqual(StudioCursorShapeRecorder.pointerScale(fromSetting: NSNumber(value: 9)), 4)
+        XCTAssertEqual(StudioCursorShapeRecorder.pointerScale(fromSetting: NSNumber(value: 0)), 1)
+        XCTAssertEqual(StudioCursorShapeRecorder.pointerScale(fromSetting: NSNumber(value: Double.nan)), 1)
+        XCTAssertEqual(StudioCursorShapeRecorder.pointerScale(fromSetting: "large"), 1)
+        XCTAssertTrue((1.0...4.0).contains(StudioCursorShapeRecorder.systemPointerScale()))
     }
 
     private func makeProject(id: String) -> StudioProject {

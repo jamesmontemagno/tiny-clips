@@ -1,7 +1,110 @@
+import Carbon.HIToolbox
+import AVFoundation
+import CoreMedia
 import XCTest
 @testable import TinyClips
 
 final class StudioCaptureEventsTests: XCTestCase {
+    func testStaticScreenFinalFrameExtendsTheVideoTrack() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".mp4")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+            AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 64, AVVideoHeightKey: 64
+        ])
+        writer.add(input)
+
+        var pixels: CVPixelBuffer?
+        XCTAssertEqual(CVPixelBufferCreate(nil, 64, 64, kCVPixelFormatType_32BGRA, nil, &pixels), kCVReturnSuccess)
+        let image = try XCTUnwrap(pixels)
+        var format: CMVideoFormatDescription?
+        XCTAssertEqual(CMVideoFormatDescriptionCreateForImageBuffer(allocator: nil, imageBuffer: image,
+                                                                     formatDescriptionOut: &format), noErr)
+        let start = CMTime(value: 10, timescale: 1)
+        let end = CMTime(value: 15, timescale: 1)
+        let frameDuration = CMTime(value: 1, timescale: 60)
+        let description = try XCTUnwrap(format)
+        var timing = CMSampleTimingInfo(duration: frameDuration, presentationTimeStamp: start, decodeTimeStamp: .invalid)
+        var sample: CMSampleBuffer?
+        XCTAssertEqual(CMSampleBufferCreateReadyWithImageBuffer(allocator: nil, imageBuffer: image,
+                                                                 formatDescription: description,
+                                                                 sampleTiming: &timing,
+                                                                 sampleBufferOut: &sample), noErr)
+        let firstFrame = try XCTUnwrap(sample)
+        let hold = try XCTUnwrap(VideoRecorder.screenEndFrame(firstFrame, at: end, frameDuration: frameDuration))
+
+        guard writer.startWriting() else { return XCTFail(String(describing: writer.error)) }
+        writer.startSession(atSourceTime: start)
+        guard input.append(firstFrame), input.append(hold) else {
+            writer.cancelWriting()
+            return XCTFail("Could not append the static screen frames: \(String(describing: writer.error))")
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        XCTAssertEqual(writer.status, .completed)
+
+        let tracks = try await AVURLAsset(url: url).loadTracks(withMediaType: .video)
+        let track = try XCTUnwrap(tracks.first)
+        let playableSeconds = try await track.load(.timeRange).duration.seconds
+        XCTAssertGreaterThanOrEqual(playableSeconds, 5)
+        XCTAssertLessThanOrEqual(playableSeconds, 5 + 1.0 / 30)
+        let labels = StudioShortcutSample.annotations([.init(time: 4.75, label: "Tab")], duration: playableSeconds)
+        XCTAssertEqual(labels.map(\.text), ["Tab"])
+    }
+
+    @MainActor
+    func testShortcutFilterNeverTreatsShiftAndOptionTypingAsShortcuts() {
+        XCTAssertNil(StudioRecordingCoordinator.shortcutLabel(keyCode: kVK_ANSI_A, flags: []))
+        XCTAssertNil(StudioRecordingCoordinator.shortcutLabel(keyCode: kVK_ANSI_A, flags: [.maskShift, .maskAlternate]))
+        XCTAssertEqual(StudioRecordingCoordinator.shortcutLabel(keyCode: kVK_Escape, flags: []), "Esc")
+        XCTAssertEqual(StudioRecordingCoordinator.shortcutLabel(keyCode: kVK_Tab, flags: [.maskCommand]), "Command+Tab")
+        XCTAssertEqual(StudioRecordingCoordinator.shortcutLabel(keyCode: kVK_LeftArrow, flags: [.maskShift]), "Shift+Left")
+        XCTAssertEqual(StudioRecordingCoordinator.shortcutLabel(keyCode: kVK_F5, flags: []), "F5")
+        XCTAssertEqual(StudioRecordingCoordinator.shortcutLabel(keyCode: kVK_F15, flags: []), "F15")
+    }
+
+    func testShortcutsBecomeEditableAnnotationsClippedToThePlayableScreen() throws {
+        let marks = StudioShortcutSample.annotations([
+            .init(time: -1, label: "Esc"),
+            .init(time: 0.5, label: "Command+C"),
+            .init(time: 1, label: "Command+V"),
+            .init(time: 3.75, label: "Tab"),
+            .init(time: 4, label: "Return")
+        ], duration: 4)
+        XCTAssertEqual(marks.map(\.text), ["Command+C", "Command+V", "Tab"])
+        XCTAssertEqual(marks.map(\.start), [0.5, 1, 3.75])
+        XCTAssertEqual(marks.map(\.end), [1, 2.5, 4])
+        XCTAssertTrue(marks.allSatisfy { $0.kind == StudioAnnotationKind.text && $0.attach == .frame })
+
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = StudioProjectStore(rootURL: directory)
+        let paths = try store.beginRecording()
+        var request = StudioProjectCreationRequest(screenWidth: 1920, screenHeight: 1080, screenDuration: 4, appVersion: "test")
+        request.annotations = marks
+        _ = try store.completeRecording(id: paths.id, request: request)
+        let project = try store.load(id: paths.id)
+        XCTAssertEqual(project.timeline?.clips.first?.overlays?.annotations, marks)
+        XCTAssertTrue(project.overlays.annotations.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: paths.eventsURL.path))
+
+        var editor = StudioEditorModel(project: project)
+        func renderedLabels(at time: Double, in project: StudioProject) -> [String] {
+            let frame = StudioLayoutResolver.resolve(
+                project: project, time: time, canvasWidth: 1920, canvasHeight: 1080, events: nil
+            )
+            return StudioAnnotationGeometry.resolveAll(
+                project: project, frame: frame, time: time, canvasWidth: 1920, canvasHeight: 1080
+            ).map(\.text)
+        }
+        XCTAssertEqual(renderedLabels(at: 0.5, in: editor.project), ["Command+C"])
+        XCTAssertEqual(renderedLabels(at: 1, in: editor.project), ["Command+V"])
+        XCTAssertTrue(renderedLabels(at: 2.5, in: editor.project).isEmpty)
+        XCTAssertTrue(editor.removeAnnotation(at: 0).changed)
+        XCTAssertTrue(renderedLabels(at: 0.5, in: editor.project).isEmpty)
+        XCTAssertEqual(renderedLabels(at: 1, in: editor.project), ["Command+V"])
+    }
+
     @MainActor
     func testSegmentRefusesToReplaceAnInFlightCapture() async throws {
         let manager = CaptureManager()
@@ -186,6 +289,29 @@ final class StudioCaptureEventsTests: XCTestCase {
         ])
     }
 
+    func testCursorSamplesKeepAShapeOrHiddenChangeAtTheSamePoint() {
+        let point = CGPoint(x: 20, y: 20)
+        let samples = [
+            StudioCaptureCursorSampleInput(t: 0, point: point, shape: "1"),
+            StudioCaptureCursorSampleInput(t: 0.1, point: point, shape: "1"),
+            StudioCaptureCursorSampleInput(t: 0.2, point: point, shape: "2"),
+            StudioCaptureCursorSampleInput(t: 0.3, point: point, shape: "2", hidden: true),
+            StudioCaptureCursorSampleInput(t: 0.4, point: point, shape: "2", hidden: false),
+        ]
+
+        let cursor = StudioCaptureEvents.normalizedCursorSamples(
+            samples,
+            captureRect: CGRect(x: 10, y: 20, width: 100, height: 100)
+        )
+
+        XCTAssertEqual(cursor, [
+            StudioCursorSample(t: 0, x: 0.1, y: 0, shape: "1"),
+            StudioCursorSample(t: 0.2, x: 0.1, y: 0, shape: "2"),
+            StudioCursorSample(t: 0.3, x: 0.1, y: 0, shape: "2", hidden: true),
+            StudioCursorSample(t: 0.4, x: 0.1, y: 0, shape: "2"),
+        ])
+    }
+
     func testCursorSamplesCanFallOutsideCaptureRect() {
         let cursor = StudioCaptureEvents.normalizedCursorSamples(
             [StudioCaptureCursorSampleInput(t: 1, point: CGPoint(x: 0, y: 220))],
@@ -222,7 +348,9 @@ final class StudioCaptureEventsTests: XCTestCase {
             opacity: 0.5,
             duration: 0.6
         )
-        let look = StudioLook(canvas: StudioCanvas(aspect: .square, padding: 0.2))
+        var style = StudioStyle()
+        style.canvas.aspect = .square
+        style.canvas.padding = 0.2
         let request = StudioCaptureEvents.makeProjectCreationRequest(
             name: "TinyClips 2026-10-03 at 07.26.39",
             screen: StudioCaptureMediaInfo(width: 1920, height: 1080, duration: 5, frameRate: 60),
@@ -232,7 +360,7 @@ final class StudioCaptureEventsTests: XCTestCase {
             clickOverlay: overlay,
             branding: true,
             appVersion: "1.2.3",
-            look: look
+            style: style
         )
 
         XCTAssertEqual(request.name, "TinyClips 2026-10-03 at 07.26.39")
@@ -243,7 +371,7 @@ final class StudioCaptureEventsTests: XCTestCase {
         XCTAssertEqual(request.clickOverlay, overlay)
         XCTAssertTrue(request.branding)
         XCTAssertEqual(request.appVersion, "1.2.3")
-        XCTAssertEqual(request.look, look)
+        XCTAssertEqual(request.style, style)
 
         // A recorder that does not say what the sound tracks hold leaves the project without a list.
         XCTAssertNil(request.screenAudioTracks)
@@ -385,5 +513,48 @@ final class StudioCaptureEventsTests: XCTestCase {
         XCTAssertEqual(events.clicks, [StudioClickEvent(t: 1, x: 0.2, y: 0.3, button: .other)])
         XCTAssertEqual(events.cursor, [StudioCursorSample(t: 2, x: 0.4, y: 0.5)])
         XCTAssertEqual(events.cameraCorners, [StudioCameraCornerEvent(t: 0, corner: .bottomRight)])
+        XCTAssertNil(events.capture.cursorInVideo)
+        XCTAssertNil(events.pointerTrack)
+    }
+
+    func testARecordingWithoutThePointerSaysSoEvenWithoutImages() throws {
+        let events = StudioCaptureEvents.makeEvents(
+            captureWidth: 100,
+            captureHeight: 50,
+            captureScale: 2,
+            captureKind: .display,
+            clicks: [],
+            cursor: [StudioCursorSample(t: 0, x: 0.5, y: 0.5)],
+            cursorInVideo: false,
+            cameraCorners: []
+        )
+
+        XCTAssertEqual(events.capture.cursorInVideo, false)
+        XCTAssertNil(StudioPointer.state(at: 0, events: events, overlay: StudioCursorOverlay()))
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: StudioJSON.makeEncoder().encode(events)) as? [String: Any])
+        XCTAssertEqual((json["capture"] as? [String: Any])?["cursorInVideo"] as? Bool, false)
+        XCTAssertNil(json["cursorShapes"])
+    }
+
+    func testEventsWithoutThePointerInTheVideoCarryItsImages() throws {
+        let shape = StudioCursorShape(id: "1", image: "iVBORw0KGgo=", width: 17, height: 23, hotX: 4, hotY: 3)
+        let events = StudioCaptureEvents.makeEvents(
+            captureWidth: 100,
+            captureHeight: 50,
+            captureScale: 2,
+            captureKind: .display,
+            clicks: [],
+            cursor: [StudioCursorSample(t: 0, x: 0.5, y: 0.5, shape: "1")],
+            cursorShapes: [shape],
+            cursorInVideo: false,
+            cameraCorners: []
+        )
+
+        XCTAssertEqual(events.capture.cursorInVideo, false)
+        XCTAssertEqual(events.cursorShapes, [shape])
+        XCTAssertNotNil(events.pointerTrack)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: StudioJSON.makeEncoder().encode(events)) as? [String: Any])
+        XCTAssertEqual((json["capture"] as? [String: Any])?["cursorInVideo"] as? Bool, false)
+        XCTAssertEqual((json["cursorShapes"] as? [[String: Any]])?.first?["hotX"] as? Double, 4)
     }
 }

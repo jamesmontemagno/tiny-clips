@@ -5,7 +5,7 @@ using Microsoft.UI.Xaml.Controls;
 namespace TinyClips.App.Settings.Sections;
 
 /// <summary>Screenshot format, quality, countdown, and editor settings.</summary>
-public sealed partial class ScreenshotSettingsSection : UserControl
+public sealed partial class ScreenshotSettingsSection : UserControl, ISettingsSectionLifecycle
 {
     private readonly IDisposable _realizationScope;
 
@@ -18,6 +18,13 @@ public sealed partial class ScreenshotSettingsSection : UserControl
         InitializeComponent();
         SectionLifecycle.HookFirstLoad(this, viewModel, _realizationScope);
     }
+
+    public void NotifyWindowClosed()
+    {
+    }
+
+    private void OnManageStyles(object sender, RoutedEventArgs e) =>
+        (Application.Current as App)?.OpenSettingsWindow(SettingsSectionKind.Styles, focusStyles: true, styleId: null);
 
     private void OnScreenshotOutputToggled(object sender, RoutedEventArgs e)
     {

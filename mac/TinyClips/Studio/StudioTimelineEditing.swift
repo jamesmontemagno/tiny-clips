@@ -8,6 +8,7 @@ extension StudioTimelineClip {
         local.timeline = nil
         local.mediaSources = nil
         local.plan = nil
+        local.highlights = []
         local.sources = source.sources
         local.edits = boundedEdits
         local.screen = screen ?? project.screen
@@ -146,6 +147,52 @@ struct StudioTimelineMap: Equatable, Sendable {
         return clip.projectStart + clip.timeMap.sourceToOutput(sourceTime)
     }
 
+    struct Moment: Equatable, Sendable {
+        let clipID: String
+        let sourceTime: Double
+        let projectTime: Double
+    }
+
+    /// The clip a single recording's marks belong to: it plays as one clip, which has no ID.
+    static let singleRecordingClipID = ""
+
+    /// Kept source intervals are half-open, so a mark at a split belongs to the second clip only.
+    func moments(in sources: [StudioMediaSource]) -> [Moment] {
+        var bySource: [String: [Double]] = [:]
+        for source in sources {
+            let marks = Self.playableMarks(of: source.sources.screen)
+            if !marks.isEmpty { bySource[source.id] = marks }
+        }
+        guard !bySource.isEmpty else { return [] }
+        var result: [Moment] = []
+        for clip in clips {
+            guard let marks = bySource[clip.sourceId] else { continue }
+            for time in marks where Self.keeps(clip.timeMap, time) {
+                result.append(Moment(clipID: clip.id, sourceTime: time,
+                                     projectTime: clip.projectStart + clip.timeMap.sourceToOutput(time)))
+            }
+        }
+        // Two clips can overlap during a dissolve.
+        return result.sorted { $0.projectTime < $1.projectTime }
+    }
+
+    /// The marks of a single recording (a v1 project) that its trim and cuts keep, under
+    /// `singleRecordingClipID`. Its project time is its output time.
+    static func moments(of screen: StudioScreenSource, timeMap: StudioTimeMap) -> [Moment] {
+        playableMarks(of: screen).filter { keeps(timeMap, $0) }.map {
+            Moment(clipID: singleRecordingClipID, sourceTime: $0, projectTime: timeMap.sourceToOutput($0))
+        }
+    }
+
+    private static func playableMarks(of screen: StudioScreenSource) -> [Double] {
+        guard let marks = screen.moments, !marks.isEmpty else { return [] }
+        return RecordingMoments.playable(marks, videoEnd: screen.duration, frame: 1 / screen.frameRate)
+    }
+
+    private static func keeps(_ timeMap: StudioTimeMap, _ time: Double) -> Bool {
+        timeMap.segments.contains { $0.start <= time && time < $0.end }
+    }
+
     /// Where the project frame the preview shows, with the playhead at `sourceTime` in clip
     /// `clipID`, starts in that clip's source time, never after the playhead. The player shows
     /// whole frames of the project, and the clip's recording frames need not line up with them:
@@ -164,6 +211,23 @@ struct StudioTimelineMap: Equatable, Sendable {
 }
 
 enum StudioTimelineEditing {
+    /// A source view only when a single recording can represent every edit. Never save it over the manifest.
+    static func singleRecording(from project: StudioProject) -> StudioProject? {
+        if project.schemaVersion == 1 { return project }
+        guard project.schemaVersion == 4, project.plan == nil, !project.sources.screen.external,
+              let sources = project.mediaSources, sources.count == 1, let source = sources.first,
+              source.kind == .nativeRecording, !source.sources.screen.external,
+              let timeline = project.timeline, timeline.clips.count == 1, let clip = timeline.clips.first,
+              timeline.finishedCaptions == nil, timeline.audioSources.isEmpty, timeline.audioClips.isEmpty,
+              clip.sourceId == source.id, clip.sourceStart == 0, clip.sourceEnd == source.sources.screen.duration,
+              (clip.audio ?? project.audio).silences.isEmpty else { return nil }
+
+        var local = clip.resolvedProject(in: project, source: source)
+        // The full source range adds no trim. Preserve an open-ended trim as such.
+        local.edits = clip.edits
+        return local
+    }
+
     static func timelineProject(from project: StudioProject) -> StudioProject {
         guard project.schemaVersion < 2 else { return project }
         let sourceID = "source-\(project.id)"

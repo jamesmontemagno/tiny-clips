@@ -16,6 +16,9 @@
     <Compile Include="..\..\src\TinyClips.App\ViewModels\SettingsViewModel.cs" Link="SettingsViewModel.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\WhatsNewViewModel.cs" Link="WhatsNewViewModel.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\OnboardingViewModel.cs" Link="OnboardingViewModel.cs" />
+    <Compile Include="..\..\src\TinyClips.App\ViewModels\GifEditorSession.cs" Link="GifEditorSession.cs" />
+    <EmbeddedResource Include="..\..\src\TinyClips.App\Views\GifTrimmerWindow.xaml" LogicalName="GifEditor.Window.xaml" />
+    <EmbeddedResource Include="..\..\src\TinyClips.App\Views\VideoTrimmerWindow.xaml" LogicalName="VideoEditor.Window.xaml" />
     <EmbeddedResource Include="..\..\src\TinyClips.App\Views\OnboardingWindow.xaml" Link="Settings\Markup\OnboardingWindow.xaml" LogicalName="SettingsMarkup.OnboardingWindow.xaml" />
     <EmbeddedResource Include="..\..\src\TinyClips.App\Views\WhatsNewWindow.xaml" Link="Settings\Markup\WhatsNewWindow.xaml" LogicalName="SettingsMarkup.WhatsNewWindow.xaml" />
     <EmbeddedResource Include="..\..\src\TinyClips.App\Views\GuideWindow.xaml" Link="Settings\Markup\GuideWindow.xaml" LogicalName="SettingsMarkup.GuideWindow.xaml" />
@@ -38,6 +41,7 @@
     <Compile Include="..\..\src\TinyClips.App\Services\VideoFrameCopyOperation.cs" Link="VideoFrameCopyOperation.cs" />
     <Compile Include="..\..\src\TinyClips.App\Services\QuickBugReport.cs" Link="QuickBugReport.cs" />
     <Compile Include="..\..\src\TinyClips.App\Infrastructure\BuildFlavor.cs" Link="BuildFlavor.cs" />
+    <Compile Include="..\..\src\TinyClips.App\Infrastructure\RecordingActivation.cs" Link="RecordingActivation.cs" />
     <Compile Include="..\..\src\TinyClips.App\Services\GlobalHotKeyFailureFormatter.cs" Link="GlobalHotKeyFailureFormatter.cs" />
     <Compile Include="..\..\src\TinyClips.App\Services\HotKeyEditOperation.cs" Link="HotKeyEditOperation.cs" />
     <Compile Include="..\..\src\TinyClips.App\Services\GlobalHotKeyManager.cs" Link="GlobalHotKeyManager.cs" />
@@ -68,16 +72,20 @@
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.cs" Link="Studio\StudioViewModel.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Annotation.cs" Link="Studio\StudioViewModel.Annotation.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Audio.cs" Link="Studio\StudioViewModel.Audio.cs" />
+    <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.AudioExport.cs" Link="Studio\StudioViewModel.AudioExport.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Clipboard.cs" Link="Studio\StudioViewModel.Clipboard.cs" />
     <Compile Include="..\..\src\TinyClips.App\Services\Studio\StudioAnnotationClipboardService.cs" Link="Studio\StudioAnnotationClipboardService.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Cut.cs" Link="Studio\StudioViewModel.Cut.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Captions.cs" Link="Studio\StudioViewModel.Captions.cs" />
+    <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Handoff.cs" Link="Studio\StudioViewModel.Handoff.cs" />
+    <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Highlights.cs" Link="Studio\StudioViewModel.Highlights.cs" />
     <Compile Include="..\..\src\TinyClips.App\Models\Studio\StudioCaptionRow.cs" Link="Studio\StudioCaptionRow.cs" />
     <Compile Include="..\..\src\TinyClips.App\Models\Studio\StudioCaptionNotice.cs" Link="Studio\StudioCaptionNotice.cs" />
     <Compile Include="..\..\src\TinyClips.App\Models\Studio\StudioCaptionPanelText.cs" Link="Studio\StudioCaptionPanelText.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Inspector.cs" Link="Studio\StudioViewModel.Inspector.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Plan.cs" Link="Studio\StudioViewModel.Plan.cs" />
     <Compile Include="..\..\src\TinyClips.App\Models\Studio\StudioPlanSegmentItem.cs" Link="Studio\StudioPlanSegmentItem.cs" />
+    <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Pointer.cs" Link="Studio\StudioViewModel.Pointer.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Project.cs" Link="Studio\StudioViewModel.Project.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Scene.cs" Link="Studio\StudioViewModel.Scene.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioViewModel.Speed.cs" Link="Studio\StudioViewModel.Speed.cs" />
@@ -112,6 +120,13 @@
                       LogicalName="ScreenshotEditorMarkup.TextEntryDialog.xaml" />
     <EmbeddedResource Include="..\..\src\TinyClips.App\Controls\ScreenshotEditor\TextAppearancePicker.xaml"
                       LogicalName="ScreenshotEditorMarkup.TextAppearancePicker.xaml" />
+    <EmbeddedResource Include="..\..\src\TinyClips.App\Controls\ScreenshotEditor\EditorLooksPicker.xaml"
+                      LogicalName="ScreenshotEditorMarkup.EditorLooksPicker.xaml" />
+    <EmbeddedResource Include="..\..\src\TinyClips.App\Controls\ScreenshotEditor\EditorCommandStyles.xaml"
+                      LogicalName="ScreenshotEditorMarkup.EditorCommandStyles.xaml" />
+    <Compile Include="..\..\src\TinyClips.App\Controls\ScreenshotEditor\EditorController*.cs" Link="ScreenshotEditor\%(Filename)%(Extension)" />
+    <Compile Include="..\..\src\TinyClips.App\Controls\ScreenshotEditor\EditorModels.cs" Link="ScreenshotEditor\EditorModels.cs" />
+    <Compile Include="..\..\src\TinyClips.App\Controls\ScreenshotEditor\EditorRenderSnapshot.cs" Link="ScreenshotEditor\EditorRenderSnapshot.cs" />
     <Compile Include="..\..\src\TinyClips.App\Controls\ScreenshotEditor\CalloutTextMetrics.cs" Link="ScreenshotEditor\CalloutTextMetrics.cs" />
     <Compile Include="..\..\src\TinyClips.App\Controls\ScreenshotEditor\CalloutPainter.cs" Link="ScreenshotEditor\CalloutPainter.cs" />
     <EmbeddedResource Include="..\..\src\TinyClips.App\Services\Automation\AppAutomationCommandHandler.Capture.cs"
@@ -128,6 +143,8 @@
     <EmbeddedResource Include="..\..\src\TinyClips.App\Views\ScreenshotEditorWindow.xaml" LogicalName="ScreenshotOutputMarkup.ScreenshotEditorWindow.xaml" />
     <EmbeddedResource Include="..\..\src\TinyClips.App\Views\ScreenshotRecoveryWindow.cs" LogicalName="ScreenshotOutputMarkup.ScreenshotRecoveryWindow.cs" />
     <EmbeddedResource Include="..\..\src\TinyClips.App\Views\ScreenshotOutputNoticeWindow.cs" LogicalName="ScreenshotOutputMarkup.ScreenshotOutputNoticeWindow.cs" />
+    <EmbeddedResource Include="..\..\src\TinyClips.App\Views\ScreenshotEditorWindow.xaml.cs" LogicalName="ReviewMarkup.ScreenshotEditorWindow.xaml.cs" />
+    <EmbeddedResource Include="..\..\src\TinyClips.App\Views\PrecisionResultWindow.cs" LogicalName="ReviewMarkup.PrecisionResultWindow.cs" />
   </ItemGroup>
 
   <ItemGroup>

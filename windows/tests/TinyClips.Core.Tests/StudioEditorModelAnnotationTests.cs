@@ -19,6 +19,34 @@ public sealed class StudioEditorModelAnnotationTests
     private static StudioAnnotation[] List(StudioEditorModel model) => model.Project.Overlays.Annotations;
 
     [Fact]
+    public void GradientEditsUndoIndependentlyAndSwitchingToSolidOrPresetClearsOnlyItsPaint()
+    {
+        var model = Model();
+        model.AddAnnotation(StudioAnnotationKinds.Star, 10, null);
+        model.SetAnnotationStyle(0, StudioAnnotationStyle.Berry);
+        model.SetAnnotationStrokeGradient(0, new("#112233", "#AABBCC", 22.5));
+        model.SetAnnotationFillGradient(0, new("#123456", "#00FF00"));
+        var painted = List(model)[0];
+        model.Undo();
+        Assert.Null(List(model)[0].FillGradient);
+        Assert.Equal(painted.StrokeGradient, List(model)[0].StrokeGradient);
+        model.Redo();
+        Assert.Equal(painted, List(model)[0]);
+        model.SetAnnotationFill(0, "#112233"); // same RGB as the first stop, different paint
+        Assert.Null(List(model)[0].StrokeGradient);
+        Assert.Equal(painted.FillGradient, List(model)[0].FillGradient);
+        model.Undo();
+        model.SetAnnotationStyle(0, StudioAnnotationStyle.Berry);
+        Assert.Null(List(model)[0].StrokeGradient);
+        Assert.Equal(painted.FillGradient, List(model)[0].FillGradient);
+        model.SetAnnotationShapeFill(0, "#123456");
+        Assert.Null(List(model)[0].FillGradient);
+        model.Undo();
+        model.SetAnnotationShapeFilled(0, false);
+        Assert.Null(List(model)[0].FillGradient);
+    }
+
+    [Fact]
     public void Adding_PutsItOnTop_ForThreeSeconds_WithTheDefaultsOfItsKind()
     {
         var model = Model();
@@ -34,6 +62,129 @@ public sealed class StudioEditorModelAnnotationTests
         Assert.Equal((StudioAnnotationAttach.Frame, StudioAnnotationStyle.White, StudioEditorModel.NewAnnotationText), (text.Attach, text.Style, text.Text));
         Assert.Equal(3, List(model).Select(annotation => annotation.Id).Distinct().Count());
         Assert.All(List(model), annotation => Assert.NotEmpty(annotation.Id));
+    }
+
+    [Fact]
+    public void Adding_Image_RegistersItsMediaUpgradesToV4AndKeepsItsAspectRatio()
+    {
+        var source = new StudioOverlaySource { Id = "image-source", File = "annotation-image.png", Width = 400, Height = 200 };
+
+        // A single recording is converted to a timeline by the session first.
+        var single = Model();
+        Assert.False(single.AddAnnotation(StudioAnnotationKinds.Image, 1, null, mediaSource: source).Changed);
+        Assert.Null(single.Manifest.OverlaySources);
+
+        var original = StudioTimelineEditing.ToTimelineProject(Model().Project) with { SchemaVersion = 3 };
+        var model = new StudioEditorModel(original);
+        Assert.False(model.AddAnnotation(StudioAnnotationKinds.Image, 1, null).Changed);
+        var result = model.AddAnnotation(StudioAnnotationKinds.Image, 1, null, mediaSource: source);
+
+        Assert.Equal(new StudioAnnotationEditResult(true, 0), result);
+        Assert.Equal([source], model.Manifest.OverlaySources ?? []);
+        Assert.Equal(StudioOverlaySource.MinimumSchemaVersion, model.Manifest.SchemaVersion);
+        var annotation = Assert.Single(List(model));
+        Assert.Equal(source.Id, annotation.MediaSourceId);
+        Assert.Equal(0.25, annotation.Width, 9);
+        Assert.Equal(1920.0 / 1080.0 * 200.0 / 400.0, annotation.Height / annotation.Width, 9);
+
+        // The same id naming another file is not the same image.
+        Assert.False(model.AddAnnotation(StudioAnnotationKinds.Image, 1, null,
+            mediaSource: source with { File = "other.png" }).Changed);
+
+        // The registry is saved with the annotation, and opacity 1 is the default left unwritten.
+        Assert.Null(annotation.MediaOpacity);
+        var saved = model.EditableState.ApplyTo(original);
+        Assert.Equal([source], saved.OverlaySources ?? []);
+        Assert.Equal(4, saved.SchemaVersion);
+        Assert.DoesNotContain("mediaOpacity", StudioProjectJson.WriteProject(saved));
+        Assert.True(model.SetAnnotationMediaOpacity(0, 0.4).Changed);
+        Assert.Equal(0.4, List(model)[0].ResolvedMediaOpacity, 9);
+        Assert.Contains("\"mediaOpacity\": 0.4", StudioProjectJson.WriteProject(model.EditableState.ApplyTo(original)));
+        Assert.True(model.SetAnnotationMediaOpacity(0, 2).Changed);
+        Assert.Null(List(model)[0].MediaOpacity);
+
+        model.Undo();
+        model.Undo();
+        model.Undo();
+        Assert.Empty(List(model));
+        Assert.Equal(3, model.Manifest.SchemaVersion);
+        Assert.Null(model.Manifest.OverlaySources);
+        Assert.True(model.EditableState.ContentEquals(StudioEditableState.From(original)));
+        model.Redo();
+        Assert.Equal((4, 1), (model.Manifest.SchemaVersion, model.Manifest.OverlaySources?.Length));
+    }
+
+    [Fact]
+    public void MediaKeepsItsPixelShapeInTheFrameItIsAttachedTo()
+    {
+        var recording = new StudioProject
+        {
+            Id = "p",
+            Sources = new StudioSources { Screen = new StudioScreenSource { Width = 64, Height = 48, Duration = 60 } },
+            Canvas = new StudioCanvas { Padding = 0, Aspect = StudioCanvasAspect.Landscape16X9 },
+            Scenes = [new StudioScene { Layout = StudioLayout.Screen }],
+        };
+        var model = new StudioEditorModel(StudioTimelineEditing.ToTimelineProject(recording) with { SchemaVersion = 3 });
+        var canvas = StudioCanvasMath.NaturalSize(model.Project);
+        var image = new StudioOverlaySource { Id = "wide", File = "annotation-wide.png", Width = 40, Height = 10 };
+
+        Assert.Equal(10.0 / 40 * canvas.Width / canvas.Height,
+            StudioEditorModel.MediaHeightPerWidth(image, StudioAnnotationAttach.Frame, model.Project)!.Value, 9);
+        Assert.Equal(10.0 / 40 * 64 / 48,
+            StudioEditorModel.MediaHeightPerWidth(image, StudioAnnotationAttach.Screen, model.Project)!.Value, 9);
+
+        // Added over the screen, it is measured against the screen, and stays that shape when moved to the frame.
+        Assert.True(model.AddAnnotation(StudioAnnotationKinds.Image, 1, null, mediaSource: image).Changed);
+        var added = List(model)[0];
+        Assert.Equal(StudioAnnotationAttach.Screen, added.Attach);
+        Assert.Equal(StudioEditorModel.NewMediaWidth, added.Width, 9);
+        Assert.Equal(0.25 * 10.0 / 40 * 64 / 48, added.Height, 9);
+        Assert.True(model.SetAnnotationAttach(0, StudioAnnotationAttach.Frame, 1, null).Changed);
+        Assert.Equal(model.MediaHeightPerWidth(0)!.Value, List(model)[0].Height / List(model)[0].Width, 9);
+        Assert.True(model.SetAnnotationMediaWidth(0, 0.5).Changed);
+        Assert.Equal(0.5, List(model)[0].Width, 9);
+        Assert.Equal(0.5 * 10.0 / 40 * canvas.Width / canvas.Height, List(model)[0].Height, 9);
+
+        // A tall video made as wide as it can be narrows so that its height fits.
+        var tall = new StudioOverlaySource
+        {
+            Id = "tall", Kind = StudioOverlaySourceKind.Video, File = "annotation-tall.mp4", Width = 32, Height = 64, Duration = 5,
+        };
+        Assert.True(model.AddAnnotation(StudioAnnotationKinds.Video, 1, null, mediaSource: tall).Changed);
+        var ratio = model.MediaHeightPerWidth(1)!.Value;
+        Assert.Equal(64.0 / 32 * 64 / 48, ratio, 9);
+        Assert.Equal(ratio, List(model)[1].Height / List(model)[1].Width, 9);
+        Assert.False(model.SetAnnotationMediaWidth(1, double.NaN).Changed);
+        Assert.True(model.SetAnnotationMediaWidth(1, 1).Changed);
+        Assert.Equal(1 / ratio, List(model)[1].Width, 9);
+        Assert.Equal(1, List(model)[1].Height, 9);
+
+        // Other kinds have no media shape.
+        Assert.True(model.AddAnnotation(StudioAnnotationKinds.Rectangle, 1, null).Changed);
+        Assert.Null(model.MediaHeightPerWidth(2));
+        Assert.False(model.SetAnnotationMediaWidth(2, 0.5).Changed);
+    }
+
+    [Fact]
+    public void ImageAnnotationsAndTheirRegistryRequireVersion4()
+    {
+        var source = new StudioOverlaySource { Id = "image-source", File = "annotation-image.png", Width = 400, Height = 200 };
+        var model = new StudioEditorModel(StudioTimelineEditing.ToTimelineProject(Model().Project) with { SchemaVersion = 3 });
+        model.AddAnnotation(StudioAnnotationKinds.Image, 1, null, mediaSource: source);
+        var v4 = model.Manifest;
+
+        // A project read back has extension data of its own, which a record compares by reference.
+        var read = Assert.Single(StudioProjectJson.ReadProject(StudioProjectJson.WriteProject(v4)).OverlaySources ?? []);
+        Assert.Empty(read.ExtensionData);
+        Assert.Equal(source, read with { ExtensionData = source.ExtensionData });
+        foreach (var older in new[] { v4 with { SchemaVersion = 3 }, v4 with { SchemaVersion = 3, Timeline = v4.Timeline! with
+            {
+                Clips = [.. v4.Timeline.Clips.Select(clip => clip with { Overlays = clip.Overlays! with { Annotations = [] } })],
+            } } })
+        {
+            var refused = Assert.Throws<StudioProjectInvalidException>(() => StudioProjectJson.WriteProject(older));
+            Assert.Contains("version 4", refused.Message);
+        }
     }
 
     [Fact]
@@ -123,11 +274,16 @@ public sealed class StudioEditorModelAnnotationTests
         model.AddAnnotation(StudioAnnotationKinds.Redact, 10, null);
 
         var (rectangle, ellipse, redaction) = (List(model)[0], List(model)[1], List(model)[2]);
-        Assert.Equal((StudioAnnotationAttach.Screen, StudioAnnotationStyle.Red, 0.2, 0.15, 0.0, string.Empty), (rectangle.Attach, rectangle.Style, rectangle.Width, rectangle.Height, rectangle.CornerRadius, rectangle.ShapeFill));
+        Assert.Equal((StudioAnnotationAttach.Screen, StudioAnnotationStyle.Red, 0.0, string.Empty), (rectangle.Attach, rectangle.Style, rectangle.CornerRadius, rectangle.ShapeFill));
+        Assert.Equal(rectangle.Height * 1080, rectangle.Width * 1920, 9);
+        Assert.Equal(0.15, rectangle.Height, 9);
         Assert.Equal((10, 13), (ellipse.Start, ellipse.End));
 
         // The zoom shows half the recording each way, so the area is half as big in it.
-        Assert.Equal((0.25, 0.25, 0.1, 0.075), (ellipse.X, ellipse.Y, ellipse.Width, ellipse.Height));
+        Assert.Equal((0.25, 0.25), (ellipse.X, ellipse.Y));
+        Assert.Equal(rectangle.Width / 2, ellipse.Width, 9);
+        Assert.Equal(rectangle.Height / 2, ellipse.Height, 9);
+        Assert.Equal((0.1, 0.075), (redaction.Width, redaction.Height));
         Assert.Equal((StudioAnnotationAttach.Screen, StudioAnnotationStyle.Dark, StudioRedactStyle.Blur, StudioRedactLevel.Medium), (redaction.Attach, redaction.Style, redaction.RedactStyle, redaction.RedactLevel));
         Assert.Equal(string.Empty, redaction.Text);
     }
@@ -147,14 +303,31 @@ public sealed class StudioEditorModelAnnotationTests
         Assert.False(model.SetAnnotationShapeOptions(1, null, null, 5).Changed);
     }
 
-    [Fact]
-    public void AStar_IsAddedSquareOnThePicture()
+    [Theory]
+    [InlineData(1, StudioAnnotationAttach.Screen)]
+    [InlineData(12, StudioAnnotationAttach.Frame)]
+    public void NewShapes_HaveEqualPixelSidesOnACroppedScreenAndAPortraitFrame(double time, StudioAnnotationAttach attach)
     {
-        var model = Model([]);
-        model.AddAnnotation(StudioAnnotationKinds.Star, 1, null);
-        var star = List(model)[0];
+        var project = Model().Project;
+        var model = new StudioEditorModel(project with
+        {
+            Canvas = project.Canvas with { Aspect = StudioCanvasAspect.Portrait9X16 },
+            Screen = project.Screen with { Crop = new StudioRect(0.45, 0, 0.1, 1) },
+            Zooms = [new StudioZoom { Start = 0, End = 5, Scale = 2, EaseIn = 0, EaseOut = 0 }],
+            Sources = project.Sources with { Camera = new StudioCameraSource { Width = 1280, Height = 720, Duration = 60 } },
+            Scenes = [.. project.Scenes, new StudioScene { Start = 10, Layout = StudioLayout.Camera }],
+        });
         var canvas = StudioCanvasMath.NaturalSize(model.Project);
-        Assert.Equal(star.Height * canvas.Height, star.Width * canvas.Width, 6);
+        var frame = StudioLayoutResolver.Resolve(model.Project, time, canvas.Width, canvas.Height);
+        foreach (var kind in StudioAnnotationKinds.Shapes)
+        {
+            Assert.True(model.AddAnnotation(kind, time, null).Changed);
+            var shape = List(model)[^1];
+            Assert.Equal(attach, shape.Attach);
+            Assert.True(StudioAnnotationGeometry.TryGetAreaRect(shape, frame, canvas.Width, canvas.Height, out var rect, out _));
+            Assert.Equal(rect.Width, rect.Height, 6);
+            Assert.True(Math.Min(shape.Width, shape.Height) >= StudioEditorModel.MinimumAreaSize - 1e-9);
+        }
     }
 
     [Fact]

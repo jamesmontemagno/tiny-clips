@@ -6,7 +6,7 @@ using Vortice.Direct3D11;
 namespace TinyClips.Core.Studio.Preview;
 
 /// <summary>Project-clock preview using the same decoded composition and PCM as the exporter.</summary>
-public sealed class StudioTimelinePreview : IStudioSurfacePreview
+public sealed class StudioTimelinePreview : IStudioSurfacePreview, IStudioSourceSeek
 {
     private readonly object _commands = new();
     private readonly object _surfaceGate = new();
@@ -26,14 +26,32 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
     private volatile bool _failed;
     private Task? _disposeTask;
     private long _revision;
+    private StudioUnfadedAnnotation? _unfaded;
     private IStudioPreviewSurface? _surface;
     private bool _configured;
     private bool _redraw = true;
     private StudioGraphicsDevice? _graphics;
     private StudioTimelineRenderer? _renderer;
     private WaveOut? _wave;
+    private StudioTimelineAudio? _liveAudio;
+    private StudioProject? _voiceCleanupDraft;
     private Exception? _audioFailure;
+    private (string ClipId, double SourceTime)? _draft;
+    private long _draftStamp;
+    private long _draftFramesDrawn;
+    private long _draftRequests;
+    private long _draftApproximate;
+    private long _draftRefined;
+    private bool _draftOnShowIsApproximate;
+    private readonly List<double> _draftLatencies = [];
+    private (string ClipId, double SourceTime)? _lastDraftDrawn;
 
+    /// <summary>How long the pointer rests on a handle before an approximate picture is replaced by the exact one.</summary>
+    private const int RefineDelayMilliseconds = 120;
+
+    /// <summary>The longest a decode ahead of a backward drag holds the device between two looks for the pointer's next request.</summary>
+    private const int PrefetchSliceMilliseconds = 8;
+    private const int MaxDraftLatencySamples = 8192;
     private StudioTimelinePreview(StudioProject project, StudioProjectPaths paths, StudioPreviewOptions options, double initialPosition)
     {
         _project = project;
@@ -69,6 +87,16 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
     public event EventHandler? IsPlayingChanged;
     public event EventHandler<StudioPreviewFailedEventArgs>? Failed;
 
+    internal void UpdateVoiceCleanup(StudioProject project)
+    {
+        lock (_commands)
+        {
+            if (_disposed || _failed) return;
+            _voiceCleanupDraft = project;
+            _liveAudio?.UpdateCleanup(project);
+        }
+    }
+
     public void UpdateProject(StudioProject project)
     {
         ArgumentNullException.ThrowIfNull(project);
@@ -78,8 +106,10 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
         {
             if (_disposed || _failed) return;
             _project = project;
+            _voiceCleanupDraft = null;
             _duration = duration;
             _position = Clamp(_position);
+            _draft = null;
             _revision++;
         }
         PauseSound();
@@ -93,11 +123,60 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
         {
             if (_disposed || _failed) return;
             _position = Clamp(sourceTime);
+            _draft = null;
             _revision++;
         }
         PauseSound();
         Wake();
     }
+
+    bool IStudioSourceSeek.SeekSource(string clipId, double sourceTime)
+    {
+        ArgumentNullException.ThrowIfNull(clipId);
+        if (!double.IsFinite(sourceTime)) throw new ArgumentOutOfRangeException(nameof(sourceTime));
+        lock (_commands)
+        {
+            if (_disposed || _failed) return true;
+            if (_playing || _project.Timeline?.Clips.Any(clip => string.Equals(clip.Id, clipId, StringComparison.Ordinal)) != true) return false;
+            _draft = (clipId, sourceTime);
+            _draftStamp = Stopwatch.GetTimestamp();
+            _draftRequests++;
+            _revision++;
+        }
+        Wake();
+        return true;
+    }
+
+    /// <summary>How many pictures were drawn for <see cref="IStudioSourceSeek.SeekSource"/>.</summary>
+    internal long DraftFramesDrawn => Interlocked.Read(ref _draftFramesDrawn);
+
+    /// <summary>
+    /// What the source seeks since the last reset cost, for the checks: the requests, the pictures
+    /// drawn for them (so the requests that were replaced before they were drawn are the
+    /// difference), how many of those came from the frames kept for a backward drag rather than
+    /// the exact frame, how many times the exact frame then replaced one, and the milliseconds
+    /// from each drawn request to its picture.
+    /// </summary>
+    internal StudioDraftStats TakeDraftStats()
+    {
+        lock (_commands)
+        {
+            var stats = new StudioDraftStats(_draftRequests, _draftLatencies.Count, _draftApproximate, _draftRefined, [.. _draftLatencies]);
+            _draftRequests = 0;
+            _draftApproximate = 0;
+            _draftRefined = 0;
+            _draftLatencies.Clear();
+            return stats;
+        }
+    }
+    /// <summary>How many frames are kept for the drag now, as of the last picture drawn: none once the drag is over.</summary>
+    internal int DraftFramesHeld => _renderer?.ScrubFramesHeld ?? 0;
+
+    /// <summary>The clip and the time in its recording of the last picture drawn for a source seek.</summary>
+    internal (string ClipId, double SourceTime)? LastDraftDrawn { get { lock (_commands) return _lastDraftDrawn; } }
+
+    /// <summary>Whether the last picture drawn for a source seek was a kept frame that stands in for the exact one, which is drawn once the pointer rests.</summary>
+    internal bool DraftIsApproximate { get { lock (_commands) return _draftOnShowIsApproximate; } }
 
     private Capture.RecordingTimeline? _narrationClock;
 
@@ -110,6 +189,7 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
             _narrationClock = clock;
             _position = start;
             _playing = true;
+            _draft = null;
             _revision++;
         }
         Wake();
@@ -121,6 +201,7 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
         {
             if (_disposed || _failed || _playing) return;
             _playing = true;
+            _draft = null;
             _revision++;
         }
         Wake();
@@ -143,6 +224,17 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
     public void SetPlaybackRate(double rate)
     {
         if (rate != 1) throw new ArgumentOutOfRangeException(nameof(rate), "Timeline playback applies each clip's speed itself.");
+    }
+
+    // Only a redraw: the revision stays, so the sound and the position are left as they are.
+    public void SetUnfadedAnnotation(StudioUnfadedAnnotation? annotation)
+    {
+        lock (_commands)
+        {
+            if (_disposed || _failed || Equals(_unfaded, annotation)) return;
+            _unfaded = annotation;
+        }
+        Wake();
     }
 
     public void AttachSurface(IStudioPreviewSurface surface)
@@ -222,18 +314,28 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
             var clockRunning = false;
             var frameWait = Math.Max(1, (int)(500 / _fps));
             Action wake = Wake;
+            var keepsFrames = false;
+            var approximate = false;
+            var refine = false;
+            StudioUnfadedAnnotation? drawnUnfaded = null;
             while (!_close.IsCancellationRequested)
             {
                 StudioProject project;
                 double position;
                 bool playing;
                 long wanted;
+                (string ClipId, double SourceTime)? draft;
+                long draftStamp;
+                StudioUnfadedAnnotation? unfaded;
                 lock (_commands)
                 {
                     project = _project;
                     position = _position;
                     playing = _playing;
                     wanted = _revision;
+                    draft = _draft;
+                    draftStamp = _draftStamp;
+                    unfaded = _unfaded;
                 }
                 if (Volatile.Read(ref _audioFailure) is { } audioFailure)
                     throw new StudioExportException("The timeline sound could not be played.", audioFailure);
@@ -247,8 +349,14 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
                     if (!updatedAnnotations && !ReferenceEquals(applied, project))
                     {
                         if (project.SchemaVersion >= 2) StudioSourceFiles.RequireTimeline(project, _paths);
+                        lock (_commands) _liveAudio = null;
                         audio?.Dispose();
                         audio = _options.ForceMuted ? null : new StudioTimelineAudio(project, _paths, _close.Token);
+                        lock (_commands)
+                        {
+                            _liveAudio = audio;
+                            if (_voiceCleanupDraft is { } draftProject) audio?.UpdateCleanup(draftProject);
+                        }
                         _renderer?.CancelFadePreparation();
                         lock (_surfaceGate)
                         lock (graphics.Gate)
@@ -261,6 +369,12 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
                     origin = position;
                     revision = wanted;
                     lastFrame = -1;
+                }
+                if (draft is null && keepsFrames)
+                {
+                    // The drag is over: free the frames kept for it before anything else is drawn.
+                    keepsFrames = approximate = refine = false;
+                    lock (graphics.Gate) _renderer!.EndScrub();
                 }
                 var time = origin;
                 if (playing && (clockRunning || _narrationClock is not null))
@@ -276,10 +390,13 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
                 var shown = frame / _fps;
                 var sampleTime = shown + ShownFrameSampleOffset(_fps);
                 var ownsClock = playing && _narrationClock is null;
-                StudioTimelineMapClip? pendingFade;
-                lock (graphics.Gate)
-                    pendingFade = _renderer!.PrepareUpcomingFade(sampleTime, playing, repositioned,
-                        _close.Token, wake, _options.BeforeFadeDecode, _options.Trace);
+                StudioTimelineMapClip? pendingFade = null;
+                if (draft is null)
+                {
+                    lock (graphics.Gate)
+                        pendingFade = _renderer!.PrepareUpcomingFade(sampleTime, playing, repositioned,
+                            _close.Token, wake, _options.BeforeFadeDecode, _options.Trace);
+                }
                 if (pendingFade is { } incoming && sampleTime >= incoming.ProjectStart)
                 {
                     if (clockRunning)
@@ -307,7 +424,8 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
                 }
                 lock (_surfaceGate)
                 {
-                    if (_surface is { } surface && (changed || _redraw || !_configured || surface.NeedsConfigure))
+                    if (_surface is { } surface && (changed || _redraw || refine || !_configured || surface.NeedsConfigure
+                        || !Equals(unfaded, drawnUnfaded)))
                     {
                         var drew = false;
                         lock (graphics.Gate)
@@ -318,14 +436,29 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
                                 surface.Configure(graphics.Device);
                                 _configured = true;
                             }
+                            _renderer!.UnfadedAnnotation = unfaded;
                             using var target = surface.AcquireTarget(out var width, out var height);
                             if (target is not null && width > 0 && height > 0)
                             {
                                 try
                                 {
-                                    _renderer!.Render(sampleTime, target, width, height, StudioRenderQuality.Preview, _close.Token);
+                                    if (draft is { } source)
+                                    {
+                                        drew = _renderer!.RenderSource(source.ClipId, source.SourceTime, target, width, height,
+                                            StudioRenderQuality.Preview, _close.Token, scrubbing: !refine);
+                                        if (drew)
+                                        {
+                                            keepsFrames = true;
+                                            approximate = !refine && _renderer.LastSourceApproximate;
+                                            NoteDraftDrawn(source, draftStamp, approximate, refine);
+                                        }
+                                    }
+                                    else
+                                    {
+                                        _renderer!.Render(sampleTime, target, width, height, StudioRenderQuality.Preview, _close.Token);
+                                        drew = true;
+                                    }
                                     graphics.Context.Flush();
-                                    drew = true;
                                 }
                                 finally { _renderer!.ForgetTarget(target); }
                             }
@@ -335,8 +468,10 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
                             if (drew && wanted == _revision) surface.Present();
                         }
                         _redraw = false;
+                        drawnUnfaded = unfaded;
                     }
                 }
+                refine = false;
                 // A restart (including a late handoff) begins with its first picture ready.
                 var startClock = ownsClock && !clockRunning && (pendingFade?.Entry is not { } join || sampleTime < join.Start);
                 if (startClock && audio is { HasAudio: true })
@@ -358,11 +493,35 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
                     PauseSound();
                     origin = shown;
                 }
-                if (changed) PositionChanged?.Invoke(this, EventArgs.Empty);
+                if (changed && draft is null) PositionChanged?.Invoke(this, EventArgs.Empty);
                 if (playing != lastPlaying) IsPlayingChanged?.Invoke(this, EventArgs.Empty);
                 lastPlaying = playing;
                 lastFrame = frame;
-                _wake.WaitOne(playing ? frameWait : Timeout.Infinite);
+                if (draft is not null && !playing && keepsFrames)
+                {
+                    // Between the pointer's requests, decode the stretch before the kept frames, so
+                    // that a drag that crosses into it finds it kept; and when the pointer rests,
+                    // draw the exact picture if the one on show stands in for it.
+                    var rest = Stopwatch.StartNew();
+                    var woken = false;
+                    var decoding = true;
+                    while (decoding && !(approximate && rest.ElapsedMilliseconds >= RefineDelayMilliseconds))
+                    {
+                        if (woken = _wake.WaitOne(0)) break;
+                        lock (graphics.Gate) decoding = _renderer!.PrefetchScrub(PrefetchSliceMilliseconds, _close.Token);
+                    }
+                    if (!woken)
+                    {
+                        woken = approximate
+                            ? _wake.WaitOne(Math.Max(0, RefineDelayMilliseconds - (int)rest.ElapsedMilliseconds))
+                            : _wake.WaitOne(Timeout.Infinite);
+                        refine = approximate && !woken;
+                    }
+                }
+                else
+                {
+                    _wake.WaitOne(playing ? frameWait : Timeout.Infinite);
+                }
             }
         }
         catch (OperationCanceledException) when (_close.IsCancellationRequested) { }
@@ -380,6 +539,11 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
         finally
         {
             StopSound();
+            lock (_commands)
+            {
+                _liveAudio = null;
+                _voiceCleanupDraft = null;
+            }
             audio?.Dispose();
             _renderer?.CancelFadePreparation();
             lock (_surfaceGate)
@@ -399,6 +563,26 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
         return true;
     }
 
+    private void NoteDraftDrawn((string ClipId, double SourceTime) source, long requestedAt, bool approximate, bool refined)
+    {
+        var milliseconds = Stopwatch.GetElapsedTime(requestedAt).TotalMilliseconds;
+        lock (_commands)
+        {
+            _lastDraftDrawn = source;
+            _draftOnShowIsApproximate = approximate;
+            if (refined)
+            {
+                _draftRefined++;
+            }
+            else
+            {
+                if (approximate) _draftApproximate++;
+                if (_draftLatencies.Count < MaxDraftLatencySamples) _draftLatencies.Add(milliseconds);
+            }
+        }
+        if (!refined) Interlocked.Increment(ref _draftFramesDrawn);
+    }
+
     private void StartSound(StudioTimelineAudio audio)
     {
         lock (_soundGate)
@@ -408,7 +592,7 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
             {
                 if (args.Exception is { } ex) { Volatile.Write(ref _audioFailure, ex); Wake(); }
             };
-            _wave.Init(new WaveSource(audio));
+            _wave.Init(new WaveSource(audio, audio.Format));
             if (_options.ZeroVolume) _wave.Volume = 0;
             _wave.Play();
         }
@@ -443,11 +627,11 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
         _wake.Dispose();
     }
 
-    private sealed class WaveSource(StudioTimelineAudio audio) : IWaveProvider
+    internal sealed class WaveSource(IStudioPcmSource audio, StudioAudioFormat format) : IWaveProvider
     {
         private byte[] _block = [];
         private int _offset;
-        public WaveFormat WaveFormat { get; } = new(48000, 16, 2);
+        public WaveFormat WaveFormat { get; } = new(format.SampleRate, format.BitsPerSample, format.Channels);
         public int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
         public int Read(Span<byte> buffer)
         {
@@ -468,4 +652,11 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview
             return written;
         }
     }
+}
+
+/// <summary>What the source seeks cost, as <see cref="StudioTimelinePreview.TakeDraftStats"/> reports it.</summary>
+internal sealed record StudioDraftStats(long Requests, long Drawn, long Approximate, long Refined, double[] LatenciesMilliseconds)
+{
+    /// <summary>The requests that were replaced by a newer one before any picture was drawn for them.</summary>
+    public long Coalesced => Math.Max(0, Requests - Drawn);
 }

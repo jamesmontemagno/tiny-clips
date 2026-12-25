@@ -14,6 +14,38 @@ public sealed class StudioSourceAudioPeaks
         _duration = duration;
     }
 
+    public int TrackCount => _tracks.Length;
+
+    /// <summary>
+    /// Reads a recording's audio peaks off the calling thread. Used outside Studio, where no
+    /// project gain or silence rules apply.
+    /// </summary>
+    public static Task<StudioSourceAudioPeaks> ReadAsync(string path, double duration, CancellationToken token) =>
+        Task.Run(() => Read(path, duration, token), token);
+
+    /// <summary>
+    /// The whole recording as one envelope of <paramref name="count"/> levels in 0 to 1: the
+    /// loudest of all tracks in each slot, with no project gain or silence applied.
+    /// </summary>
+    public float[] Envelope(int count)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        var result = new float[count];
+        if (count == 0) return result;
+        foreach (var track in _tracks)
+        {
+            if (track.Length == 0) continue;
+            for (var i = 0; i < count; i++)
+            {
+                var first = (int)((long)i * track.Length / count);
+                var last = Math.Max(first, (int)((long)(i + 1) * track.Length / count) - 1);
+                for (var j = first; j <= last && j < track.Length; j++) result[i] = Math.Max(result[i], track[j]);
+            }
+        }
+        for (var i = 0; i < count; i++) result[i] = Math.Min(1, result[i]);
+        return result;
+    }
+
     public float[] Levels(StudioProject project, double start, double end, int count)
     {
         ArgumentNullException.ThrowIfNull(project);

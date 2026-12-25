@@ -9,7 +9,12 @@
 - `fixtures/timemap/*.json`: a source duration, edits, the expected kept segments, the pieces they are divided into where the speed changes, the output duration, and source/output query pairs for section 7. The `speed-*.json` files cover speed.
 - `fixtures/canvas/*.json`: export-size cases for section 5, each with a natural canvas size, long-side limit, and expected export size.
 - `fixtures/autozoom/*.json`: a `project`, its `events`, and the zoom suggestions section 8 gives for them.
+- `fixtures/cursor/*.json`: a `project`, its `events` with `capture.cursorInVideo` and `cursorShapes`, and for each case time and canvas the pointer section 6.11 draws (`x`, `y`, `shape`, `opacity`, `rect`), or `null`. They cover smoothing, clicks pinning the pointer, click bounce, hiding while idle, size, zoom and Retina scale, and that a recording with the pointer in its video draws none.
 - `fixtures/captions/*.json`: a source duration, edits, `captions`, the captions section 15.2 gives for them, and the SRT and WebVTT text section 15.3 writes for those. `fixtures/captionfiles/*.json`: the text of a file, the cues section 15.3 reads from it, and how many blocks it skips.
+- `fixtures/timeline/native-recording-v4.json`: one native Studio recording with camera trim, events and labeled audio but no finished track. Both readers check this shape, a missing or null track, and malformed tracks against section 19.
+- `fixtures/timeline/finished-captions.json`: a hand-authored v4 project with a reviewed mix fingerprint, overlapping narration and original silences. The two apps use it to check project-time captions, rendering and subtitle files (section 19).
+- `fixtures/plan/*.json`: hand-authored plan projects, invalid cases, reconciliation expectations and templates. `highlights.json` covers unknown-property preservation and valid and invalid Highlights (section 17.8). The plan fixtures are not owned by the generator and it leaves them alone.
+- `fixtures/validation/*.json`: hand-authored shared project-reader checks for v4 overlay source validation and recording-moment normalization. These are consumed by both platform test suites and are not owned by the generator.
 - `fixtures/folder/*.tinyclips`: the project file of a project saved as a folder (section 14), as an app really wrote it, byte for byte. `saved-on-macos-1.9.0.tinyclips` is from a folder the macOS app saved on 7 October 2026. The recordings beside it are not here: a test puts a few bytes under the names the file gives. These files are not generated, and the generator leaves them alone.
 
 ## Regenerating
@@ -28,4 +33,4 @@ python -B shared/studio/tools/generate_fixtures.py --check
 
 The generator is a stdlib-only reference implementation of the spec math. Its output is deterministic: two-space JSON, stable key order, full double-precision values, LF line endings, and a trailing newline.
 
-Fixtures should change only when the Studio project-format spec changes. When they do, regenerate the files rather than editing expected values by hand.
+Generated fixtures should change only when the Studio project-format spec changes. When they do, regenerate them rather than editing expected values by hand. Hand-authored fixtures, including `fixtures/plan/`, are maintained directly and are outside the generator's ownership.

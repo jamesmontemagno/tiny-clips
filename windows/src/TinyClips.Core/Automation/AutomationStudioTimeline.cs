@@ -8,6 +8,8 @@ namespace TinyClips.Core.Automation;
 
 public static class AutomationStudioTimeline
 {
+    public const string VoiceCleanupFeature = "studio.voiceCleanup.v1";
+
     public static string Revision(StudioProject project) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(StudioProjectJson.WriteProject(project))));
 
@@ -42,11 +44,14 @@ public static class AutomationStudioTimeline
                 item["transitionEnd"] = join.End;
             }
             var audio = clip.Audio ?? project.Audio;
-            item["audio"] = new JsonObject
+            var sound = new JsonObject
             {
                 ["muted"] = audio.Muted, ["volume"] = StudioSound.Volume(audio),
                 ["silences"] = new JsonArray((audio.Silences ?? []).Select(s => new JsonObject { ["start"] = s.Start, ["end"] = s.End }).ToArray()),
             };
+            if (audio.Cleanup?.Microphone is { } microphone) sound["voiceCleanup"] = CleanupJson(microphone);
+            if (audio.Cleanup?.System is { } computer) sound["systemCleanup"] = CleanupJson(computer);
+            item["audio"] = sound;
             clips.Add(item);
         }
 
@@ -73,12 +78,17 @@ public static class AutomationStudioTimeline
             }
             media.Add(item);
         }
-        var audioClips = new JsonArray((timeline.AudioClips ?? []).Select(clip => new JsonObject
+        var audioClips = new JsonArray((timeline.AudioClips ?? []).Select(clip =>
         {
-            ["clipId"] = clip.Id, ["sourceId"] = clip.SourceId, ["name"] = clip.Name,
-            ["projectStart"] = clip.ProjectStart, ["projectEnd"] = clip.ProjectEnd,
-            ["sourceStart"] = clip.SourceStart, ["sourceEnd"] = clip.SourceEnd,
-            ["muted"] = clip.Muted, ["volume"] = clip.Volume,
+            var sound = new JsonObject
+            {
+                ["clipId"] = clip.Id, ["sourceId"] = clip.SourceId, ["name"] = clip.Name,
+                ["projectStart"] = clip.ProjectStart, ["projectEnd"] = clip.ProjectEnd,
+                ["sourceStart"] = clip.SourceStart, ["sourceEnd"] = clip.SourceEnd,
+                ["muted"] = clip.Muted, ["volume"] = clip.Volume,
+            };
+            if (clip.Cleanup is { } cleanup) sound["voiceCleanup"] = CleanupJson(cleanup);
+            return sound;
         }).ToArray());
         var audioSources = new JsonArray((timeline.AudioSources ?? []).Select(source => new JsonObject
         {
@@ -92,12 +102,56 @@ public static class AutomationStudioTimeline
         };
     }
 
+    public static void ValidatePointerEffects(JsonObject patch)
+    {
+        if (patch["overlays"] is not JsonObject overlays) return;
+
+        void Validate(string name, string[] switches, params (string Key, double Min, double Max)[] ranges)
+        {
+            if (!overlays.ContainsKey(name)) return;
+            if (overlays[name] is not JsonObject settings) throw Invalid($"overlays.{name} must be an object.");
+            foreach (var key in switches)
+                if (settings.ContainsKey(key) && settings[key]?.GetValueKind() is not (JsonValueKind.True or JsonValueKind.False))
+                    throw Invalid($"overlays.{name}.{key} must be true or false.");
+            foreach (var (key, min, max) in ranges)
+            {
+                if (!settings.ContainsKey(key)) continue;
+                var value = Number(settings, key);
+                if (value < min || value > max) throw Invalid($"overlays.{name}.{key} must be between {min} and {max}.");
+            }
+        }
+
+        Validate("cursor", ["enabled", "clickBounce", "hideWhenIdle"],
+            ("size", StudioPointer.SmallestSize, StudioPointer.LargestSize), ("smoothing", 0, 1),
+            ("idleDelay", StudioPointer.LeastIdleDelay, StudioPointer.MostIdleDelay),
+            ("clickBounceAmount", StudioCursorOverlay.MinimumClickBounceAmount, StudioCursorOverlay.MaximumClickBounceAmount));
+        Validate("clicks", ["enabled"], ("size", StudioStyleDraft.ClickSizeMinimum, StudioStyleDraft.ClickSizeMaximum),
+            ("strokeWidth", StudioStyleDraft.ClickStrokeMinimum, StudioStyleDraft.ClickStrokeMaximum),
+            ("opacity", StudioStyleDraft.ClickOpacityMinimum, 1),
+            ("duration", StudioStyleDraft.ClickDurationMinimum, StudioStyleDraft.ClickDurationMaximum));
+        ValidateChoice(overlays, "cursor", "clickBounceStyle", ["pop", "press", "spring"]);
+        ValidateChoice(overlays, "clicks", "style", ["ring", "ripple", "pulse", "target", "burst", "confetti"]);
+        if (overlays["clicks"] is JsonObject clicks && clicks.ContainsKey("color")
+            && !(clicks["color"] is JsonValue color && color.TryGetValue(out string? text)
+                && text is { Length: 7 } && StudioMarkDefaults.NormalizeColor(text) is not null))
+            throw Invalid("overlays.clicks.color must be a #RRGGBB color.");
+    }
+
+    private static void ValidateChoice(JsonObject overlays, string name, string key, string[] choices)
+    {
+        if (overlays[name] is not JsonObject settings || !settings.ContainsKey(key)) return;
+        if (settings[key] is not JsonValue value || !value.TryGetValue<string>(out var text) || Array.IndexOf(choices, text) < 0)
+            throw Invalid($"overlays.{name}.{key} must be {string.Join(", ", choices[..^1])} or {choices[^1]}.");
+    }
+
     public static void ValidateAnnotationLenses(JsonObject patch)
     {
         if (patch["overlays"] is not JsonObject overlays || overlays["annotations"] is not JsonArray items) return;
         foreach (var item in items.OfType<JsonObject>())
         {
             var kind = item["kind"] is JsonValue value && value.TryGetValue<string>(out var name) ? name : StudioAnnotationKinds.Arrow;
+            Editing.AnnotationGradient.ReadInput(item, "strokeGradient", "annotation", StudioAnnotationKinds.CanUseStrokeGradient(kind), Invalid, canClear: true);
+            Editing.AnnotationGradient.ReadInput(item, "fillGradient", "annotation", StudioAnnotationKinds.IsFillable(kind), Invalid, canClear: true);
             if (!StudioAnnotationKinds.IsKnown(kind)) continue;
             ValidateShapeOptions(item, kind);
             if (!item.ContainsKey("zoom") && !item.ContainsKey("diameter") && !item.ContainsKey("glassOptics")) continue;
@@ -117,10 +171,28 @@ public static class AutomationStudioTimeline
             throw Invalid("starPoints and starInnerRatio are only used by star.");
         if (item.ContainsKey("polygonSides") && kind != StudioAnnotationKinds.Polygon)
             throw Invalid("polygonSides is only used by polygon.");
-        if (item.ContainsKey("fillOpacity") && kind != StudioAnnotationKinds.Text)
-            throw Invalid("fillOpacity is only used by text.");
+        if (item.ContainsKey("fillOpacity") && kind is not (StudioAnnotationKinds.Text or StudioAnnotationKinds.Pointer or StudioAnnotationKinds.Line))
+            throw Invalid("fillOpacity is only used by text, pointer and line.");
+        if (item.ContainsKey("arrowBend") && Number(item, "arrowBend") is < -1 or > 1)
+            throw Invalid("arrowBend must be a number from -1 to 1.");
+        if (item.ContainsKey("pointerStyle"))
+        {
+            if (kind != StudioAnnotationKinds.Pointer) throw Invalid("pointerStyle is only used by pointer.");
+            if (item["pointerStyle"] is not JsonValue style || !style.TryGetValue<string>(out var styleName) || styleName is not ("arrow" or "hand" or "text"))
+                throw Invalid("pointerStyle must be arrow, hand or text.");
+        }
+        if (item.ContainsKey("calloutShape"))
+        {
+            // Ignored on other kinds, so that changing a callout's kind in a patch needs no cleanup.
+            if (item["calloutShape"] is not JsonValue shape || !shape.TryGetValue<string>(out var shapeName) || shapeName is not ("rectangle" or "oval" or "thought"))
+                throw Invalid("calloutShape must be rectangle, oval or thought.");
+        }
         foreach (var field in new[] { "starPoints", "starInnerRatio", "polygonSides", "fillOpacity" })
             if (item.ContainsKey(field)) _ = Number(item, field);
+        // Every kind takes a fade; a redaction keeps it and never draws it.
+        foreach (var field in new[] { "fadeIn", "fadeOut" })
+            if (item.ContainsKey(field) && Number(item, field) is < 0 or > StudioAnnotationFade.MaximumSeconds)
+                throw Invalid($"{field} must be a number from 0 to 3.");
     }
 
     public static void CheckRevision(StudioProject project, JsonObject parameters)
@@ -247,13 +319,23 @@ public static class AutomationStudioTimeline
     public static StudioTimeline Insert(StudioTimeline lane, StudioTimelineClip clip, StudioMediaSource[] sources, double? time) =>
         time is { } at && lane.Clips.Length > 0 ? StudioTimelineEditing.InsertAtProjectTime(lane, clip, at, sources) : StudioTimelineEditing.Append(lane, clip);
 
-    public static string ResolveImportPath(string path, IEnumerable<string> folders, IEnumerable<string> recentPaths)
+    public static string ResolveImportPath(string path, IEnumerable<string> folders, IEnumerable<string> recentPaths) =>
+        ResolveCaptureFile(path, [".mp4", ".mov"], "Choose an absolute MP4 or MOV path from a capture folder or the Library.",
+            "video", folders, recentPaths);
+
+    /// <summary>
+    /// The resolved path of a regular file with one of <paramref name="extensions"/> directly in one
+    /// of <paramref name="folders"/>, or exactly one of <paramref name="recentPaths"/>. Links, other
+    /// folders and anything that resolves outside the folder are not found.
+    /// </summary>
+    internal static string ResolveCaptureFile(string path, IReadOnlyCollection<string> extensions, string invalidMessage,
+        string noun, IEnumerable<string> folders, IEnumerable<string> recentPaths)
     {
         if (!Path.IsPathFullyQualified(path) || path.StartsWith(@"\\?\", StringComparison.Ordinal)
             || path.StartsWith(@"\\.\", StringComparison.Ordinal)
             || !StudioProjectFolder.IsFileNameInFolder(Path.GetFileName(path))
-            || Path.GetExtension(path).ToLowerInvariant() is not (".mp4" or ".mov"))
-            throw Invalid("Choose an absolute MP4 or MOV path from a capture folder or the Library.");
+            || !extensions.Contains(Path.GetExtension(path).ToLowerInvariant()))
+            throw Invalid(invalidMessage);
 
         var full = Path.GetFullPath(path);
         var parent = Path.GetDirectoryName(full)!;
@@ -262,13 +344,13 @@ public static class AutomationStudioTimeline
                 || string.Equals(StudioExportTarget.ResolvePath(folder), parent, StringComparison.OrdinalIgnoreCase));
         if (allowedFolder is null && !recentPaths.Any(recent =>
                 string.Equals(Path.GetFullPath(recent), full, StringComparison.OrdinalIgnoreCase)))
-            throw NotFound();
+            throw NotFound(noun);
         if (!File.Exists(full) || (File.GetAttributes(full) & (FileAttributes.Directory | FileAttributes.ReparsePoint | FileAttributes.Device)) != 0)
-            throw NotFound();
+            throw NotFound(noun);
         var actual = StudioExportTarget.ResolvePath(full);
         if (allowedFolder is not null && !string.Equals(
             StudioExportTarget.ResolvePath(allowedFolder), Path.GetDirectoryName(actual), StringComparison.OrdinalIgnoreCase))
-            throw NotFound();
+            throw NotFound(noun);
         return actual;
     }
 
@@ -292,12 +374,42 @@ public static class AutomationStudioTimeline
         }
         try
         {
-            return StudioTimelineSound.Edit(project, id, Flag("muted"), Optional("volume"), silences,
-                Optional("projectStart"), Optional("sourceStart"), Optional("sourceEnd"), Flag("remove") ?? false);
+            var narration = project.Timeline?.AudioClips?.FirstOrDefault(clip => clip.Id == id);
+            var original = project.Timeline?.Clips.FirstOrDefault(clip => clip.Id == id)?.Audio ?? project.Audio;
+            return StudioTimelineSound.EditWithCleanup(project, id, Flag("muted"), Optional("volume"), silences,
+                Optional("projectStart"), Optional("sourceStart"), Optional("sourceEnd"), Flag("remove") ?? false,
+                CleanupPatch(parameters, "voiceCleanup", narration is null ? original.Cleanup?.Microphone : narration.Cleanup),
+                CleanupPatch(parameters, "systemCleanup", original.Cleanup?.System));
         }
-        catch (StudioProjectInvalidException ex) { throw Invalid(ex.Message); }
-    }
+            catch (StudioProjectInvalidException ex) { throw Invalid(ex.Message); }
+        }
 
+        private static JsonObject CleanupJson(StudioVoiceCleanup cleanup) => new()
+        {
+            ["reduceNoise"] = cleanup.ReduceNoise, ["noiseStrength"] = cleanup.NoiseStrength,
+            ["levelVoice"] = cleanup.LevelVoice, ["levelStrength"] = cleanup.LevelStrength,
+        };
+
+        private static StudioVoiceCleanup? CleanupPatch(JsonObject parameters, string key, StudioVoiceCleanup? current)
+        {
+            if (!parameters.ContainsKey(key)) return null;
+            if (parameters[key] is not JsonObject { Count: > 0 } patch
+                || patch.Any(field => field.Key is not ("reduceNoise" or "noiseStrength" or "levelVoice" or "levelStrength")))
+                throw Invalid($"{key} accepts reduceNoise, noiseStrength, levelVoice and levelStrength.");
+            bool Flag(string flag, bool fallback) => !patch.ContainsKey(flag) ? fallback : patch[flag]?.GetValueKind() switch
+            {
+                JsonValueKind.True => true, JsonValueKind.False => false,
+                _ => throw Invalid($"{key}.{flag} must be true or false."),
+            };
+            current ??= new();
+            return current with
+            {
+                ReduceNoise = Flag("reduceNoise", current.ReduceNoise),
+                NoiseStrength = patch.ContainsKey("noiseStrength") ? Number(patch, "noiseStrength") : current.NoiseStrength,
+                LevelVoice = Flag("levelVoice", current.LevelVoice),
+                LevelStrength = patch.ContainsKey("levelStrength") ? Number(patch, "levelStrength") : current.LevelStrength,
+            };
+        }
     private static string TransitionName(StudioClipTransition transition) => transition switch
     {
         StudioClipTransition.FadeThroughBlack => "fadeThroughBlack",
@@ -316,7 +428,7 @@ public static class AutomationStudioTimeline
         throw Invalid($"{key} must be a finite number.");
     }
 
-    private static AutomationException NotFound() => new(AutomationErrorCodes.NotFound,
-        "Choose a regular video directly in a configured capture folder or the Clips Library.");
+    private static AutomationException NotFound(string noun) => new(AutomationErrorCodes.NotFound,
+        $"Choose a regular {noun} directly in a configured capture folder or the Clips Library.");
     private static AutomationException Invalid(string message) => new(AutomationErrorCodes.InvalidParams, message);
 }

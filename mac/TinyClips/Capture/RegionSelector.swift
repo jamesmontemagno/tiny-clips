@@ -49,7 +49,14 @@ struct RegionMagnifierGeometry: Equatable {
         )
     }
 
-    func selectionPoint(forViewPoint point: CGPoint) -> RegionPixelPoint {
+    func selectionPoint(forViewPoint point: CGPoint, picksPixel: Bool = false) -> RegionPixelPoint {
+        if picksPixel {
+            let pixel = imagePixel(forViewPoint: point)
+            return RegionPixelPoint(
+                x: Int((contentRect.minX * scale).rounded()) + Int(pixel.x),
+                y: Int((contentRect.minY * scale).rounded()) + Int(pixel.y)
+            )
+        }
         let edge = sourceBoundary(forViewPoint: point)
         return RegionPixelPoint(x: Int((edge.x * scale).rounded()), y: Int((edge.y * scale).rounded()))
     }
@@ -311,7 +318,9 @@ private final class RegionMagnifierSampler: NSObject, SCStreamOutput, SCStreamDe
             ownIdentifier: ownIdentifier,
             excludedBundleIdentifiers: excludedBundleIdentifiers,
             includeTinyClips: includeTinyClips,
-            overlayWindowIDs: overlayWindowIDs
+            overlayWindowIDs: overlayWindowIDs.union(await MainActor.run {
+                ScreenshotPins.shared.windowIDs.union(ScreenshotPreviewStack.shared.windowIDs)
+            })
         )
         let excludedApps = content.applications.filter { policy.excludesApplication($0.bundleIdentifier) }
         let includedOwnWindows = content.windows.filter {
@@ -483,13 +492,15 @@ class RegionSelector {
 
     static func selectRegion(
         on screen: NSScreen?, excludingApplications: Set<String> = [],
-        frozenFrames: [CGDirectDisplayID: FrozenDisplayFrame]? = nil
+        frozenFrames: [CGDirectDisplayID: FrozenDisplayFrame]? = nil,
+        precisionTool: PrecisionTool? = nil
     ) async -> CaptureRegion? {
         activeSelector?.cancel()
 
         return await withCheckedContinuation { continuation in
             let selector = RegionSelectorController(
-                screen: screen, excludedBundleIdentifiers: excludingApplications, frozenFrames: frozenFrames, completion: { region in
+                screen: screen, excludedBundleIdentifiers: excludingApplications, frozenFrames: frozenFrames,
+                precisionTool: precisionTool, completion: { region in
                     Self.activeSelector = nil
                     continuation.resume(returning: region)
                 }
@@ -500,10 +511,264 @@ class RegionSelector {
     }
 }
 
+enum PrecisionTool {
+    case color
+    case measure
+    case barcode
+
+    var picksPixel: Bool {
+        if case .color = self { return true }
+        return false
+    }
+}
+
+struct SampledColor: Hashable {
+    let red: UInt8
+    let green: UInt8
+    let blue: UInt8
+
+    static func sample(from image: CGImage) throws -> Self {
+        var rgba = [UInt8](repeating: 0, count: 4)
+        let drawn = rgba.withUnsafeMutableBytes { bytes in
+            guard image.width == 1, image.height == 1,
+                  let space = CGColorSpace(name: CGColorSpace.sRGB),
+                  let context = CGContext(data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8,
+                                          bytesPerRow: 4, space: space,
+                                          bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return false }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return true
+        }
+        guard drawn else { throw CaptureError.regionCropFailed }
+        return Self(red: rgba[0], green: rgba[1], blue: rgba[2])
+    }
+
+    func formatted(_ format: PrecisionColorFormat) -> String {
+        format.string(red: red, green: green, blue: blue)
+    }
+
+    var swatches: [Self] {
+        // Keep seven distinct choices even when the sampled color is near black or white.
+        let roomAbove = (255 - Int(min(red, green, blue))) / 16
+        let roomBelow = Int(max(red, green, blue)) / 16
+        let darker = min(roomBelow, max(3, 6 - roomAbove))
+        return (-darker...(6 - darker)).map { step in
+            func shift(_ channel: UInt8) -> UInt8 { UInt8(clamping: Int(channel) + step * 16) }
+            return Self(red: shift(red), green: shift(green), blue: shift(blue))
+        }
+    }
+}
+
+enum PrecisionColorFormat: String, CaseIterable {
+    case hex = "HEX"
+    case rgb = "RGB"
+    case hsl = "HSL"
+
+    func string(from image: CGImage) throws -> String {
+        try SampledColor.sample(from: image).formatted(self)
+    }
+
+    func string(red: UInt8, green: UInt8, blue: UInt8) -> String {
+        switch self {
+        case .hex: return String(format: "#%02X%02X%02X", Int(red), Int(green), Int(blue))
+        case .rgb: return "rgb(\(red), \(green), \(blue))"
+        case .hsl:
+            let r = Double(red) / 255, g = Double(green) / 255, b = Double(blue) / 255
+            let high = max(r, g, b), low = min(r, g, b)
+            let delta = high - low, lightness = (high + low) / 2
+            let saturation = delta == 0 ? 0 : delta / (1 - abs(2 * lightness - 1))
+            var hue = 0.0
+            if delta > 0 {
+                if high == r { hue = (g - b) / delta }
+                else if high == g { hue = (b - r) / delta + 2 }
+                else { hue = (r - g) / delta + 4 }
+            }
+
+            let degrees = (Int((hue * 60).rounded()) + 360) % 360
+            return "hsl(\(degrees), \(Int((saturation * 100).rounded()))%, \(Int((lightness * 100).rounded()))%)"
+        }
+    }
+}
+
+extension CaptureRegion {
+    var precisionDimensions: String {
+        "\(pixelWidth) × \(pixelHeight) px · "
+            + String(format: "%.2f × %.2f pt", Double(pixelWidth) / Double(scaleFactor),
+                     Double(pixelHeight) / Double(scaleFactor))
+    }
+
+    /// The region as the frozen frame crops it: pixels from the top-left corner of the display's content.
+    func precisionMeasurement(contentOrigin: CGPoint) -> PrecisionMeasurement {
+        PrecisionMeasurement(
+            x: Int(((sourceRect.minX - contentOrigin.x) * scaleFactor).rounded()),
+            y: Int(((sourceRect.minY - contentOrigin.y) * scaleFactor).rounded()),
+            width: pixelWidth,
+            height: pixelHeight,
+            scale: Double(scaleFactor)
+        )
+    }
+}
+
+/// A measured area written out for the result window: its size, its aspect ratio and every value
+/// worth pasting. The area is in pixels from the top-left corner of its display; the display's
+/// scale turns it into points.
+struct PrecisionMeasurement: Equatable {
+    /// One value of the measurement, listed with its own copy button.
+    struct Row: Identifiable, Equatable {
+        let label: String
+        /// The order of a row of numbers, shown quietly beside the label: "x, y".
+        let hint: String?
+        let value: String
+        /// A unit or note shown quietly after the value: "px", "px²", "pt at 2×".
+        let unit: String?
+        let copyText: String
+        let spokenLabel: String
+        let spokenValue: String
+        /// The row as one line of the block that copies everything.
+        let line: String
+
+        var id: String { label }
+        var accessibilityLabel: String { "Copy \(spokenLabel), \(spokenValue)" }
+    }
+
+    // The largest term a reduced ratio can have and still read as a ratio: 16:9 and 64:27 do,
+    // 683:384 (a 1366 × 768 area) does not.
+    private static let maxRatioTerm = 64
+
+    let x: Int
+    let y: Int
+    let width: Int
+    let height: Int
+    let scale: Double
+
+    init(x: Int, y: Int, width: Int, height: Int, scale: Double) {
+        self.x = x
+        self.y = y
+        self.width = max(1, width)
+        self.height = max(1, height)
+        self.scale = scale.isFinite && scale > 0 ? scale : 1
+    }
+
+    /// Whether the display is scaled, so that points differ from pixels.
+    var isScaled: Bool { abs(scale - 1) >= 0.005 }
+
+    /// The size as the headline shows it, and as the size button copies it: "1280 × 720".
+    var size: String { "\(width) × \(height)" }
+
+    /// The reduced aspect ratio, "16:9", or a decimal one such as "1.78:1" where the reduced one is no ratio.
+    var aspectRatio: String { aspect.ratio }
+
+    var aspectCaption: String { "\(aspectRatio) aspect ratio" }
+
+    /// The size in points, where the display is scaled: "640 × 360 pt at 2×".
+    var scaleCaption: String? { isScaled ? "\(pointSize) pt at \(scaleText)×" : nil }
+
+    var rows: [Row] { groups.flatMap { $0 } }
+
+    /// Every value as one line each, for the button that copies everything.
+    func copyAll() -> String {
+        rows.map(\.line).joined(separator: "\n")
+    }
+
+    /// The rows in the groups they are listed in, with a divider between groups.
+    var groups: [[Row]] {
+        let area = Int64(width) * Int64(height)
+        let diagonal = Self.number(hypot(Double(width), Double(height)))
+        let (ratio, decimal, isExact) = aspect
+        let spokenRatio = ratio.replacingOccurrences(of: ":", with: " to ")
+        let right = x + width
+        let bottom = y + height
+        let position = "\(x), \(y)"
+        let region = "\(x), \(y), \(width), \(height)"
+        let edges = "\(x), \(y), \(right), \(bottom)"
+
+        var dimensions = [
+            Row(label: "Width", hint: nil, value: "\(width)", unit: "px", copyText: "\(width)",
+                spokenLabel: "width", spokenValue: "\(width) pixels", line: "Width: \(width) px"),
+            Row(label: "Height", hint: nil, value: "\(height)", unit: "px", copyText: "\(height)",
+                spokenLabel: "height", spokenValue: "\(height) pixels", line: "Height: \(height) px"),
+            Row(label: "Size", hint: nil, value: size, unit: "px", copyText: size,
+                spokenLabel: "size", spokenValue: "\(width) by \(height) pixels", line: "Size: \(size) px"),
+        ]
+        if isScaled {
+            dimensions.append(
+                Row(label: "Size in points", hint: nil, value: pointSize, unit: "pt at \(scaleText)×", copyText: pointSize,
+                    spokenLabel: "size in points",
+                    spokenValue: "\(Self.number(Double(width) / scale)) by \(Self.number(Double(height) / scale)) points",
+                    line: "Size in points at \(scaleText)×: \(pointSize)")
+            )
+        }
+
+        let measures = [
+            Row(label: "Aspect ratio", hint: nil, value: ratio, unit: isExact ? decimal : "approx.", copyText: ratio,
+                spokenLabel: "aspect ratio",
+                spokenValue: decimal.map { "\(spokenRatio), decimal \($0)" } ?? spokenRatio,
+                line: "Aspect ratio: " + (decimal.map { "\(ratio) (\($0))" } ?? ratio)),
+            Row(label: "Area", hint: nil, value: Self.grouped(area), unit: "px²", copyText: "\(area)",
+                spokenLabel: "area", spokenValue: "\(area) square pixels", line: "Area: \(area) px²"),
+            Row(label: "Diagonal", hint: nil, value: diagonal, unit: "px", copyText: diagonal,
+                spokenLabel: "diagonal", spokenValue: "\(diagonal) pixels", line: "Diagonal: \(diagonal) px"),
+        ]
+
+        let placement = [
+            Row(label: "Position", hint: "x, y", value: position, unit: "px", copyText: position,
+                spokenLabel: "position", spokenValue: "x \(x), y \(y) pixels", line: "Position (x, y): \(position) px"),
+            Row(label: "Region", hint: "x, y, w, h", value: region, unit: "px", copyText: region,
+                spokenLabel: "region", spokenValue: "x \(x), y \(y), width \(width), height \(height) pixels",
+                line: "Region (x, y, width, height): \(region) px"),
+            Row(label: "Edges", hint: "l, t, r, b", value: edges, unit: "px", copyText: edges,
+                spokenLabel: "edges", spokenValue: "left \(x), top \(y), right \(right), bottom \(bottom) pixels",
+                line: "Edges (left, top, right, bottom): \(edges) px"),
+        ]
+        return [dimensions, measures, placement]
+    }
+
+    private var pointSize: String {
+        "\(Self.number(Double(width) / scale)) × \(Self.number(Double(height) / scale))"
+    }
+
+    private var scaleText: String { Self.number(scale) }
+
+    /// The reduced ratio, its decimal where there is one, and whether the ratio is exact.
+    private var aspect: (ratio: String, decimal: String?, isExact: Bool) {
+        let divisor = Self.greatestCommonDivisor(width, height)
+        let reducedWidth = width / divisor
+        let reducedHeight = height / divisor
+        let quotient = Double(width) / Double(height)
+        if max(reducedWidth, reducedHeight) <= Self.maxRatioTerm {
+            return ("\(reducedWidth):\(reducedHeight)", reducedWidth == reducedHeight ? nil : Self.number(quotient), true)
+        }
+        return width >= height
+            ? ("\(Self.number(quotient)):1", nil, false)
+            : ("1:\(Self.number(1 / quotient))", nil, false)
+    }
+
+    private static func greatestCommonDivisor(_ a: Int, _ b: Int) -> Int {
+        b == 0 ? a : greatestCommonDivisor(b, a % b)
+    }
+
+    /// At most two decimals, without trailing zeros or a trailing point.
+    private static func number(_ value: Double) -> String {
+        var text = String(format: "%.2f", value)
+        while text.hasSuffix("0") { text.removeLast() }
+        if text.hasSuffix(".") { text.removeLast() }
+        return text
+    }
+
+    private static func grouped(_ value: Int64) -> String {
+        var text = ""
+        for (offset, digit) in String(value).reversed().enumerated() {
+            if offset > 0, offset % 3 == 0 { text.append(",") }
+            text.append(digit)
+        }
+        return String(text.reversed())
+    }
+}
+
 @MainActor
 private class RegionSelectorController {
     private var windows: [RegionOverlayWindow] = []
     private let frozenFrames: [CGDirectDisplayID: FrozenDisplayFrame]?
+    private let precisionTool: PrecisionTool?
     private let completion: (CaptureRegion?) -> Void
     private var localMonitor: Any?
     private var globalMonitor: Any?
@@ -533,11 +798,13 @@ private class RegionSelectorController {
         screen: NSScreen? = nil,
         excludedBundleIdentifiers: Set<String> = [],
         frozenFrames: [CGDirectDisplayID: FrozenDisplayFrame]?,
+        precisionTool: PrecisionTool?,
         completion: @escaping (CaptureRegion?) -> Void
     ) {
         self.targetScreen = screen
         self.excludedBundleIdentifiers = excludedBundleIdentifiers
         self.frozenFrames = frozenFrames
+        self.precisionTool = precisionTool
         self.completion = completion
     }
 
@@ -586,8 +853,9 @@ private class RegionSelectorController {
             } else {
                 window.contentView = view
             }
-            view.confirmRegionSelection = confirmRegionSelection
-            view.showRegionCaptureInstructions = showRegionCaptureInstructions
+            view.precisionTool = precisionTool
+            view.confirmRegionSelection = precisionTool == nil && confirmRegionSelection
+            view.showRegionCaptureInstructions = precisionTool != nil || showRegionCaptureInstructions
             view.setAccessibilityElement(true)
             let confirmation = confirmRegionSelection
                 ? "Press Return to confirm the selected region."
@@ -595,7 +863,9 @@ private class RegionSelectorController {
             let modeHint = (frozenFrames == nil ? "" : "Screen frozen. ")
                 + "Press S to snap to the area under the pointer. Use Up Arrow and Down Arrow to choose a larger or smaller area, then click or press Return to select it."
             view.setAccessibilityLabel(
-                "Choose a region to capture. Use arrow keys to move one capture pixel, or Shift and an arrow key to move ten pixels. Press Space to start, then press Space or click to finish. You can also drag with the mouse. \(modeHint) \(confirmation) Press M to toggle the pixel magnifier, or Escape to cancel."
+                precisionTool?.picksPixel == true
+                    ? "Pick a color. Click or press Return to copy. Arrow keys move one capture pixel; hold Shift to move ten. Escape cancels."
+                    : "Choose a screen region. Use arrow keys to move one capture pixel, or Shift and an arrow key to move ten pixels. Press Space to start, then press Space or click to finish. You can also drag with the mouse. \(modeHint) \(precisionTool == nil ? confirmation : "") Press M to toggle the pixel magnifier, or Escape to cancel."
             )
             view.onComplete = { [weak self] region in
                 self?.finish(with: region)
@@ -708,7 +978,14 @@ private class RegionSelectorController {
         if frozenFrames != nil {
             let cursor = NSEvent.mouseLocation
             (windows.first(where: { $0.screen?.frame.contains(cursor) == true }) ?? windows.first)?.makeKey()
-            AccessibilityAnnouncementService.shared.announce("Screen frozen. Select a region to capture.", priority: .high)
+            let announcement: String
+            switch precisionTool {
+            case .color: announcement = "Screen frozen. Choose a pixel to copy its color."
+            case .measure: announcement = "Screen frozen. Select an area to measure."
+            case .barcode: announcement = "Screen frozen. Select an area to scan for codes."
+            case nil: announcement = "Screen frozen. Select a region to capture."
+            }
+            AccessibilityAnnouncementService.shared.announce(announcement, priority: .high)
         } else {
             windows.first?.makeKey()
         }
@@ -725,7 +1002,7 @@ private class RegionSelectorController {
     }
 
     private func restoreMagnifierPreference() {
-        guard !didFinish, CaptureSettings.shared.regionMagnifierEnabled,
+        guard !didFinish, precisionTool?.picksPixel == true || CaptureSettings.shared.regionMagnifierEnabled,
               !snapActive else { return }
         setMagnifierActive(true)
     }
@@ -743,8 +1020,9 @@ private class RegionSelectorController {
         if event.type == .keyDown,
            event.charactersIgnoringModifiers?.lowercased() == "m",
            event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+            if precisionTool?.picksPixel == true { return nil }
             let active = magnifierState.activeAfterKeyDown(isRepeat: event.isARepeat)
-            if !event.isARepeat {
+            if !event.isARepeat, precisionTool == nil {
                 CaptureSettings.shared.regionMagnifierEnabled = active
             }
             if active, snapActive {
@@ -756,6 +1034,7 @@ private class RegionSelectorController {
         if event.type == .keyDown,
            event.charactersIgnoringModifiers?.lowercased() == "s",
            event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+            if precisionTool?.picksPixel == true { return nil }
             if keyboardOwner?.keyboardSelection == nil, keyboardOwner != nil {
                 return nil
             }
@@ -772,7 +1051,7 @@ private class RegionSelectorController {
                     keyboardOwner = nil
                 }
                 if active, magnifierState.isActive {
-                    CaptureSettings.shared.regionMagnifierEnabled = false
+                    if precisionTool == nil { CaptureSettings.shared.regionMagnifierEnabled = false }
                     setMagnifierActive(false)
                 }
                 setSnapActive(active)
@@ -920,7 +1199,8 @@ private class RegionSelectorController {
             ownIdentifier: ownIdentifier,
             excludedBundleIdentifiers: excludedBundleIdentifiers,
             includeTinyClips: includeTinyClips,
-            overlayWindowIDs: overlayWindowIDs
+            overlayWindowIDs: overlayWindowIDs.union(ScreenshotPins.shared.windowIDs)
+                .union(ScreenshotPreviewStack.shared.windowIDs)
         )
         let filter = SCContentFilter(
             display: display,
@@ -1246,6 +1526,7 @@ private class RegionSelectorController {
 }
 
 private class RegionSelectionView: NSView {
+    var precisionTool: PrecisionTool?
     var frozenImage: CGImage?
     var onComplete: ((CaptureRegion) -> Void)?
     var onCancel: (() -> Void)?
@@ -1316,6 +1597,30 @@ private class RegionSelectionView: NSView {
         )
     }
 
+    private func magnifierPixel(_ geometry: RegionMagnifierGeometry, at point: NSPoint) -> CGPoint {
+        if keyboardSelectionActive, precisionTool?.picksPixel == true {
+            let edge = magnifierImageBoundary(geometry)
+            return CGPoint(x: min(edge.x, CGFloat(geometry.pixelWidth - 1)),
+                           y: min(edge.y, CGFloat(geometry.pixelHeight - 1)))
+        }
+        return geometry.imagePixel(forViewPoint: point)
+    }
+
+    private func selectPixel(at point: NSPoint) {
+        guard let geometry = magnifierGeometry, let screen = window?.screen,
+              let displayID = CaptureRegion.fullScreen(for: screen)?.displayID else {
+            SaveService.shared.showError("The selected display is unavailable.")
+            return
+        }
+        let pixel = magnifierPixel(geometry, at: point)
+        onComplete?(CaptureRegion(
+            sourceRect: CGRect(x: geometry.contentRect.minX + pixel.x / geometry.scale,
+                               y: geometry.contentRect.minY + pixel.y / geometry.scale,
+                               width: 1 / geometry.scale, height: 1 / geometry.scale),
+            displayID: displayID, scaleFactor: geometry.scale
+        ))
+    }
+
     func abandonKeyboardSelection() {
         keyboardSelectionActive = false
         keyboardSelection = nil
@@ -1342,7 +1647,7 @@ private class RegionSelectionView: NSView {
         keyboardGeometryUnavailable = false
         keyboardSelectionActive = true
         keyboardSelection = RegionKeyboardSelection(
-            point: geometry.selectionPoint(forViewPoint: clampedPoint(point)),
+            point: geometry.selectionPoint(forViewPoint: clampedPoint(point), picksPixel: precisionTool?.picksPixel == true),
             width: Int((geometry.screenFrame.width * geometry.scale).rounded()),
             height: Int((geometry.screenFrame.height * geometry.scale).rounded())
         )
@@ -1374,9 +1679,17 @@ private class RegionSelectionView: NSView {
             return true
         case 49:
             guard !event.isARepeat else { return true }
+            if precisionTool?.picksPixel == true {
+                selectPixel(at: keyboardAimViewPoint)
+                return true
+            }
             placeKeyboardCorner()
             return true
         case 36, 76:
+            if precisionTool?.picksPixel == true {
+                selectPixel(at: keyboardAimViewPoint)
+                return true
+            }
             guard selection.phase == .ready, let rect = selection.region,
                   let region = keyboardCaptureRegion(rect, geometry: geometry) else { return true }
             onComplete?(region)
@@ -1391,7 +1704,7 @@ private class RegionSelectionView: NSView {
               selection.phase != .ready else { return }
         let wasAiming = selection.phase == .aiming
         let immediate = selection.placeCorner(
-            at: click.map(geometry.selectionPoint(forViewPoint:)), confirm: confirmRegionSelection
+            at: click.map { geometry.selectionPoint(forViewPoint: $0) }, confirm: confirmRegionSelection
         )
         keyboardSelection = selection
         if let immediate, let region = keyboardCaptureRegion(immediate, geometry: geometry) {
@@ -1442,6 +1755,10 @@ private class RegionSelectionView: NSView {
 
     private func updateKeyboardAccessibilityValue() {
         guard let selection = keyboardSelection else { return }
+        if precisionTool?.picksPixel == true {
+            setAccessibilityValue("X \(selection.point.x), Y \(selection.point.y). Press Return or Space to copy the color.")
+            return
+        }
         let dimensions = selection.previewRegion.map { "\($0.width) by \($0.height)" } ?? "0 by 0"
         let stage: String
         switch selection.phase {
@@ -1578,7 +1895,10 @@ private class RegionSelectionView: NSView {
         guard let selection = keyboardSelection else { return }
         let preview = selection.previewRegion
         let text: String
-        if magnifierVisible && magnifierSample != nil && !magnifierUnavailable {
+        if case .measure = precisionTool, let preview, let geometry = keyboardGeometry,
+           let region = keyboardCaptureRegion(preview, geometry: geometry) {
+            text = region.precisionDimensions
+        } else if magnifierVisible && magnifierSample != nil && !magnifierUnavailable {
             text = "\(preview?.width ?? 0) × \(preview?.height ?? 0) px"
         } else {
             text = "X \(selection.point.x), Y \(selection.point.y)  ·  \(preview?.width ?? 0) × \(preview?.height ?? 0) px"
@@ -1644,9 +1964,16 @@ private class RegionSelectionView: NSView {
 
     private func drawHint() {
         guard showRegionCaptureInstructions else { return }
-        let action = confirmRegionSelection ? "review" : "capture"
+        let action: String
+        switch precisionTool {
+        case .measure: action = "measure"
+        case .barcode: action = "scan"
+        default: action = confirmRegionSelection ? "review" : "capture"
+        }
         let text: String
-        if keyboardPreparation {
+        if case .color = precisionTool {
+            text = "Click or press Return to copy HEX and see colors · Arrows to aim · Esc to cancel"
+        } else if keyboardPreparation {
             text = "Preparing pixel coordinates…  ·  Esc to cancel"
         } else if keyboardGeometryUnavailable {
             text = "Pixel coordinates unavailable  ·  Arrow keys to retry  ·  Esc to cancel"
@@ -1663,6 +1990,7 @@ private class RegionSelectionView: NSView {
             text = "Click or Return to \(action)  ·  Scroll or ↑ ↓ for a larger or smaller area  ·  Drag to select  ·  S to stop snapping  ·  Esc to cancel"
         } else {
             text = (frozenImage == nil ? "" : "Screen frozen · ")
+                + (precisionTool == nil ? "" : "Select an area to \(action) · ")
                 + "Drag or use arrows · Space to start · S to snap · M to magnify · Esc to cancel"
         }
         let attributes: [NSAttributedString.Key: Any] = [
@@ -1801,7 +2129,7 @@ private class RegionSelectionView: NSView {
         NSColor(white: 0.06, alpha: 1).setFill()
         imageRect.fill()
         if let geometry = magnifierGeometry, let sample = magnifierSample,
-           sample.bounds.contains(geometry.imagePixel(forViewPoint: magnifierPoint)),
+           sample.bounds.contains(magnifierPixel(geometry, at: magnifierPoint)),
            let context = NSGraphicsContext.current?.cgContext {
             drawMagnifierSample(sample, geometry: geometry, in: imageRect, context: context)
         } else {
@@ -1898,7 +2226,7 @@ private class RegionSelectionView: NSView {
         grid.lineWidth = 1
         grid.stroke()
 
-        let pixel = geometry.imagePixel(forViewPoint: magnifierPoint)
+        let pixel = magnifierPixel(geometry, at: magnifierPoint)
         let pixelRect = NSRect(
             x: imageRect.minX + (pixel.x - sample.bounds.minX) * cellWidth,
             y: imageRect.maxY - (pixel.y - sample.bounds.minY + 1) * cellHeight,
@@ -1928,22 +2256,28 @@ private class RegionSelectionView: NSView {
 
     private func drawDimensionsLabel(for rect: NSRect) {
         guard showRegionCaptureInstructions else { return }
-        guard rect.width >= 1, rect.height >= 1 else { return }
+        let minimum = precisionTool == nil ? 1 : 1 / (magnifierGeometry?.scale ?? 1)
+        guard rect.width >= minimum, rect.height >= minimum else { return }
         guard let region = captureRegion(for: rect) else { return }
 
         let pixelWidth = region.pixelWidth
         let pixelHeight = region.pixelHeight
         let x = Int((region.sourceRect.minX * region.scaleFactor).rounded())
         let y = Int((region.sourceRect.minY * region.scaleFactor).rounded())
-        let text = "X \(x), Y \(y)  ·  \(pixelWidth) × \(pixelHeight) px"
+        let text: String
+        if case .measure = precisionTool {
+            text = region.precisionDimensions
+        } else {
+            text = "X \(x), Y \(y)  ·  \(pixelWidth) × \(pixelHeight) px"
+        }
         let attrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .medium),
             .foregroundColor: NSColor.white,
         ]
         let size = (text as NSString).size(withAttributes: attrs)
         let labelRect = NSRect(
-            x: rect.midX - size.width / 2 - 6,
-            y: rect.maxY + 8,
+            x: min(max(rect.midX - size.width / 2 - 6, 0), max(0, bounds.width - size.width - 12)),
+            y: min(rect.maxY + 8, bounds.height - size.height - 6),
             width: size.width + 12,
             height: size.height + 6
         )
@@ -1957,6 +2291,10 @@ private class RegionSelectionView: NSView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        if precisionTool?.picksPixel == true {
+            selectPixel(at: clampedPoint(convert(event.locationInWindow, from: nil)))
+            return
+        }
         let anchored = hasStartCorner
         guard anchored || beginMouseSelection() else { return }
         let point = clampedPoint(convert(event.locationInWindow, from: nil))
@@ -1992,7 +2330,7 @@ private class RegionSelectionView: NSView {
 
     func aimKeyboardSelection(at point: NSPoint) {
         guard let keyboardGeometry, var keyboardSelection, keyboardSelection.phase != .ready else { return }
-        keyboardSelection.aim(at: keyboardGeometry.selectionPoint(forViewPoint: point))
+        keyboardSelection.aim(at: keyboardGeometry.selectionPoint(forViewPoint: point, picksPixel: precisionTool?.picksPixel == true))
         self.keyboardSelection = keyboardSelection
         updateKeyboardAccessibilityValue()
         needsDisplay = true
@@ -2065,7 +2403,8 @@ private class RegionSelectionView: NSView {
         freeform = false
         let selectionRect = makeRect(from: start, to: end)
 
-        guard selectionRect.width >= 10, selectionRect.height >= 10 else {
+        let minimum = precisionTool == nil ? 10 : (1 / (magnifierGeometry?.scale ?? 1))
+        guard selectionRect.width >= minimum, selectionRect.height >= minimum else {
             onMove?(end)
             return
         }

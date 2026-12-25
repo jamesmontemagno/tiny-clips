@@ -7,7 +7,7 @@ struct AnalyticsSettingsSection: View {
     @State private var hiddenTypes: Set<CaptureType> = []
     @State private var hoveredDate: Date?
     @State private var showResetConfirmation = false
-    @State private var didCopySummary = false
+    @StateObject private var copyFeedback = CopyFeedback()
 
     private var summaries: [CaptureAnalyticsStore.DaySummary] {
         store.summaries(days: selectedRange)
@@ -31,7 +31,7 @@ struct AnalyticsSettingsSection: View {
 
     var body: some View {
         SettingsFormSection(
-            "Capture Analytics",
+            "Capture Stats",
             icon: "chart.bar",
             footer: summaries.allSatisfy({ $0.counts.totalCount == 0 })
                 ? "No captures yet for this range. Take a screenshot, video, or GIF to start the chart."
@@ -42,6 +42,7 @@ struct AnalyticsSettingsSection: View {
                 Text("Last 30 Days").tag(30)
             }
             .pickerStyle(.segmented)
+            .settingsSearchAnchor("Time range")
 
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
@@ -71,17 +72,17 @@ struct AnalyticsSettingsSection: View {
             .padding(.vertical, 4)
 
             SettingsActionRow(
-                title: "Reset analytics",
+                title: "Reset stats",
                 description: "Clears all local counts, including lifetime totals."
             ) {
                 Button("Reset…", role: .destructive) {
                     showResetConfirmation = true
                 }
-                .accessibilityLabel("Reset capture analytics")
+                .accessibilityLabel("Reset capture stats")
             }
         }
         .confirmationDialog(
-            "Reset capture analytics?",
+            "Reset capture stats?",
             isPresented: $showResetConfirmation,
             titleVisibility: .visible
         ) {
@@ -166,7 +167,7 @@ struct AnalyticsSettingsSection: View {
                 Button {
                     copySummaryToClipboard()
                 } label: {
-                    Label(didCopySummary ? "Copied!" : "Copy Summary", systemImage: didCopySummary ? "checkmark" : "doc.on.doc")
+                    CopyFeedbackLabel("Copy Summary", isCopied: copyFeedback.isCopied())
                 }
 
                 ShareLink(item: summaryText) {
@@ -201,7 +202,7 @@ struct AnalyticsSettingsSection: View {
         }
         .chartYScale(domain: 0...maxDailyTotal)
         .frame(height: 220)
-        .accessibilityLabel("Capture analytics chart")
+        .accessibilityLabel("Capture stats chart")
         .chartOverlay { proxy in
             GeometryReader { geometry in
                 Rectangle()
@@ -303,14 +304,11 @@ struct AnalyticsSettingsSection: View {
     }
 
     private func copySummaryToClipboard() {
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(summaryText, forType: .string)
-
-        didCopySummary = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-            didCopySummary = false
+        guard SaveService.shared.copyTextToClipboard(summaryText) else {
+            SaveService.shared.showError("Could not copy the summary to the clipboard.")
+            return
         }
+        copyFeedback.didCopy()
     }
 }
 

@@ -9,7 +9,8 @@
     Run with no screenshot editors open. Also checks live output-resolution metadata on initial
     load, scale/focus return, and padding changes. Reset is a consistency smoke check because it
     retains scale/padding; manually check crop -> reset for changing source dimensions.
-    A crop must be undoable as a document operation and must restore its editable annotations.
+    A crop must be undoable as an ordinary edit, keep annotations editable, and reframe from the
+    original when Crop is reopened; Select all then Apply removes it.
     Also smoke-checks immediate close after capture and Reset. These timing-sensitive UI checks
     cannot prove late bitmap disposal; closed UIA elements cannot be queried reliably.
 
@@ -102,6 +103,12 @@ function Get-EditorWindows {
     @(winapp ui list-windows -a $AppPid --json 2>$null |
         ConvertFrom-Json |
         Where-Object { $_.title -match 'Edit Screenshot' })
+}
+
+# The editor has no Close button; Alt+F4 takes the same path as the title bar's X.
+function Close-Editor {
+    param([Parameter(Mandatory)][string[]]$Target)
+    winapp ui send-keys "alt+f4" @Target --via send-input --allow-system-keys | Out-Null
 }
 
 function Wait-EditorCount {
@@ -491,6 +498,39 @@ Test-UI "Undo crop restores the full document and editable annotations" {
     }
 }
 
+Test-UI "Reopening Crop reframes from the original and Select all removes the crop" {
+    Invoke-UI invoke "Fit screenshot to viewport" @firstTarget
+    Invoke-UI invoke "EditorToolCrop" @firstTarget
+    Invoke-UI drag (Get-CanvasPoint .2 .2) (Get-CanvasPoint .8 .8) @firstTarget
+    Invoke-UI wait-for "EditorApplyCropButton" @firstTarget -p IsEnabled --value True -t 3000 | Out-Null
+    Invoke-UI invoke "EditorApplyCropButton" @firstTarget
+    # Apply returns to Select; the label is still an annotation, not flattened pixels.
+    Invoke-UI wait-for "EditorToolSelect" @firstTarget -p IsChecked --value True -t 3000 | Out-Null
+    $croppedResolution = Invoke-UI get-value "EditorImageSizeText" @firstTarget
+    if ($croppedResolution -eq $scaledOutputResolution) { throw "Crop did not change the output size." }
+
+    # The handles start on the applied crop: nothing to apply until they change.
+    Invoke-UI invoke "EditorToolCrop" @firstTarget
+    Invoke-UI wait-for "OverlayCanvas" @firstTarget -p Name --value "applied" --contains -t 5000 | Out-Null
+    Invoke-UI wait-for "EditorApplyCropButton" @firstTarget -p IsEnabled --value False -t 3000 | Out-Null
+    Assert-OutputResolution $croppedResolution | Out-Null
+    Invoke-UI invoke "EditorSelectAllCropButton" @firstTarget
+    Invoke-UI wait-for "EditorApplyCropButton" @firstTarget -p IsEnabled --value True -t 3000 | Out-Null
+    # A draft is not output: Copy and Save still use the applied crop.
+    Assert-OutputResolution $croppedResolution | Out-Null
+    Invoke-UI invoke "EditorApplyCropButton" @firstTarget
+    Assert-OutputResolution $scaledOutputResolution | Out-Null
+
+    # Removing the crop is one step; the next Undo reverses the crop itself.
+    Invoke-UI invoke "EditorUndoButton" @firstTarget
+    Assert-OutputResolution $croppedResolution | Out-Null
+    Invoke-UI invoke "EditorUndoButton" @firstTarget
+    Assert-OutputResolution $scaledOutputResolution | Out-Null
+    $annotations = @((Invoke-UI search "multi-editor regression" @firstTarget --json | ConvertFrom-Json).matches |
+        Where-Object { $_.name -eq "multi-editor regression" })
+    if ($annotations.Count -ne 1) { throw "Reframing lost the editable annotation." }
+}
+
 Test-UI "Alt+F4 dismisses the background picker before discard confirmation" {
     # The background controls only show while the Background tool is active.
     Invoke-UI invoke "EditorToolBackground" @firstTarget
@@ -569,7 +609,7 @@ Test-UI "Immediate Reset then close does not reopen the clean second editor" {
     if ($second.Count -ne 1) { throw "Expected one clean second editor." }
     $secondTarget = @("-w", "$($second[0].hwnd)")
     Invoke-UI wait-for "EditorResetButton" @secondTarget -p IsEnabled --value False -t 3000 | Out-Null
-    Invoke-UI invoke "EditorCloseButton" @secondTarget
+    Close-Editor $secondTarget
     Invoke-UI wait-for "ScreenshotEditorTitleBar" @secondTarget --gone -t 5000
     Start-Sleep -Milliseconds 1000
     if (@(Get-EditorWindows).Count -ne 1) { throw "Only the first editor should remain." }
@@ -592,7 +632,7 @@ foreach ($editor in @(Get-EditorWindows)) {
             Invoke-UI wait-for "EditorChooseBackgroundImageButton" @target --gone -t 3000 | Out-Null
         }
     }
-    winapp ui invoke "EditorCloseButton" @target 2>$null | Out-Null
+    Close-Editor $target
 }
 Test-UI "Screenshot editors close" {
     winapp ui wait-for "ScreenshotEditorTitleBar" -a $AppPid --gone -t 5000
@@ -604,7 +644,7 @@ Test-UI "Immediate close after captured-frame editor opens leaves no editor" {
     Invoke-UI invoke "CaptureScreenButton" -a $AppPid
     $capturedEditor = @(Wait-EditorCount -Expected 1)
     $captureTarget = @("-w", "$($capturedEditor[0].hwnd)")
-    Invoke-UI invoke "EditorCloseButton" @captureTarget
+    Close-Editor $captureTarget
     Invoke-UI wait-for "ScreenshotEditorTitleBar" -a $AppPid --gone -t 5000
     Start-Sleep -Milliseconds 1000
     if (@(Get-EditorWindows).Count -ne 0) { throw "A closed capture editor reappeared." }

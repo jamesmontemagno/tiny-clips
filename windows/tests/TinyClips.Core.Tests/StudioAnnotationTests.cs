@@ -10,10 +10,43 @@ public sealed class StudioAnnotationTests
     private const double Tolerance = 1e-6;
 
     [Theory]
+    [InlineData(90)]
+    [InlineData(180)]
+    [InlineData(37)]
+    public void DraggingARotatedMidpointChangesOnlyTheBend(double angle)
+    {
+        var arrow = new StudioAnnotation { Attach = StudioAnnotationAttach.Frame, OffsetX = -0.4, OffsetY = 0, Rotation = angle, ArrowBend = -0.1 };
+        var radians = angle * Math.PI / 180;
+        var move = StudioAnnotationGeometry.GetMoved(arrow, StudioAnnotationPart.Bend,
+            60 * Math.Sin(radians), -60 * Math.Cos(radians), default, 1000, 500)!.Value;
+        Assert.Equal(0.2, move.ArrowBend!.Value, 9);
+        Assert.Equal((arrow.X, arrow.Y, arrow.OffsetX, arrow.OffsetY), (move.X, move.Y, move.OffsetX, move.OffsetY));
+        Assert.Null(move.Rotation);
+    }
+
+    [Theory]
+    [InlineData(StudioAnnotationStyle.Lagoon)]
+    [InlineData(StudioAnnotationStyle.Neon)]
+    public void CurvedPresetSurvivesTransferAndCustomInkOverridesOnlyTheEffect(StudioAnnotationStyle style)
+    {
+        var arrow = new StudioAnnotation { Id = "a", Attach = StudioAnnotationAttach.Frame, End = 5, Style = style, ArrowBend = 0.4 };
+        var copy = StudioAnnotationClipboard.Decode(StudioAnnotationClipboard.Encode(new(arrow, 5))).Annotation;
+        Assert.Equal(style, copy.Style);
+        Assert.True(StudioAnnotationGeometry.TryResolve(copy, 0, default, 1, 1000, 500, out var preset));
+        Assert.True(preset.HasEffect);
+        Assert.True(StudioAnnotationGeometry.TryResolve(copy with { Fill = "#ABCDEF" }, 0, default, 1, 1000, 500, out var custom));
+        Assert.False(custom.HasEffect);
+        Assert.Equal(0.4, custom.ArrowBend);
+        Assert.Equal("#ABCDEF", custom.Fill);
+    }
+
+    [Theory]
     [InlineData("arrow")]
     [InlineData("callout")]
     [InlineData("text")]
     [InlineData("emoji")]
+    [InlineData("line")]
+    [InlineData("pointer")]
     [InlineData("rectangle")]
     [InlineData("ellipse")]
     [InlineData("redact")]
@@ -184,6 +217,41 @@ public sealed class StudioAnnotationTests
                 continue;
             }
 
+            if (item.IsPointer)
+            {
+                Assert.True(entry["pointerStyle"]!.GetValue<string>() == item.PointerStyle.ToString().ToLowerInvariant(), $"{label} pointerStyle");
+                Near(label, "side", entry["side"], item.PointerSide);
+                Near(label, "stroke", entry["stroke"], item.Stroke);
+                Assert.True(entry["shadow"]!.GetValue<bool>() == item.HasShadow, $"{label} shadow");
+                Near(label, "fillOpacity", entry["fillOpacity"], item.FillOpacity);
+                Near(label, "rotation", entry["rotation"], item.Rotation);
+                NearRect(label, "bounds", entry["bounds"], StudioAnnotationGeometry.GetPointerBounds(item.Anchor, item.PointerStyle, item.PointerSide));
+                var corners = StudioAnnotationGeometry.GetPointerOutline(item.Anchor, item.PointerStyle, item.PointerSide);
+                var expectedCorners = entry["corners"]!.AsArray();
+                var expectedTurned = entry["turnedCorners"]!.AsArray();
+                Assert.True(expectedCorners.Count == corners.Length && expectedTurned.Count == corners.Length, $"{label} corner count");
+                for (var corner = 0; corner < corners.Length; corner++)
+                {
+                    NearPoint(label, $"corner {corner}", expectedCorners[corner], corners[corner]);
+                    NearPoint(label, $"turned corner {corner}", expectedTurned[corner], StudioAnnotationGeometry.Rotate(corners[corner], item.Anchor, item.Rotation));
+                }
+
+                continue;
+            }
+
+            if (item.IsLine)
+            {
+                Near(label, "stroke", entry["stroke"], item.Stroke);
+                Near(label, "halfWidth", entry["halfWidth"], item.HalfWidth);
+                Assert.True(entry["hasShaft"]!.GetValue<bool>() == item.HasShaft, $"{label} hasShaft");
+                NearPoint(label, "tail", entry["tail"], item.Tail);
+                NearPoint(label, "headBase", entry["headBase"], item.HeadBase);
+                Near(label, "fillOpacity", entry["fillOpacity"], item.FillOpacity);
+                Near(label, "rotation", entry["rotation"], item.Rotation);
+                NearPoint(label, "turned tail", entry["turnedTail"], StudioAnnotationGeometry.Rotate(item.Tail, item.Anchor, item.Rotation));
+                continue;
+            }
+
             if (item.IsArrow)
             {
                 Near(label, "stroke", entry["stroke"], item.Stroke);
@@ -208,6 +276,15 @@ public sealed class StudioAnnotationTests
             var placed = StudioAnnotationGeometry.LayoutBox(item, textWidth, textHeight, width, height);
             NearRect(label, "box", entry["box"], placed.Box);
             NearRect(label, "textRect", entry["textRect"], placed.TextRect);
+            var calloutShape = entry["calloutShape"]?.GetValue<string>() ?? "rectangle";
+            Assert.True(calloutShape == placed.Shape.ToString().ToLowerInvariant(), $"{label} calloutShape");
+            if (placed.Shape != StudioCalloutShape.Rectangle)
+            {
+                Assert.True(entry["pointer"] is null, $"{label} has no triangle pointer");
+                VerifyBubble(label, entry, item, placed);
+                continue;
+            }
+
             var pointer = entry["pointer"];
             Assert.True((pointer is not null) == placed.HasPointer, $"{label} pointer");
             if (pointer is not null)
@@ -216,6 +293,62 @@ public sealed class StudioAnnotationTests
                 NearPoint(label, "pointer b", pointer[1], placed.PointerB);
             }
         }
+    }
+
+    private static void VerifyBubble(string label, JsonObject entry, StudioResolvedAnnotation item, StudioAnnotationBox placed)
+    {
+        var contours = StudioAnnotationGeometry.GetCalloutContours(item, placed);
+        var tailBase = entry["tailBase"]?.AsArray();
+        var dots = entry["dots"]?.AsArray();
+        if (placed.Shape == StudioCalloutShape.Oval)
+        {
+            Assert.True(dots is null, $"{label} an oval has no dots");
+            Assert.True((tailBase is not null) == placed.HasPointer, $"{label} tailBase");
+            if (tailBase is not null)
+            {
+                var contour = Assert.Single(contours);
+                NearPoint(label, "tailBase a", tailBase[0], new StudioPoint(contour.Start.X, contour.Start.Y));
+                NearPoint(label, "tailBase b", tailBase[1], new StudioPoint(contour.Segments[1].End.X, contour.Segments[1].End.Y));
+            }
+
+            return;
+        }
+
+        Assert.True(tailBase is null, $"{label} a thought bubble has no tail");
+        Assert.True((dots is not null) == placed.HasPointer, $"{label} dots");
+        Assert.Equal(placed.HasPointer ? 4 : 1, contours.Count);
+        for (var i = 0; dots is not null && i < dots.Count; i++)
+        {
+            var arc = contours[i + 1].Segments[0].Arc!.Value;
+            NearPoint(label, $"dot {i}", dots[i], new StudioPoint(arc.Center.X, arc.Center.Y));
+            Near(label, $"dot {i} r", dots[i]!["r"], arc.RadiusX);
+        }
+    }
+
+    [Fact]
+    public void ACalloutShape_IsWrittenOnlyWhenItIsNotRectangleAndOnlyForACallout_AndAnUnknownOneReadsAsRectangle()
+    {
+        var project = StudioProjectJson.ReadProject(MinimalProject.Replace("OVERLAYS", """
+            { "annotations": [
+              { "id": "oval", "kind": "callout", "end": 2, "calloutShape": "oval" },
+              { "id": "thought", "kind": "callout", "end": 2, "calloutShape": "thought" },
+              { "id": "plain", "kind": "callout", "end": 2, "calloutShape": "rectangle" },
+              { "id": "none", "kind": "callout", "end": 2 },
+              { "id": "unknown", "kind": "callout", "end": 2, "calloutShape": "hexagon" },
+              { "id": "number", "kind": "callout", "end": 2, "calloutShape": 3 },
+              { "id": "text", "kind": "text", "end": 2, "calloutShape": "oval" }
+            ] }
+            """));
+
+        var annotations = project.Overlays.Annotations;
+        Assert.Equal(
+            new[] { StudioCalloutShape.Oval, StudioCalloutShape.Thought, StudioCalloutShape.Rectangle, StudioCalloutShape.Rectangle, StudioCalloutShape.Rectangle, StudioCalloutShape.Rectangle, StudioCalloutShape.Rectangle },
+            annotations.Select(a => a.CalloutShape).ToArray());
+
+        var written = JsonNode.Parse(StudioProjectJson.WriteProject(project))!["overlays"]!["annotations"]!.AsArray();
+        Assert.Equal(
+            new string?[] { "oval", "thought", null, null, null, null, null },
+            written.Select(n => (string?)n!["calloutShape"]).ToArray());
     }
 
     [Fact]
@@ -379,6 +512,17 @@ public sealed class StudioAnnotationTests
     [InlineData("""{"kind":"star","starPoints":"five"}""")]
     [InlineData("""{"kind":"callout","fillOpacity":0.5}""")]
     [InlineData("""{"kind":"text","fillOpacity":"half"}""")]
+    [InlineData("""{"kind":"arrow","fillOpacity":0.5}""")]
+    [InlineData("""{"kind":"arrow","arrowBend":-2}""")]
+    [InlineData("""{"kind":"arrow","pointerStyle":"hand"}""")]
+    [InlineData("""{"kind":"line","pointerStyle":"arrow"}""")]
+    [InlineData("""{"kind":"pointer","pointerStyle":"cross"}""")]
+    [InlineData("""{"kind":"pointer","pointerStyle":2}""")]
+    [InlineData("""{"kind":"pointer","fillOpacity":"half"}""")]
+    [InlineData("""{"kind":"line","zoom":2}""")]
+    [InlineData("""{"kind":"pointer","starPoints":6}""")]
+    [InlineData("""{"kind":"callout","calloutShape":"hexagon"}""")]
+    [InlineData("""{"kind":"callout","calloutShape":2}""")]
     public void AgentRejectsInvalidLensValues(string json)
     {
         var patch = new JsonObject { ["overlays"] = new JsonObject { ["annotations"] = new JsonArray(JsonNode.Parse(json)) } };
@@ -392,10 +536,77 @@ public sealed class StudioAnnotationTests
     [InlineData("""{"kind":"heart"}""")]
     [InlineData("""{"kind":"hexagram","starPoints":6}""")]
     [InlineData("""{"kind":"text","fillOpacity":2}""")]
+    [InlineData("""{"kind":"pointer","pointerStyle":"hand","fillOpacity":0.5,"shadow":true}""")]
+    [InlineData("""{"kind":"pointer","pointerStyle":"text"}""")]
+    [InlineData("""{"kind":"line","fillOpacity":-1,"offsetX":0.3}""")]
+    [InlineData("""{"kind":"highlight","pointerStyle":"cross"}""")]
+    [InlineData("""{"kind":"callout","calloutShape":"thought"}""")]
+    [InlineData("""{"kind":"text","calloutShape":"oval"}""")]
     public void AgentShapeOptions_OutOfRangeAreKeptToBeClamped(string json)
     {
         var patch = new JsonObject { ["overlays"] = new JsonObject { ["annotations"] = new JsonArray(JsonNode.Parse(json)) } };
         AutomationStudioTimeline.ValidateAnnotationLenses(patch);
+    }
+
+    [Theory]
+    [InlineData("""{"kind":"arrow","fadeIn":0,"fadeOut":3}""")]
+    [InlineData("""{"kind":"magnify","fadeIn":0.5}""")]
+    [InlineData("""{"kind":"redact","fadeIn":1,"fadeOut":2}""")]
+    public void AgentFades_FromZeroToThreeAreAccepted_OnARedactionToo(string json)
+    {
+        var patch = new JsonObject { ["overlays"] = new JsonObject { ["annotations"] = new JsonArray(JsonNode.Parse(json)) } };
+        AutomationStudioTimeline.ValidateAnnotationLenses(patch);
+    }
+
+    [Theory]
+    [InlineData("""{"kind":"arrow","fadeIn":3.5}""", "fadeIn")]
+    [InlineData("""{"kind":"text","fadeOut":-0.1}""", "fadeOut")]
+    [InlineData("""{"kind":"callout","fadeIn":"slow"}""", "fadeIn")]
+    [InlineData("""{"kind":"redact","fadeOut":4}""", "fadeOut")]
+    public void AgentFades_OutOfRangeOrNotANumber_AreRejectedByName(string json, string field)
+    {
+        var patch = new JsonObject { ["overlays"] = new JsonObject { ["annotations"] = new JsonArray(JsonNode.Parse(json)) } };
+        var error = Assert.Throws<AutomationException>(() => AutomationStudioTimeline.ValidateAnnotationLenses(patch));
+        Assert.Equal(AutomationErrorCodes.InvalidParams, error.Code);
+        Assert.Contains(field, error.Message);
+    }
+
+    [Fact]
+    public void Fades_AreWrittenOnlyAboveZero_AndANonNumberReadsAsNone()
+    {
+        var project = StudioProjectJson.ReadProject(MinimalProject.Replace("OVERLAYS", """
+            { "annotations": [
+              { "id": "a", "kind": "arrow", "start": 0, "end": 4, "fadeIn": 0.5, "fadeOut": 1.25 },
+              { "id": "b", "kind": "text", "start": 0, "end": 4, "text": "Hi", "fadeIn": 0, "fadeOut": "slow" },
+              { "id": "c", "kind": "callout", "start": 0, "end": 4, "text": "Hi", "fadeIn": -2, "fadeOut": null }
+            ] }
+            """));
+
+        var annotations = project.Overlays.Annotations;
+        Assert.Equal((0.5, 1.25), (annotations[0].FadeIn, annotations[0].FadeOut));
+        Assert.Equal((0d, 0d, 0d, 0d), (annotations[1].FadeIn, annotations[1].FadeOut, annotations[2].FadeIn, annotations[2].FadeOut));
+        var written = JsonNode.Parse(StudioProjectJson.WriteProject(project))!["overlays"]!["annotations"]!;
+        Assert.Equal((0.5, 1.25), (written[0]!["fadeIn"]!.GetValue<double>(), written[0]!["fadeOut"]!.GetValue<double>()));
+        foreach (var plain in new[] { written[1]!.AsObject(), written[2]!.AsObject() })
+        {
+            Assert.False(plain.ContainsKey("fadeIn"));
+            Assert.False(plain.ContainsKey("fadeOut"));
+        }
+    }
+
+    [Fact]
+    public void AFade_EasesTheOpacity_ButNeverARedactionOrAnAnnotationWithNoLength()
+    {
+        var arrow = new StudioAnnotation { Kind = StudioAnnotationKinds.Arrow, Start = 2, End = 6, FadeIn = 1, FadeOut = double.NaN };
+
+        Assert.Equal(0, StudioAnnotationFade.Factor(arrow, 2), 6);
+        Assert.Equal(0.5, StudioAnnotationFade.Factor(arrow, 2.5), 6);
+        Assert.Equal(1, StudioAnnotationFade.Factor(arrow, 5.99), 6);
+        Assert.Equal(1, StudioAnnotationFade.Factor(arrow with { Kind = StudioAnnotationKinds.Redact }, 2), 6);
+        Assert.Equal(1, StudioAnnotationFade.Factor(arrow with { End = 2 }, 2), 6);
+        Assert.Equal((2d, 2d), StudioAnnotationFade.Lengths(arrow with { FadeIn = 3, FadeOut = 3 }));
+        Assert.False(StudioAnnotationFade.HasFade(arrow with { FadeIn = 0 }));
+        Assert.Equal("0.5 s", StudioAnnotationFade.Text(0.5));
     }
 
     [Fact]
@@ -505,6 +716,33 @@ public sealed class StudioAnnotationTests
         var move = StudioAnnotationGeometry.GetAreaMoved(start, StudioAnnotationPart.BottomRight, 5000, 0, frame, 1000, 500, keepsSidesEqual: true)!.Value;
         Assert.Equal(1.0, move.Height!.Value, 6);
         Assert.Equal(move.Width!.Value * 2000, move.Height.Value * 1000, 6);
+    }
+
+    [Fact]
+    public void ImageCornerDrag_KeepsItsPixelAspectRatio()
+    {
+        var image = new StudioAnnotation
+        {
+            Kind = StudioAnnotationKinds.Image,
+            Attach = StudioAnnotationAttach.Frame,
+            End = 5,
+            X = 0.5,
+            Y = 0.5,
+            Width = 0.2,
+            Height = 0.2,
+        };
+
+        var move = StudioAnnotationGeometry.GetAreaMoved(
+            image,
+            StudioAnnotationPart.BottomRight,
+            100,
+            0,
+            default,
+            1000,
+            500,
+            imagePixelAspectRatio: 2)!.Value;
+
+        Assert.Equal(2, move.Width!.Value * 1000 / (move.Height!.Value * 500), 6);
     }
 
     private sealed class TupleComparer : IEqualityComparer<(double, double, double, double)>

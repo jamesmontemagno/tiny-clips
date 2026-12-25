@@ -35,7 +35,7 @@ internal sealed partial class WindowChecks
     private const string EscapeQuestionWords = "Your edits are saved with the project, and you can reopen it from the Clips Library. You can turn off this confirmation in General settings.";
     private const string DraftQuestionTitle = "Keep this recording?";
     private const string DraftQuestionWords = "It has not been saved as a project. Keep it as a draft to finish later from Settings → Studio → Drafts, or delete it.";
-    private const string CanvasDropDown = "StudioCanvasComboBox";
+    private const string CanvasDropDown = "StudioBackgroundStyleChoice";
 
     private void ClosingByEscape()
     {
@@ -69,7 +69,7 @@ internal sealed partial class WindowChecks
     {
         try
         {
-            return [.. editor.Root.FindAll(ControlTypeNames.Window).Where(window => window.Find("PrimaryButton") is not null)];
+            return [.. editor.Root.FindAll(ControlTypeNames.Window).Where(IsQuestion)];
         }
         catch (Exception)
         {
@@ -606,6 +606,7 @@ internal sealed partial class WindowChecks
         // A drop-down whose list is closed only has the focus, as it does after a choice was
         // made from it with the mouse. Esc is the window's there: it asks.
         Timeline.Mark("6: Esc with the focus on a drop-down that is closed");
+        ShowPanel(editor, StudioInspectorPanel.Background);
         var onList = FocusOn(editor, CanvasDropDown);
         var closedRan = Escape(editor);
         var closedQuestion = Dialog(editor);
@@ -713,6 +714,7 @@ internal sealed partial class WindowChecks
         bool IsOpen() => OnUi(() => Descendant<ComboBox>(editor.Window.Content, CanvasDropDown)?.IsDropDownOpen == true);
         int Chosen() => OnUi(() => Descendant<ComboBox>(editor.Window.Content, CanvasDropDown)?.SelectedIndex ?? -1);
 
+        ShowPanel(editor, StudioInspectorPanel.Background);
         var onList = FocusOn(editor, CanvasDropDown);
 
         // The drop-down has a tooltip, which is a window of its own and comes 0.8 s after the

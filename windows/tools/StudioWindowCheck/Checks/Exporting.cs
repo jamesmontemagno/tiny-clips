@@ -1,5 +1,9 @@
 using System.Diagnostics;
 using System.Globalization;
+using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Automation.Provider;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
 using TinyClips.Tools.StudioPreviewCheck.Media;
@@ -17,6 +21,46 @@ internal sealed partial class WindowChecks
         ExportCancelled();
         ExportFinished();
         ExportWhoseNameIsTaken();
+        StepExportPicker();
+    }
+
+    private void StepExportPicker()
+    {
+        var folder = NewScreenProject("Export step", p => StudioPlanEditing.CreatePlan(StudioTimelineEditing.ToTimelineProject(p)));
+        if (OpenReady(folder, "export step") is not { } editor) return;
+
+        T? InFlyout<T>(string id) where T : Control => OnUi(() => VisualTreeHelper.GetOpenPopupsForXamlRoot(editor.Window.Content.XamlRoot)
+            .Select(popup => DescendantIn<T>(popup.Child, id)).FirstOrDefault(item => item is { IsLoaded: true, IsEnabled: true }));
+
+        var choose = _services.Windows.ChooseExportFile;
+        var picks = 0;
+        _services.Windows.ChooseExportFile = (_, _, _) =>
+        {
+            Interlocked.Increment(ref picks);
+            return Task.FromResult<string?>(null);
+        };
+        try
+        {
+            for (var attempt = 1; attempt <= 2; attempt++)
+            {
+                var opened = Invoke(editor, "StudioPlanSegmentMoreButton");
+                var item = Until(() => InFlyout<MenuFlyoutItem>("StudioPlanExportStepItem"), found => found is not null);
+                OnUi(() => { if (item is not null) new MenuFlyoutItemAutomationPeer(item).Invoke(); });
+                var export = Until(() => InFlyout<Button>("StudioStepExportButton"), found => found is not null);
+                OnUi(() => { if (export is not null) ((IInvokeProvider)new ButtonAutomationPeer(export)).Invoke(); });
+                var count = Until(() => Volatile.Read(ref picks), value => value >= attempt);
+                _report.Check(
+                    "Export step reaches the destination picker once, including after cancellation",
+                    opened && item is not null && export is not null && count == attempt && !IsExporting(editor),
+                    $"attempt {attempt}; menu {opened}; item {item is not null}; export button {export is not null}; picker calls {count}; error: {ErrorOf(editor)}");
+                if (count != attempt) break;
+            }
+        }
+        finally
+        {
+            _services.Windows.ChooseExportFile = choose;
+            CloseQuietly(editor);
+        }
     }
 
     private string[] ExportFiles() =>
@@ -186,7 +230,7 @@ internal sealed partial class WindowChecks
     {
         // A square canvas has nearly twice the pixels, so this export leaves more time to answer.
         Timeline.Mark("5: closing the window while an export runs");
-        SetCombo(editor, "StudioCanvasComboBox", (int)StudioCanvasAspect.Square);
+        SetCanvasAspect(editor, StudioCanvasAspect.Square);
         Expect(editor, p => p with { Canvas = p.Canvas with { Aspect = StudioCanvasAspect.Square } });
         LookFor(editor, s => s.Shown == Both(editor, FrameOf(CameraOffset)), 3);
         var exportStarted = Stopwatch.StartNew();

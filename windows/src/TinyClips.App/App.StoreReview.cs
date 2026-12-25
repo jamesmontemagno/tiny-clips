@@ -49,7 +49,8 @@ public partial class App
 
     private bool HasOpenCaptureEditor() =>
         _editorWindows.Count > 0
-        || _trimmerWindow is not null
+        || _gifEditors.Count > 0
+        || _videoTrimmers.Count > 0
         || (_studioWindows?.HasOpenEditors ?? false);
 
     private bool HasActiveCaptureWork() =>

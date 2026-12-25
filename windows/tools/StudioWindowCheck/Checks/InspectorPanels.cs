@@ -73,8 +73,12 @@ internal sealed partial class WindowChecks
             "StudioSolidSwatches", "StudioGradientSwatches", "StudioPaddingSlider",
             "StudioBackgroundStyleChoice", "StudioBackgroundStyleSolid", "StudioBackgroundStyleGradient", "StudioBackgroundPrimaryColorPicker", "StudioBackgroundSecondaryColorPicker",
             "StudioGradientDirectionSlider");
+        Add(StudioInspectorPanel.Pointer, CropGroup.None, "StudioClickRingsCheckBox", "StudioPointerShowCheckBox", "StudioPointerBounceCheckBox", "StudioPointerSizeSlider", "StudioPointerSizeResetButton",
+            "StudioClickStyleChoice", "StudioClickStyle_Ring", "StudioClickStyle_Ripple", "StudioClickStyle_Pulse", "StudioClickStyle_Target", "StudioClickStyle_Burst", "StudioClickStyle_Confetti",
+            "StudioClickStrokeBox", "StudioPointerBounceStyleChoice", "StudioPointerBounceStylePop", "StudioPointerBounceStylePress", "StudioPointerBounceStyleSpring",
+            "StudioPointerBounceAmountSlider", "StudioPointerBounceAmountResetButton");
         Add(StudioInspectorPanel.Screen, CropGroup.None,
-            "StudioNoCameraNote", "StudioScreenCornerRadiusSlider", "StudioScreenShadowSlider", "StudioClickRingsCheckBox", "StudioScreenCropGroup",
+            "StudioNoCameraNote", "StudioScreenCornerRadiusSlider", "StudioScreenShadowSlider", "StudioScreenCropGroup",
             "StudioScreenCroppedText");
         Add(StudioInspectorPanel.Screen, CropGroup.Screen,
             "StudioScreenCropLeftSlider", "StudioScreenCropTopSlider", "StudioScreenCropRightSlider", "StudioScreenCropBottomSlider",
@@ -106,12 +110,14 @@ internal sealed partial class WindowChecks
             "StudioSpeedStartLaterButton", "StudioSpeedStartAtPlayheadButton", "StudioSpeedEndText", "StudioSpeedEndEarlierButton",
             "StudioSpeedEndLaterButton", "StudioSpeedEndAtPlayheadButton", "StudioSpeedLengthText", "StudioSpeedSilentNote", "StudioDeleteSpeedButton");
         Add(StudioInspectorPanel.Annotate, CropGroup.None,
-            "StudioAnnotationTools", "StudioAddArrowButton", "StudioAddCalloutButton", "StudioAddTextButton", "StudioAddShapeButton", "StudioAddRedactionButton", "StudioAddEmojiButton",
+            "StudioAnnotationTools", "StudioAddArrowButton", "StudioAddLineButton", "StudioAddTextButton", "StudioAddPointerButton", "StudioAddShapeButton", "StudioAddRedactionButton", "StudioAddEmojiButton",
             "StudioAddMagnifyButton", "StudioAnnotationLensZoomSlider", "StudioAnnotationLensSizeSlider", "StudioAnnotationLensOpticsToggle",
             "StudioPreviousAnnotationButton", "StudioAnnotationPositionText", "StudioAnnotationDetailText", "StudioNextAnnotationButton",
             "StudioAnnotationEmptyHint", "StudioAnnotationHint", "StudioAnnotationLayerList", "StudioAnnotationNotDrawnNote", "StudioAnnotationTextBox",
+            "StudioAnnotationCalloutStyleChoice", "StudioAnnotationCalloutStyleNone", "StudioAnnotationCalloutStyleRectangle", "StudioAnnotationCalloutStyleOval", "StudioAnnotationCalloutStyleThought",
+            "StudioAnnotationPointerStyleChoice", "StudioAnnotationPointerStyleArrow", "StudioAnnotationPointerStyleHand", "StudioAnnotationPointerStyleText",
             "StudioAnnotationEmojiChoice", "StudioAnnotationEmojiTextBox", "StudioAnnotationMoreEmojiButton", "StudioAnnotationMoreEmojiHint", "StudioAnnotationShadowToggle",
-            "StudioAnnotationStyleChoice", "StudioAnnotationCustomNote", "StudioAnnotationFillColorPicker", "StudioAnnotationFillOpacitySlider", "StudioAnnotationTextColorPicker", "StudioAnnotationScaleSlider", "StudioAnnotationRotationSlider",
+            "StudioAnnotationStyleChoice", "StudioAnnotationCustomNote", "StudioAnnotationFillColorPicker", "StudioAnnotationFillOpacitySlider", "StudioAnnotationTextColorPicker", "StudioAnnotationScaleSlider", "StudioAnnotationCurveSlider", "StudioAnnotationRotationSlider",
             "StudioAnnotationRedactStyleChoice", "StudioAnnotationRedactStyleBlur", "StudioAnnotationRedactStylePixelate", "StudioAnnotationRedactStyleSolid",
             "StudioAnnotationRedactLevelChoice", "StudioAnnotationRedactLevelLight", "StudioAnnotationRedactLevelMedium", "StudioAnnotationRedactLevelHeavy",
             "StudioAnnotationRedactNote", "StudioAnnotationShapeFillCheckBox",
@@ -121,12 +127,13 @@ internal sealed partial class WindowChecks
             "StudioAnnotationStartLaterButton", "StudioAnnotationStartAtPlayheadButton", "StudioAnnotationEndText", "StudioAnnotationEndEarlierButton",
             "StudioAnnotationEndLaterButton", "StudioAnnotationEndAtPlayheadButton", "StudioBringAnnotationForwardButton", "StudioSendAnnotationBackButton",
             "StudioDeleteAnnotationButton");
+        Add(StudioInspectorPanel.Captions, CropGroup.None, "StudioSubtitlesButton");
         Add(StudioInspectorPanel.Audio, CropGroup.None,
             "StudioMuteCheckBox", "StudioVolumeSlider", "StudioInspectorNarrationButton", "StudioSoundChoice",
             "StudioAddSilenceButton", "StudioMuteNarration", "StudioNarrationVolume");
         Add(StudioInspectorPanel.Project, CropGroup.None,
-            "StudioBrandingCheckBox", "StudioKeepProjectCheckBox", "StudioKeepProjectNote", "StudioSaveDefaultLookButton", "StudioDefaultLookNote",
-            "StudioDefaultLookStatus", "StudioSaveProjectButton", "StudioSaveProjectAsButton", "StudioSaveProjectNote", "StudioDeleteProjectButton", "StudioDeleteProjectNote");
+            "StudioBrandingCheckBox", "StudioKeepProjectCheckBox", "StudioKeepProjectNote", "StudioSaveProjectButton", "StudioSaveProjectAsButton",
+            "StudioSaveProjectNote", "StudioDeleteProjectButton", "StudioDeleteProjectNote");
         return places;
     }
 

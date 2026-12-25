@@ -19,7 +19,7 @@
                 <TextBlock
                     AutomationProperties.HeadingLevel="Level1"
                     Style="{StaticResource SubtitleTextBlockStyle}"
-                    Text="Agent control" />
+                    Text="Agent Control" />
                 <TextBlock
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Style="{StaticResource CaptionTextBlockStyle}"
@@ -60,7 +60,7 @@
                         <Button
                             AutomationProperties.AutomationId="AgentControlCopyEndpointButton"
                             AutomationProperties.Name="Copy connection endpoint"
-                            Command="{x:Bind ViewModel.CopyEndpointCommand}"
+                            Click="OnCopyEndpoint"
                             ToolTipService.ToolTip="Copy">
                             <FontIcon FontSize="14" Glyph="&#xE8C8;" />
                         </Button>
@@ -224,12 +224,12 @@
                                 <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="VS Code" />
                                 <TextBlock Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="Run Chat: Install Plugin from Source from the Command Palette, then enter this repository URL." TextWrapping="Wrap" />
                                 <TextBlock AutomationProperties.Name="VS Code plugin repository URL" FontFamily="Consolas" IsTextSelectionEnabled="True" Text="{x:Bind ViewModel.PluginRepositoryUrl}" TextWrapping="Wrap" />
-                                <Button Content="Copy VS Code plugin repository URL" Command="{x:Bind ViewModel.CopySetupTextCommand}" CommandParameter="{x:Bind ViewModel.PluginRepositoryUrl}" />
+                                <Button Content="Copy VS Code plugin repository URL" Click="OnCopySetupText" Tag="{x:Bind ViewModel.PluginRepositoryUrl}" />
                             </StackPanel>
                             <StackPanel Spacing="4">
                                 <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="GitHub Copilot CLI" />
                                 <TextBlock AutomationProperties.Name="Copilot CLI plugin install command" FontFamily="Consolas" IsTextSelectionEnabled="True" Text="{x:Bind ViewModel.PluginInstallCommand}" TextWrapping="Wrap" />
-                                <Button Content="Copy Copilot CLI plugin install command" Command="{x:Bind ViewModel.CopySetupTextCommand}" CommandParameter="{x:Bind ViewModel.PluginInstallCommand}" />
+                                <Button Content="Copy Copilot CLI plugin install command" Click="OnCopySetupText" Tag="{x:Bind ViewModel.PluginInstallCommand}" />
                             </StackPanel>
                         </StackPanel>
                     </controls:SettingsCard>
@@ -238,7 +238,7 @@
                         Header="Pair the agent">
                         <StackPanel Spacing="8">
                             <TextBlock AutomationProperties.Name="Pair command" FontFamily="Consolas" IsTextSelectionEnabled="True" Text="{x:Bind ViewModel.PairCommand}" TextWrapping="Wrap" />
-                            <Button Content="Copy pair command" Command="{x:Bind ViewModel.CopySetupTextCommand}" CommandParameter="{x:Bind ViewModel.PairCommand}" />
+                            <Button Content="Copy pair command" Click="OnCopySetupText" Tag="{x:Bind ViewModel.PairCommand}" />
                         </StackPanel>
                     </controls:SettingsCard>
                     <controls:SettingsCard
@@ -246,7 +246,7 @@
                         Header="Approve and verify">
                         <StackPanel Spacing="8">
                             <TextBlock AutomationProperties.Name="Status command" FontFamily="Consolas" IsTextSelectionEnabled="True" Text="{x:Bind ViewModel.StatusCommand}" TextWrapping="Wrap" />
-                            <Button Content="Copy status command" Command="{x:Bind ViewModel.CopySetupTextCommand}" CommandParameter="{x:Bind ViewModel.StatusCommand}" />
+                            <Button Content="Copy status command" Click="OnCopySetupText" Tag="{x:Bind ViewModel.StatusCommand}" />
                         </StackPanel>
                     </controls:SettingsCard>
                     <controls:SettingsCard
@@ -267,9 +267,9 @@
                         Header="Run with dnx">
                         <StackPanel Spacing="8">
                             <TextBlock AutomationProperties.Name="Pair command using dnx" FontFamily="Consolas" IsTextSelectionEnabled="True" Text="{x:Bind ViewModel.PairCommand}" TextWrapping="Wrap" />
-                            <Button Content="Copy dnx pair command" Command="{x:Bind ViewModel.CopySetupTextCommand}" CommandParameter="{x:Bind ViewModel.PairCommand}" />
+                            <Button Content="Copy dnx pair command" Click="OnCopySetupText" Tag="{x:Bind ViewModel.PairCommand}" />
                             <TextBlock AutomationProperties.Name="Status command using dnx" FontFamily="Consolas" IsTextSelectionEnabled="True" Text="{x:Bind ViewModel.StatusCommand}" TextWrapping="Wrap" />
-                            <Button Content="Copy dnx status command" Command="{x:Bind ViewModel.CopySetupTextCommand}" CommandParameter="{x:Bind ViewModel.StatusCommand}" />
+                            <Button Content="Copy dnx status command" Click="OnCopySetupText" Tag="{x:Bind ViewModel.StatusCommand}" />
                         </StackPanel>
                     </controls:SettingsCard>
                     <controls:SettingsCard
@@ -277,11 +277,11 @@
                         Header="Install the CLI globally">
                         <StackPanel Spacing="8">
                             <TextBlock AutomationProperties.Name="Standalone CLI install command" FontFamily="Consolas" IsTextSelectionEnabled="True" Text="{x:Bind ViewModel.InstallCommand}" TextWrapping="Wrap" />
-                            <Button Content="Copy CLI install command" Command="{x:Bind ViewModel.CopySetupTextCommand}" CommandParameter="{x:Bind ViewModel.InstallCommand}" />
+                            <Button Content="Copy CLI install command" Click="OnCopySetupText" Tag="{x:Bind ViewModel.InstallCommand}" />
                             <TextBlock AutomationProperties.Name="Pair command using global CLI" FontFamily="Consolas" IsTextSelectionEnabled="True" Text="{x:Bind ViewModel.GlobalPairCommand}" TextWrapping="Wrap" />
-                            <Button Content="Copy global CLI pair command" Command="{x:Bind ViewModel.CopySetupTextCommand}" CommandParameter="{x:Bind ViewModel.GlobalPairCommand}" />
+                            <Button Content="Copy global CLI pair command" Click="OnCopySetupText" Tag="{x:Bind ViewModel.GlobalPairCommand}" />
                             <TextBlock AutomationProperties.Name="Status command using global CLI" FontFamily="Consolas" IsTextSelectionEnabled="True" Text="{x:Bind ViewModel.GlobalStatusCommand}" TextWrapping="Wrap" />
-                            <Button Content="Copy global CLI status command" Command="{x:Bind ViewModel.CopySetupTextCommand}" CommandParameter="{x:Bind ViewModel.GlobalStatusCommand}" />
+                            <Button Content="Copy global CLI status command" Click="OnCopySetupText" Tag="{x:Bind ViewModel.GlobalStatusCommand}" />
                         </StackPanel>
                     </controls:SettingsCard>
                 </controls:SettingsExpander.Items>
@@ -296,7 +296,7 @@
                         Header="Configure the MCP server">
                         <StackPanel MaxWidth="360" Spacing="8">
                             <TextBlock AutomationProperties.Name="MCP configuration" FontFamily="Consolas" IsTextSelectionEnabled="True" Text="{x:Bind ViewModel.McpConfiguration}" TextWrapping="Wrap" />
-                            <Button Content="Copy MCP configuration" Command="{x:Bind ViewModel.CopySetupTextCommand}" CommandParameter="{x:Bind ViewModel.McpConfiguration}" />
+                            <Button Content="Copy MCP configuration" Click="OnCopySetupText" Tag="{x:Bind ViewModel.McpConfiguration}" />
                         </StackPanel>
                     </controls:SettingsCard>
                     <controls:SettingsCard

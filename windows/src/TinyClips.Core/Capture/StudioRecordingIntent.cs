@@ -1,5 +1,5 @@
 using TinyClips.Core.Models;
-using TinyClips.Core.Services;
+using TinyClips.Core.Studio;
 
 namespace TinyClips.Core.Capture;
 
@@ -35,13 +35,13 @@ public enum VideoRecordingCommand
 /// </remarks>
 public sealed class StudioRecordingIntent
 {
-    private readonly ICaptureSettings _settings;
+    private readonly StudioStyleCatalog _styles;
     private bool _askedForStudio;
 
-    public StudioRecordingIntent(ICaptureSettings settings)
+    public StudioRecordingIntent(StudioStyleCatalog styles)
     {
-        ArgumentNullException.ThrowIfNull(settings);
-        _settings = settings;
+        ArgumentNullException.ThrowIfNull(styles);
+        _styles = styles;
     }
 
     /// <summary>
@@ -88,7 +88,7 @@ public sealed class StudioRecordingIntent
         {
             RecordForStudio = true,
             AppVersion = appVersion,
-            Look = _settings.StudioDefaultLook,
+            Style = _styles.DefaultStyle?.Style,
         }
         : VideoRecordingOptions.Default;
 

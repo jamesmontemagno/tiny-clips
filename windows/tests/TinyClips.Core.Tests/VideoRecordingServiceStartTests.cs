@@ -61,6 +61,36 @@ public sealed class VideoRecordingServiceStartTests : IDisposable
     }
 
     [Fact]
+    public void MarkGateRetryDoesNotBlockOrStealAnOccupiedGate()
+    {
+        using var gate = new SemaphoreSlim(1, 1);
+        Assert.True(VideoRecordingService.TryAcquireMarkGate(gate));
+        Assert.False(VideoRecordingService.TryAcquireMarkGate(gate));
+        gate.Release();
+        Assert.True(VideoRecordingService.TryAcquireMarkGate(gate));
+        gate.Release();
+    }
+
+    [Fact]
+    public void MarkRecordingMomentReportsGateContentionSeparatelyFromAnUnstartedRecording()
+    {
+        Assert.Equal(RecordingMomentMarkStatus.NotRecording, _recorder.MarkRecordingMoment().Status);
+
+        var gateField = typeof(VideoRecordingService).GetField("_gate", BindingFlags.Instance | BindingFlags.NonPublic);
+        Assert.NotNull(gateField);
+        var gate = Assert.IsType<SemaphoreSlim>(gateField.GetValue(_recorder));
+        gate.Wait(TestContext.Current.CancellationToken);
+        try
+        {
+            Assert.Equal(RecordingMomentMarkStatus.Busy, _recorder.MarkRecordingMoment().Status);
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    [Fact]
     public async Task APreparationThatFailsBeforeItHasAFile_LeavesTheLastRecordingWhereItIs()
     {
         await CancelAsItBegins(token => _recorder.PrepareAsync(null, null, token));

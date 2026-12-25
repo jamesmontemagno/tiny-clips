@@ -26,7 +26,9 @@ public sealed record RecordingSetupResult(
     WebcamSizePreset WebcamSizePreset,
     WebcamCornerPosition WebcamCornerPosition,
     double? WebcamCornerRadius,
-    bool ShowMouseClicks);
+    bool? ShowMouseClicks,
+    GifTakeDuration GifDuration = GifTakeDuration.Manual,
+    bool RecordStudioShortcuts = false);
 
 /// <summary>
 /// The plan segment a Studio recording is for: where it is in the plan, the devices it asks for
@@ -79,7 +81,9 @@ public sealed partial class RecordingSetupWindow : Window
     private bool _closed;
     private RecordingSetupResult? _pendingResult;
     private bool _suppressEvents;
-    private bool _showMouseClicks;
+    // Null when the panel doesn't offer the choice: a Studio recording keeps clicks as a layer
+    // and never draws them into its video, so there is nothing to pick and nothing to save.
+    private bool? _showMouseClicks;
     private readonly bool _isStudioRecording;
     private readonly RecordingSetupSegment? _segment;
     private readonly bool _cameraOnly;
@@ -88,6 +92,8 @@ public sealed partial class RecordingSetupWindow : Window
     private bool _cameraDenied;
     private bool _microphonePermissionPending;
     private bool _webcamPermissionPending;
+    private GifCapacity? _gifCapacity;
+    private GifTakeDuration _gifDuration = GifTakeDuration.Manual;
 
     private readonly FloatingWindowDragger _dragger;
 
@@ -104,6 +110,12 @@ public sealed partial class RecordingSetupWindow : Window
         bool hasScript = false)
     {
         InitializeComponent();
+        RootGrid.RequestedTheme = settings.Theme switch
+        {
+            AppTheme.Light => ElementTheme.Light,
+            AppTheme.Dark => ElementTheme.Dark,
+            _ => ElementTheme.Default,
+        };
         WindowCaptureVisibility.Register(this, alwaysExcluded: cameraOnly);
 
         _captureType = captureType;
@@ -111,8 +123,12 @@ public sealed partial class RecordingSetupWindow : Window
         _webcamDevices = webcamDevices;
         _mediaPermissions = mediaPermissions;
         _cameraOnly = cameraOnly && captureType == CaptureType.Video;
-        _showMouseClicks = !_cameraOnly && settings.ShouldShowMouseClickVisuals(captureType);
         _isStudioRecording = captureType == CaptureType.Video && (isStudioRecording || _cameraOnly);
+        _showMouseClicks = _cameraOnly
+            ? null
+            : _isStudioRecording
+                ? settings.StudioShowClickHighlights
+                : settings.ShouldShowMouseClickVisuals(captureType);
         _segment = _isStudioRecording ? segment : null;
 
         _microphonePreviewTimer = DispatcherQueue.CreateTimer();
@@ -157,6 +173,17 @@ public sealed partial class RecordingSetupWindow : Window
         }
         else
         {
+            if (_captureType == CaptureType.Video)
+            {
+                RecordingSettingsButton.Visibility = Visibility.Visible;
+                var settingsHint = _isStudioRecording
+                    ? "Choose the microphone, keyboard shortcuts and webcam options for this take."
+                    : "Choose the microphone and webcam options for this take.";
+                ToolTipService.SetToolTip(RecordingSettingsButton, settingsHint);
+                AutomationProperties.SetHelpText(RecordingSettingsButton, settingsHint);
+                AudioDevices.UseMicrophoneMenu(MicrophoneMenu);
+            }
+
             AudioDevices.Initialize(
                 _segment?.RecordSystemAudio ?? settings.RecordAudio,
                 _segment?.RecordMicrophone ?? settings.RecordMicrophone,
@@ -168,7 +195,8 @@ public sealed partial class RecordingSetupWindow : Window
                 settings.WebcamShape,
                 settings.WebcamSizePreset,
                 settings.WebcamCornerPosition,
-                settings.WebcamCornerRadius);
+                settings.WebcamCornerRadius,
+                RecordingSettings);
         }
 
         ConfigurePresenter();
@@ -191,6 +219,8 @@ public sealed partial class RecordingSetupWindow : Window
     /// caller decides that; this panel only says so.
     /// </param>
     /// <param name="segment">The plan segment a Studio recording is for, if any.</param>
+    /// <param name="gifCapacity">How long a GIF of this target can run; null when it couldn't be measured.</param>
+    /// <param name="gifNotice">Why setup came back, such as a choice that no longer fits.</param>
     public static Task<RecordingSetupResult?> RunAsync(
         CaptureType captureType,
         ICaptureSettings settings,
@@ -201,7 +231,9 @@ public sealed partial class RecordingSetupWindow : Window
         PixelRect? regionInVirtualDesktop,
         bool isStudioRecording = false,
         string? windowAreaSummary = null,
-        RecordingSetupSegment? segment = null)
+        RecordingSetupSegment? segment = null,
+        GifCapacity? gifCapacity = null,
+        string? gifNotice = null)
     {
         var window = new RecordingSetupWindow(
             captureType,
@@ -212,6 +244,7 @@ public sealed partial class RecordingSetupWindow : Window
             isStudioRecording,
             windowAreaSummary,
             segment);
+        window.ConfigureGifDuration(gifCapacity, gifNotice);
         window.ShowNear(monitor, regionInVirtualDesktop);
         CaptureFlowTrace.Mark("setup: panel shown");
         if (captureType == CaptureType.Video)
@@ -331,17 +364,21 @@ public sealed partial class RecordingSetupWindow : Window
         var isVideo = _captureType != CaptureType.Gif;
         AudioDevices.SetVisibleForVideo(isVideo);
         WebcamOptions.SetVisibleForVideo(isVideo);
+        // Collapse the hosts too: an empty host still takes the toolbar's spacing on each side.
+        AudioDevices.Visibility = isVideo ? Visibility.Visible : Visibility.Collapsed;
+        WebcamOptions.Visibility = isVideo ? Visibility.Visible : Visibility.Collapsed;
+        MouseClicksToggle.Visibility = _showMouseClicks is null ? Visibility.Collapsed : Visibility.Visible;
         if (_cameraOnly)
         {
             AudioDevices.SetSystemAudioVisible(false);
             WebcamOptions.ConfigureCameraOnly();
-            MouseClicksToggle.Visibility = Visibility.Collapsed;
             AutomationProperties.SetHelpText(StartButton, "Records the camera and microphone for the Studio plan.");
         }
         else if (_isStudioRecording)
         {
             // An ordinary recording shows nothing of this.
             StudioRecordingLabel.Visibility = Visibility.Visible;
+            StudioShortcuts.Visibility = Visibility.Visible;
 
             // Read after the Record button's name, which changes with the devices being ready.
             AutomationProperties.SetHelpText(StartButton, "Starts a Studio recording. Tiny Clips Studio opens when it ends.");
@@ -455,6 +492,7 @@ public sealed partial class RecordingSetupWindow : Window
         {
             CameraCard.Width = Math.Min(CameraCard.Width, Math.Max(1, work.Width / scale - 28));
         }
+        FitNoteToToolbar();
         RootGrid.UpdateLayout();
         RootGrid.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
 
@@ -832,8 +870,24 @@ public sealed partial class RecordingSetupWindow : Window
         _ => new BitmapSize { Width = 960, Height = 540 },
     };
 
+    /// <summary>
+    /// Wraps the GIF duration note to the toolbar's own width so a long capacity notice never
+    /// widens the panel and leaves a gap after Cancel.
+    /// </summary>
+    private void FitNoteToToolbar()
+    {
+        if (GifDurationNote.Visibility != Visibility.Visible)
+        {
+            return;
+        }
+
+        Toolbar.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        GifDurationNote.MaxWidth = Math.Max(160, Toolbar.DesiredSize.Width - GifDurationNote.Margin.Left);
+    }
+
     private void ResizeToContent()
     {
+        FitNoteToToolbar();
         RootGrid.UpdateLayout();
         RootGrid.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
         var hwnd = WindowNative.GetWindowHandle(this);
@@ -854,18 +908,19 @@ public sealed partial class RecordingSetupWindow : Window
     }
 
     /// <summary>
-    /// GIF setup never gates on device readiness (its device controls are hidden and forced off in
-    /// <see cref="OnStart"/>). For video, Start stays disabled only while an *enabled* audio or
-    /// webcam source's selection is still unresolved/loading — a disabled source never blocks
-    /// Start.
+    /// GIF setup gates only on the chosen duration fitting the measured target (its device
+    /// controls are hidden and forced off in <see cref="OnStart"/>). For video, Start stays
+    /// disabled only while an *enabled* audio or webcam source's selection is still
+    /// unresolved/loading — a disabled source never blocks Start.
     /// </summary>
     private bool IsReadyToStart =>
         _captureType == CaptureType.Gif
-        || (!_microphonePermissionPending
+            ? _gifCapacity?.Fits(_gifDuration) == true
+            : !_microphonePermissionPending
             && !_webcamPermissionPending
             && AudioDevices.IsMicrophoneSelectionReady
             && WebcamOptions.IsWebcamSelectionReady
-            && (!_cameraOnly || WebcamOptions.WebcamEnabled));
+            && (!_cameraOnly || WebcamOptions.WebcamEnabled);
 
     private void UpdateStartButtonEnabled()
     {
@@ -885,7 +940,9 @@ public sealed partial class RecordingSetupWindow : Window
         }
         else
         {
-            var reason = _cameraOnly && _cameraDenied
+            var reason = _captureType == CaptureType.Gif
+                ? "Start recording (unavailable: this GIF can't record here)"
+                : _cameraOnly && _cameraDenied
                 ? "Start recording (camera access is off)"
                 : "Start recording (waiting for microphone/webcam device setup to finish)";
             ToolTipService.SetToolTip(StartButton, reason);
@@ -912,13 +969,96 @@ public sealed partial class RecordingSetupWindow : Window
             WebcamOptions.WebcamSizePreset,
             WebcamOptions.WebcamCornerPosition,
             WebcamOptions.WebcamCornerRadiusOrNull,
-            _showMouseClicks));
+            _showMouseClicks,
+            _gifDuration,
+            _isStudioRecording && !_cameraOnly && StudioShortcuts.IsChecked == true));
+    }
+
+    /// <summary>
+    /// Fills the GIF Duration menu from the measured capacity. Choices that don't fit are
+    /// disabled, and the reason is shown under the toolbar rather than only on hover.
+    /// </summary>
+    private void ConfigureGifDuration(GifCapacity? capacity, string? notice)
+    {
+        if (_captureType != CaptureType.Gif)
+        {
+            return;
+        }
+
+        _gifCapacity = capacity;
+        GifDurationButton.Visibility = Visibility.Visible;
+        GifManualItem.Text = capacity?.ManualLabel ?? "Manual";
+        ConfigureGifPreset(GifFiveItem, GifTakeDuration.FiveSeconds);
+        ConfigureGifPreset(GifTenItem, GifTakeDuration.TenSeconds);
+
+        string? note;
+        if (capacity is null)
+        {
+            note = "Tiny Clips couldn't measure this target, so it can't record a GIF. Cancel and select it again.";
+        }
+        else
+        {
+            note = capacity.UnavailableReason(GifTakeDuration.FiveSeconds)
+                ?? capacity.UnavailableReason(GifTakeDuration.TenSeconds);
+        }
+
+        if (notice is not null)
+        {
+            note = note is null || note == notice ? notice : $"{notice} {note}";
+        }
+
+        GifDurationNote.Text = note ?? string.Empty;
+        GifDurationNote.Visibility = note is null ? Visibility.Collapsed : Visibility.Visible;
+        SelectGifDuration(GifTakeDuration.Manual);
+    }
+
+    private void ConfigureGifPreset(RadioMenuFlyoutItem item, GifTakeDuration duration)
+    {
+        var reason = _gifCapacity?.UnavailableReason(duration);
+        var available = _gifCapacity?.Fits(duration) == true;
+        var label = GifTakeText.Seconds(duration.Seconds() ?? 0);
+        item.IsEnabled = available;
+        item.Text = available ? label : $"{label} · unavailable";
+        AutomationProperties.SetHelpText(item, available ? $"Records {label}, then finishes the GIF." : reason ?? string.Empty);
+        ToolTipService.SetToolTip(item, available ? null : reason);
+    }
+
+    private void OnGifDurationClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string tag } && Enum.TryParse<GifTakeDuration>(tag, out var duration))
+        {
+            SelectGifDuration(duration);
+            ResizeToContent();
+        }
+    }
+
+    private void SelectGifDuration(GifTakeDuration duration)
+    {
+        _gifDuration = duration;
+        GifManualItem.IsChecked = duration == GifTakeDuration.Manual;
+        GifFiveItem.IsChecked = duration == GifTakeDuration.FiveSeconds;
+        GifTenItem.IsChecked = duration == GifTakeDuration.TenSeconds;
+        var seconds = duration.Seconds();
+        GifDurationText.Text = seconds.HasValue ? GifTakeText.Seconds(seconds.Value) : GifManualItem.Text;
+        var detail = seconds.HasValue
+            ? GifTakeText.SpokenSeconds(seconds.Value)
+            : _gifCapacity is { CanRecord: true } capacity
+                ? $"Manual, up to {GifTakeText.SpokenSeconds(capacity.ManualLimitSeconds)}"
+                : "Manual";
+        AutomationProperties.SetName(GifDurationButton, $"GIF duration, {detail}");
+        UpdateStartButtonEnabled();
     }
 
     private void OnCancel(object sender, RoutedEventArgs e) => Complete(null);
 
     private void OnKeyDown(object sender, KeyRoutedEventArgs e)
     {
+        if (RecordingSettings.IsOpen || GifDurationMenu.IsOpen ||
+            (e.Key == VirtualKey.Enter && e.OriginalSource is DropDownButton))
+        {
+            return;
+        }
+
         switch (e.Key)
         {
             case VirtualKey.Enter when !_cameraOnly || ReferenceEquals(e.OriginalSource, RootGrid):
@@ -1019,19 +1159,25 @@ public sealed partial class RecordingSetupWindow : Window
 
     private void UpdateMouseClicksVisual()
     {
+        if (_showMouseClicks is not { } showMouseClicks)
+        {
+            return;
+        }
+
         _suppressEvents = true;
         try
         {
-            MouseClicksToggle.IsChecked = _showMouseClicks;
+            MouseClicksToggle.IsChecked = showMouseClicks;
         }
         finally
         {
             _suppressEvents = false;
         }
 
-        var state = _showMouseClicks ? "On" : "Off";
-        ToolTipService.SetToolTip(MouseClicksToggle, $"Mouse click visuals: {state}");
-        AutomationProperties.SetName(MouseClicksToggle, $"Mouse click visuals {state}");
+        var state = showMouseClicks ? "On" : "Off";
+        var label = _isStudioRecording ? "Click highlights in Studio" : "Mouse click visuals";
+        ToolTipService.SetToolTip(MouseClicksToggle, $"{label}: {state}");
+        AutomationProperties.SetName(MouseClicksToggle, $"{label} {state}");
     }
 
     // Drag-anywhere support: interactive controls mark pointer events handled; dragging

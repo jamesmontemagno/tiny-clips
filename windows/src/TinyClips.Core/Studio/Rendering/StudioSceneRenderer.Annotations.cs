@@ -4,6 +4,7 @@ using Vortice.Direct2D1;
 using Vortice.Direct2D1.Effects;
 using Vortice.DirectWrite;
 using Vortice.Mathematics;
+using Ink = TinyClips.Core.Editing;
 
 namespace TinyClips.Core.Studio.Rendering;
 
@@ -33,6 +34,10 @@ public sealed partial class StudioSceneRenderer
     private ID2D1StrokeStyle? _arrowStroke;
     private ID2D1StrokeStyle? _openShapeStroke;
 
+    // A pointer with a shadow, drawn in black by itself before the frame, for its shadow to be made
+    // from, at the side it is drawn at. Kept for as long as it is drawn, as an emoji's is.
+    private readonly Dictionary<(StudioPointerStyle Style, float Side), (ID2D1Bitmap1 Picture, float Margin)> _pointerPictures = new();
+
     // What is under a redaction is copied here, and then blurred or pixelated back over it.
     private ID2D1Bitmap1? _redactPicture;
     private Crop? _redactCrop;
@@ -44,24 +49,74 @@ public sealed partial class StudioSceneRenderer
 
     private readonly List<StudioResolvedAnnotation> _annotations = [];
 
-    private bool PrepareAnnotations(StudioProject project, in StudioResolvedFrame frame, double time, int width, int height)
+    // An image's or a video's shadow is drawn into its own bitmap before the frame, as the screen's
+    // and the camera's are: drawing it during the frame would begin a second draw on the same
+    // context. One slot per overlay with a shadow, in the order they are drawn, so a still frame reuses them.
+    private readonly List<CachedShadow> _imageShadows = [];
+    private readonly Dictionary<int, CachedShadow> _preparedImageShadows = [];
+
+    private bool PrepareAnnotations(StudioProject project, in StudioResolvedFrame frame, double time, int width, int height, string? unfadedId)
     {
         _annotations.Clear();
         var hasLenses = false;
         var annotations = project.Overlays.Annotations;
         for (var index = 0; index < annotations.Length; index++)
         {
-            if (StudioAnnotationGeometry.TryResolve(annotations[index], index, frame, time, width, height, out var resolved))
+            var annotation = annotations[index];
+            var fades = !(unfadedId is { Length: > 0 } && annotation.Id == unfadedId);
+            // A fade at the very start or end leaves it resolved at opacity 0, which draws nothing.
+            if (StudioAnnotationGeometry.TryResolve(annotation, index, frame, time, width, height, out var resolved, fades)
+                && resolved.Opacity > 0)
             {
                 _annotations.Add(resolved);
                 hasLenses |= resolved.Kind == StudioAnnotationKinds.Magnify;
             }
         }
         PrepareEmojiPictures();
+        PreparePointerPictures();
+        PrepareImageShadows();
         return hasLenses;
     }
 
-    private void DrawAnnotations(int width, int height, ID2D1Bitmap1 target)
+    private void PrepareImageShadows()
+    {
+        _preparedImageShadows.Clear();
+        var slot = 0;
+        foreach (var resolved in _annotations)
+        {
+            if (!StudioAnnotationKinds.IsMedia(resolved.Kind) || !resolved.HasShadow)
+            {
+                continue;
+            }
+
+            if (slot == _imageShadows.Count)
+            {
+                _imageShadows.Add(new CachedShadow());
+            }
+
+            var rect = PixelAlign(resolved.Rect);
+            if (EnsureShadow(_imageShadows[slot], rect.Width, rect.Height, resolved.Radius, ImageShape(resolved), ImageShadow(rect)) is { } shadow)
+            {
+                _preparedImageShadows[resolved.Index] = shadow;
+            }
+
+            slot++;
+        }
+
+        for (var extra = _imageShadows.Count - 1; extra >= slot; extra--)
+        {
+            _imageShadows[extra].Dispose();
+            _imageShadows.RemoveAt(extra);
+        }
+    }
+
+    private static StudioCameraShape ImageShape(in StudioResolvedAnnotation image) =>
+        image.Radius > 0 ? StudioCameraShape.RoundedRectangle : StudioCameraShape.Rectangle;
+
+    private static StudioResolvedShadow ImageShadow(StudioFrameRect rect) =>
+        new(Math.Min(rect.Width, rect.Height) * 0.04, Math.Min(rect.Width, rect.Height) * 0.012, 0.5);
+
+    private void DrawAnnotations(int width, int height, ID2D1Bitmap1 target, StudioProject project, string projectDirectory, StudioRenderQuality quality)
     {
         foreach (var resolved in _annotations)
         {
@@ -69,6 +124,59 @@ public sealed partial class StudioSceneRenderer
             if (resolved.Kind == StudioAnnotationKinds.Redact)
             {
                 DrawRedaction(resolved, target, width, height);
+                continue;
+            }
+
+            if (StudioAnnotationKinds.IsMedia(resolved.Kind))
+            {
+                ID2D1BitmapBrush1 brush;
+                int pictureWidth, pictureHeight;
+                var pictureRotation = 0;
+                if (resolved.Kind == StudioAnnotationKinds.Video)
+                {
+                    // A video whose frame is not here (a missing or undecodable file) is left out, as a missing image is.
+                    if (!_overlayVideos.TryGetValue(resolved.Index, out var video)) continue;
+                    (brush, pictureWidth, pictureHeight, pictureRotation) =
+                        (video.Brush, video.Frame.Width, video.Frame.Height, video.Frame.RotationDegrees);
+                }
+                else if (GetOverlayPicture(project, projectDirectory, resolved.MediaSourceId) is { Brush: { } imageBrush } picture)
+                {
+                    (brush, pictureWidth, pictureHeight) = (imageBrush, picture.Width, picture.Height);
+                }
+                else
+                {
+                    continue;
+                }
+
+                var rect = PixelAlign(resolved.Rect);
+                _preparedImageShadows.TryGetValue(resolved.Index, out var shadow);
+                var imageTransform = _context.Transform;
+                var fades = false;
+                try
+                {
+                    // Rotate first, so the fading layer's bounds turn with the image and do not clip it.
+                    _context.Transform = Matrix3x2.CreateRotation((float)(resolved.Rotation * Math.PI / 180), ToVector(resolved.Anchor)) * imageTransform;
+                    fades = BeginFade((float)resolved.Opacity, rect, shadow);
+                    if (shadow is not null) DrawShadow(shadow, rect);
+                    DrawLayer(
+                        brush,
+                        pictureWidth,
+                        pictureHeight,
+                        rect,
+                        new StudioFrameRect(0, 0, 1, 1),
+                        resolved.Radius,
+                        ImageShape(resolved),
+                        mirror: false,
+                        quality: quality,
+                        rotationDegrees: pictureRotation,
+                        preserveTransform: true);
+                }
+                finally
+                {
+                    EndFade(fades);
+                    _context.Transform = imageTransform;
+                }
+
                 continue;
             }
 
@@ -83,6 +191,14 @@ public sealed partial class StudioSceneRenderer
                 else if (resolved.IsArrow)
                 {
                     DrawArrow(resolved);
+                }
+                else if (resolved.IsLine)
+                {
+                    DrawLine(resolved);
+                }
+                else if (resolved.IsPointer)
+                {
+                    DrawPointer(resolved);
                 }
                 else if (resolved.IsEmoji)
                 {
@@ -104,6 +220,20 @@ public sealed partial class StudioSceneRenderer
     {
         var tip = ToVector(arrow.Anchor);
         var tail = ToVector(arrow.Tail);
+        if (arrow.ArrowBend != 0 || arrow.HasEffect)
+        {
+            var options = Ink.ArrowShapeOptions.Classic with { Bend = arrow.ArrowBend };
+            var outline = Ink.ArrowGeometry.Build(new(arrow.Tail.X, arrow.Tail.Y), new(arrow.Anchor.X, arrow.Anchor.Y),
+                arrow.Stroke, options, Ink.StrokeCap.Round, Ink.StrokeJoin.Round, sizeScale: 0);
+            if (outline.Points.Count == 0) return;
+            using var geometry = CreatePolygonGeometry(outline.Points.Select(p => new StudioPoint(p.X, p.Y)).ToArray());
+            var curveBounds = StudioAnnotationGeometry.ArrowBounds(arrow.Tail, arrow.Anchor, arrow.ArrowBend,
+                arrow.Stroke * Ink.ArrowGeometry.HeadLengthPerWidth + arrow.Rim + 1);
+            var fade = BeginFade((float)arrow.Opacity, curveBounds, null);
+            try { DrawInk(arrow, geometry, tail, tip); }
+            finally { EndFade(fade); }
+            return;
+        }
         var headBase = ToVector(arrow.HeadBase);
         var along = headBase - tip;
         var head = along.Length();
@@ -150,12 +280,258 @@ public sealed partial class StudioSceneRenderer
         }
     }
 
+    /// <summary>A straight stroke from the anchor to the tail with round ends and no head. It fades as one.</summary>
+    private void DrawLine(in StudioResolvedAnnotation line)
+    {
+        var start = ToVector(line.Anchor);
+        var end = ToVector(line.Tail);
+        var stroke = (float)line.Stroke;
+        var reach = (stroke / 2) + line.Rim + 1;
+        var bounds = new StudioFrameRect(
+            Math.Min(start.X, end.X) - reach,
+            Math.Min(start.Y, end.Y) - reach,
+            Math.Abs(start.X - end.X) + (2 * reach),
+            Math.Abs(start.Y - end.Y) + (2 * reach));
+
+        _brush.Color = ParseColor(line.Fill, White);
+        var fades = BeginFade((float)(line.Opacity * line.FillOpacity), bounds, null);
+        try
+        {
+            if (line.HasEffect)
+            {
+                using var geometry = _factory.CreatePathGeometry();
+                using var sink = geometry.Open();
+                sink.BeginFigure(start, FigureBegin.Hollow);
+                sink.AddLine(end);
+                sink.EndFigure(FigureEnd.Open);
+                sink.Close();
+                DrawInk(line, geometry, end, start, stroke);
+            }
+            else _context.DrawLine(start, end, _brush, stroke, GetRoundStroke());
+        }
+        finally
+        {
+            EndFade(fades);
+        }
+    }
+
+    /// <summary>
+    /// A mouse pointer: the outline the screenshot editor's pointer has, filled and then outlined
+    /// with round corners, over its shadow. The shadow is the same cursor in black, blurred, and
+    /// moved down and right on the screen whichever way the pointer is turned.
+    /// </summary>
+    private void DrawPointer(in StudioResolvedAnnotation pointer)
+    {
+        var outlineWidth = (float)pointer.Stroke;
+        var points = StudioAnnotationGeometry.GetPointerOutline(pointer.Anchor, pointer.PointerStyle, pointer.PointerSide);
+        var box = StudioAnnotationGeometry.GetPointerBounds(pointer.Anchor, pointer.PointerStyle, pointer.PointerSide);
+        var reach = (outlineWidth / 2) + 1;
+        if (pointer.HasShadow)
+        {
+            reach += (outlineWidth * 3) + (outlineWidth * 1.5f);
+        }
+
+        var bounds = new StudioFrameRect(box.X - reach, box.Y - reach, box.Width + (2 * reach), box.Height + (2 * reach));
+        using var geometry = CreatePolygonGeometry(points);
+        var fades = BeginFade((float)(pointer.Opacity * pointer.FillOpacity), bounds, null);
+        Shadow? shadow = null;
+        try
+        {
+            if (pointer.HasShadow && _pointerPictures.TryGetValue((pointer.PointerStyle, (float)pointer.PointerSide), out var cached))
+            {
+                var square = StudioAnnotationGeometry.GetPointerSquare(pointer.Anchor, pointer.PointerStyle, pointer.PointerSide);
+                var turn = Matrix3x2.CreateRotation((float)(-pointer.Rotation * Math.PI / 180));
+                var offset = Vector2.Transform(new Vector2(outlineWidth, outlineWidth), turn);
+                shadow = new Shadow(_context) { Optimization = ShadowOptimization.Balanced, Color = new Vector4(0, 0, 0, (float)StudioAnnotationGeometry.PointerShadowOpacity) };
+                shadow.SetInput(0, cached.Picture, true);
+                shadow.BlurStandardDeviation = Math.Min(MaxRedactBlur, outlineWidth);
+                _context.DrawImage(
+                    shadow,
+                    new Vector2((float)square.X - cached.Margin, (float)square.Y - cached.Margin) + offset,
+                    InterpolationMode.Linear,
+                    CompositeMode.SourceOver);
+            }
+
+            _brush.Color = ParseColor(pointer.Fill, White);
+            _context.FillGeometry(geometry, _brush);
+            if (outlineWidth > 0)
+            {
+                _brush.Color = ParseColor(pointer.TextColor, Black);
+                _context.DrawGeometry(geometry, _brush, outlineWidth, GetRoundStroke());
+            }
+        }
+        finally
+        {
+            EndFade(fades);
+            shadow?.Dispose();
+        }
+    }
+
+    private ID2D1PathGeometry CreatePolygonGeometry(IReadOnlyList<StudioPoint> points)
+    {
+        var geometry = _factory.CreatePathGeometry();
+        using (var sink = geometry.Open())
+        {
+            sink.SetFillMode(FillMode.Winding);
+            sink.BeginFigure(ToVector(points[0]), FigureBegin.Filled);
+            for (var i = 1; i < points.Count; i++)
+            {
+                sink.AddLine(ToVector(points[i]));
+            }
+
+            sink.EndFigure(FigureEnd.Closed);
+            sink.Close();
+        }
+
+        return geometry;
+    }
+
+    /// <summary>
+    /// Has the black picture of every pointer with a shadow in this frame ready, at the side it is
+    /// drawn at. Outside BeginDraw, because each is drawn into a target of its own.
+    /// </summary>
+    private void PreparePointerPictures()
+    {
+        HashSet<(StudioPointerStyle Style, float Side)>? used = null;
+        foreach (var pointer in _annotations)
+        {
+            if (!pointer.IsPointer || !pointer.HasShadow)
+            {
+                continue;
+            }
+
+            var key = (Style: pointer.PointerStyle, Side: (float)pointer.PointerSide);
+            (used ??= []).Add(key);
+            if (_pointerPictures.ContainsKey(key))
+            {
+                continue;
+            }
+
+            var outlineWidth = (float)pointer.Stroke;
+            var margin = MathF.Ceiling(outlineWidth) + 2;
+            var size = Math.Max(1, (int)MathF.Ceiling(key.Side + (2 * margin)));
+            var picture = CreateLayerBitmap(size, size);
+            try
+            {
+                var square = StudioAnnotationGeometry.GetPointerSquare(default, key.Style, key.Side);
+                var points = StudioAnnotationGeometry.GetPointerOutline(new StudioPoint(margin - square.X, margin - square.Y), key.Style, key.Side);
+                using var geometry = CreatePolygonGeometry(points);
+                DrawInto(picture, () =>
+                {
+                    _context.Clear(new Color4(0, 0, 0, 0));
+                    _brush.Color = Black;
+                    _context.FillGeometry(geometry, _brush);
+                    if (outlineWidth > 0)
+                    {
+                        _context.DrawGeometry(geometry, _brush, outlineWidth, GetRoundStroke());
+                    }
+                });
+            }
+            catch
+            {
+                picture.Dispose();
+                throw;
+            }
+
+            _pointerPictures[key] = (picture, margin);
+        }
+
+        var keep = Math.Max(MaxCachedTextLayouts, used?.Count ?? 0);
+        if (_pointerPictures.Count > keep)
+        {
+            foreach (var key in _pointerPictures.Keys.ToArray())
+            {
+                if (used?.Contains(key) == true)
+                {
+                    continue;
+                }
+
+                _pointerPictures[key].Picture.Dispose();
+                _pointerPictures.Remove(key);
+                if (_pointerPictures.Count <= keep)
+                {
+                    break;
+                }
+            }
+        }
+    }
+
+    private void ForgetPointerPictures()
+    {
+        foreach (var (picture, _) in _pointerPictures.Values)
+        {
+            picture.Dispose();
+        }
+
+        _pointerPictures.Clear();
+    }
+
+    /// <summary>Round ends and corners, for a line and for the outline of a pointer or an open shape.</summary>
+    private ID2D1StrokeStyle GetRoundStroke() => _openShapeStroke ??= _factory.CreateStrokeStyle(new StrokeStyleProperties
+    {
+        StartCap = CapStyle.Round,
+        EndCap = CapStyle.Round,
+        DashCap = CapStyle.Round,
+        LineJoin = LineJoin.Round,
+        MiterLimit = 10,
+        DashStyle = DashStyle.Solid,
+    });
+
+    private void DrawInk(in StudioResolvedAnnotation annotation, ID2D1Geometry geometry, Vector2 start, Vector2 end, float stroke = 0)
+    {
+        if (annotation.OutlineColor is { } rim)
+        {
+            _brush.Color = ParseColor(rim, White);
+            _context.DrawGeometry(geometry, _brush, stroke + 2 * (float)annotation.Rim, GetRoundStroke());
+        }
+
+        _brush.Color = ParseColor(annotation.Fill, White);
+        using var gradient = MakeGradient(annotation.GradientEnd, annotation.GradientAngle, start, end,
+            annotation.IsStroke ? annotation.Stroke : 0);
+        ID2D1Brush ink = gradient is null ? _brush : gradient;
+        if (stroke > 0) _context.DrawGeometry(geometry, ink, stroke, GetRoundStroke());
+        else _context.FillGeometry(geometry, ink);
+    }
+
+    // The first stop (and alpha for both stops) is the solid brush, also the degenerate-axis fallback.
+    private ID2D1LinearGradientBrush? MakeGradient(string? last, double? angle, Vector2 start, Vector2 end, double strokeWidth = 0)
+    {
+        if (last is null) return null;
+        (start, end) = Ink.AnnotationGradient.VectorAxis(start, end, angle, strokeWidth);
+        if (start == end) return null;
+        var first = _brush.Color;
+        var second = ParseColor(last, White);
+        using var stops = _context.CreateGradientStopCollection(new[]
+        {
+            new GradientStop(0, first), new GradientStop(1, new Color4(second.R, second.G, second.B, first.A)),
+        });
+        return _context.CreateLinearGradientBrush(new LinearGradientBrushProperties(start, end), stops);
+    }
+
+    private ID2D1LinearGradientBrush? PrepareShapeFill(in StudioResolvedAnnotation shape)
+    {
+        var color = ParseColor(shape.ShapeFill, White);
+        _brush.Color = new Color4(color.R, color.G, color.B, (float)shape.ShapeFillOpacity);
+        var rect = shape.Rect;
+        return MakeGradient(shape.FillGradient?.End, shape.FillGradient?.Angle,
+            new((float)rect.X, (float)rect.Y), new((float)(rect.X + rect.Width), (float)(rect.Y + rect.Height)));
+    }
+
+    private void DrawInk(in StudioResolvedAnnotation annotation, ID2D1Geometry geometry, StudioFrameRect bounds, float stroke = 0) =>
+        DrawInk(annotation, geometry, new Vector2((float)bounds.X, (float)bounds.Y),
+            new Vector2((float)(bounds.X + bounds.Width), (float)(bounds.Y + bounds.Height)), stroke);
+
     private void DrawAnnotationBox(in StudioResolvedAnnotation annotation, int width, int height)
     {
         var layout = GetTextLayout(annotation.Text, (float)annotation.Font, (float)annotation.MaxTextWidth);
         var metrics = layout.Metrics;
         var placed = StudioAnnotationGeometry.LayoutBox(annotation, metrics.Width, metrics.Height, width, height);
         var box = placed.Box;
+        if (placed.Shape != StudioCalloutShape.Rectangle || annotation.HasEffect)
+        {
+            DrawCalloutBubble(annotation, placed, layout, metrics);
+            return;
+        }
 
         var left = box.X;
         var top = box.Y;
@@ -207,6 +583,91 @@ public sealed partial class StudioSceneRenderer
         {
             EndFade(fades);
         }
+    }
+
+    /// <summary>
+    /// An oval or a thought bubble: its outline, with the tail of the oval or the dots of the thought,
+    /// filled as one shape, and the text centered in it.
+    /// </summary>
+    private void DrawCalloutBubble(in StudioResolvedAnnotation annotation, in StudioAnnotationBox placed, IDWriteTextLayout layout, TextMetrics metrics)
+    {
+        var box = placed.Box;
+        var left = box.X;
+        var top = box.Y;
+        var right = box.X + box.Width;
+        var bottom = box.Y + box.Height;
+        if (placed.HasPointer)
+        {
+            left = Math.Min(left, annotation.Anchor.X);
+            top = Math.Min(top, annotation.Anchor.Y);
+            right = Math.Max(right, annotation.Anchor.X);
+            bottom = Math.Max(bottom, annotation.Anchor.Y);
+        }
+
+        var fill = ParseColor(annotation.Fill, White);
+        var margin = annotation.Rim + 1;
+        var bounds = new StudioFrameRect(left - margin, top - margin, right - left + 2 * margin, bottom - top + 2 * margin);
+        var fades = BeginFade((float)annotation.Opacity, bounds, null);
+        try
+        {
+            if (annotation.HasEffect && annotation.FillOpacity > 0)
+            {
+                using ID2D1Geometry geometry = annotation.Kind == StudioAnnotationKinds.Text
+                    ? _factory.CreateRoundedRectangleGeometry(new RoundedRectangle(new RawRectF((float)left, (float)top, (float)right, (float)bottom),
+                        (float)annotation.Radius, (float)annotation.Radius))
+                    : CreateCalloutGeometry(StudioAnnotationGeometry.GetCalloutContours(annotation, placed));
+                var backgroundFade = BeginFade((float)annotation.FillOpacity, bounds, null);
+                try { DrawInk(annotation, geometry, box); }
+                finally { EndFade(backgroundFade); }
+            }
+            else if (annotation.FillOpacity > 0)
+            {
+                using var geometry = CreateCalloutGeometry(StudioAnnotationGeometry.GetCalloutContours(annotation, placed));
+                _brush.Color = annotation.FillOpacity < 1 ? new Color4(fill.R, fill.G, fill.B, fill.A * (float)annotation.FillOpacity) : fill;
+                _context.FillGeometry(geometry, _brush);
+            }
+
+            _brush.Color = ParseColor(annotation.TextColor, Black);
+            var origin = new Vector2(
+                (float)(box.X + (box.Width / 2) - (annotation.MaxTextWidth / 2)),
+                (float)placed.TextRect.Y - metrics.Top);
+            _context.DrawTextLayout(origin, layout, _brush, DrawTextOptions.EnableColorFont);
+        }
+        finally
+        {
+            EndFade(fades);
+        }
+    }
+
+    private ID2D1PathGeometry CreateCalloutGeometry(IReadOnlyList<TinyClips.Core.Editing.CalloutPath> contours)
+    {
+        var geometry = _factory.CreatePathGeometry();
+        using var sink = geometry.Open();
+        sink.SetFillMode(FillMode.Winding);
+        foreach (var contour in contours)
+        {
+            sink.BeginFigure(ToVector(contour.Start), FigureBegin.Filled);
+            foreach (var segment in contour.Segments)
+            {
+                if (segment.Arc is { } arc)
+                {
+                    sink.AddArc(new ArcSegment(ToVector(segment.End), new Size((float)arc.RadiusX, (float)arc.RadiusY), 0, SweepDirection.Clockwise, ArcSize.Small));
+                }
+                else if (segment.Control is { } control)
+                {
+                    sink.AddQuadraticBezier(new QuadraticBezierSegment { Point1 = ToVector(control), Point2 = ToVector(segment.End) });
+                }
+                else
+                {
+                    sink.AddLine(ToVector(segment.End));
+                }
+            }
+
+            sink.EndFigure(FigureEnd.Closed);
+        }
+
+        sink.Close();
+        return geometry;
     }
 
     /// <summary>
@@ -337,7 +798,7 @@ public sealed partial class StudioSceneRenderer
 
         var rect = shape.Rect;
         var stroke = (float)shape.Stroke;
-        var reach = (stroke / 2) + 1;
+        var reach = (stroke / 2) + shape.Rim + 1;
         var bounds = new StudioFrameRect(rect.X - reach, rect.Y - reach, rect.Width + (2 * reach), rect.Height + (2 * reach));
         var edges = new RawRectF((float)rect.X, (float)rect.Y, (float)(rect.X + rect.Width), (float)(rect.Y + rect.Height));
         var isEllipse = shape.Kind == StudioAnnotationKinds.Ellipse;
@@ -353,19 +814,24 @@ public sealed partial class StudioSceneRenderer
         {
             if (shape.ShapeFill.Length > 0 && shape.ShapeFillOpacity > 0)
             {
-                var inside = ParseColor(shape.ShapeFill, White);
-                _brush.Color = new Color4(inside.R, inside.G, inside.B, (float)shape.ShapeFillOpacity);
+                using var gradient = PrepareShapeFill(shape);
+                ID2D1Brush fill = gradient is null ? _brush : gradient;
                 if (isEllipse)
                 {
-                    _context.FillEllipse(ellipse, _brush);
+                    _context.FillEllipse(ellipse, fill);
                 }
                 else
                 {
-                    _context.FillRoundedRectangle(rounded, _brush);
+                    _context.FillRoundedRectangle(rounded, fill);
                 }
             }
 
-            if (stroke > 0)
+            if (stroke > 0 && shape.HasEffect)
+            {
+                using ID2D1Geometry geometry = isEllipse ? _factory.CreateEllipseGeometry(ellipse) : _factory.CreateRoundedRectangleGeometry(rounded);
+                DrawInk(shape, geometry, rect, stroke);
+            }
+            else if (stroke > 0)
             {
                 _brush.Color = ParseColor(shape.Fill, White);
                 if (isEllipse)
@@ -400,7 +866,7 @@ public sealed partial class StudioSceneRenderer
             kind, new TinyClips.Core.Editing.RectD(rect.X, rect.Y, rect.Width, rect.Height), shape.ShapeOptions);
         var stroke = (float)shape.Stroke;
         // Sharp star tips can reach past the stroke's half width, up to its miter limit.
-        var reach = (outline.IsClosed ? stroke * 5 : stroke / 2) + 1;
+        var reach = (outline.IsClosed ? stroke * 5 : stroke / 2) + shape.Rim + 1;
         var bounds = new StudioFrameRect(rect.X - reach, rect.Y - reach, rect.Width + (2 * reach), rect.Height + (2 * reach));
         using var geometry = _factory.CreatePathGeometry();
         using (var sink = geometry.Open())
@@ -438,12 +904,16 @@ public sealed partial class StudioSceneRenderer
         {
             if (outline.IsClosed && shape.ShapeFill.Length > 0 && shape.ShapeFillOpacity > 0)
             {
-                var inside = ParseColor(shape.ShapeFill, White);
-                _brush.Color = new Color4(inside.R, inside.G, inside.B, (float)shape.ShapeFillOpacity);
-                _context.FillGeometry(geometry, _brush);
+                using var gradient = PrepareShapeFill(shape);
+                ID2D1Brush fill = gradient is null ? _brush : gradient;
+                _context.FillGeometry(geometry, fill);
             }
 
-            if (stroke > 0)
+            if (stroke > 0 && shape.HasEffect)
+            {
+                DrawInk(shape, geometry, rect, stroke);
+            }
+            else if (stroke > 0)
             {
                 _brush.Color = ParseColor(shape.Fill, White);
                 if (outline.IsClosed)
@@ -718,7 +1188,7 @@ public sealed partial class StudioSceneRenderer
     {
         ForgetTextLayouts();
         ForgetEmojiPictures();
-        _arrowStroke?.Dispose();
+        ForgetPointerPictures();
         _openShapeStroke?.Dispose();
         DisposeRedaction();
         DisposeLenses();

@@ -190,28 +190,59 @@ public sealed class ClipsLibraryServicesTests
         Assert.Equal(0, settings.AutoRefreshSeconds);
     }
 
-    [Fact]
-    public async Task ClipDeleteConfirmation_UsesPreferenceBeforePrompting()
+    [Theory]
+    [InlineData(true, true, true, false)]
+    [InlineData(true, false, true, true)]
+    [InlineData(false, true, false, true)]
+    [InlineData(false, false, false, true)]
+    public async Task ClipDeleteConfirmation_TurnsConfirmOffOnlyWhenDeleteIsChosenWithDontAskAgain(
+        bool confirmed, bool dontAskAgain, bool approved, bool stillConfirms)
     {
+        var settings = new ClipsLibrarySettings(new TestSettingsService());
         var prompts = 0;
 
-        var allowedWithoutPrompt = await ClipDeleteConfirmation.ApproveAsync(false, () =>
+        var result = await ClipDeleteConfirmation.ApproveAsync(settings, () =>
         {
             prompts++;
-            return Task.FromResult(false);
+            return Task.FromResult(new ClipDeleteAnswer(confirmed, dontAskAgain));
         });
 
-        Assert.True(allowedWithoutPrompt);
-        Assert.Equal(0, prompts);
-
-        var deniedWithPrompt = await ClipDeleteConfirmation.ApproveAsync(true, () =>
-        {
-            prompts++;
-            return Task.FromResult(false);
-        });
-
-        Assert.False(deniedWithPrompt);
+        Assert.Equal(approved, result);
         Assert.Equal(1, prompts);
+        Assert.Equal(stillConfirms, settings.ConfirmDelete);
+    }
+
+    [Fact]
+    public async Task ClipDeleteConfirmation_DoesNotAskWhileConfirmDeleteIsOff()
+    {
+        var settings = new ClipsLibrarySettings(new TestSettingsService()) { ConfirmDelete = false };
+        var prompts = 0;
+
+        var result = await ClipDeleteConfirmation.ApproveAsync(settings, () =>
+        {
+            prompts++;
+            return Task.FromResult(new ClipDeleteAnswer(false, false));
+        });
+
+        Assert.True(result);
+        Assert.Equal(0, prompts);
+        Assert.False(settings.ConfirmDelete);
+    }
+
+    [Fact]
+    public void ClipRecycling_KeepsTheMetadataOfAClipThatCouldNotBeMoved()
+    {
+        var moves = Path.Combine(CapturesDir, "moves.png");
+        var open = Path.Combine(CapturesDir, "open.mp4");
+        var denied = Path.Combine(CapturesDir, "denied.gif");
+        var metadata = new FakeMetadataStore();
+        var recycleBin = new FakeRecycleBin { Refused = { open }, Throws = { denied } };
+
+        var moved = ClipRecycling.MoveToRecycleBin([moves, open, denied], recycleBin, metadata);
+
+        Assert.Equal([moves], moved);
+        Assert.Equal([moves], metadata.Removed);
+        Assert.Equal([moves, open, denied], recycleBin.Asked);
     }
 
     [Fact]
@@ -321,6 +352,39 @@ public sealed class ClipsLibraryServicesTests
         }
 
         public void Set<T>(string key, T value) => _values[key] = value is Enum e ? e.ToString() : value is null ? string.Empty : value;
+    }
+
+    private sealed class FakeRecycleBin : IRecycleBin
+    {
+        public HashSet<string> Refused { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public HashSet<string> Throws { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public List<string> Asked { get; } = [];
+
+        public bool TryMove(string path)
+        {
+            Asked.Add(path);
+            if (Throws.Contains(path))
+            {
+                throw new UnauthorizedAccessException(path);
+            }
+
+            return !Refused.Contains(path);
+        }
+    }
+
+    private sealed class FakeMetadataStore : IClipMetadataStore
+    {
+        public List<string> Removed { get; } = [];
+
+        public event EventHandler? Changed { add { } remove { } }
+
+        public ClipMetadata Get(string path) => new(path);
+        public IReadOnlyCollection<ClipMetadata> GetAll() => [];
+        public void Upsert(ClipMetadata metadata) { }
+        public void Remove(string path) => Removed.Add(path);
+        public void RenamePath(string oldPath, string newPath) { }
+        public int Prune(IEnumerable<string> existingPaths) => 0;
+        public void Flush() { }
     }
 
     private sealed class FakeFileOperations : IClipFileOperations

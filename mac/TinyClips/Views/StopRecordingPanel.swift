@@ -193,7 +193,7 @@ private final class WebcamPreviewView: NSView {
     }
 }
 
-class StopRecordingPanel: NSPanel {
+class StopRecordingPanel: CaptureBarPanel {
     override var canBecomeKey: Bool { true }
 
     convenience init(
@@ -228,21 +228,31 @@ class StopRecordingPanel: NSPanel {
         self.contentView = hostingView
     }
 
+    /// Whether the panel is left out of recordings, so a press on it is not a click in the picture.
+    var isOutsideCapture: Bool {
+        sharingType == .none || !CaptureSettings.shared.includeTinyClipsInCapture
+    }
+
     func show(at position: NSPoint? = nil) {
-        if let position {
-            setFrameOrigin(position)
-        } else if let screen = NSScreen.main {
-            let x = screen.frame.midX - frame.width / 2
-            let y = screen.frame.maxY - frame.height - 60
-            setFrameOrigin(NSPoint(x: x, y: y))
-        }
+        place(at: position)
+        alphaValue = 1
+        ignoresMouseEvents = false
         makeKeyAndOrderFront(nil)
         NSApp.activate()
+    }
+
+    /// Puts the panel on screen invisibly, so ScreenCaptureKit can name its window and the
+    /// recording can leave it out before the first frame. `show` reveals it.
+    func prepareHidden(at position: NSPoint?) {
+        sharingType = .none
+        place(at: position)
+        alphaValue = 0
+        ignoresMouseEvents = true
+        orderFront(nil)
     }
 }
 
 private struct StopRecordingView: View {
-    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject private var settings = CaptureSettings.shared
 
     @ObservedObject var captureManager: CaptureManager
@@ -261,6 +271,7 @@ private struct StopRecordingView: View {
             Circle()
                 .fill(.red)
                 .frame(width: 10, height: 10)
+                .allowsHitTesting(false)
 
             ZStack(alignment: .leading) {
                 Text("0:00:00")
@@ -274,7 +285,18 @@ private struct StopRecordingView: View {
             .monospacedDigit()
             .foregroundStyle(.primary)
             .font(.system(size: 13, weight: .medium))
+            .allowsHitTesting(false)
 
+            if let gifRemainingLabel = captureManager.gifClock?.remainingLabel {
+                Text(gifRemainingLabel)
+                    .font(.system(size: 12, weight: .medium))
+                    .monospacedDigit()
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+                    .accessibilityLabel("GIF time remaining")
+                    .accessibilityValue(gifRemainingLabel)
+                    .allowsHitTesting(false)
+            }
             if let segmentCue = captureManager.activeStudioSegment?.cue {
                 Text(segmentCue)
                     .font(.system(size: 12, weight: .medium))
@@ -303,6 +325,10 @@ private struct StopRecordingView: View {
                 .help(captureManager.microphoneWarningMessage ?? captureManager.activeMicrophoneName ?? "Microphone is being recorded.")
             }
 
+            if captureManager.canMarkRecordingMoments {
+                markMomentButton
+            }
+
             controlButton(
                 title: captureManager.isRecordingPaused ? "Resume" : "Pause",
                 systemName: captureManager.isRecordingPaused ? "play.fill" : "pause.fill",
@@ -321,12 +347,10 @@ private struct StopRecordingView: View {
                 .accessibilityHint("Deletes the partial recording and exits.")
 
             Button(action: onStop) {
-                Image(systemName: "stop.fill")
-                    .foregroundStyle(.white)
-                    .font(.system(size: 12))
-                    .frame(width: 28, height: 28)
-                    .background(.red)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                barButtonFace(fill: .red) {
+                    Image(systemName: "stop.fill")
+                        .foregroundStyle(.white)
+                }
             }
             .buttonStyle(.plain)
             .keyboardShortcut(settings.hotKeyBinding(for: .stopRecording).swiftUIShortcut)
@@ -336,19 +360,9 @@ private struct StopRecordingView: View {
             .accessibilityLabel("Stop recording")
             .accessibilityHint("Stops the current recording.")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background {
-            RoundedRectangle(cornerRadius: 10)
-                .fill(colorScheme == .dark ? Color.black.opacity(0.8) : Color.white.opacity(0.9))
-                .shadow(color: .black.opacity(0.15), radius: 8, x: 0, y: 2)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(.primary.opacity(0.15), lineWidth: 0.5)
-                }
-        }
+        .modifier(CaptureBarChrome())
         .onReceive(timer) { _ in
-            guard !captureManager.isRecordingPaused else { return }
+            guard captureManager.gifClock == nil, !captureManager.isRecordingPaused else { return }
             elapsed = Date().timeIntervalSince(startDate)
         }
         .onChange(of: captureManager.isRecordingPaused) { _, paused in
@@ -362,17 +376,51 @@ private struct StopRecordingView: View {
     }
 
     private var formattedTime: String {
-        CameraTakeTime.format(elapsed)
+        CameraTakeTime.format(captureManager.gifClock?.elapsed ?? elapsed)
+    }
+
+    /// Marks stay out of the recording; the count in the button is the only visible confirmation.
+    /// The count sits inside the button's face, so the button keeps the size of its neighbors and
+    /// the panel keeps its width as the count grows.
+    private var markMomentButton: some View {
+        let count = captureManager.recordingMoments.count
+        let paused = captureManager.isRecordingPaused
+        return Button(action: captureManager.markRecordingMoment) {
+            barButtonFace(fill: paused ? Color.gray : Color.purple) {
+                HStack(spacing: 2) {
+                    Image(systemName: count > 0 ? "flag.fill" : "flag")
+                    if count > 0 {
+                        Text("\(count)")
+                            .font(.system(size: 10, weight: .bold))
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 2)
+                .animation(.snappy, value: count)
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(paused)
+        .keyboardShortcut("m", modifiers: [])
+        .accessibilityLabel("Mark moment")
+        .accessibilityValue(count == 0 ? "None marked" : count == 1 ? "1 marked" : "\(count) marked")
+        .accessibilityHint("Jump to this moment later in Studio or the trimmer. Marks do not appear in the video.")
+        .help(paused
+            ? "Resume to mark a moment."
+            : "Mark moment (M). Jump here later in Studio or the trimmer.")
     }
 
     private func controlButton(title: String, systemName: String, tint: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Image(systemName: systemName)
-                .foregroundStyle(.white)
-                .font(.system(size: 12))
-                .frame(width: 28, height: 28)
-                .background(tint)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
+            barButtonFace(fill: tint) {
+                Image(systemName: systemName)
+                    .foregroundStyle(.white)
+            }
         }
         .buttonStyle(.plain)
         .accessibilityLabel(title)
@@ -381,16 +429,24 @@ private struct StopRecordingView: View {
 
     private func audioControlButton(title: String, systemName: String, isMuted: Bool, action: @escaping () -> Void) -> some View {
         SwiftUI.Button(action: { action() }, label: {
-            Image(systemName: systemName)
-                .foregroundStyle(isMuted ? Color.primary.opacity(0.55) : Color.white)
-                .font(.system(size: 12))
-                .frame(width: 28, height: 28)
-                .background(isMuted ? Color.primary.opacity(0.12) : Color.blue)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
+            barButtonFace(fill: isMuted ? Color.primary.opacity(0.12) : Color.blue) {
+                Image(systemName: systemName)
+                    .foregroundStyle(isMuted ? Color.primary.opacity(0.55) : Color.white)
+            }
         })
         .buttonStyle(.plain)
         .accessibilityLabel(title)
         .accessibilityValue(isMuted ? "Muted" : "Recording")
         .help(title)
+    }
+
+    /// The face every button in the bar shares, so none drifts from the others in size, corner
+    /// radius, or the weight of its icon.
+    private func barButtonFace<Content: View>(fill: Color, @ViewBuilder content: () -> Content) -> some View {
+        content()
+            .font(.system(size: 12))
+            .frame(width: 28, height: 28)
+            .background(fill)
+            .clipShape(RoundedRectangle(cornerRadius: 6))
     }
 }

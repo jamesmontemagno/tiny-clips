@@ -328,6 +328,15 @@ final class WindowPresenterTests: XCTestCase {
         registry.windowDidAttach(window, for: id)
         harness.events.removeAll()
         window.isMiniaturized = true
+        let editor = ScreenshotEditorViewModel(url: source)
+        let lifecycle = try XCTUnwrap(registry.session(for: id)?.lifecycle)
+        lifecycle.attach(editor)
+        editor.isReplacingImage = true
+        registry.present(imageURL: source) { _ in duplicateCompletions += 1 }
+        XCTAssertTrue(harness.events.isEmpty, "Do not reshow the editor in its own replacement capture")
+        XCTAssertEqual(lifecycle.blockReason, .busy)
+        XCTAssertFalse(lifecycle.canCopyImage)
+        editor.isReplacingImage = false
         registry.present(imageURL: source) { _ in duplicateCompletions += 1 }
         XCTAssertEqual(opened.count, 1)
         XCTAssertTrue(harness.events.contains("restore"))
@@ -491,6 +500,125 @@ final class WindowPresenterTests: XCTestCase {
         lifecycle.isFinishing = true
         registry.windowWillClose(for: id)
         XCTAssertFalse(FileManager.default.fileExists(atPath: lease.url.path))
+    }
+
+    func testVideoFrameReturnsOnlyAfterNativeCloseAndIsPrivateFromAutomation() async throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/StudioRendering/held-frames.mp4")
+        let input = VideoEditorInput(url: url, identity: try StudioProjectStore.shared.videoSourceIdentity(at: url))
+        let registry = ScreenshotEditorRegistry(presentWindow: { _ in }, applyActivationPolicy: {})
+        let handoff = VideoEditorHandoff(registry: registry)
+        let opened = expectation(description: "The private editor was requested")
+        var frameID: UUID?
+        registry.installOpener { frameID = $0; opened.fulfill() }
+        let returned = expectation(description: "The video regained focus once")
+        var returns = 0
+        handoff.start(input: input, position: .zero, selection: nil, maxWidth: 640) { outcome in
+            XCTAssertTrue(outcome.status.isEmpty)
+            XCTAssertTrue(outcome.announcement.contains("unchanged"))
+            returns += 1
+            returned.fulfill()
+        }
+        handoff.start(input: input, position: .zero, selection: nil, maxWidth: 640) { _ in
+            XCTFail("A second command cannot replace the request in flight.")
+        }
+        await fulfillment(of: [opened], timeout: 10)
+        let id = try XCTUnwrap(frameID)
+        let session = try XCTUnwrap(registry.session(for: id))
+        let child = FakeWindow(record: { _ in })
+        registry.windowDidAttach(child, for: id)
+        let model = ScreenshotEditorViewModel(url: session.imageURL)
+        session.lifecycle.attach(model)
+        XCTAssertTrue(handoff.phase == .presented)
+        XCTAssertEqual(handoff.sourceURL, input.url.standardizedFileURL)
+        XCTAssertTrue(registry.listEditors().isEmpty)
+        XCTAssertNotNil(model.originalImage)
+        let requested = expectation(description: "Discard confirmation")
+        let observer = session.lifecycle.$closeRequest.dropFirst().compactMap { $0 }.sink { _ in requested.fulfill() }
+        registry.requestWindowClose(for: id)
+        await fulfillment(of: [requested], timeout: 2)
+        session.lifecycle.resolve(.cancelled)
+        withExtendedLifetime(observer) {}
+        session.lifecycle.lastSavedURL = session.initialSaveURL
+        model.markSaved()
+        let agentClose = try await registry.closeAll(mode: .safeOnly)
+        XCTAssertTrue(agentClose.closed.isEmpty)
+        XCTAssertTrue(handoff.isBusy)
+        XCTAssertEqual(returns, 0)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: session.imageURL.path))
+        session.lifecycle.isFinishing = true
+        registry.windowWillClose(for: id)
+        registry.windowWillClose(for: id)
+        await fulfillment(of: [returned], timeout: 2)
+        XCTAssertEqual(returns, 1)
+        XCTAssertFalse(handoff.isBusy)
+        XCTAssertNil(handoff.sourceURL)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: session.imageURL.path))
+    }
+
+    func testVideoEditorCancellationLaunchFailureRetryAndShutdown() async throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/StudioRendering/held-frames.mp4")
+        let input = VideoEditorInput(url: url, identity: try StudioProjectStore.shared.videoSourceIdentity(at: url))
+        let registry = ScreenshotEditorRegistry(presentWindow: { _ in }, applyActivationPolicy: {})
+        let handoff = VideoEditorHandoff(registry: registry)
+        let cancelled = expectation(description: "Preparation cancelled")
+        handoff.start(input: input, position: .zero, selection: nil, maxWidth: 640) { outcome in
+            XCTAssertTrue(outcome.status.isEmpty)
+            XCTAssertTrue(outcome.announcement.contains("cancelled"))
+            cancelled.fulfill()
+        }
+        handoff.cancelOrFocus()
+        await fulfillment(of: [cancelled], timeout: 10)
+        XCTAssertFalse(registry.hasOpenSessions)
+
+        let failed = expectation(description: "Launch failed")
+        var failedURL: URL?
+        registry.installOpener { id in
+            failedURL = registry.session(for: id)?.imageURL
+            registry.failPendingPresentation(id)
+        }
+        handoff.start(input: input, position: .zero, selection: nil, maxWidth: 640) { outcome in
+            XCTAssertTrue(outcome.status.contains("screenshot editor"))
+            XCTAssertEqual(outcome.status, outcome.announcement)
+            failed.fulfill()
+        }
+        await fulfillment(of: [failed], timeout: 10)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(failedURL).path))
+        XCTAssertFalse(handoff.isBusy)
+
+        let pending = expectation(description: "Retry awaiting attachment")
+        var pendingURL: URL?
+        registry.installOpener { id in
+            pendingURL = registry.session(for: id)?.imageURL
+            pending.fulfill()
+        }
+        handoff.start(input: input, position: .zero, selection: nil, maxWidth: 640) { _ in
+            XCTFail("Quit must not bring the trimmer back.")
+        }
+        await fulfillment(of: [pending], timeout: 10)
+        await handoff.shutdown()?.value
+        XCTAssertFalse(registry.hasOpenSessions)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(pendingURL).path))
+        XCTAssertNil(handoff.shutdown())
+
+        let attached = expectation(description: "Editor attached before quit")
+        let active = VideoEditorHandoff(registry: registry)
+        let child = FakeWindow(record: { _ in })
+        var attachedURL: URL?
+        registry.installOpener { id in
+            attachedURL = registry.session(for: id)?.imageURL
+            registry.windowDidAttach(child, for: id)
+            attached.fulfill()
+        }
+        active.start(input: input, position: .zero, selection: nil, maxWidth: 640) { _ in
+            XCTFail("Quit must not return focus to the trimmer.")
+        }
+        await fulfillment(of: [attached], timeout: 10)
+        XCTAssertTrue(active.phase == .presented)
+        await active.shutdown()?.value
+        XCTAssertFalse(registry.hasOpenSessions)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: try XCTUnwrap(attachedURL).path))
     }
 
     func testNativeCloseRequestsInteractiveScreenshotConfirmation() async throws {

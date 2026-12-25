@@ -29,6 +29,7 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
 {
     private readonly IClipLibraryService _library;
     private readonly IClipMetadataStore _metadata;
+    private readonly IRecycleBin _recycleBin;
     private readonly IClipsLibrarySettings _settings;
     private readonly IClipArchiveService _archive;
     private readonly IClipLibraryWatcher _watcher;
@@ -51,6 +52,7 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
     public ClipsLibraryViewModel(
         IClipLibraryService library,
         IClipMetadataStore metadata,
+        IRecycleBin recycleBin,
         IClipsLibrarySettings settings,
         IClipArchiveService archive,
         IClipLibraryWatcher watcher,
@@ -61,6 +63,7 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
     {
         _library = library;
         _metadata = metadata;
+        _recycleBin = recycleBin;
         _settings = settings;
         _archive = archive;
         _watcher = watcher;
@@ -954,6 +957,14 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
     }
 
     [RelayCommand]
+    private async Task PinToScreenAsync(ClipItemViewModel? item)
+    {
+        if ((item ?? SelectedClip) is { IsScreenshot: true } target
+            && Microsoft.UI.Xaml.Application.Current is App app)
+            await app.PinScreenshotAsync(target.Path);
+    }
+
+    [RelayCommand]
     private void OpenInStudio(ClipItemViewModel? item)
     {
         var target = item ?? SelectedClip;
@@ -998,20 +1009,30 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
             if (targets.Count == 1)
             {
                 await ClipboardService.CopySavedClipAsync(targets[0].Path, targets[0].Type);
-                ShowStatus($"Copied \"{targets[0].DisplayName}\" to the clipboard.");
+                Copied("Copied", $"Copied \"{targets[0].DisplayName}\" to the clipboard.");
             }
             else
             {
                 await ClipboardService.CopyFilesAsync(targets.Select(target => target.Path).ToList());
-                ShowStatus($"Copied {targets.Count} clips to the clipboard.");
+                Copied($"Copied {targets.Count} clips", $"Copied {targets.Count} clips to the clipboard.");
             }
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"ClipsLibraryViewModel: copy failed: {ex}");
+            _interaction?.CopyFailed();
             App.ShowClipboardFailureNotification(targets[0].FileName);
             ShowStatus("Couldn't copy to the clipboard.", isError: true);
         }
+    }
+
+    // A copy is confirmed where it was asked for. The status bar is only for a window without one.
+    private void Copied(string message, string status)
+    {
+        if (_interaction is { } interaction)
+            interaction.ShowCopied(message);
+        else
+            ShowStatus(status);
     }
 
     [RelayCommand]
@@ -1179,47 +1200,36 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
 
         if (_interaction is not null)
         {
-            var message = targets.Count == 1
-                ? $"\"{targets[0].DisplayName}\" will be permanently deleted from disk."
-                : $"{targets.Count} clips will be permanently deleted from disk.";
+            var title = targets.Count == 1
+                ? ClipDeleteConfirmation.Title(targets[0].DisplayName)
+                : ClipDeleteConfirmation.Title(targets.Count);
             if (!await ClipDeleteConfirmation.ApproveAsync(
-                    _settings.ConfirmDelete,
-                    () => _interaction.ConfirmAsync(
-                        targets.Count == 1 ? "Delete clip?" : $"Delete {targets.Count} clips?",
-                        message,
-                        "Delete",
-                        destructive: true)))
+                    _settings,
+                    () => _interaction.ConfirmDeleteAsync(title, ClipDeleteConfirmation.Message(targets.Count))))
             {
                 return;
             }
         }
 
-        var deleted = 0;
+        IReadOnlyList<string> moved;
         try
         {
             _watcher.IsPaused = true;
-            foreach (var target in targets)
-            {
-                try
-                {
-                    _library.Delete(target.Path);
-                    _metadata.Remove(target.Path);
-                    _itemsByPath.Remove(target.Path);
-                    Clips.Remove(target);
-                    deleted++;
-                }
-                catch (Exception ex)
-                {
-                    Debug.WriteLine($"ClipsLibraryViewModel: delete failed for {target.Path}: {ex}");
-                }
-            }
+            moved = ClipRecycling.MoveToRecycleBin(targets.Select(target => target.Path), _recycleBin, _metadata);
         }
         finally
         {
             _watcher.IsPaused = false;
         }
 
-        if (targets.Contains(SelectedClip!))
+        var movedPaths = new HashSet<string>(moved, StringComparer.OrdinalIgnoreCase);
+        foreach (var target in targets.Where(target => movedPaths.Contains(target.Path)))
+        {
+            _itemsByPath.Remove(target.Path);
+            Clips.Remove(target);
+        }
+
+        if (SelectedClip is { } selected && movedPaths.Contains(selected.Path))
         {
             SelectedClip = null;
         }
@@ -1227,7 +1237,18 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
         SetSelection([]);
         _interaction?.ClearSelection();
         ApplyQuery();
-        ShowStatus(deleted == 1 ? "Deleted 1 clip." : $"Deleted {deleted} clips.");
+        var failed = targets.Count - movedPaths.Count;
+        var movedText = movedPaths.Count == 1 ? "Moved 1 clip to the Recycle Bin." : $"Moved {movedPaths.Count} clips to the Recycle Bin.";
+        if (failed == 0)
+        {
+            ShowStatus(movedText);
+            return;
+        }
+
+        var failedText = failed == 1
+            ? "Couldn't move 1 clip to the Recycle Bin. It may be open in another app."
+            : $"Couldn't move {failed} clips to the Recycle Bin. They may be open in another app.";
+        ShowStatus(movedPaths.Count == 0 ? failedText : $"{movedText} {failedText}", isError: true);
     }
 
     [RelayCommand]
@@ -1288,11 +1309,12 @@ public sealed partial class ClipsLibraryViewModel : ObservableObject, IDisposabl
         try
         {
             await ClipboardService.CopyTextAsync(target.UploadedUrl);
-            ShowStatus("Link copied to the clipboard.");
+            Copied("Link copied", "Link copied to the clipboard.");
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"ClipsLibraryViewModel: copy link failed: {ex}");
+            _interaction?.CopyFailed();
             ShowStatus("Couldn't copy the link.", isError: true);
         }
     }

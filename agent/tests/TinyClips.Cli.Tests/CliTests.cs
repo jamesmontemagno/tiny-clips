@@ -173,6 +173,25 @@ public class CliTests
     }
 
     [Fact]
+    public async Task MediaAnnotationAddChecksItsContractBeforeSending()
+    {
+        await using var app = new FakeApp();
+        app.Clients["t"] = ["edit"];
+        var (output, error) = (new StringWriter(), new StringWriter());
+        var env = app.Environment(output, error, token: "t");
+        string[] args = ["studio.annotation.media.add", "projectId=p", "expectedModifiedAt=now", "expectedRevision=r", "clipId=c", "path=/tmp/Clip.mov"];
+        Assert.NotEqual(0, await Cli.RunAsync([.. args, "kind=audio"], env, TestContext.Current.CancellationToken));
+        Assert.NotEqual(0, await Cli.RunAsync([.. args, "kind=video", "width=0"], env, TestContext.Current.CancellationToken));
+        Assert.Empty(app.Received);
+        Assert.Equal(0, await Cli.RunAsync([.. args, "kind=video", "width=0.5", "start=1.25", "mediaLoop=true"], env, TestContext.Current.CancellationToken));
+        var parameters = Json(output)["params"]!;
+        Assert.Equal("video", (string?)parameters["kind"]);
+        Assert.Equal(0.5, (double?)parameters["width"]);
+        Assert.Equal(1.25, (double?)parameters["start"]);
+        Assert.True((bool?)parameters["mediaLoop"]);
+    }
+
+    [Fact]
     public async Task ProjectCopyCommandForwardsParameters()
     {
         await using var app = new FakeApp();
@@ -430,8 +449,14 @@ public class CliTests
         var defaults = new CliEnvironment { GetVariable = _ => null };
         Assert.Equal(TimeSpan.FromSeconds(150), defaults.RequestTimeoutFor("app.status"));
         Assert.Equal(TimeSpan.FromHours(2), defaults.RequestTimeoutFor("studio.export"));
+        Assert.Equal(TimeSpan.FromHours(2), defaults.RequestTimeoutFor("studio.export.audio"));
+        Assert.Equal(TimeSpan.FromHours(2), defaults.RequestTimeoutFor("studio.export.frame"));
+        Assert.Equal(TimeSpan.FromHours(2), defaults.RequestTimeoutFor("studio.highlight.export"));
+        Assert.Equal(TimeSpan.FromHours(2), defaults.RequestTimeoutFor("studio.highlight.set"));
+        Assert.Equal(TimeSpan.FromSeconds(150), defaults.RequestTimeoutFor("studio.highlight.list"));
         Assert.Equal(TimeSpan.FromHours(2), defaults.RequestTimeoutFor("studio.project.saveCopy"));
         Assert.Equal(TimeSpan.FromHours(2), defaults.RequestTimeoutFor("studio.timeline.import"));
+        Assert.Equal(TimeSpan.FromHours(2), defaults.RequestTimeoutFor("studio.annotation.media.add"));
         Assert.Equal(TimeSpan.FromHours(2), defaults.RequestTimeoutFor("studio.plan.create"));
         Assert.Equal(TimeSpan.FromHours(2), defaults.RequestTimeoutFor("studio.plan.segment.import"));
         Assert.Equal(TimeSpan.FromSeconds(150), defaults.RequestTimeoutFor("studio.plan.segment.record"));

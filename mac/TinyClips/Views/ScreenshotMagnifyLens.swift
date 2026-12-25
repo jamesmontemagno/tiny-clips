@@ -2,7 +2,7 @@ import CoreGraphics
 import Dispatch
 import simd
 
-struct MagnifyLens: Equatable, Sendable {
+struct MagnifyLens: Codable, Equatable, Sendable {
     static let zoomRange: ClosedRange<CGFloat> = 1...5
     static let sizeRange: ClosedRange<CGFloat> = 5...100
     static let defaultSizePercent: CGFloat = 30
@@ -38,27 +38,40 @@ struct MagnifyRaster: Equatable, Sendable {
     let lens: MagnifyLens
     let masks: [CGRect]
     let side: Int
+    /// Source pixels the lens may read (top-left origin), such as an applied crop. Nil reads the whole image.
+    var sourceBounds: CGRect? = nil
 
     func render(source: CGImage) -> CGImage? {
         // All three channels bend inwards. One extra pixel covers bilinear filtering.
         let reach = bounds.width / (2 * lens.zoom) + 1
-        let region = CGRect(x: bounds.midX - reach, y: bounds.midY - reach, width: 2 * reach, height: 2 * reach)
-            .integral.intersection(CGRect(x: 0, y: 0, width: source.width, height: source.height))
-        guard !region.isEmpty, let crop = source.cropping(to: region),
-              let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
+        let readable = CGRect(x: 0, y: 0, width: source.width, height: source.height)
+            .intersection(sourceBounds?.integral ?? .infinite)
+        let sampled = CGRect(x: bounds.midX - reach, y: bounds.midY - reach, width: 2 * reach, height: 2 * reach)
+            .integral.intersection(readable)
+        // A lens whose samples all fall outside the readable area shows an empty glass instead of failing.
+        let isOutside = sampled.isNull || sampled.isEmpty
+        guard !isOutside || sourceBounds != nil else { return nil }
+        let region = isOutside ? CGRect(x: floor(bounds.midX), y: floor(bounds.midY), width: 1, height: 1) : sampled
+        let crop = isOutside ? nil : source.cropping(to: region)
+        guard isOutside || crop != nil, let space = CGColorSpace(name: CGColorSpace.sRGB) else { return nil }
         func bitmap(_ width: Int, _ height: Int) -> CGContext? {
             CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
                       space: space, bitmapInfo: CGBitmapInfo.byteOrder32Big.rawValue | CGImageAlphaInfo.premultipliedLast.rawValue)
         }
-        guard let input = bitmap(crop.width, crop.height), let output = bitmap(side, side),
+        let width = crop?.width ?? 1, height = crop?.height ?? 1
+        guard let input = bitmap(width, height), let output = bitmap(side, side),
               let pixels = input.data?.assumingMemoryBound(to: SIMD4<UInt8>.self),
               let result = output.data?.assumingMemoryBound(to: SIMD4<UInt8>.self) else { return nil }
         input.setBlendMode(.copy)
         input.interpolationQuality = .none
-        input.draw(crop, in: CGRect(origin: .zero, size: region.size))
+        if let crop {
+            input.draw(crop, in: CGRect(origin: .zero, size: region.size))
+        } else {
+            input.clear(CGRect(x: 0, y: 0, width: 1, height: 1))
+        }
         // Mask before resampling, even for a redaction drawn after the lens.
         input.setFillColor(gray: 0, alpha: 1)
-        for mask in masks {
+        for mask in masks where !isOutside {
             let covered = mask.integral.intersection(region)
             if !covered.isEmpty {
                 input.fill(CGRect(x: covered.minX - region.minX, y: region.maxY - covered.maxY,
@@ -66,7 +79,6 @@ struct MagnifyRaster: Equatable, Sendable {
             }
         }
 
-        let width = crop.width, height = crop.height
         let radius = Float(bounds.width / 2)
         let center = SIMD2<Float>(Float(bounds.midX - region.minX), Float(bounds.midY - region.minY))
         let step = Float(MagnifyLens.visualBounds(bounds).width) / Float(side)

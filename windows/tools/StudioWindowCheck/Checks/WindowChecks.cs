@@ -23,7 +23,7 @@ namespace TinyClips.Tools.StudioWindowCheck.Checks;
 /// </summary>
 internal sealed partial class WindowChecks
 {
-    public static readonly string[] Groups = ["open", "transport", "inspector", "trim", "export", "close", "windows", "accessibility", "themes", "zoom", "zoom-drag", "crop", "scene", "cut", "speed", "project", "annotation", "annotation-drag", "captions", "audio", "window-memory"];
+    public static readonly string[] Groups = ["open", "transport", "inspector", "trim", "trim-drag", "export", "close", "windows", "accessibility", "themes", "zoom", "zoom-drag", "crop", "scene", "cut", "speed", "project", "annotation", "annotation-drag", "captions", "workspace", "audio", "window-memory", "screenshot-looks", "screenshot-command-bar", "click-effects"];
 
     private const int Fps = TestMedia.Fps;
 
@@ -103,15 +103,23 @@ internal sealed partial class WindowChecks
             }
 
             Group("open", "1. Opening a project", Opening);
-            Group("transport", "2. Transport", Transport);
+            Group("transport", "2. Transport", () =>
+            {
+                Transport();
+                MarkedMomentsInTheTransportRow();
+            });
             Group("inspector", "3. The inspector, with undo and redo", () =>
             {
                 Inspector();
                 CameraBackground();
                 KeepingTheProject();
                 InspectorRail();
+                StylesInTheHeader();
+                CanvasInTheHeader();
+                ExportButtonIsAccent();
             });
             Group("trim", "4. Trimming", Trimming);
+            Group("trim-drag", "Trim handle responsiveness", TrimDrag);
             Group("export", "5. Exporting with the real exporter", Exporting);
             Group("close", "6. Closing", Closing);
             Group("windows", "7. More than one window", SeveralWindows);
@@ -127,8 +135,12 @@ internal sealed partial class WindowChecks
             Group("annotation", "16. Annotations", Annotations);
             Group("annotation-drag", "Annotation drag and selection outline", AnnotationDrag);
             Group("captions", "17. Caption warnings: a mark on each row, Next problem and Auto fix over the list", Captions);
+            Group("workspace", "Studio workspace at compact and regular window sizes", Workspace);
             Group("audio", "Narration and original sound", NarrationLanes);
             Group("window-memory", "Closed screenshot editor, region selector and Library windows", AppWindowsMemoryProbe);
+            Group("screenshot-looks", "Screenshot Styles, markup and editable crop", ScreenshotLooks);
+            Group("screenshot-command-bar", "Screenshot editor command bar alignment", ScreenshotCommandBar);
+            Group("click-effects", "Click highlight styles and the pointer's bounce", ClickEffects);
 
             // Last of all: after this the window service opens nothing.
             Group("windows", "7, at the end. The app exits while editors are open", ExitingWithWindowsOpen);
@@ -455,12 +467,12 @@ internal sealed partial class WindowChecks
             return edit is null ? p : edit(p);
         });
 
-    private TestFolder NewScreenProject(string name, Func<StudioProject, StudioProject>? edit = null, bool writeScreen = true) =>
+    private TestFolder NewScreenProject(string name, Func<StudioProject, StudioProject>? edit = null, bool writeScreen = true, ClipSpec? screen = null) =>
         TestFolder.Create(_media, camera: null, edit: p =>
         {
             p = p with { Name = name };
             return edit is null ? p : edit(p);
-        }, writeScreen: writeScreen);
+        }, writeScreen: writeScreen, screen: screen);
 
     /// <summary>Opens the project through the window service, as the app does for a finished recording.</summary>
     private Editor Open(TestFolder folder, string label)

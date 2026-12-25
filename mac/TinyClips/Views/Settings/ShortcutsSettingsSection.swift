@@ -33,11 +33,11 @@ struct ShortcutsSettingsSection: View {
         }
 
         SettingsFormSection(
-            "Text recognition",
+            "Precision tools and text recognition",
             icon: "text.viewfinder",
-            footer: "An optional global shortcut, not assigned by default."
+            footer: "Optional global shortcuts, not assigned by default. Pick Screen Color copies HEX."
         ) {
-            shortcutRows([.copyTextFromRegion])
+            shortcutRows([.copyTextFromRegion, .pickScreenColor])
         }
 
         SettingsFormSection(
@@ -62,6 +62,7 @@ struct ShortcutsSettingsSection: View {
             fixedShortcutRow(label: "Play / pause", iconName: "playpause", keys: "Space")
             fixedShortcutRow(label: "Step frame / second", iconName: "forward.frame", keys: "← → / ⇧← ⇧→")
             fixedShortcutRow(label: "Trim start / end", iconName: "scissors", keys: "I / O; Home / End to seek")
+            fixedShortcutRow(label: "Highlight In / Out / loop", iconName: "highlighter", keys: "⇧I / ⇧O / L")
         }
 
         SettingsFormSection(
@@ -89,9 +90,10 @@ struct ShortcutsSettingsSection: View {
         SettingsFormSection(
             "Clips Library",
             icon: "photo.on.rectangle",
-            footer: "Reference only. This fixed shortcut applies in the Clips Library."
+            footer: "Reference only. These fixed shortcuts apply in the Clips Library; ⌘⌫ works when you are not typing."
         ) {
             fixedShortcutRow(label: "Show / hide details", iconName: "info.circle", keys: "⌥⌘I")
+            fixedShortcutRow(label: "Move to Trash", iconName: "trash", keys: "⌘⌫")
         }
 
         SettingsFormSection(
@@ -124,6 +126,7 @@ struct ShortcutsSettingsSection: View {
                 onBindingRecorded: { apply($0, for: action) }
             )
             .accessibilityLabel("\(action.displayName) keyboard shortcut")
+            .settingsSearchAnchor(action.displayName)
         }
     }
 

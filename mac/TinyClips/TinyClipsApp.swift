@@ -92,7 +92,16 @@ final class TinyClipsAppDelegate: NSObject, NSApplicationDelegate {
         let reply = TinyClipsTerminationPolicy.resolve(
             explicitQuitRequested: Self.permitsFullTermination
         )
-        guard reply == .terminateCancel else { return reply }
+        if reply == .terminateNow {
+            var drains = sender.windows.compactMap { ($0 as? VideoTrimmerWindow)?.drainEditorForQuit() }
+            if let export = AutomationController.shared.shutdown() { drains.append(export) }
+            guard !drains.isEmpty else { return reply }
+            Task { @MainActor in
+                for drain in drains { await drain.value }
+                sender.reply(toApplicationShouldTerminate: true)
+            }
+            return .terminateLater
+        }
 
         if let keyWindow = sender.keyWindow, keyWindow.isVisible {
             keyWindow.performClose(nil)
@@ -146,7 +155,6 @@ final class TinyClipsAppDelegate: NSObject, NSApplicationDelegate {
         // Quitting closes no window, so an editor's last edit would otherwise be lost.
         MainActor.assumeIsolated {
             StudioWindowRegistry.shared.saveAllBeforeQuitting()
-            AutomationController.shared.shutdown()
         }
         SingleInstanceCoordinator.shared.release()
     }
@@ -226,12 +234,12 @@ struct TinyClipsApp: App {
         Window(AppChannel.current.settingsWindowTitle, id: "settings-window") {
             SettingsView(captureManager: captureManager)
         }
-        .defaultSize(width: 720, height: 460)
+        .defaultSize(width: 860, height: 720)
         .commands {
             AppWindowCommands()
         }
 
-        ScreenshotEditorScene()
+        ScreenshotEditorScene(captureManager: captureManager)
     }
 }
 

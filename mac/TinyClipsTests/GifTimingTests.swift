@@ -96,4 +96,27 @@ final class GifTimingTests: XCTestCase {
         XCTAssertThrowsError(try timing.selecting(-1...1))
         XCTAssertThrowsError(try timing.selecting(1...3))
     }
+
+    func testEditorRoundsCumulativeBoundariesAndSplitsAnOverlongHold() {
+        let source = Array(repeating: 1.0 / 30, count: 300) + [0.005]
+        let samples = GifSample.schedule(delays: source, range: 0...300, speed: 1)
+        XCTAssertEqual(samples.map(\.duration).reduce(0, +), 1002)
+        XCTAssertEqual(samples.last?.duration, 2)
+        XCTAssertEqual(GifSample.index(at: 2, in: samples), 0)
+        XCTAssertEqual(GifSample.index(at: 3, in: samples), 1)
+        let long = GifSample.schedule(delays: [0.5, 655.36], range: 1...1, speed: 1)
+        let encoded = GifSample.encoded(long)
+        XCTAssertEqual(encoded.map(\.sourceIndex), [1, 1])
+        XCTAssertEqual(encoded.map(\.start), [0, 65535])
+        XCTAssertEqual(encoded.map(\.duration), [65535, 1])
+    }
+
+    func testDecimalLimitIsLocalAndExact() {
+        let locale = Locale(identifier: "de_DE")
+        XCTAssertEqual(GifFitLimit.parse("1,25", megabytes: true, locale: locale), 1_250_000)
+        XCTAssertEqual(GifFitLimit.parse("0,001", megabytes: false, locale: locale), 1)
+        for input in ["", "0", "-2", "0,0001", "1,00001", "2.4", "1e4", "9223372036854776"] {
+            XCTAssertNil(GifFitLimit.parse(input, megabytes: false, locale: locale), input)
+        }
+    }
 }

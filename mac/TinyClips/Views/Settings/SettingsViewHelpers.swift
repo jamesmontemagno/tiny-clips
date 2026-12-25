@@ -25,10 +25,14 @@ struct SettingsFormSection<Content: View>: View {
 
     var body: some View {
         Section {
-            content()
+            Group {
+                content()
+            }
+            .environment(\.settingsSearchGroup, title)
         } header: {
             if let title {
                 SettingsSectionHeader(title: title, icon: icon)
+                    .id(SettingsSearchAnchor.group(title))
             }
         } footer: {
             if let footer {
@@ -65,6 +69,7 @@ struct SettingsAdvancedSection<Content: View>: View {
     let icon: String
     @ViewBuilder let content: () -> Content
     @State private var isExpanded: Bool
+    @Environment(\.settingsSearchRevealGroup) private var revealGroup
 
     init(
         _ title: String = "Advanced",
@@ -81,7 +86,10 @@ struct SettingsAdvancedSection<Content: View>: View {
     var body: some View {
         Section {
             if isExpanded {
-                content()
+                Group {
+                    content()
+                }
+                .environment(\.settingsSearchGroup, title)
             }
         } header: {
             Button {
@@ -102,6 +110,13 @@ struct SettingsAdvancedSection<Content: View>: View {
             .accessibilityLabel(title)
             .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
             .accessibilityHint(isExpanded ? "Hides these settings." : "Shows these settings.")
+            .id(SettingsSearchAnchor.group(title))
+            // Settings search opens the group when a result in it is chosen.
+            .onChange(of: revealGroup, initial: true) { _, group in
+                if group == title {
+                    isExpanded = true
+                }
+            }
         }
     }
 }
@@ -145,6 +160,7 @@ struct SettingsToggleRow: View {
         .settingsHelp(help)
         .accessibilityHint(accessibilityHint ?? help ?? "")
         .disabled(disabled)
+        .settingsSearchAnchor(title)
     }
 }
 
@@ -175,6 +191,7 @@ struct SettingsSliderRow: View {
             }
         }
         .settingsHelp(help)
+        .settingsSearchAnchor(title)
     }
 }
 
@@ -195,6 +212,7 @@ struct SettingsActionRow<Actions: View>: View {
                 Text(description)
             }
         }
+        .settingsSearchAnchor(title)
     }
 }
 

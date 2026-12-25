@@ -1,0 +1,134 @@
+{
+  "description": "Project highlights (studio-project-format.md section 20). Clip a plays source 0 to 6 with source 2 to 3 cut, so finished time 0 to 5. Clip b plays source 6 to 10 from finished time 5, with source 8 to 10 at twice the speed, so it ends at 8. expectedRanges gives each highlight in finished-video seconds, or needsReview. markCases gives the anchors a finished time becomes. defaultRangeCases are the scene default in finished-video seconds. Each invalid case replaces the project's highlights, and its schemaVersion when it has one.",
+  "project": {
+    "schemaVersion": 4,
+    "id": "b7e5a3c1-2d4f-4a6b-8c9d-0e1f2a3b4c5d",
+    "name": "Highlights fixture",
+    "futureProjectField": "kept",
+    "sources": { "screen": { "file": "screen.mp4", "width": 640, "height": 360, "frameRate": 30, "duration": 10 } },
+    "mediaSources": [
+      { "id": "screen", "kind": "flatVideo", "sources": {
+        "screen": { "file": "screen.mp4", "width": 640, "height": 360, "frameRate": 30, "duration": 10 }
+      } }
+    ],
+    "timeline": {
+      "clips": [
+        { "id": "a", "sourceId": "screen", "sourceStart": 0, "sourceEnd": 6,
+          "edits": { "cuts": [{ "start": 2, "end": 3 }] } },
+        { "id": "b", "sourceId": "screen", "sourceStart": 6, "sourceEnd": 10,
+          "edits": { "speed": [{ "start": 8, "end": 10, "rate": 2 }] } }
+      ]
+    },
+    "highlights": [
+      {
+        "id": "across-cut",
+        "name": "Across the cut",
+        "in": { "clipId": "a", "sourceTime": 1, "futureAnchorField": "in" },
+        "out": { "clipId": "a", "sourceTime": 4, "futureAnchorField": "out" },
+        "futureHighlightField": { "version": 5 }
+      },
+      {
+        "id": "two-clips",
+        "name": "Into the fast part",
+        "in": { "clipId": "a", "sourceTime": 5 },
+        "out": { "clipId": "b", "sourceTime": 9 }
+      },
+      {
+        "id": "missing-clip",
+        "name": "Removed clip",
+        "in": { "clipId": "gone", "sourceTime": 1 },
+        "out": { "clipId": "gone", "sourceTime": 2 }
+      },
+      {
+        "id": "cut-away",
+        "name": "Starts in the cut",
+        "in": { "clipId": "a", "sourceTime": 2.5 },
+        "out": { "clipId": "a", "sourceTime": 4 }
+      },
+      {
+        "id": "reversed",
+        "name": "Out before In",
+        "in": { "clipId": "b", "sourceTime": 7 },
+        "out": { "clipId": "a", "sourceTime": 1 }
+      }
+    ]
+  },
+  "unknownPropertiesToPreserve": {
+    "project.futureProjectField": "kept",
+    "project.highlights[0].futureHighlightField": { "version": 5 },
+    "project.highlights[0].in.futureAnchorField": "in",
+    "project.highlights[0].out.futureAnchorField": "out"
+  },
+  "expectedRanges": [
+    { "id": "across-cut", "start": 1, "end": 3 },
+    { "id": "two-clips", "start": 4, "end": 7.5 },
+    { "id": "missing-clip", "needsReview": true },
+    { "id": "cut-away", "needsReview": true },
+    { "id": "reversed", "needsReview": true }
+  ],
+  "markCases": [
+    { "name": "inside a piece", "time": 1, "in": { "clipId": "a", "sourceTime": 1 }, "out": { "clipId": "a", "sourceTime": 1 } },
+    { "name": "at the cut", "time": 2, "in": { "clipId": "a", "sourceTime": 3 }, "out": { "clipId": "a", "sourceTime": 2 } },
+    { "name": "at the join", "time": 5, "in": { "clipId": "b", "sourceTime": 6 }, "out": { "clipId": "a", "sourceTime": 6 } },
+    { "name": "in the fast part", "time": 7.5, "in": { "clipId": "b", "sourceTime": 9 }, "out": { "clipId": "b", "sourceTime": 9 } }
+  ],
+  "defaultRangeCases": [
+    { "name": "a short scene is used whole", "sceneStart": 0, "sceneEnd": 5, "playhead": 1, "start": 0, "end": 5 },
+    { "name": "a long scene starts at the playhead", "sceneStart": 10, "sceneEnd": 100, "playhead": 20, "start": 20, "end": 50 },
+    { "name": "near the end of a long scene", "sceneStart": 10, "sceneEnd": 100, "playhead": 90, "start": 70, "end": 100 },
+    { "name": "exactly 30 seconds", "sceneStart": 0, "sceneEnd": 30, "playhead": 12, "start": 0, "end": 30 }
+  ],
+  "invalidCases": [
+    {
+      "name": "below version 4",
+      "reason": "Project highlights need schemaVersion 4.",
+      "schemaVersion": 3,
+      "highlights": [
+        { "id": "h", "name": "Highlight", "in": { "clipId": "a", "sourceTime": 1 }, "out": { "clipId": "a", "sourceTime": 2 } }
+      ]
+    },
+    {
+      "name": "blank ID",
+      "reason": "Highlight IDs must be nonblank.",
+      "highlights": [
+        { "id": " ", "name": "Highlight", "in": { "clipId": "a", "sourceTime": 1 }, "out": { "clipId": "a", "sourceTime": 2 } }
+      ]
+    },
+    {
+      "name": "blank name",
+      "reason": "Highlight names must be nonblank.",
+      "highlights": [
+        { "id": "h", "name": " \t ", "in": { "clipId": "a", "sourceTime": 1 }, "out": { "clipId": "a", "sourceTime": 2 } }
+      ]
+    },
+    {
+      "name": "missing Out",
+      "reason": "Both anchors are required.",
+      "highlights": [
+        { "id": "h", "name": "Highlight", "in": { "clipId": "a", "sourceTime": 1 } }
+      ]
+    },
+    {
+      "name": "blank clip ID",
+      "reason": "An anchor's clipId must be nonblank.",
+      "highlights": [
+        { "id": "h", "name": "Highlight", "in": { "clipId": "", "sourceTime": 1 }, "out": { "clipId": "a", "sourceTime": 2 } }
+      ]
+    },
+    {
+      "name": "negative time",
+      "reason": "Anchor source times must be finite and nonnegative.",
+      "highlights": [
+        { "id": "h", "name": "Highlight", "in": { "clipId": "a", "sourceTime": -0.5 }, "out": { "clipId": "a", "sourceTime": 2 } }
+      ]
+    },
+    {
+      "name": "duplicate IDs",
+      "reason": "Highlight IDs must be distinct in the project.",
+      "highlights": [
+        { "id": "h", "name": "First", "in": { "clipId": "a", "sourceTime": 1 }, "out": { "clipId": "a", "sourceTime": 2 } },
+        { "id": "h", "name": "Second", "in": { "clipId": "a", "sourceTime": 3 }, "out": { "clipId": "a", "sourceTime": 4 } }
+      ]
+    }
+  ]
+}

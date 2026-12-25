@@ -1,4 +1,5 @@
 using TinyClips.Core.Models;
+using TinyClips.Core.Studio.Rendering;
 
 namespace TinyClips.Core.Studio;
 
@@ -51,4 +52,18 @@ public interface IStudioExportService
         StudioEvents events,
         StudioProjectPaths paths,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Writes only the sound of the project to <paramref name="outputPath"/>, a new .m4a, .mp3
+    /// or .wav file; its extension chooses the format (<see cref="StudioAudioExporter"/>). It
+    /// never replaces a file. <paramref name="progress"/> reaches 1 only when the file is in place.
+    /// </summary>
+    Task<StudioAudioExportResult> ExportAudioAsync(
+        StudioProject project,
+        StudioProjectPaths paths,
+        string outputPath,
+        StudioExportQuality quality,
+        IProgress<double>? progress,
+        CancellationToken cancellationToken) =>
+        new StudioAudioExporter().ExportAsync(project, paths, outputPath, quality, progress, cancellationToken);
 }

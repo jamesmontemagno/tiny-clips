@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<UserControl
+    x:Class="TinyClips.App.Settings.Sections.StyleListRow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    HorizontalContentAlignment="Stretch"
+    IsTabStop="True"
+    KeyDown="OnKeyDown"
+    PointerCanceled="OnPointerLeft"
+    PointerCaptureLost="OnPointerLeft"
+    PointerEntered="OnPointerEntered"
+    PointerExited="OnPointerLeft"
+    Tapped="OnTapped"
+    UseSystemFocusVisuals="True">
+
+    <Grid>
+        <VisualStateManager.VisualStateGroups>
+            <VisualStateGroup x:Name="CommonStates">
+                <VisualState x:Name="Normal" />
+                <VisualState x:Name="PointerOver">
+                    <VisualState.Setters>
+                        <Setter Target="Surface.Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+                    </VisualState.Setters>
+                </VisualState>
+            </VisualStateGroup>
+        </VisualStateManager.VisualStateGroups>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Grid
+            x:Name="Surface"
+            MinHeight="72"
+            Padding="12,8"
+            Background="Transparent"
+            ColumnSpacing="12"
+            CornerRadius="{ThemeResource ControlCornerRadius}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <Border
+                x:Name="PreviewFrame"
+                Width="96"
+                Height="56"
+                VerticalAlignment="Center"
+                AutomationProperties.AccessibilityView="Raw"
+                Background="{ThemeResource LayerFillColorDefaultBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1"
+                CornerRadius="8" />
+
+            <StackPanel
+                Grid.Column="1"
+                VerticalAlignment="Center"
+                Spacing="2">
+                <Grid HorizontalAlignment="Left" ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBlock
+                        x:Name="NameText"
+                        AutomationProperties.AccessibilityView="Raw"
+                        MaxLines="1"
+                        Style="{StaticResource BodyStrongTextBlockStyle}"
+                        TextTrimming="CharacterEllipsis" />
+                    <Border
+                        x:Name="DefaultBadge"
+                        Grid.Column="1"
+                        Padding="6,1"
+                        VerticalAlignment="Center"
+                        AutomationProperties.AccessibilityView="Raw"
+                        Background="{ThemeResource AccentFillColorDefaultBrush}"
+                        CornerRadius="4"
+                        Visibility="Collapsed">
+                        <TextBlock
+                            Foreground="{ThemeResource TextOnAccentFillColorPrimaryBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="Default" />
+                    </Border>
+                </Grid>
+                <TextBlock
+                    x:Name="DetailText"
+                    AutomationProperties.AccessibilityView="Raw"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    MaxLines="1"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    TextTrimming="CharacterEllipsis" />
+            </StackPanel>
+
+            <StackPanel
+                Grid.Column="2"
+                VerticalAlignment="Center"
+                Orientation="Horizontal"
+                Spacing="4">
+                <Button
+                    x:Name="EditButton"
+                    Width="40"
+                    Height="36"
+                    Padding="0"
+                    Click="OnEditClick"
+                    Style="{StaticResource SubtleButtonStyle}">
+                    <FontIcon FontSize="16" Glyph="&#xE70F;" />
+                </Button>
+                <Button
+                    x:Name="MoreButton"
+                    Width="40"
+                    Height="36"
+                    Padding="0"
+                    Style="{StaticResource SubtleButtonStyle}">
+                    <FontIcon FontSize="16" Glyph="&#xE712;" />
+                </Button>
+            </StackPanel>
+        </Grid>
+
+        <Border
+            x:Name="Divider"
+            Grid.Row="1"
+            Height="1"
+            Margin="120,0,12,0"
+            Background="{ThemeResource DividerStrokeColorDefaultBrush}"
+            Visibility="Collapsed" />
+    </Grid>
+</UserControl>

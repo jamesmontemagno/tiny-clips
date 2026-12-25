@@ -40,7 +40,8 @@ internal sealed partial class WindowChecks
 
         // Edits to find again when the draft is opened later.
         var lemon = StudioSwatch.Find("lemon");
-        var edited = (Find(editor, "StudioSwatch_lemon")?.Select() ?? false)
+        var edited = ChooseBackgroundStyle(editor, 1)
+            & (Find(editor, "StudioSwatch_lemon")?.Select() ?? false)
             & SetSlider(editor, "StudioPaddingSlider", 0.12)
             & (Find(editor, "StudioLayoutSideBySide")?.Select() ?? false)
             & SetSlider(editor, "StudioTrimStart", 1.0);
@@ -332,9 +333,13 @@ internal sealed partial class WindowChecks
         Thread.Sleep(300);
         var questions = Questions(editor);
         var stays = Native.Exists(editor.Handle);
+        var endedDialog = questions.Count == 1 ? questions[0] : null;
+        var back = endedDialog?.Find("CloseButton");
         _report.Check(
-            "the close button, pressed again once the export has ended behind the question about it, waits for the answer like every other press while a question is open: the window and the one question stay",
-            overlay && pressed && ended && finished is not null && pressedAgain && stays && questions.Count == 1 && questions[0].Name == ExportQuestion,
+            "when the export ends the same dialog offers only Back to Studio, and pressing Close again waits for that answer",
+            overlay && pressed && ended && finished is not null && pressedAgain && stays && focus == "CloseButton"
+                && endedDialog is { Name: "The export has ended." } && endedDialog.Find("PrimaryButton") is null
+                && back is { Name: "Back to Studio", IsEnabled: true },
             $"the export ended behind the question: {ended}, with {(finished is null ? "no video" : Path.GetFileName(finished.Path))}; the close button was pressed again: {pressedAgain}; window open {stays}; {questions.Count} question(s){(questions.Count > 0 ? $", \"{questions[0].Name}\"" : string.Empty)}");
         if (!stays)
         {
@@ -342,8 +347,7 @@ internal sealed partial class WindowChecks
             return;
         }
 
-        // Keep exporting is the answer that leaves the window. The close button then asks the draft question.
-        var kept = Dialog(editor, 1)?.Find("CloseButton")?.Invoke() ?? false;
+        var kept = back?.Invoke() ?? false;
         var questionGone = Until(() => !HasDialog(editor), gone => gone, 3);
         var staysAfter = Native.Exists(editor.Handle);
 
@@ -352,7 +356,7 @@ internal sealed partial class WindowChecks
         _report.Check(
             "the keyboard focus that the end of the export asked for has waited for the answer: once the question is gone, it is on Export",
             kept && questionGone && staysAfter && focusAfterAnswer == "StudioExportButton",
-            $"Keep exporting pressed {kept}; question gone {questionGone}; window open {staysAfter}; the focus is on \"{focusAfterAnswer}\"");
+            $"Back to Studio pressed {kept}; question gone {questionGone}; window open {staysAfter}; the focus is on \"{focusAfterAnswer}\"");
         Thread.Sleep(QuestionSettles);
         var closePressed = staysAfter && PressClose(editor);
         var draftQuestion = closePressed ? Dialog(editor) : null;
@@ -370,8 +374,8 @@ internal sealed partial class WindowChecks
 
         var listed = _services.Store.Load(editor.Id).Exports.Length;
         _report.Check(
-            "answered with Keep exporting, the question goes and the window stays; the close button then asks the draft question, because the recording has been exported but not saved as a project folder, and Keep as draft closes the window",
+            "Back to Studio leaves the window open; the close button then asks the draft question, because the recording has been exported but not saved as a project folder, and Keep as draft closes the window",
             kept && questionGone && staysAfter && closePressed && isDraft && keptAsDraft && goneAtLast && listed == 1 && File.Exists(folder.Paths.ScreenPath),
-            $"Keep exporting pressed {kept}; question gone {questionGone}; window open after it {staysAfter}; the close button pressed {closePressed}, and it asked: {QuestionAsked(draftQuestion)}; Keep as draft pressed {keptAsDraft}; the window gone {goneAtLast}; exports listed {listed}");
+            $"Back to Studio pressed {kept}; question gone {questionGone}; window open after it {staysAfter}; the close button pressed {closePressed}, and it asked: {QuestionAsked(draftQuestion)}; Keep as draft pressed {keptAsDraft}; the window gone {goneAtLast}; exports listed {listed}");
     }
 }

@@ -3,7 +3,8 @@
 
 This is a stdlib-only reference implementation of docs/studio-project-format.md
 sections 5 to 8, including scene transitions (section 6.9) and speed in the time map (section 7),
-of the scenes a new project gets from its recording (section 9.1), and of captions (section 15).
+of the scenes a new project gets from its recording (section 9.1), of the pointer Studio draws (section 6.11),
+and of captions (section 15).
 It intentionally does not import platform code.
 """
 
@@ -30,7 +31,8 @@ CAPTIONS_DIR = FIXTURES / "captions"
 CAPTION_FILES_DIR = FIXTURES / "captionfiles"
 CAPTION_QUALITY_DIR = FIXTURES / "captionquality"
 CAPTION_IMPORT_DIR = FIXTURES / "captionimport"
-FIXTURE_DIRS = [CANVAS_DIR, LAYOUT_DIR, TIMEMAP_DIR, AUTOZOOM_DIR, RECORDING_DIR, CAPTIONS_DIR, CAPTION_FILES_DIR, CAPTION_QUALITY_DIR, CAPTION_IMPORT_DIR]
+CURSOR_DIR = FIXTURES / "cursor"
+FIXTURE_DIRS = [CANVAS_DIR, LAYOUT_DIR, TIMEMAP_DIR, AUTOZOOM_DIR, RECORDING_DIR, CAPTIONS_DIR, CAPTION_FILES_DIR, CAPTION_QUALITY_DIR, CAPTION_IMPORT_DIR, CURSOR_DIR]
 STAMP = "2026-10-02T22:41:00Z"
 EPS = 1e-9
 CLAIMS = {}
@@ -202,6 +204,21 @@ DEFAULT_OVERLAYS = {
     },
     "branding": False,
 }
+
+# Section 6.11: the pointer drawn by Studio.
+DEFAULT_CURSOR_OVERLAY = {
+    "enabled": True,
+    "size": 1,
+    "smoothing": 0.5,
+    "hideWhenIdle": False,
+    "idleDelay": 2,
+}
+CURSOR_MOST_SMOOTHING = 0.3
+CURSOR_FADE = 0.25
+CURSOR_SMALLEST = 0.25
+CURSOR_LARGEST = 10
+CURSOR_IDLE_LEAST = 0.5
+CURSOR_IDLE_MOST = 10
 
 
 ASPECTS = {
@@ -898,6 +915,193 @@ def resolve_layout(p, t, canvas_size, events=None):
         camera_out = moved_camera
 
     return {"sceneIndex": scene_index, "layout": layout, "screen": screen_out, "camera": camera_out}
+
+
+def normalize_cursor_overlay(value):
+    return deep_merge(DEFAULT_CURSOR_OVERLAY, value if isinstance(value, dict) else None)
+
+
+def cursor_track(events):
+    raw = [s for s in ((events or {}).get("cursor") or []) if s is not None]
+    raw.sort(key=lambda s: s.get("t", 0))
+    return [
+        (
+            s.get("t", 0),
+            s.get("x", 0),
+            s.get("y", 0),
+            s.get("shape") if isinstance(s.get("shape"), str) else None,
+            s.get("hidden") is True,
+        )
+        for s in raw
+    ]
+
+
+def sorted_clicks(events):
+    raw = [c for c in ((events or {}).get("clicks") or []) if c is not None]
+    raw.sort(key=lambda c: c.get("t", 0))
+    return [(c.get("t", 0), c.get("x", 0), c.get("y", 0)) for c in raw]
+
+
+def triangle_cdf(u):
+    if u <= -1:
+        return 0.0
+    if u <= 0:
+        return (u + 1) * (u + 1) / 2
+    if u < 1:
+        return 1 - (1 - u) * (1 - u) / 2
+    return 1.0
+
+
+def step_index(track, t):
+    index = 0
+    for i, sample in enumerate(track):
+        if sample[0] <= t:
+            index = i
+        else:
+            break
+    return index
+
+
+def smoothed_cursor(track, t, h):
+    if h <= 0:
+        sample = track[step_index(track, t)]
+        return sample[1], sample[2]
+    x = 0.0
+    y = 0.0
+    count = len(track)
+    for index, sample in enumerate(track):
+        start = -math.inf if index == 0 else sample[0]
+        until = math.inf if index == count - 1 else track[index + 1][0]
+        lo = triangle_cdf((start - t) / h) if start != -math.inf else 0.0
+        hi = triangle_cdf((until - t) / h) if until != math.inf else 1.0
+        weight = hi - lo
+        x += sample[1] * weight
+        y += sample[2] * weight
+    return x, y
+
+
+def pinned_cursor(track, clicks, t, h):
+    x, y = smoothed_cursor(track, t, h)
+    if h <= 0:
+        return x, y
+    for index, (tc, cx, cy) in enumerate(clicks):
+        r = h
+        if index > 0:
+            r = min(r, (tc - clicks[index - 1][0]) / 2)
+        if index + 1 < len(clicks):
+            r = min(r, (clicks[index + 1][0] - tc) / 2)
+        if r <= 0:
+            continue
+        d = abs(t - tc)
+        if not lt(d, r, "cursor pin: |t - click| < radius"):
+            continue
+        sx, sy = smoothed_cursor(track, tc, h)
+        w = ease(1 - d / r)
+        x += w * (cx - sx)
+        y += w * (cy - sy)
+    return x, y
+
+
+def cursor_idle_opacity(track, clicks, t, h, overlay):
+    if overlay.get("hideWhenIdle") is not True:
+        return 1.0
+    idle = clamp(overlay["idleDelay"], CURSOR_IDLE_LEAST, CURSOR_IDLE_MOST)
+    activity = [sample[0] for sample in track] + [c[0] for c in clicks]
+    distance = math.inf
+    for a in activity:
+        lo = a - h
+        hi = a + h + idle
+        if t < lo:
+            gap = lo - t
+        elif t > hi:
+            gap = t - hi
+        else:
+            gap = 0.0
+        distance = min(distance, gap)
+    return 1 - clamp(distance / CURSOR_FADE, 0, 1)
+
+
+def cursor_state(p, events, t):
+    """Section 6.11: the drawn pointer at source time t, or None."""
+    if not events or ((events.get("capture") or {}).get("cursorInVideo")) is not False:
+        return None
+    overlay = normalize_cursor_overlay((p.get("overlays") or {}).get("cursor"))
+    if overlay.get("enabled") is False:
+        return None
+    track = cursor_track(events)
+    if not track:
+        return None
+    current = track[step_index(track, t)]
+    shapes = {s.get("id"): s for s in (events.get("cursorShapes") or []) if isinstance(s, dict)}
+    if current[4] or current[3] is None or current[3] not in shapes:
+        return None
+    h = CURSOR_MOST_SMOOTHING * clamp(overlay["smoothing"], 0, 1)
+    clicks = sorted_clicks(events)
+    x, y = pinned_cursor(track, clicks, t, h)
+    opacity = cursor_idle_opacity(track, clicks, t, h, overlay)
+    if opacity <= 0:
+        return None
+    return {"x": x, "y": y, "shape": current[3], "opacity": opacity}
+
+
+def cursor_bounce(p, events, t):
+    overlay = normalize_cursor_overlay((p.get("overlays") or {}).get("cursor"))
+    if overlay.get("clickBounce") is not True:
+        return 1.0
+
+    amount = overlay.get("clickBounceAmount", 0.35)
+    if not isinstance(amount, (int, float)) or isinstance(amount, bool) or not math.isfinite(amount):
+        amount = 0.35
+    amount = clamp(amount, 0.1, 0.8)
+    style = overlay.get("clickBounceStyle", "pop")
+    if style not in ("pop", "press", "spring"):
+        style = "pop"
+
+    clicks = sorted_clicks(events)
+    if style in ("pop", "press"):
+        pulses = []
+        for click_time, _, _ in clicks:
+            d = t - click_time
+            if 0 <= d < 0.3:
+                pulses.append(d / 0.1 if d < 0.1 else (0.3 - d) / 0.2)
+        if not pulses:
+            return 1.0
+        pulse = ease(max(pulses))
+        return 1 + amount * pulse if style == "pop" else 1 - amount * pulse
+
+    active = []
+    for click_time, _, _ in clicks:
+        d = t - click_time
+        if 0 <= d < 0.6:
+            value = ease(d / 0.08) if d < 0.08 else math.exp(-7 * (d - 0.08)) * math.cos(2 * math.pi * 2.5 * (d - 0.08))
+            active.append(value)
+    if not active:
+        return 1.0
+    return 1 + amount * max(active, key=abs)
+
+
+def cursor_draw(p, events, t, canvas_size):
+    state = cursor_state(p, events, t)
+    if state is None:
+        return None
+    frame = resolve_layout(p, t, canvas_size, events)
+    screen = frame["screen"]
+    if screen is None or screen["opacity"] <= 0:
+        return None
+    shape = next(s for s in events["cursorShapes"] if isinstance(s, dict) and s.get("id") == state["shape"])
+    capture = events.get("capture") or {}
+    source_width = p["sources"]["screen"]["width"]
+    capture_width = capture.get("width") or 0
+    ratio = source_width / capture_width if capture_width else 1
+    source = screen["source"]
+    r = screen["rect"]
+    k = capture.get("scale", 1) * ratio * (r["width"] / (source["width"] * source_width))
+    s = k * clamp(normalize_cursor_overlay(p["overlays"].get("cursor"))["size"], CURSOR_SMALLEST, CURSOR_LARGEST)
+    s *= cursor_bounce(p, events, t)
+    cx = r["x"] + (state["x"] - source["x"]) / source["width"] * r["width"]
+    cy = r["y"] + (state["y"] - source["y"]) / source["height"] * r["height"]
+    state["rect"] = rect(cx - shape["hotX"] * s, cy - shape["hotY"] * s, shape["width"] * s, shape["height"] * s)
+    return state
 
 
 def time_map(duration, edits):
@@ -2511,6 +2715,284 @@ def speed(start, end, rate):
     return {"start": start, "end": end, "rate": rate}
 
 
+# A 1x1 transparent PNG stands in for a recorded pointer image; the fixtures check geometry, not pixels.
+CURSOR_IMAGE = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg=="
+
+
+def cursor_shape(shape_id, width, height, hot_x, hot_y):
+    return {"id": shape_id, "image": CURSOR_IMAGE, "width": width, "height": height, "hotX": hot_x, "hotY": hot_y}
+
+
+ARROW = cursor_shape("1", 17, 23, 4, 4)
+IBEAM = cursor_shape("2", 9, 18, 4.5, 9)
+
+
+def separate_cursor_events(*, cursor, clicks=None, shapes=None, capture_size=(1920, 1080), scale=1.0, in_video=False):
+    events = events_file(clicks=clicks, cursor=cursor, capture_size=capture_size)
+    events["capture"]["scale"] = scale
+    if in_video is not None:
+        events["capture"]["cursorInVideo"] = in_video
+    events["cursorShapes"] = shapes if shapes is not None else [ARROW]
+    return events
+
+
+def pointer(t, x, y, shape="1", hidden=None):
+    sample = {"t": t, "x": x, "y": y, "shape": shape}
+    if hidden is not None:
+        sample["hidden"] = hidden
+    return sample
+
+
+def cursor_fixture(description, p, events, cases):
+    return {
+        "description": description,
+        "project": p,
+        "events": events,
+        "cases": [
+            {"time": t, "canvas": canvas, "expected": cursor_draw(p, events, t, canvas)} for t, canvas in cases
+        ],
+    }
+
+
+def generate_cursors():
+    fixtures = {}
+    canvas = size(1920, 1080)
+
+    def screen_project(number, name, cursor=None, **kwargs):
+        p = project(
+            f"00000000-0000-4000-8000-{number:012d}",
+            name=name,
+            has_camera=False,
+            canvas={"padding": 0},
+            screen_style={"cornerRadius": 0, "shadow": 0},
+            scenes=[scene(layout="screen")],
+            **kwargs,
+        )
+        if cursor is not None:
+            p["overlays"]["cursor"] = cursor
+        return p
+
+    moves = [pointer(0, 0.2, 0.2), pointer(1, 0.6, 0.4), pointer(3, 0.6, 0.6)]
+
+    f = cursor_fixture(
+        "A recording whose events do not say the pointer is missing from the video keeps the pointer it recorded: Studio draws none, however the overlay is set.",
+        screen_project(901, "Pointer in the video", cursor={"enabled": True, "smoothing": 1}),
+        separate_cursor_events(cursor=moves, in_video=None),
+        [(0.5, canvas), (2, canvas)],
+    )
+    assert_equal([c["expected"] for c in f["cases"]], [None, None], "baked pointer draws nothing")
+    fixtures["pointer-in-the-video.json"] = f
+
+    f = cursor_fixture(
+        "With overlays.cursor.enabled false a recording without a pointer in its video shows none.",
+        screen_project(902, "Pointer switched off", cursor={"enabled": False}),
+        separate_cursor_events(cursor=moves),
+        [(0.5, canvas)],
+    )
+    assert_equal(f["cases"][0]["expected"], None, "disabled pointer")
+    fixtures["switched-off.json"] = f
+
+    f = cursor_fixture(
+        "Smoothing 0 draws the pointer where the latest sample put it, as steps. Before the first sample it is at the first, and the hotspot sits on the point. On a 1920x1080 canvas with no padding a point of the capture is a canvas pixel.",
+        screen_project(903, "No smoothing", cursor={"smoothing": 0}),
+        separate_cursor_events(cursor=moves),
+        [(-0.25, canvas), (0, canvas), (0.999, canvas), (1, canvas), (2.5, canvas), (10, canvas)],
+    )
+    assert_close(f["cases"][3]["expected"]["x"], 0.6, "step x")
+    assert_close(f["cases"][3]["expected"]["rect"]["x"], 0.6 * 1920 - 4, "hotspot placement")
+    fixtures["no-smoothing.json"] = f
+
+    f = cursor_fixture(
+        "The default overlay smooths with a triangle 0.15 seconds to each side: a jump becomes a glide that starts 0.15 seconds early, passes the halfway point at the sample, and lands 0.15 seconds late.",
+        screen_project(904, "Default smoothing"),
+        separate_cursor_events(cursor=moves),
+        [(0.8, canvas), (0.9, canvas), (0.95, canvas), (1, canvas), (1.05, canvas), (1.1, canvas), (1.2, canvas)],
+    )
+    assert_close(f["cases"][0]["expected"]["x"], 0.2, "before the glide")
+    assert_close(f["cases"][3]["expected"]["x"], 0.4, "halfway at the sample")
+    assert_close(f["cases"][6]["expected"]["x"], 0.6, "after the glide")
+    fixtures["default-smoothing.json"] = f
+
+    f = cursor_fixture(
+        "Smoothing 1 is the most: 0.3 seconds to each side. Values outside 0 to 1 are clamped when used. Samples are taken in time order, and null samples are dropped.",
+        screen_project(905, "Most smoothing", cursor={"smoothing": 4}),
+        separate_cursor_events(cursor=[pointer(1, 0.6, 0.4), None, pointer(0, 0.2, 0.2), pointer(1.2, 0.7, 0.45)]),
+        [(0.75, canvas), (0.9, canvas), (1.1, canvas), (1.3, canvas), (1.6, canvas)],
+    )
+    fixtures["most-smoothing.json"] = f
+
+    f = cursor_fixture(
+        "A click pins the smoothed pointer to where it happened: at the click the pointer is on it exactly, and the pull fades out over the smoothing radius, or half the gap to a neighbouring click when that is shorter.",
+        screen_project(906, "Clicks pin the pointer", cursor={"smoothing": 1}),
+        separate_cursor_events(
+            cursor=[pointer(0, 0.2, 0.2), pointer(1, 0.5, 0.5), pointer(1.05, 0.7, 0.6), pointer(2, 0.3, 0.3)],
+            clicks=[click(1.1, 0.7, 0.6), click(1.2, 0.7, 0.6), click(2, 0.3, 0.3)],
+        ),
+        [(1.0, canvas), (1.1, canvas), (1.13, canvas), (1.2, canvas), (1.3, canvas), (1.8, canvas), (2, canvas), (2.25, canvas)],
+    )
+    for index in (1, 3, 6):
+        case = f["cases"][index]
+        click_at = {1: (0.7, 0.6), 3: (0.7, 0.6), 6: (0.3, 0.3)}[index]
+        assert_close(case["expected"]["x"], click_at[0], f"pinned x at {case['time']}")
+        assert_close(case["expected"]["y"], click_at[1], f"pinned y at {case['time']}")
+    fixtures["clicks-pin-the-pointer.json"] = f
+
+    f = cursor_fixture(
+        "Hide when idle: a pointer that has not moved or clicked for idleDelay seconds, plus the smoothing radius, fades out over 0.25 seconds, and fades back in over the 0.25 seconds before its glide to the next sample starts.",
+        screen_project(907, "Hide when idle", cursor={"smoothing": 0.5, "hideWhenIdle": True, "idleDelay": 1}),
+        separate_cursor_events(cursor=[pointer(0, 0.2, 0.2), pointer(5, 0.6, 0.6)], clicks=[click(0.5, 0.2, 0.2)]),
+        [(1.5, canvas), (1.7, canvas), (1.75, canvas), (1.8, canvas), (3, canvas), (4.65, canvas), (4.75, canvas), (4.85, canvas), (5, canvas), (6.15, canvas), (6.3, canvas)],
+    )
+    assert_equal(f["cases"][4]["expected"], None, "idle pointer is hidden")
+    assert_close(f["cases"][0]["expected"]["opacity"], 1, "still visible while not yet idle")
+    fixtures["hide-when-idle.json"] = f
+
+    f = cursor_fixture(
+        "idleDelay is clamped to 0.5 to 10 seconds when used, and the first sample counts as movement.",
+        screen_project(908, "Idle delay clamp", cursor={"smoothing": 0, "hideWhenIdle": True, "idleDelay": 0.1}),
+        separate_cursor_events(cursor=[pointer(0, 0.5, 0.5)]),
+        [(0.4, canvas), (0.6, canvas), (0.8, canvas)],
+    )
+    fixtures["idle-delay-clamp.json"] = f
+
+    f = cursor_fixture(
+        "The shape is the latest sample's, as a step even while the position glides. A hidden sample, a sample without a shape, and a shape that is not in cursorShapes draw nothing.",
+        screen_project(909, "Shapes and hidden"),
+        separate_cursor_events(
+            cursor=[
+                pointer(0, 0.2, 0.2),
+                pointer(1, 0.4, 0.4, shape="2"),
+                pointer(2, 0.4, 0.4, shape="2", hidden=True),
+                {"t": 3, "x": 0.5, "y": 0.5},
+                pointer(4, 0.5, 0.5, shape="9"),
+                pointer(5, 0.6, 0.6),
+            ],
+            shapes=[ARROW, IBEAM],
+        ),
+        [(0.95, canvas), (1.05, canvas), (2.5, canvas), (3.5, canvas), (4.5, canvas), (5.5, canvas)],
+    )
+    assert_equal(f["cases"][1]["expected"]["shape"], "2", "shape steps")
+    assert_equal([f["cases"][i]["expected"] for i in (2, 3, 4)], [None, None, None], "nothing drawn")
+    fixtures["shapes-and-hidden.json"] = f
+
+    zoomed = screen_project(
+        910,
+        "Size, zoom, and a Retina capture",
+        cursor={"size": 2, "smoothing": 0},
+        screen_size=(2880, 1800),
+        zooms=[zoom(1, 4, scale=2, easeIn=0, easeOut=0, focus={"mode": "point", "x": 0.25, "y": 0.25})],
+    )
+    f = cursor_fixture(
+        "The pointer is drawn at its size in points times the canvas pixels per point that click rings use, times size. A zoom makes it larger with the picture, and a Retina capture (scale 2) of a 1440x900 point display is drawn at the same size as the display showed it.",
+        zoomed,
+        separate_cursor_events(cursor=[pointer(0, 0.2, 0.3)], capture_size=(2880, 1800), scale=2.0),
+        [(0.5, canvas), (2, canvas), (2, size(960, 540))],
+    )
+    fixtures["size-zoom-and-retina.json"] = f
+
+    f = cursor_fixture(
+        "size is clamped to 0.25 to 10 when used: 40 is drawn as 10.",
+        screen_project(911, "Size clamp", cursor={"size": 40, "smoothing": 0}),
+        separate_cursor_events(cursor=[pointer(0, 0.5, 0.5)]),
+        [(0, canvas)],
+    )
+    assert_close(f["cases"][0]["expected"]["rect"]["width"], 17 * 10, "size clamp")
+    fixtures["size-clamp.json"] = f
+
+    f = cursor_fixture(
+        "A size below 0.25 is drawn as 0.25.",
+        screen_project(913, "Size clamp low", cursor={"size": 0.1, "smoothing": 0}),
+        separate_cursor_events(cursor=[pointer(0, 0.5, 0.5)]),
+        [(0, canvas)],
+    )
+    assert_close(f["cases"][0]["expected"]["rect"]["width"], 17 * 0.25, "size clamp low")
+    fixtures["size-clamp-low.json"] = f
+
+    f = cursor_fixture(
+        "A size of 10 (1000%) is drawn ten times as large around the hotspot, which stays on the point. At the edge of the frame the pointer reaches past the canvas; its rectangle is not cut to it.",
+        screen_project(914, "Size 1000 percent", cursor={"size": 10, "smoothing": 0}),
+        separate_cursor_events(cursor=[pointer(0, 0.5, 0.5), pointer(1, 0.95, 0.9)]),
+        [(0, canvas), (0, size(960, 540)), (1, canvas)],
+    )
+    assert_close(f["cases"][0]["expected"]["rect"]["width"], 170, "size 1000 percent")
+    fixtures["size-1000-percent.json"] = f
+
+    bounce_shape = cursor_shape("1", 20, 30, 4, 6)
+
+    def bounce_fixture(description, cursor, clicks, cases, *, number=932, screen_size=(1920, 1080), capture_size=(1920, 1080), scale=1):
+        p = screen_project(
+            number,
+            "Click bounce",
+            cursor={"size": 1, "smoothing": 0, **cursor},
+            screen_size=screen_size,
+        )
+        events = separate_cursor_events(
+            cursor=[pointer(0, 0.5, 0.5)],
+            clicks=clicks,
+            shapes=[bounce_shape],
+            capture_size=capture_size,
+            scale=scale,
+        )
+        return cursor_fixture(description, p, events, cases)
+
+    bounce_cases = lambda *times: [(time, canvas) for time in times]
+    fixtures["click-bounce-amount-below-range.json"] = bounce_fixture(
+        "The amount is clamped to 0.1 to 0.8 when it is used: this project stores 0.05 for a press, which shrinks the pointer by 10% at most. The pointer is 20x30 points with its hotspot at (4, 6) at the center of a 1920x1080 screen drawn full-frame, so rect.x = 960 - 4 * s, rect.y = 540 - 6 * s and the size is 20 * s by 30 * s, where s is the bounce.",
+        {"clickBounce": True, "clickBounceStyle": "press", "clickBounceAmount": 0.05},
+        [click(1, 0.5, 0.5)],
+        bounce_cases(0.99, 1, 1.05, 1.1, 1.2, 1.3),
+    )
+    fixtures["click-bounce-press.json"] = bounce_fixture(
+        "Bounce style press at the default amount (left out of the project): a click at 1 s makes the pointer shrink to 65% over 0.1 s and ease back over 0.2 s, around its hotspot. The pointer is 20x30 points with its hotspot at (4, 6) at the center of a 1920x1080 screen drawn full-frame, so rect.x = 960 - 4 * s, rect.y = 540 - 6 * s and the size is 20 * s by 30 * s, where s is the bounce.",
+        {"clickBounce": True, "clickBounceStyle": "press"},
+        [click(1, 0.5, 0.5)],
+        bounce_cases(0.99, 1, 1.025, 1.05, 1.1, 1.15, 1.2, 1.25, 1.299, 1.3, 1.4),
+    )
+    fixtures["click-bounce-amount-above-range.json"] = bounce_fixture(
+        "The amount is clamped to 0.1 to 0.8 when it is used: this project stores 5 for a spring, which swings the pointer by 80% at most. The pointer is 20x30 points with its hotspot at (4, 6) at the center of a 1920x1080 screen drawn full-frame, so rect.x = 960 - 4 * s, rect.y = 540 - 6 * s and the size is 20 * s by 30 * s, where s is the bounce.",
+        {"clickBounce": True, "clickBounceStyle": "spring", "clickBounceAmount": 5},
+        [click(1, 0.5, 0.5)],
+        bounce_cases(0.99, 1, 1.04, 1.08, 1.1, 1.2, 1.3, 1.6),
+    )
+    fixtures["click-bounce-spring.json"] = bounce_fixture(
+        "Bounce style spring at the default amount: bounce = 1 + a * m(d) for the active click with the largest |m|. m rises to 1 over 0.08 s, then is a decaying wave of 2.5 Hz that dips below 1 and settles, until 0.6 s after the click. Clicks at 1 s and 1.2 s. The pointer is 20x30 points with its hotspot at (4, 6) at the center of a 1920x1080 screen drawn full-frame, so rect.x = 960 - 4 * s, rect.y = 540 - 6 * s and the size is 20 * s by 30 * s, where s is the bounce.",
+        {"clickBounce": True, "clickBounceStyle": "spring"},
+        [click(1, 0.5, 0.5), click(1.2, 0.5, 0.5)],
+        bounce_cases(0.99, 1, 1.04, 1.08, 1.1, 1.18, 1.2, 1.25, 1.28, 1.3, 1.4, 1.5, 1.59, 1.7, 1.79, 1.8, 1.9),
+    )
+    fixtures["click-bounce-pop-amount.json"] = bounce_fixture(
+        "Bounce style pop with the largest amount, 0.8: bounce = 1 + 0.8 * ease(pulse), for a click at 1 s and a second one at 1.2 s that overlaps it without adding. The pointer is 20x30 points with its hotspot at (4, 6) at the center of a 1920x1080 screen drawn full-frame, so rect.x = 960 - 4 * s, rect.y = 540 - 6 * s and the size is 20 * s by 30 * s, where s is the bounce.",
+        {"clickBounce": True, "clickBounceStyle": "pop", "clickBounceAmount": 0.8},
+        [click(1, 0.5, 0.5), click(1.2, 0.5, 0.5)],
+        bounce_cases(0.99, 1, 1.05, 1.1, 1.15, 1.2, 1.25, 1.3, 1.35, 1.4, 1.499, 1.5),
+    )
+    fixtures["click-bounce-unknown-style-is-pop.json"] = bounce_fixture(
+        "An unknown bounce style reads as pop, at the default amount. The pointer is 20x30 points with its hotspot at (4, 6) at the center of a 1920x1080 screen drawn full-frame, so rect.x = 960 - 4 * s, rect.y = 540 - 6 * s and the size is 20 * s by 30 * s, where s is the bounce.",
+        {"clickBounce": True, "clickBounceStyle": "swirl"},
+        [click(1, 0.5, 0.5)],
+        bounce_cases(0.99, 1, 1.05, 1.1, 1.2, 1.3),
+    )
+    fixtures["large-display-click-bounce.json"] = bounce_fixture(
+        "A 4K desktop at 150% DPI (2560x1440 points). The pointer is drawn as large in proportion to the screen as the pointer was, with no extra enlargement for large desktops. The same hotspot and 35% peak at preview and export sizes, including a double click with rings off.",
+        {"clickBounce": True},
+        [click(1.1, 0.5, 0.5), click(1, 0.5, 0.5)],
+        [
+            (0.99, canvas),
+            (1.1, size(960, 540)),
+            (1.1, size(3840, 2160)),
+            (1.2, canvas),
+            (1.3, canvas),
+            (1.4, canvas),
+        ],
+        number=912,
+        screen_size=(3840, 2160),
+        capture_size=(3840, 2160),
+        scale=1.5,
+    )
+
+    return fixtures
+
+
 def generate_recordings():
     bottom_right = scene(bubble={"anchor": "bottomRight"})
     fixtures = {
@@ -3536,6 +4018,8 @@ def generated_files():
         files[Path("autozoom") / filename] = fixture
     for filename, fixture in generate_recordings().items():
         files[Path("recording") / filename] = fixture
+    for filename, fixture in generate_cursors().items():
+        files[Path("cursor") / filename] = fixture
     for filename, fixture in generate_captions().items():
         files[Path("captions") / filename] = fixture
     for filename, fixture in generate_caption_files().items():

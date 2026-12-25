@@ -113,6 +113,89 @@
                             Glyph="&#xE962;" />
                     </ToggleButton>
 
+                    <DropDownButton
+                        x:Name="RecordingSettingsButton"
+                        Height="34"
+                        MinWidth="0"
+                        Padding="9,0"
+                        AccessKey="S"
+                        AutomationProperties.AutomationId="SetupRecordingSettingsButton"
+                        AutomationProperties.Name="Recording settings"
+                        ToolTipService.ToolTip="Recording settings"
+                        Visibility="Collapsed">
+                        <FontIcon FontSize="16" Glyph="&#xE713;" AutomationProperties.AccessibilityView="Raw" />
+                        <DropDownButton.Flyout>
+                            <MenuFlyout x:Name="RecordingSettings" Placement="Bottom">
+                                <MenuFlyoutSubItem
+                                    x:Name="MicrophoneMenu"
+                                    AutomationProperties.AutomationId="SetupMicrophoneDeviceButton"
+                                    Text="Microphone">
+                                    <MenuFlyoutSubItem.Icon>
+                                        <FontIcon Glyph="&#xE720;" />
+                                    </MenuFlyoutSubItem.Icon>
+                                </MenuFlyoutSubItem>
+                                <ToggleMenuFlyoutItem
+                                    x:Name="StudioShortcuts"
+                                    AutomationProperties.AutomationId="SetupStudioShortcuts"
+                                    AutomationProperties.HelpText="For this take only. Records system-wide shortcuts, not regular typing."
+                                    Text="Show keyboard shortcuts"
+                                    ToolTipService.ToolTip="For this take only. Records system-wide shortcuts, not regular typing."
+                                    Visibility="Collapsed">
+                                    <ToggleMenuFlyoutItem.Icon>
+                                        <FontIcon Glyph="&#xE765;" />
+                                    </ToggleMenuFlyoutItem.Icon>
+                                </ToggleMenuFlyoutItem>
+                                <MenuFlyoutSeparator />
+                            </MenuFlyout>
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
+
+                    <!-- GIF only: how long the take runs. Unavailable choices say why below. -->
+                    <DropDownButton
+                        x:Name="GifDurationButton"
+                        Height="34"
+                        MinWidth="112"
+                        HorizontalContentAlignment="Left"
+                        AutomationProperties.AutomationId="SetupGifDurationButton"
+                        AutomationProperties.Name="GIF duration"
+                        ToolTipService.ToolTip="How long this GIF records"
+                        Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <FontIcon
+                                AutomationProperties.AccessibilityView="Raw"
+                                FontFamily="Segoe Fluent Icons"
+                                FontSize="14"
+                                Glyph="&#xE916;" />
+                            <TextBlock x:Name="GifDurationText" Text="Manual" />
+                        </StackPanel>
+                        <DropDownButton.Flyout>
+                            <MenuFlyout x:Name="GifDurationMenu" Placement="Bottom">
+                                <RadioMenuFlyoutItem
+                                    x:Name="GifManualItem"
+                                    AutomationProperties.AutomationId="SetupGifDurationManual"
+                                    Click="OnGifDurationClick"
+                                    GroupName="GifDuration"
+                                    IsChecked="True"
+                                    Tag="Manual"
+                                    Text="Manual" />
+                                <RadioMenuFlyoutItem
+                                    x:Name="GifFiveItem"
+                                    AutomationProperties.AutomationId="SetupGifDurationFive"
+                                    Click="OnGifDurationClick"
+                                    GroupName="GifDuration"
+                                    Tag="FiveSeconds"
+                                    Text="5 s" />
+                                <RadioMenuFlyoutItem
+                                    x:Name="GifTenItem"
+                                    AutomationProperties.AutomationId="SetupGifDurationTen"
+                                    Click="OnGifDurationClick"
+                                    GroupName="GifDuration"
+                                    Tag="TenSeconds"
+                                    Text="10 s" />
+                            </MenuFlyout>
+                        </DropDownButton.Flyout>
+                    </DropDownButton>
+
                     <!--
                         Shown for a recording that was started with Studio recording. It is not a
                         control: it says which of the two tray commands this recording came from.
@@ -209,6 +292,17 @@
                         <FontIcon FontFamily="Segoe Fluent Icons" FontSize="12" Glyph="&#xE711;" />
                     </Button>
                 </StackPanel>
+                <TextBlock
+                    x:Name="GifDurationNote"
+                    MaxWidth="440"
+                    Margin="2,-4,0,0"
+                    HorizontalAlignment="Left"
+                    AutomationProperties.AutomationId="SetupGifDurationNote"
+                    AutomationProperties.LiveSetting="Polite"
+                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    TextWrapping="Wrap"
+                    Visibility="Collapsed" />
             </StackPanel>
         </Border>
     </Grid>

@@ -24,6 +24,8 @@ namespace TinyClips.App.Services.Studio;
 /// </param>
 public sealed record StudioProjectOpenResult(Window? Window, string? Failure);
 
+internal enum StudioTrimmerChoice { Cancel, NewDraft, OpenExisting }
+
 /// <summary>
 /// What an editor window asks of the app for the project as a whole: another project opened,
 /// the system's pickers, and a folder shown in Explorer. <see cref="StudioWindowService"/> is
@@ -46,6 +48,9 @@ public interface IStudioProjectHost
 
     /// <summary>Asks where to write captions. Null when nowhere was chosen.</summary>
     Task<string?> ChooseCaptionExportFileAsync(Window owner, string folder, string filename, StudioCaptionFormat format);
+
+    /// <summary>Asks where to write a project's sound, as a file of the given format. Null when nowhere was chosen.</summary>
+    Task<string?> ChooseAudioExportFileAsync(Window owner, string folder, string filename, StudioAudioExportFormat format);
 
     /// <summary>Asks for the MP4 or MOV videos to add to a timeline. Empty when none was chosen.</summary>
     Task<IReadOnlyList<string>> ChooseVideoFilesAsync(Window owner);
@@ -227,6 +232,9 @@ public sealed class StudioWindowService : IStudioProjectHost
     /// </summary>
     public StudioPlanTemplateStore? PlanTemplates { get; set; }
 
+    /// <summary>Where saved Studio styles are kept. Set by the app; each editor opened after it is set offers them.</summary>
+    public StudioStyleCatalog? StyleCatalog { get; set; }
+
     bool IStudioProjectHost.CanRecordSegment => _editorHiddenForRecording is null && CanRecordStudioSegment();
 
     /// <summary>
@@ -267,6 +275,36 @@ public sealed class StudioWindowService : IStudioProjectHost
     {
         var picker = new FileOpenPicker { ViewMode = PickerViewMode.List };
         foreach (var extension in new[] { ".wav", ".m4a", ".aac", ".mp3" }) picker.FileTypeFilter.Add(extension);
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(owner));
+        return (await picker.PickSingleFileAsync())?.Path;
+    }
+
+    internal static async Task<string?> PickImageOverlayAsync(Window owner)
+    {
+        var picker = new FileOpenPicker
+        {
+            SuggestedStartLocation = PickerLocationId.PicturesLibrary,
+            ViewMode = PickerViewMode.Thumbnail,
+        };
+        foreach (var extension in new[] { ".png", ".jpg", ".jpeg", ".webp" })
+        {
+            picker.FileTypeFilter.Add(extension);
+        }
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(owner));
+        return (await picker.PickSingleFileAsync())?.Path;
+    }
+
+    internal static async Task<string?> PickVideoOverlayAsync(Window owner)
+    {
+        var picker = new FileOpenPicker
+        {
+            SuggestedStartLocation = PickerLocationId.VideosLibrary,
+            ViewMode = PickerViewMode.Thumbnail,
+        };
+        foreach (var extension in StudioAnnotationVideoImporter.Extensions)
+        {
+            picker.FileTypeFilter.Add(extension);
+        }
         InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(owner));
         return (await picker.PickSingleFileAsync())?.Path;
     }
@@ -329,8 +367,7 @@ public sealed class StudioWindowService : IStudioProjectHost
 
         // A video exported from a recording comes in with the recording's own layers, as it was
         // last edited: the open editor has the newest edits (including caption text still being
-        // typed), the store the saved ones. The project being added to is not a recording to add
-        // to itself, and a timeline is not one recording.
+        // typed), the store the saved ones. Keep the full manifest until the store stages its layers.
         StudioProject? recording = null;
         if (linkedId is not null && !string.Equals(linkedId, destination.ProjectId, StringComparison.Ordinal))
         {
@@ -338,7 +375,7 @@ public sealed class StudioWindowService : IStudioProjectHost
                 ? open.SnapshotForTimelineImport() ?? throw new InvalidOperationException(
                     "The linked Studio project is not ready. Wait for it to load and try again.")
                 : await Task.Run(() => _store.Load(linkedId), cancellationToken);
-            recording = current.SchemaVersion == 1 ? current : null;
+            recording = StudioTimelineProjection.SingleRecording(current) is not null ? current : null;
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -417,6 +454,23 @@ public sealed class StudioWindowService : IStudioProjectHost
 
     Task<string?> IStudioProjectHost.ChooseCaptionExportFileAsync(Window owner, string folder, string filename, StudioCaptionFormat format) =>
         PickCaptionExportFileAsync(owner, folder, filename, format);
+
+    Task<string?> IStudioProjectHost.ChooseAudioExportFileAsync(Window owner, string folder, string filename, StudioAudioExportFormat format) =>
+        PickAudioExportFileAsync(owner, folder, filename, format);
+
+    private static async Task<string?> PickAudioExportFileAsync(Window owner, string folder, string filename, StudioAudioExportFormat format)
+    {
+        var extension = StudioAudioExportPresets.Extension(format);
+        var picker = new Microsoft.Windows.Storage.Pickers.FileSavePicker(owner.AppWindow.Id)
+        {
+            SuggestedFolder = folder,
+            SuggestedFileName = filename,
+            DefaultFileExtension = extension,
+            CommitButtonText = "Export",
+        };
+        picker.FileTypeChoices.Add(StudioAudioExportPresets.FileTypeLabel(format), [extension]);
+        return (await picker.PickSaveFileAsync())?.Path;
+    }
 
     private static async Task<string?> PickCaptionFileAsync(Window owner)
     {
@@ -504,7 +558,9 @@ public sealed class StudioWindowService : IStudioProjectHost
     /// The window, or null when none was opened: the app is exiting, or the project is being
     /// deleted.
     /// </returns>
-    public Window? Open(string projectId)
+    public Window? Open(string projectId) => OpenEditor(projectId);
+
+    private StudioWindow? OpenEditor(string projectId, StudioTrimmerDraft? draft = null, double initialSourceTime = 0)
     {
         ArgumentException.ThrowIfNullOrEmpty(projectId);
         if (_isExiting || _deletingProjectIds.Contains(projectId))
@@ -531,6 +587,7 @@ public sealed class StudioWindowService : IStudioProjectHost
             viewModel.CaptionNotificationRequested += OnCaptionNotificationRequested;
             viewModel.StateChanged += OnEditorStateChanged;
             viewModel.Templates = PlanTemplates;
+            viewModel.StyleCatalog = StyleCatalog;
             viewModel.Microphones = Microphones;
             viewModel.RecordNarration = RecordNarration;
             global::TinyClips.Core.Capture.CaptureFlowTrace.Mark("studio window: view model created");
@@ -538,8 +595,16 @@ public sealed class StudioWindowService : IStudioProjectHost
             // The preview opens on worker threads and only comes back to this thread through a
             // post, so it can open while the window below is built, which takes this thread for
             // a second or more. The window's own call to LoadAsync gets this same task.
-            _ = viewModel.LoadAsync();
-            window = new StudioWindow(viewModel, _previewViews, _settings, this, OnWindowClosed);
+            _ = draft is null ? viewModel.LoadAsync() : viewModel.LoadFromTrimmerAsync(draft, initialSourceTime);
+            try
+            {
+                window = new StudioWindow(viewModel, _previewViews, _settings, this, OnWindowClosed);
+            }
+            catch
+            {
+                _ = viewModel.CloseAsync(deleteProject: false);
+                throw;
+            }
             global::TinyClips.Core.Capture.CaptureFlowTrace.Mark("studio window: window constructed");
             _windows[projectId] = window;
             _tracker.MarkOpened(projectId);
@@ -553,6 +618,66 @@ public sealed class StudioWindowService : IStudioProjectHost
     /// <summary>Returns the live editor for agent reads and undoable edits, if one is open.</summary>
     internal StudioViewModel? FindOpenViewModel(string projectId) =>
         _windows.TryGetValue(projectId, out var window) ? window.ViewModel : null;
+
+    /// <summary>Only a new, ready draft completes the transfer. Focusing an existing project never does.</summary>
+    internal async Task<Window?> ContinueTrimmerAsync(
+        StudioTrimmerHandoff handoff, StudioTrimmerDraft? draft,
+        Func<string, CancellationToken, Task<StudioTrimmerChoice>> chooseDraft,
+        Action<StudioTrimmerDraft> rememberDraft, CancellationToken token)
+    {
+        if (_store is not StudioProjectStore store)
+            throw new InvalidOperationException("This Studio store cannot import a trimmer selection.");
+        if (draft is not null && !store.Exists(draft.Project.Id)) draft = null;
+
+        while (draft is null)
+        {
+            var match = await Task.Run(() => store.FindTrimmerMatch(handoff), token);
+            token.ThrowIfCancellationRequested();
+            if (_isExiting) return null;
+            if (match is not null)
+            {
+                var choice = await chooseDraft(match.Name, token);
+                token.ThrowIfCancellationRequested();
+                if (choice == StudioTrimmerChoice.Cancel || _isExiting) return null;
+                if (choice == StudioTrimmerChoice.OpenExisting)
+                {
+                    if (await Task.Run(() => store.FindTrimmerMatch(handoff)?.Id, token) != match.Id) continue;
+                    token.ThrowIfCancellationRequested();
+                    if (Open(match.Id) is null) throw new IOException("That Studio project is no longer available.");
+                    return null;
+                }
+            }
+
+            var version = AppVersionInfo.GetCurrentVersionText();
+            draft = await Task.Run(() => store.TryCreateTrimmerDraft(handoff, version, match?.Id, token), token);
+            if (draft is not null) rememberDraft(draft);
+        }
+
+        var id = draft.Project.Id;
+        using var use = store.AcquireProjectUse(id);
+        using var media = await Task.Run(() => store.HoldTrimmerMedia(draft), token);
+        token.ThrowIfCancellationRequested();
+        if (_windows.TryGetValue(id, out var current))
+        {
+            ActivateWindow(current);
+            return null;
+        }
+
+        var editor = OpenEditor(id, draft, handoff.InitialSourceTime)
+            ?? throw new IOException("The Studio editor could not open.");
+        await editor.ViewModel.LoadAsync();
+        if (!editor.HasTrimmerPreview || _isExiting || token.IsCancellationRequested)
+        {
+            var reason = editor.ViewModel.UnavailableMessage;
+            if (!editor.IsClosing && !editor.HasTrimmerPreview) await editor.CloseForExit();
+            token.ThrowIfCancellationRequested();
+            throw new IOException(string.IsNullOrEmpty(reason) ? "The Studio preview didn't open." : reason);
+        }
+
+        editor.ShowTrimmerNotice(handoff);
+        ActivateWindow(editor);
+        return editor;
+    }
 
     internal async Task OpenLibraryFolderAsync(string projectId)
     {

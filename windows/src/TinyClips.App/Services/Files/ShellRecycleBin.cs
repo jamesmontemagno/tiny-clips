@@ -9,14 +9,27 @@ internal static class ShellRecycleBin
     private const ushort FofNoConfirmation = 0x0010;
     private const ushort FofAllowUndo = 0x0040;
     private const ushort FofNoErrorUi = 0x0400;
+    private const ushort FofWantNukeWarning = 0x4000;
 
-    public static bool MoveFile(string path)
+    /// <summary>
+    /// Moves a file to the Recycle Bin. With <paramref name="warnBeforePermanentDelete"/>, Windows
+    /// asks first when the file would be deleted for good instead, as on a network share or a drive
+    /// without a Recycle Bin; without it such a file is deleted without asking.
+    /// </summary>
+    public static bool MoveFile(string path, nint owner = 0, bool warnBeforePermanentDelete = false)
     {
+        var flags = (ushort)(FofAllowUndo | FofNoConfirmation | FofSilent | FofNoErrorUi);
+        if (warnBeforePermanentDelete)
+        {
+            flags |= FofWantNukeWarning;
+        }
+
         var operation = new ShFileOpStruct
         {
+            hwnd = owner,
             wFunc = FoDelete,
             pFrom = path + "\0\0",
-            fFlags = (ushort)(FofAllowUndo | FofNoConfirmation | FofSilent | FofNoErrorUi),
+            fFlags = flags,
         };
         var result = SHFileOperation(ref operation);
         return result == 0 && !operation.fAnyOperationsAborted && !File.Exists(path);

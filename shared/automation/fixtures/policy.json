@@ -183,6 +183,20 @@
       "decision": "allow"
     },
     {
+      "name": "reading a project does not add media to it",
+      "enabled": true,
+      "scopes": ["read", "export"],
+      "command": "studio.annotation.media.add",
+      "decision": "missing_scope"
+    },
+    {
+      "name": "adding an eligible image or video overlay is an edit",
+      "enabled": true,
+      "scopes": ["edit"],
+      "command": "studio.annotation.media.add",
+      "decision": "allow"
+    },
+    {
       "name": "reading a timeline does not grant clip removal",
       "enabled": true,
       "scopes": ["read"],
@@ -265,6 +279,41 @@
       "scopes": ["delete"],
       "command": "studio.plan.template.delete",
       "decision": "approve"
+    },
+    {
+      "name": "deleting a Studio style needs approval",
+      "enabled": true,
+      "scopes": ["delete"],
+      "command": "studio.style.delete",
+      "decision": "approve"
+    },
+    {
+      "name": "deleting a screenshot style needs approval",
+      "enabled": true,
+      "scopes": ["delete"],
+      "command": "screenshot.style.delete",
+      "decision": "approve"
+    },
+    {
+      "name": "editing does not grant deleting a style",
+      "enabled": true,
+      "scopes": ["edit"],
+      "command": "studio.style.delete",
+      "decision": "missing_scope"
+    },
+    {
+      "name": "edit can save and apply a Studio style",
+      "enabled": true,
+      "scopes": ["edit"],
+      "command": "studio.style.apply",
+      "decision": "allow"
+    },
+    {
+      "name": "read cannot save a screenshot style",
+      "enabled": true,
+      "scopes": ["read"],
+      "command": "screenshot.style.save",
+      "decision": "missing_scope"
     },
     {
       "name": "unknown command",

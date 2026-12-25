@@ -11,33 +11,97 @@ namespace TinyClips.App.ViewModels.Studio;
 // the inspector is on show is the session's to say as well.
 public sealed partial class StudioViewModel
 {
-    private const string DefaultLookSavedText = "Saved. New Studio recordings will start with this look.";
-    private const string DefaultLookSavedWithoutImageText =
-        "Saved. New Studio recordings will start with this look, using the background colors: the image stays in this project.";
+    // Width can temporarily hide a pane. Only the user's toggles change what comes back.
+    internal const double ExpandedInspectorWidth = 368;
+    private bool _wantsInspector = true;
+    private bool _wantsPlan = true;
+    private bool _prefersPlan = true;
+    private bool _narrowPanes;
+    private bool _showBothPanes;
+    private bool _previewPressed;
+    private bool _revealAfterPress;
 
-    private StudioEditableState? _defaultLookState;
-    private bool _isInspectorExpanded = true;
-
-    // The rail and its panels
-
-    public bool IsInspectorExpanded => _isInspectorExpanded;
-
-    public double InspectorWidth => IsInspectorExpanded ? 368 : double.NaN;
-
+    public bool OffersBothPanes => _narrowPanes && IsPlanned && !IsPlanOnly;
+    private bool SharesPaneSpace => OffersBothPanes && !_showBothPanes && _wantsPlan && _wantsInspector;
+    public bool IsInspectorExpanded => _wantsInspector && !(SharesPaneSpace && _prefersPlan);
+    public double InspectorWidth => IsInspectorExpanded ? ExpandedInspectorWidth : double.NaN;
     public string InspectorToggleLabel => IsInspectorExpanded ? "Hide editor controls" : "Show editor controls";
-
     public string InspectorToggleGlyph => IsInspectorExpanded ? "\uE974" : "\uE973";
 
-    public void ToggleInspector() => SetInspectorExpanded(!IsInspectorExpanded);
-
-    private void SetInspectorExpanded(bool expanded)
+    public bool IsPlanExpanded
     {
-        if (SetProperty(ref _isInspectorExpanded, expanded, nameof(IsInspectorExpanded)))
+        get => IsPlanned && _wantsPlan && !(SharesPaneSpace && !_prefersPlan);
+        set
         {
-            OnPropertyChanged(nameof(InspectorWidth));
-            OnPropertyChanged(nameof(InspectorToggleLabel));
-            OnPropertyChanged(nameof(InspectorToggleGlyph));
+            if (!IsPlanned || value == IsPlanExpanded) return;
+            if (value) CommitCaptionText();
+            _prefersPlan = _wantsPlan = value;
+            if (!value) _showBothPanes = false;
+            UpdatePaneVisibility();
         }
+    }
+
+    public bool ShowBothPanes
+    {
+        get => _showBothPanes;
+        set
+        {
+            if (value == _showBothPanes) return;
+            _showBothPanes = value;
+            if (value) _wantsPlan = _wantsInspector = true;
+            UpdatePaneVisibility();
+        }
+    }
+
+    internal void SetNarrowPanes(bool narrow, bool? focusInPlan = null)
+    {
+        if (narrow == _narrowPanes) return;
+        _narrowPanes = narrow;
+        if (SharesPaneSpace && focusInPlan is bool plan) _prefersPlan = plan;
+        if (IsPlanned) UpdatePaneVisibility();
+    }
+
+    public void ToggleInspector()
+    {
+        _wantsInspector = !IsInspectorExpanded;
+        _prefersPlan = !_wantsInspector;
+        if (!_wantsInspector) _showBothPanes = false;
+        UpdatePaneVisibility();
+    }
+
+    // An effect selection reveals an automatically folded inspector, not one closed by hand.
+    private void OnInspectorRequested()
+    {
+        if (!_wantsInspector || !_prefersPlan || !IsPlanned) return;
+        if (_previewPressed)
+        {
+            _revealAfterPress = true;
+            return;
+        }
+        _prefersPlan = false;
+        if (SharesPaneSpace) UpdatePaneVisibility();
+    }
+
+    // The canvas must not move from one side of the window to the other under a drag.
+    internal void SetPreviewPressed(bool pressed)
+    {
+        _previewPressed = pressed;
+        if (!pressed && _revealAfterPress)
+        {
+            _revealAfterPress = false;
+            OnInspectorRequested();
+        }
+    }
+
+    private void UpdatePaneVisibility()
+    {
+        OnPropertyChanged(nameof(OffersBothPanes));
+        OnPropertyChanged(nameof(ShowBothPanes));
+        OnPropertyChanged(nameof(IsPlanExpanded));
+        OnPropertyChanged(nameof(IsInspectorExpanded));
+        OnPropertyChanged(nameof(InspectorWidth));
+        OnPropertyChanged(nameof(InspectorToggleLabel));
+        OnPropertyChanged(nameof(InspectorToggleGlyph));
     }
 
     /// <summary>
@@ -52,7 +116,7 @@ public sealed partial class StudioViewModel
     /// </summary>
     public void ShowInspectorPanel(StudioInspectorPanel panel)
     {
-        SetInspectorExpanded(true);
+        if (!IsInspectorExpanded) ToggleInspector();
         _session.ShowInspectorPanel(panel);
     }
 
@@ -167,10 +231,13 @@ public sealed partial class StudioViewModel
             OnPropertyChanged(nameof(BackgroundStyleIndex));
             OnPropertyChanged(nameof(IsImageBackground));
             OnPropertyChanged(nameof(IsColorBackground));
+            OnPropertyChanged(nameof(IsSolidBackground));
             OnPropertyChanged(nameof(IsGradientBackground));
             OnPropertyChanged(nameof(BackgroundImageStatusText));
         }
     }
+
+    public bool IsSolidBackground => !_isBrowsingBackgroundImages && Background.Style == StudioBackgroundStyle.Solid;
 
     public bool IsGradientBackground => !_isBrowsingBackgroundImages && Background.Style == StudioBackgroundStyle.Gradient;
 
@@ -273,12 +340,7 @@ public sealed partial class StudioViewModel
         {
             if (IsRequest(value, GradientDirectionDegrees))
             {
-                _session.SetBackground(
-                    StudioBackgroundStyle.Gradient,
-                    null,
-                    Background.Primary,
-                    Background.Secondary,
-                    value);
+                _session.SetGradientDirection(value);
             }
         }
     }
@@ -585,7 +647,7 @@ public sealed partial class StudioViewModel
 
     public string CameraShadowText => StudioEditorText.GetPercentText(CameraShadow);
 
-    // Click highlights in the Screen panel, the badge in Project, and Mute and the volume in Audio
+    // Click highlights in the Pointer panel, the badge in Project, and Mute and the volume in Audio
 
     public bool AreClickRingsEnabled
     {
@@ -666,38 +728,6 @@ public sealed partial class StudioViewModel
         }
     }
 
-    // Default look
-
-    /// <summary>Says that the look was saved as the default, until the project is edited again.</summary>
-    public string DefaultLookStatus
-    {
-        get => _defaultLookStatus;
-        private set
-        {
-            if (SetProperty(ref _defaultLookStatus, value))
-            {
-                OnPropertyChanged(nameof(HasDefaultLookStatus));
-            }
-        }
-    }
-
-    public bool HasDefaultLookStatus => _defaultLookStatus.Length > 0;
-
-    /// <summary>Makes the canvas, screen and camera styling the look new recordings start with.</summary>
-    public void SaveDefaultLook()
-    {
-        if (_session.Model is not { } model)
-        {
-            return;
-        }
-
-        _session.SaveDefaultLook();
-        _defaultLookState = model.EditableState;
-        var text = IsImageBackground ? DefaultLookSavedWithoutImageText : DefaultLookSavedText;
-        DefaultLookStatus = text;
-        Announce(text, "StudioDefaultLookSaved", StudioAnnouncementKind.Completed);
-    }
-
     private void SetLayoutFromKey(StudioLayout layout)
     {
         var before = Layout;
@@ -706,22 +736,5 @@ public sealed partial class StudioViewModel
         {
             Announce($"Layout: {StudioEditorModel.GetLayoutName(Layout)}.", "StudioLayoutChanged", StudioAnnouncementKind.Completed);
         }
-    }
-
-    /// <summary>Takes the saved-as-default note away once the project is no longer what was saved.</summary>
-    private void ClearDefaultLookStatusIfEdited()
-    {
-        if (_defaultLookState is not { } saved)
-        {
-            return;
-        }
-
-        if (_session.Model is { } model && saved.ContentEquals(model.EditableState))
-        {
-            return;
-        }
-
-        _defaultLookState = null;
-        _defaultLookStatus = string.Empty;
     }
 }

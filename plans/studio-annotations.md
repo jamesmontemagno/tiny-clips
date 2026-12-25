@@ -201,7 +201,8 @@ preview, and the `areas-*.json` and `emoji.json` fixtures. Like the earlier phas
 to be seen on real machines.
 
 Still later: drag-to-draw on the preview, inline text editing on the canvas, fade or pop animations,
-curved arrows, reusing the screenshot editor's presets, and copying and pasting annotations.
+curved arrows, and copying and pasting annotations. The screenshot editor's looks reach Studio through
+separate Studio styles; see [studio-style-format.md](../docs/studio-style-format.md).
 
 ## Risks and limits
 

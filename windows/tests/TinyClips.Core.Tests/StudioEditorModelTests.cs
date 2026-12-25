@@ -464,10 +464,10 @@ public sealed class StudioEditorModelTests
         Assert.Equal(0, model.Project.Scenes[0].Bubble.OffsetY);
     }
 
-    // Looks
+    // Styles
 
     [Fact]
-    public void Looks_NeverCarryCrops()
+    public void Styles_NeverCarryCrops()
     {
         var screenCrop = new StudioRect(0.1, 0.2, 0.5, 0.5);
         var cameraCrop = new StudioRect(0.2, 0.1, 0.4, 0.4);
@@ -479,15 +479,18 @@ public sealed class StudioEditorModelTests
         };
         var model = new StudioEditorModel(project);
 
-        var look = model.CurrentLook;
-        Assert.Null(look.Screen.Crop);
-        Assert.Null(look.Camera.Crop);
+        var style = model.CurrentStyle;
 
-        model.ApplyLook(new StudioLook(
-            look.Canvas with { Padding = 0.25 },
-            look.Screen with { CornerRadius = 0.1, Crop = new StudioRect(0, 0, 0.1, 0.1) },
-            look.Camera with { Shape = StudioCameraShape.Squircle, Crop = new StudioRect(0, 0, 0.1, 0.1) }));
+        var result = model.ApplyStyle(
+            style with
+            {
+                Canvas = style.Canvas with { Padding = 0.25 },
+                Screen = style.Screen with { CornerRadius = 0.1 },
+                Camera = style.Camera with { Shape = StudioCameraShape.Squircle },
+            },
+            StudioStyleSections.All);
 
+        Assert.True(result.Changed);
         Assert.Equal(0.25, model.Project.Canvas.Padding, Precision);
         Assert.Equal(0.1, model.Project.Screen.CornerRadius, Precision);
         Assert.Equal(StudioCameraShape.Squircle, model.Project.Camera.Shape);
@@ -517,10 +520,10 @@ public sealed class StudioEditorModelTests
         Assert.Equal(StudioCameraCutout.None, model.Project.Camera.Cutout);
         Assert.False(model.CanUndo);
 
-        // It is part of the look, so a saved look brings it to the next recording.
+        // It is part of the style, so a saved style brings it to the next recording.
         model.Redo();
         var next = new StudioEditorModel(MakeProject());
-        next.ApplyLook(model.CurrentLook);
+        next.ApplyStyle(model.CurrentStyle);
         Assert.Equal(StudioCameraCutout.Blur, next.Project.Camera.Cutout);
     }
 

@@ -7,6 +7,7 @@ using TinyClips.Core.Models;
 using TinyClips.Core.Services;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Preview;
+using TinyClips.Core.Studio.Rendering;
 using TinyClips.Core.Tests;
 
 namespace TinyClips.App.Tests;
@@ -55,32 +56,41 @@ public abstract class StudioViewModelTestBase : IDisposable
     protected List<string> Announcements { get; } = [];
 
     /// <summary>
-    /// A finished recording ten seconds long, with a camera unless told otherwise, as the
-    /// recorder leaves it. <paramref name="change"/> writes into it what a test needs to find.
+    /// A ten-second legacy v1 recording. <paramref name="change"/> edits its source-local fields.
     /// </summary>
     protected string CreateProject(Func<StudioProject, StudioProject>? change = null, bool camera = true)
     {
         var paths = Projects.BeginRecording();
-        Projects.CompleteRecording(paths.ProjectId, new StudioProjectCreationRequest(
-            "Recording",
-            new StudioRecordingSourceInfo(1920, 1080, 10),
-            camera ? new StudioCameraSourceInfo(1280, 720, 10) : null,
-            StudioAnchor.BottomRight,
-            new StudioClickOverlay(),
-            false,
-            "1.9.0"));
+        var project = new StudioProject
+        {
+            Id = paths.ProjectId, Name = "Recording", CreatedAt = Time.GetUtcNow(), LastOpenedAt = Time.GetUtcNow(),
+            App = new() { Version = "1.9.0" },
+            Sources = new()
+            {
+                Screen = new() { Width = 1920, Height = 1080, Duration = 10 },
+                Camera = camera ? new() { Width = 1280, Height = 720, Duration = 10 } : null,
+                Events = StudioProjectStore.EventsFileName,
+            },
+            Canvas = new() { Size = StudioCanvasDimensions.FullHD },
+            Scenes = [new() { Layout = camera ? StudioLayout.Bubble : StudioLayout.Screen }],
+        };
+        Projects.Save(change?.Invoke(project) ?? project);
         File.WriteAllBytes(paths.ScreenPath, [1, 2, 3]);
         if (camera)
         {
             File.WriteAllBytes(paths.CameraPath!, [4, 5, 6]);
         }
 
-        if (change is not null)
-        {
-            Projects.Save(change(Projects.Load(paths.ProjectId)));
-        }
-
         return paths.ProjectId;
+    }
+
+    protected string CreateNativeRecording()
+    {
+        var paths = Projects.BeginRecording();
+        File.WriteAllBytes(paths.ScreenPath, [1, 2, 3]);
+        return Projects.CompleteRecording(paths.ProjectId, new StudioProjectCreationRequest(
+            "Recording", new StudioRecordingSourceInfo(1920, 1080, 10), null,
+            StudioAnchor.BottomRight, new StudioClickOverlay(), false, "test")).Id;
     }
 
     /// <summary>The settings of the view models a test opens.</summary>
@@ -234,6 +244,23 @@ public abstract class StudioViewModelTestBase : IDisposable
             StudioEvents events,
             StudioProjectPaths paths,
             CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task<StudioAudioExportResult> ExportAudioAsync(
+            StudioProject project,
+            StudioProjectPaths paths,
+            string outputPath,
+            StudioExportQuality quality,
+            IProgress<double>? progress,
+            CancellationToken cancellationToken)
+        {
+            StudioAudioExportPresets.TryGetFormat(outputPath, out var format);
+            Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
+            File.WriteAllText(outputPath, "sound");
+            var lossy = format != StudioAudioExportFormat.Wav;
+            return Task.FromResult(new StudioAudioExportResult(
+                outputPath, format, lossy ? quality : null, StudioAudioExportPresets.Bitrate(format, quality),
+                480_000, StudioAudioExportPresets.SampleRate, StudioAudioExportPresets.Channels));
+        }
     }
 
     private sealed class StudioTestPreviews : IStudioPreviewFactory
@@ -396,12 +423,14 @@ public sealed partial class StudioBoundControls
 
             _properties[binding] = property;
 
-            // What a control holds before anything is bound to it: a slider row 0, a check box
-            // or a message bar false, a list no choice.
+            // What a control holds before anything is bound to it: a slider row or a number box 0,
+            // a check box or a message bar false, a list no choice, a text box no text. A real
+            // text box hands its text back when it loses the focus; here it does at once.
             _held[binding] = property.PropertyType == typeof(double) ? 0d
                 : property.PropertyType == typeof(bool) ? false
                 : property.PropertyType == typeof(int) ? -1
-                : throw new InvalidOperationException($"{binding} is a {property.PropertyType.Name}. These tests know sliders, check boxes and lists; teach them the new control.");
+                : property.PropertyType == typeof(string) ? string.Empty
+                : throw new InvalidOperationException($"{binding} is a {property.PropertyType.Name}. These tests know sliders, check boxes, lists and text boxes; teach them the new control.");
         }
     }
 

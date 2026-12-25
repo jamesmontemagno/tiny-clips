@@ -53,7 +53,9 @@ public static class StudioProjectJson
                 LastOpenedAt = defaults.HasLastOpenedAt ? project.LastOpenedAt : DateTimeOffset.UnixEpoch,
             };
             project = ApplyDefaults(project, json);
+            ValidateOverlaySources(project);
             StudioTimelineSound.Validate(project);
+            StudioFinishedCaptionTrack.Validate(project);
             if (project.SchemaVersion >= 2 && project.Timeline is { Clips.Length: > 0 } timeline)
             {
                 _ = new StudioTimelineMap(timeline, project.MediaSources!);
@@ -75,17 +77,120 @@ public static class StudioProjectJson
     public static string WriteProject(StudioProject project)
     {
         ArgumentNullException.ThrowIfNull(project);
+        if (project.SchemaVersion == 4 && project.Timeline is null)
+            throw new StudioProjectInvalidException("Studio project version 4 requires a timeline.");
+        if (project.Highlights is not null && project.SchemaVersion != 4)
+            throw new StudioProjectInvalidException("Project highlights require schema version 4.");
+        // A single recording is not read back below, so check its image overlays here.
+        ValidateOverlaySources(project);
         if (project.Plan is not null)
         {
             project = StudioPlanReconciler.Reconcile(project);
         }
 
+        if (project.Canvas is { MarkDefaults: not null } canvas)
+        {
+            project = project with { Canvas = canvas with { MarkDefaults = StudioMarkDefaults.Normalize(canvas.MarkDefaults) } };
+        }
+
+        project = NormalizeCalloutShapes(project);
+
         var json = JsonSerializer.Serialize(project, StudioJsonContext.Default.StudioProject);
-        if (project.SchemaVersion >= 2)
+        if (project.SchemaVersion >= 2 || project.Timeline?.FinishedCaptions is not null)
         {
             _ = ReadProject(json);
         }
         return json;
+    }
+
+    private static StudioProject NormalizeCalloutShapes(StudioProject project)
+    {
+        static StudioOverlays NormalizeOverlays(StudioOverlays overlays) =>
+            overlays with { Annotations = NormalizeCalloutShapes(overlays.Annotations) };
+
+        static StudioTimelineClip NormalizeClip(StudioTimelineClip clip) =>
+            clip.Overlays is { } overlays ? clip with { Overlays = NormalizeOverlays(overlays) } : clip;
+
+        var timeline = project.Timeline is { } lane
+            ? lane with { Clips = lane.Clips.Select(NormalizeClip).ToArray() }
+            : null;
+        var plan = project.Plan is { } planValue
+            ? planValue with
+            {
+                Segments = planValue.Segments.Select(segment => segment with
+                {
+                    Takes = segment.Takes.Select(take => take.Clips is { } clips
+                        ? take with { Clips = clips.Select(NormalizeClip).ToArray() }
+                        : take).ToArray(),
+                }).ToArray(),
+            }
+            : null;
+
+        return project with
+        {
+            Overlays = NormalizeOverlays(project.Overlays),
+            Timeline = timeline,
+            Plan = plan,
+        };
+    }
+
+    private static StudioAnnotation[] NormalizeCalloutShapes(StudioAnnotation[] annotations) =>
+        annotations.Select(annotation =>
+        {
+            var shape = Enum.IsDefined(annotation.CalloutShape) ? annotation.CalloutShape : StudioCalloutShape.Rectangle;
+            return annotation.Kind == StudioAnnotationKinds.Callout || shape == StudioCalloutShape.Rectangle
+                ? annotation with { CalloutShape = shape }
+                : annotation with { CalloutShape = StudioCalloutShape.Rectangle };
+        }).ToArray();
+
+    private static void ValidateOverlaySources(StudioProject project)
+    {
+        var sources = project.OverlaySources ?? [];
+        var registry = new Dictionary<string, StudioOverlaySource>(StringComparer.Ordinal);
+        foreach (var source in sources)
+        {
+            if (string.IsNullOrWhiteSpace(source.Id) || registry.ContainsKey(source.Id)
+                || !IsPlainFileName(source.File) || source.Width < 1 || source.Height < 1)
+            {
+                throw new StudioProjectInvalidException("Overlay sources require unique IDs, plain file names, and positive dimensions.");
+            }
+
+            if (!Enum.IsDefined(source.Kind) || (source.Kind == StudioOverlaySourceKind.Video && source.PlayableDuration is null))
+            {
+                throw new StudioProjectInvalidException("An overlay source must be an image, or a video with a positive duration.");
+            }
+
+            registry.Add(source.Id, source);
+        }
+
+        // A stashed take keeps its clips' annotations while it is off the timeline (section 17).
+        var clips = (project.Timeline?.Clips ?? [])
+            .Concat((project.Plan?.Segments ?? []).SelectMany(segment => segment.Takes).SelectMany(take => take.Clips ?? []));
+        var media = project.Overlays.Annotations
+            .Concat(clips.SelectMany(clip => clip.Overlays?.Annotations ?? []))
+            .Where(annotation => StudioAnnotationKinds.IsMedia(annotation.Kind))
+            .ToArray();
+        if ((sources.Length > 0 || media.Length > 0) && project.SchemaVersion < StudioOverlaySource.MinimumSchemaVersion)
+        {
+            throw new StudioProjectInvalidException("Image and video overlays require Studio project version 4.");
+        }
+
+        foreach (var annotation in media)
+        {
+            var expected = annotation.Kind == StudioAnnotationKinds.Video ? StudioOverlaySourceKind.Video : StudioOverlaySourceKind.Image;
+            if (annotation.MediaSourceId is null || !registry.TryGetValue(annotation.MediaSourceId, out var source) || source.Kind != expected)
+            {
+                throw new StudioProjectInvalidException(expected == StudioOverlaySourceKind.Video
+                    ? "Video annotations must reference a registered video overlay source."
+                    : "Image annotations must reference a registered image overlay source.");
+            }
+
+            if (expected == StudioOverlaySourceKind.Video
+                && annotation.MediaStart is { } mediaStart && !(double.IsFinite(mediaStart) && mediaStart >= 0 && mediaStart < source.Duration))
+            {
+                throw new StudioProjectInvalidException("A video annotation must start playing before the end of its video.");
+            }
+        }
     }
 
     public static StudioEvents ReadEvents(string json)
@@ -125,6 +230,15 @@ public static class StudioProjectJson
         var schemaVersion = hasSchemaVersion && root.GetProperty("schemaVersion").ValueKind == JsonValueKind.Number
             ? root.GetProperty("schemaVersion").GetInt32()
             : StudioProject.CurrentSchemaVersion;
+        if (schemaVersion == 4 && !HasNonNull(root, "timeline"))
+            throw new StudioProjectInvalidException("Studio project version 4 requires a timeline.");
+        if (HasNonNull(root, "timeline", "finishedCaptions"))
+        {
+            var track = root.GetProperty("timeline").GetProperty("finishedCaptions");
+            if (track.ValueKind != JsonValueKind.Object || !track.TryGetProperty("active", out var active)
+                || active.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                throw new StudioProjectInvalidException("Finished captions require an explicit active flag.");
+        }
         var hasPlan = HasNonNull(root, "plan");
         if (hasPlan)
         {
@@ -145,6 +259,8 @@ public static class StudioProjectJson
             ValidateRootSources(root);
         }
 
+        ValidateProjectHighlights(root, schemaVersion);
+
         if (schemaVersion >= 2)
         {
             ValidateV2Timeline(root, hasPlan);
@@ -163,6 +279,43 @@ public static class StudioProjectJson
         && timeline.TryGetProperty("clips", out var clips)
         && clips.ValueKind == JsonValueKind.Array
         && clips.EnumerateArray().Any(static clip => clip.ValueKind != JsonValueKind.Null);
+
+    // Section 20: named ranges of the finished video, which only a version 4 project may have.
+    private static void ValidateProjectHighlights(JsonElement root, int schemaVersion)
+    {
+        var highlights = OptionalArray(root, "highlights", "highlights");
+        if (highlights.Length == 0)
+        {
+            return;
+        }
+
+        if (schemaVersion != 4)
+        {
+            throw new StudioProjectInvalidException("Project highlights require schema version 4.");
+        }
+
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var highlight in highlights)
+        {
+            RequireString(highlight, "id", "highlights[].id");
+            RequireString(highlight, "name", "highlights[].name");
+            ValidateHighlightAnchors(highlight, "highlights[]");
+            if (!ids.Add(highlight.GetProperty("id").GetString()!))
+                throw new StudioProjectInvalidException("Highlight IDs must be unique in the project.");
+        }
+    }
+
+    private static void ValidateHighlightAnchors(JsonElement highlight, string path)
+    {
+        foreach (var boundary in new[] { "in", "out" })
+        {
+            var anchorPath = $"{path}.{boundary}";
+            if (!highlight.TryGetProperty(boundary, out var anchor) || anchor.ValueKind != JsonValueKind.Object)
+                throw new StudioProjectInvalidException($"Property {anchorPath} must be an object.");
+            RequireString(anchor, "clipId", $"{anchorPath}.clipId");
+            RequireNonNegativeFiniteNumber(anchor, "sourceTime", $"{anchorPath}.sourceTime");
+        }
+    }
 
     private static void ValidateRootSources(JsonElement root)
     {
@@ -381,6 +534,17 @@ public static class StudioProjectJson
                 throw new StudioProjectInvalidException("Plan segment and take IDs must be unique across the project.");
             }
 
+            var highlightIds = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var highlight in OptionalArray(segment, "highlights", "plan.segments[].highlights"))
+            {
+                RequireString(highlight, "id", "plan.segments[].highlights[].id");
+                RequireString(highlight, "name", "plan.segments[].highlights[].name");
+                RequireString(highlight, "takeId", "plan.segments[].highlights[].takeId");
+                ValidateHighlightAnchors(highlight, "plan.segments[].highlights[]");
+                if (!highlightIds.Add(highlight.GetProperty("id").GetString()!))
+                    throw new StudioProjectInvalidException("Highlight IDs must be unique within their step.");
+            }
+
             foreach (var take in OptionalArray(segment, "takes", "plan.segments[].takes"))
             {
                 RequireString(take, "id", "plan.segments[].takes[].id");
@@ -535,6 +699,7 @@ public static class StudioProjectJson
         {
             Aspect = HasNonNull(root, "canvas", "aspect") ? canvas.Aspect : defaultProject.Canvas.Aspect,
             Padding = HasNonNull(root, "canvas", "padding") ? canvas.Padding : defaultProject.Canvas.Padding,
+            MarkDefaults = StudioMarkDefaults.Normalize(canvas.MarkDefaults),
             Background = background with
             {
                 Style = HasNonNull(root, "canvas", "background", "style") ? background.Style : defaultProject.Canvas.Background.Style,
@@ -566,6 +731,7 @@ public static class StudioProjectJson
 
         var overlays = project.Overlays ?? new StudioOverlays();
         var clicks = overlays.Clicks ?? new StudioClickOverlay();
+        var cursorOverlay = overlays.Cursor ?? new StudioCursorOverlay();
         var captionOverlay = overlays.Captions ?? new StudioCaptionOverlay();
         overlays = overlays with
         {
@@ -577,6 +743,18 @@ public static class StudioProjectJson
                 StrokeWidth = HasNonNull(root, "overlays", "clicks", "strokeWidth") ? clicks.StrokeWidth : defaultProject.Overlays.Clicks.StrokeWidth,
                 Opacity = HasNonNull(root, "overlays", "clicks", "opacity") ? clicks.Opacity : defaultProject.Overlays.Clicks.Opacity,
                 Duration = HasNonNull(root, "overlays", "clicks", "duration") ? clicks.Duration : defaultProject.Overlays.Clicks.Duration,
+                Style = HasNonNull(root, "overlays", "clicks", "style") ? clicks.Style : defaultProject.Overlays.Clicks.Style,
+            },
+            Cursor = cursorOverlay with
+            {
+                Enabled = HasNonNull(root, "overlays", "cursor", "enabled") ? cursorOverlay.Enabled : defaultProject.Overlays.Cursor.Enabled,
+                Size = HasNonNull(root, "overlays", "cursor", "size") ? cursorOverlay.Size : defaultProject.Overlays.Cursor.Size,
+                ClickBounce = HasNonNull(root, "overlays", "cursor", "clickBounce") && cursorOverlay.ClickBounce,
+                ClickBounceStyle = HasNonNull(root, "overlays", "cursor", "clickBounceStyle") ? cursorOverlay.ClickBounceStyle : defaultProject.Overlays.Cursor.ClickBounceStyle,
+                ClickBounceAmount = HasNonNull(root, "overlays", "cursor", "clickBounceAmount") ? cursorOverlay.ClickBounceAmount : defaultProject.Overlays.Cursor.ClickBounceAmount,
+                Smoothing = HasNonNull(root, "overlays", "cursor", "smoothing") ? cursorOverlay.Smoothing : defaultProject.Overlays.Cursor.Smoothing,
+                HideWhenIdle = HasNonNull(root, "overlays", "cursor", "hideWhenIdle") ? cursorOverlay.HideWhenIdle : defaultProject.Overlays.Cursor.HideWhenIdle,
+                IdleDelay = HasNonNull(root, "overlays", "cursor", "idleDelay") ? cursorOverlay.IdleDelay : defaultProject.Overlays.Cursor.IdleDelay,
             },
             Annotations = NormalizeAnnotations(overlays.Annotations, root),
             Captions = captionOverlay with
@@ -610,6 +788,7 @@ public static class StudioProjectJson
             Audio = NormalizeAudio(project.Audio, root),
             Overlays = overlays,
             Captions = NormalizeCaptions(project.Captions),
+            Highlights = NonNullItems(project.Highlights),
             Exports = NormalizeExports(project.Exports, root),
         };
     }
@@ -637,6 +816,11 @@ public static class StudioProjectJson
             Clips = element.TryGetProperty("clips", out var clips) ? NormalizeClips(timeline.Clips, clips) : [],
             AudioSources = timeline.AudioSources is null ? null : NonNullItems(timeline.AudioSources),
             AudioClips = audioClips,
+            FinishedCaptions = timeline.FinishedCaptions is { } track ? track with
+            {
+                Cues = NormalizeCaptions(new StudioCaptions { Cues = track.Cues }).Cues,
+                Overlay = track.Overlay ?? new StudioCaptionOverlay(),
+            } : null,
         };
     }
 
@@ -704,6 +888,7 @@ public static class StudioProjectJson
                 return segment with
                 {
                     Title = segment.Title ?? string.Empty,
+                    Highlights = NonNullItems(segment.Highlights).ToArray(),
                     Capture = segment.Capture is { Region: { IsValid: false } } capture ? capture with { Region = null } : segment.Capture,
                     Takes = NonNullItems(segment.Takes).Select((take, takeIndex) => take with
                     {
@@ -888,6 +1073,8 @@ public static class StudioProjectJson
                 Style = HasNonNull(element, "style") ? annotation.Style : defaults.Style,
                 Size = HasNonNull(element, "size") ? annotation.Size : defaults.Size,
                 Fill = HasNonNull(element, "fill") ? annotation.Fill : defaults.Fill,
+                StrokeGradient = StudioAnnotationKinds.CanUseStrokeGradient(annotation.Kind) ? annotation.StrokeGradient : null,
+                FillGradient = StudioAnnotationKinds.IsFillable(annotation.Kind) ? annotation.FillGradient : null,
                 TextColor = HasNonNull(element, "textColor") ? annotation.TextColor : defaults.TextColor,
                 Scale = HasNonNull(element, "scale") ? annotation.Scale : defaults.Scale,
                 Rotation = HasNonNull(element, "rotation") ? annotation.Rotation : 0,
@@ -898,6 +1085,8 @@ public static class StudioProjectJson
                 ShapeFillOpacity = HasNonNull(element, "shapeFillOpacity") ? annotation.ShapeFillOpacity : defaults.ShapeFillOpacity,
                 RedactStyle = HasNonNull(element, "redactStyle") ? annotation.RedactStyle : defaults.RedactStyle,
                 RedactLevel = HasNonNull(element, "redactLevel") ? annotation.RedactLevel : defaults.RedactLevel,
+                PointerStyle = HasNonNull(element, "pointerStyle") ? annotation.PointerStyle : defaults.PointerStyle,
+                CalloutShape = annotation.Kind == StudioAnnotationKinds.Callout && HasNonNull(element, "calloutShape") ? annotation.CalloutShape : defaults.CalloutShape,
                 Shadow = HasNonNull(element, "shadow") && annotation.Shadow,
             };
         }
@@ -983,6 +1172,9 @@ public static class StudioProjectJson
             },
             Clicks = NormalizeClickEvents(events.Clicks, root),
             Cursor = NormalizeCursorSamples(events.Cursor, root),
+            CursorShapes = events.CursorShapes is { } shapes
+                ? NonNullItems(shapes).Select(static shape => shape with { Id = shape.Id ?? string.Empty, Image = shape.Image ?? string.Empty }).ToArray()
+                : null,
             CameraCorners = NormalizeCameraCornerEvents(events.CameraCorners, root),
             Markers = HasNonNull(root, "markers") ? events.Markers.Where(marker => marker.ValueKind != JsonValueKind.Null).ToArray() : [],
         };
@@ -1140,14 +1332,110 @@ public static class StudioProjectJson
     Converters =
     [
         typeof(StudioTimestampJsonConverter),
+        typeof(StudioMarkDefaultsJsonConverter),
         typeof(StudioNullAsDefaultInt32JsonConverter),
         typeof(StudioNullAsDefaultDoubleJsonConverter),
         typeof(StudioNullAsDefaultBoolJsonConverter),
     ])]
 [JsonSerializable(typeof(StudioProject))]
 [JsonSerializable(typeof(StudioEvents))]
-[JsonSerializable(typeof(StudioLook))]
 internal sealed partial class StudioJsonContext : JsonSerializerContext;
+
+internal sealed class StudioMarkDefaultsJsonConverter : JsonConverter<StudioMarkDefaults?>
+{
+    public override StudioMarkDefaults? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.StartObject)
+        {
+            reader.Skip();
+            return null;
+        }
+
+        using var document = JsonDocument.ParseValue(ref reader);
+        var root = document.RootElement;
+        var result = new StudioMarkDefaults();
+        foreach (var property in root.EnumerateObject())
+        {
+            switch (property.Name)
+            {
+                case "arrow":
+                    result = result with { Arrow = ReadPart<StudioArrowMarkDefaults>(property.Value, options) };
+                    break;
+                case "line":
+                    result = result with { Line = ReadPart<StudioLineMarkDefaults>(property.Value, options) };
+                    break;
+                case "shape":
+                    result = result with { Shape = ReadPart<StudioShapeMarkDefaults>(property.Value, options) };
+                    break;
+                case "callout":
+                    result = result with { Callout = ReadPart<StudioCalloutMarkDefaults>(property.Value, options) };
+                    break;
+                case "text":
+                    result = result with { Text = ReadPart<StudioTextMarkDefaults>(property.Value, options) };
+                    break;
+                case "pointer":
+                    result = result with { Pointer = ReadPart<StudioPointerMarkDefaults>(property.Value, options) };
+                    break;
+                case "fadeIn":
+                    result = result with { FadeIn = ReadFade(property.Value) };
+                    break;
+                case "fadeOut":
+                    result = result with { FadeOut = ReadFade(property.Value) };
+                    break;
+                default:
+                    result.ExtensionData[property.Name] = property.Value.Clone();
+                    break;
+            }
+        }
+
+        return StudioMarkDefaults.Normalize(result);
+    }
+
+    public override void Write(Utf8JsonWriter writer, StudioMarkDefaults? value, JsonSerializerOptions options)
+    {
+        if (value is null)
+        {
+            writer.WriteNullValue();
+            return;
+        }
+
+        writer.WriteStartObject();
+        WritePart(writer, "arrow", value.Arrow, options);
+        WritePart(writer, "line", value.Line, options);
+        WritePart(writer, "shape", value.Shape, options);
+        WritePart(writer, "callout", value.Callout, options);
+        WritePart(writer, "text", value.Text, options);
+        WritePart(writer, "pointer", value.Pointer, options);
+        if (StudioMarkDefaults.NormalizeFade(value.FadeIn) is { } fadeIn) writer.WriteNumber("fadeIn", fadeIn);
+        if (StudioMarkDefaults.NormalizeFade(value.FadeOut) is { } fadeOut) writer.WriteNumber("fadeOut", fadeOut);
+        foreach (var (name, extension) in value.ExtensionData)
+        {
+            writer.WritePropertyName(name);
+            extension.WriteTo(writer);
+        }
+        writer.WriteEndObject();
+    }
+
+    // A fade of the wrong type reads as unset, as every other known property of the wrong type does.
+    private static double? ReadFade(JsonElement value) =>
+        value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var seconds) ? StudioMarkDefaults.NormalizeFade(seconds) : null;
+
+    private static T? ReadPart<T>(JsonElement value, JsonSerializerOptions options)
+        where T : class =>
+        value.ValueKind == JsonValueKind.Object ? value.Deserialize<T>(options) : null;
+
+    private static void WritePart<T>(Utf8JsonWriter writer, string name, T? value, JsonSerializerOptions options)
+        where T : class
+    {
+        if (value is null)
+        {
+            return;
+        }
+
+        writer.WritePropertyName(name);
+        JsonSerializer.Serialize(writer, value, options);
+    }
+}
 
 internal sealed class StudioNullAsDefaultInt32JsonConverter : JsonConverter<int>
 {
@@ -1176,6 +1464,57 @@ internal sealed class StudioNullAsDefaultBoolJsonConverter : JsonConverter<bool>
         writer.WriteBooleanValue(value);
 }
 
+/// <summary>A JSON boolean as it is; anything else, a string or a number included, reads as null.</summary>
+internal sealed class StudioLenientNullableBoolJsonConverter : JsonConverter<bool?>
+{
+    public override bool? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        bool? value = reader.TokenType switch
+        {
+            JsonTokenType.True => true,
+            JsonTokenType.False => false,
+            _ => null,
+        };
+        reader.Skip();
+        return value;
+    }
+
+    public override void Write(Utf8JsonWriter writer, bool? value, JsonSerializerOptions options)
+    {
+        if (value is { } flag)
+        {
+            writer.WriteBooleanValue(flag);
+        }
+        else
+        {
+            writer.WriteNullValue();
+        }
+    }
+}
+
+/// <summary>A JSON string as it is; anything else reads as null.</summary>
+internal sealed class StudioLenientStringJsonConverter : JsonConverter<string?>
+{
+    public override string? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        var value = reader.TokenType == JsonTokenType.String ? reader.GetString() : null;
+        reader.Skip();
+        return value;
+    }
+
+    public override void Write(Utf8JsonWriter writer, string? value, JsonSerializerOptions options)
+    {
+        if (value is null)
+        {
+            writer.WriteNullValue();
+        }
+        else
+        {
+            writer.WriteStringValue(value);
+        }
+    }
+}
+
 /// <summary>A flag that is on only for JSON <c>true</c>. Anything else, a string or a number included, reads as false.</summary>
 internal sealed class StudioTrueOnlyBoolJsonConverter : JsonConverter<bool>
 {
@@ -1188,6 +1527,20 @@ internal sealed class StudioTrueOnlyBoolJsonConverter : JsonConverter<bool>
 
     public override void Write(Utf8JsonWriter writer, bool value, JsonSerializerOptions options) =>
         writer.WriteBooleanValue(value);
+}
+
+/// <summary>An annotation's fadeIn or fadeOut: a positive finite number, or else 0, which is no fade.</summary>
+internal sealed class StudioFadeSecondsJsonConverter : JsonConverter<double>
+{
+    public override double Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        var seconds = reader.TokenType == JsonTokenType.Number && reader.TryGetDouble(out var value) ? value : 0;
+        reader.Skip();
+        return double.IsFinite(seconds) && seconds > 0 ? seconds : 0;
+    }
+
+    public override void Write(Utf8JsonWriter writer, double value, JsonSerializerOptions options) =>
+        writer.WriteNumberValue(double.IsFinite(value) && value > 0 ? value : 0);
 }
 
 internal sealed class StudioTimestampJsonConverter : JsonConverter<DateTimeOffset>
@@ -1237,6 +1590,11 @@ internal abstract class StudioEnumJsonConverter<TEnum> : JsonConverter<TEnum>
     {
         if (reader.TokenType != JsonTokenType.String)
         {
+            if (reader.TokenType is JsonTokenType.StartObject or JsonTokenType.StartArray)
+            {
+                reader.Skip();
+            }
+
             return DefaultValue;
         }
 
@@ -1519,6 +1877,36 @@ internal sealed class StudioMediaSourceKindJsonConverter : StudioEnumJsonConvert
         value == StudioMediaSourceKind.NativeRecording ? "nativeRecording" : "flatVideo";
 }
 
+/// <summary>
+/// An overlay source's kind. A missing or null kind is an image; any kind this version does not
+/// know refuses the project, since its file could not be drawn as either (section 6.10).
+/// </summary>
+internal sealed class StudioOverlaySourceKindJsonConverter : JsonConverter<StudioOverlaySourceKind>
+{
+    public override bool HandleNull => true;
+
+    public override StudioOverlaySourceKind Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        reader.TokenType switch
+        {
+            JsonTokenType.Null => StudioOverlaySourceKind.Image,
+            JsonTokenType.String => reader.GetString() switch
+            {
+                "image" => StudioOverlaySourceKind.Image,
+                "video" => StudioOverlaySourceKind.Video,
+                _ => throw new JsonException("An overlay source has a kind this version does not know."),
+            },
+            _ => throw new JsonException("An overlay source kind must be a string."),
+        };
+
+    public override void Write(Utf8JsonWriter writer, StudioOverlaySourceKind value, JsonSerializerOptions options) =>
+        writer.WriteStringValue(value switch
+        {
+            StudioOverlaySourceKind.Image => "image",
+            StudioOverlaySourceKind.Video => "video",
+            _ => throw new JsonException("An overlay source has a kind this version does not know."),
+        });
+}
+
 internal sealed class StudioClipTransitionJsonConverter : StudioEnumJsonConverter<StudioClipTransition>
 {
     protected override StudioClipTransition DefaultValue => StudioClipTransition.Cut;
@@ -1561,6 +1949,11 @@ internal sealed class StudioAnnotationStyleJsonConverter : StudioEnumJsonConvert
         "yellow" => StudioAnnotationStyle.Yellow,
         "white" => StudioAnnotationStyle.White,
         "dark" => StudioAnnotationStyle.Dark,
+        "lagoon" => StudioAnnotationStyle.Lagoon,
+        "berry" => StudioAnnotationStyle.Berry,
+        "sunrise" => StudioAnnotationStyle.Sunrise,
+        "sticker" => StudioAnnotationStyle.Sticker,
+        "neon" => StudioAnnotationStyle.Neon,
         _ => null,
     };
     protected override string Write(StudioAnnotationStyle value) => value switch
@@ -1569,6 +1962,11 @@ internal sealed class StudioAnnotationStyleJsonConverter : StudioEnumJsonConvert
         StudioAnnotationStyle.Yellow => "yellow",
         StudioAnnotationStyle.White => "white",
         StudioAnnotationStyle.Dark => "dark",
+        StudioAnnotationStyle.Lagoon => "lagoon",
+        StudioAnnotationStyle.Berry => "berry",
+        StudioAnnotationStyle.Sunrise => "sunrise",
+        StudioAnnotationStyle.Sticker => "sticker",
+        StudioAnnotationStyle.Neon => "neon",
         _ => "red",
     };
 }
@@ -1589,6 +1987,107 @@ internal sealed class StudioAnnotationSizeJsonConverter : StudioEnumJsonConverte
         StudioAnnotationSize.Large => "large",
         _ => "medium",
     };
+}
+
+internal sealed class StudioPointerStyleJsonConverter : StudioEnumJsonConverter<StudioPointerStyle>
+{
+    protected override StudioPointerStyle DefaultValue => StudioPointerStyle.Arrow;
+    protected override StudioPointerStyle? ReadValue(string value) => value switch
+    {
+        "arrow" => StudioPointerStyle.Arrow,
+        "hand" => StudioPointerStyle.Hand,
+        "text" => StudioPointerStyle.Text,
+        _ => null,
+    };
+    protected override string Write(StudioPointerStyle value) => value switch
+    {
+        StudioPointerStyle.Hand => "hand",
+        StudioPointerStyle.Text => "text",
+        _ => "arrow",
+    };
+}
+
+internal sealed class StudioCalloutShapeJsonConverter : StudioEnumJsonConverter<StudioCalloutShape>
+{
+    protected override StudioCalloutShape DefaultValue => StudioCalloutShape.Rectangle;
+    protected override StudioCalloutShape? ReadValue(string value) => value switch
+    {
+        "rectangle" => StudioCalloutShape.Rectangle,
+        "oval" => StudioCalloutShape.Oval,
+        "thought" => StudioCalloutShape.Thought,
+        _ => null,
+    };
+    protected override string Write(StudioCalloutShape value) => value switch
+    {
+        StudioCalloutShape.Oval => "oval",
+        StudioCalloutShape.Thought => "thought",
+        _ => "rectangle",
+    };
+}
+
+internal sealed class StudioClickStyleJsonConverter : StudioEnumJsonConverter<StudioClickStyle>
+{
+    protected override StudioClickStyle DefaultValue => StudioClickStyle.Ring;
+    protected override StudioClickStyle? ReadValue(string value) => value switch
+    {
+        "ring" => StudioClickStyle.Ring,
+        "ripple" => StudioClickStyle.Ripple,
+        "pulse" => StudioClickStyle.Pulse,
+        "target" => StudioClickStyle.Target,
+        "burst" => StudioClickStyle.Burst,
+        "confetti" => StudioClickStyle.Confetti,
+        _ => null,
+    };
+    protected override string Write(StudioClickStyle value) => value switch
+    {
+        StudioClickStyle.Ripple => "ripple",
+        StudioClickStyle.Pulse => "pulse",
+        StudioClickStyle.Target => "target",
+        StudioClickStyle.Burst => "burst",
+        StudioClickStyle.Confetti => "confetti",
+        _ => "ring",
+    };
+}
+
+internal sealed class StudioClickBounceStyleJsonConverter : StudioEnumJsonConverter<StudioClickBounceStyle>
+{
+    protected override StudioClickBounceStyle DefaultValue => StudioClickBounceStyle.Pop;
+    protected override StudioClickBounceStyle? ReadValue(string value) => value switch
+    {
+        "pop" => StudioClickBounceStyle.Pop,
+        "press" => StudioClickBounceStyle.Press,
+        "spring" => StudioClickBounceStyle.Spring,
+        _ => null,
+    };
+    protected override string Write(StudioClickBounceStyle value) => value switch
+    {
+        StudioClickBounceStyle.Press => "press",
+        StudioClickBounceStyle.Spring => "spring",
+        _ => "pop",
+    };
+}
+
+/// <summary>A JSON number as it is; anything else, a string included, reads as null.</summary>
+internal sealed class StudioLenientNullableDoubleJsonConverter : JsonConverter<double?>
+{
+    public override double? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+    {
+        double? value = reader.TokenType == JsonTokenType.Number ? reader.GetDouble() : null;
+        reader.Skip();
+        return value;
+    }
+
+    public override void Write(Utf8JsonWriter writer, double? value, JsonSerializerOptions options)
+    {
+        if (value is { } number)
+        {
+            writer.WriteNumberValue(number);
+        }
+        else
+        {
+            writer.WriteNullValue();
+        }
+    }
 }
 
 internal sealed class StudioRedactStyleJsonConverter : StudioEnumJsonConverter<StudioRedactStyle>

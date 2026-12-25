@@ -18,7 +18,7 @@
                 Margin="4,8,0,4"
                 AutomationProperties.HeadingLevel="Level1"
                 Style="{StaticResource SubtitleTextBlockStyle}"
-                Text="Keyboard shortcuts" />
+                Text="Keyboard Shortcuts" />
 
             <InfoBar
                 AutomationProperties.AutomationId="HotKeyInstructionsInfoBar"
@@ -343,7 +343,7 @@
                     Margin="4,16,0,8"
                     AutomationProperties.HeadingLevel="Level2"
                     Style="{StaticResource BodyStrongTextBlockStyle}"
-                    Text="Text recognition - global" />
+                    Text="Precision tools and text recognition - global" />
                 <controls:SettingsCard
                     Description="Optional, not set by default."
                     Header="Recognize text"
@@ -378,6 +378,39 @@
                         Click="OnDeleteHotKey"
                         Content="Delete"
                         Tag="RecognizeText" />
+                    </StackPanel>
+                </controls:SettingsCard>
+                <controls:SettingsCard
+                    Description="Optional, not set by default. Copies HEX."
+                    Header="Pick screen color"
+                    HeaderIcon="{ui:FontIcon Glyph=&#xEF3C;}">
+                    <StackPanel Orientation="Horizontal" Spacing="12">
+                        <Border
+                            MinWidth="120"
+                            Padding="10,4"
+                            VerticalAlignment="Center"
+                            Background="{ThemeResource ControlFillColorDefaultBrush}"
+                            CornerRadius="{ThemeResource ControlCornerRadius}">
+                            <TextBlock
+                                HorizontalAlignment="Center"
+                                FontFamily="Consolas"
+                                Text="{x:Bind ViewModel.PickScreenColorHotKeyDisplay, Mode=OneWay}" />
+                        </Border>
+                        <Button
+                            AutomationProperties.Name="Edit pick screen color shortcut"
+                            Click="OnEditHotKey"
+                            Content="Edit"
+                            Tag="PickScreenColor" />
+                        <Button
+                            AutomationProperties.Name="Reset pick screen color shortcut"
+                            Click="OnResetHotKey"
+                            Content="Reset"
+                            Tag="PickScreenColor" />
+                        <Button
+                            AutomationProperties.Name="Delete pick screen color shortcut"
+                            Click="OnDeleteHotKey"
+                            Content="Delete"
+                            Tag="PickScreenColor" />
                     </StackPanel>
                 </controls:SettingsCard>
             </StackPanel>
@@ -426,6 +459,9 @@
                     </controls:SettingsCard>
                     <controls:SettingsCard Header="Trim start / end; seek start / end">
                         <TextBlock FontFamily="Consolas" Text="I / O; Home / End" />
+                    </controls:SettingsCard>
+                    <controls:SettingsCard Header="Highlight In / Out; loop highlight">
+                        <TextBlock FontFamily="Consolas" Text="Shift+I / Shift+O; L" />
                     </controls:SettingsCard>
                     <controls:SettingsCard Header="Scene / cut / speed / zoom">
                         <TextBlock FontFamily="Consolas" Text="S / X / R / Z" />

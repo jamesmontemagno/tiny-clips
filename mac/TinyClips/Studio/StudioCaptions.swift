@@ -131,7 +131,12 @@ enum StudioCaptionResolver {
 
     /// The captions of `project`, in time order and clear of each other.
     static func resolve(project: StudioProject) -> [StudioResolvedCaption] {
-        resolve(
+        if let finished = project.timeline?.finishedCaptions, finished.active {
+            guard !StudioFinishedCaptionTrack.isStale(project), let map = try? StudioTimelineMap(project: project) else { return [] }
+            return resolve(captions: StudioCaptions(cues: finished.cues),
+                           timeMap: StudioTimeMap(sourceDuration: map.duration, edits: StudioEdits()))
+        }
+        return resolve(
             captions: project.captions,
             timeMap: StudioTimeMap(sourceDuration: project.sources.screen.duration, edits: project.edits)
         )

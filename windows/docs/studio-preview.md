@@ -33,8 +33,10 @@ events. `StudioTimelineRenderer` composes both neighbors only during a dissolve.
 worker decodes the first edited frame of an upcoming fade through black or white while the
 outgoing picture keeps playing. A seek drops preparation for the old join. If a reader
 isn't ready at the join, normal playback holds its clock instead of skipping the incoming ramp. Native
-events, camera offsets, annotations and captions stay local to their clip. Each complete
-picture is composed before a fade or dissolve is applied. The root project remains the
+events, camera offsets, annotations and source captions stay local to their clip. Each complete
+picture is composed before a fade or dissolve is applied. When finished captions are selected,
+the renderer suppresses all source captions and draws reviewed cues once over the finished frame
+at project time, exactly as for MP4. The root project remains the
 authority for output canvas size and frame rate.
 
 Audio uses `StudioTimelineAudio`, also used by export: 48 kHz stereo PCM, clip/track gains,

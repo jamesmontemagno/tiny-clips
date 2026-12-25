@@ -108,18 +108,6 @@ public sealed class ClipLibraryServiceTests
         Assert.Equal(time, clip.CapturedAt);
     }
 
-    [Fact]
-    public void Delete_DelegatesToFileSystem()
-    {
-        var (storage, libFs) = BuildDefaults();
-        var targetPath = Path.Combine(CapturesDir, "delete-me.png");
-
-        var service = new ClipLibraryService(storage, libFs);
-        service.Delete(targetPath);
-
-        Assert.Contains(targetPath, libFs.DeletedPaths);
-    }
-
     // -----------------------------------------------------------------------
     // Helpers
     // -----------------------------------------------------------------------

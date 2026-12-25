@@ -1,0 +1,88 @@
+{
+  "description": "Shared project-reader validation for v4 overlay source registries and recording-moment normalization.",
+  "project": {
+    "schemaVersion": 4,
+    "id": "a1000000-0000-4000-8000-000000000030",
+    "name": "Project validation fixture",
+    "sources": {
+      "screen": {
+        "file": "screen.mp4",
+        "width": 1920,
+        "height": 1080,
+        "frameRate": 2,
+        "duration": 10,
+        "moments": [7, 2.004, -1, 2, 12, 30]
+      }
+    },
+    "mediaSources": [
+      {
+        "id": "screen-source",
+        "kind": "flatVideo",
+        "sources": {
+          "screen": {
+            "file": "screen.mp4",
+            "width": 1920,
+            "height": 1080,
+            "frameRate": 2,
+            "duration": 10,
+            "moments": [7, 2.004, -1, 2, 12, 30]
+          }
+        }
+      }
+    ],
+    "overlaySources": [
+      { "id": "image-source", "kind": "image", "file": "overlay.png", "width": 400, "height": 200 },
+      { "id": "video-source", "kind": "video", "file": "overlay.mp4", "width": 640, "height": 360, "duration": 4 }
+    ],
+    "timeline": {
+      "clips": [
+        {
+          "id": "screen-clip",
+          "sourceId": "screen-source",
+          "name": "Screen",
+          "sourceStart": 0,
+          "sourceEnd": 10
+        }
+      ]
+    }
+  },
+  "invalidOverlaySources": [
+    {
+      "name": "duplicate IDs",
+      "sources": [
+        { "id": "same", "kind": "image", "file": "one.png", "width": 1, "height": 1 },
+        { "id": "same", "kind": "image", "file": "two.png", "width": 1, "height": 1 }
+      ]
+    },
+    {
+      "name": "path traversal",
+      "sources": [
+        { "id": "image", "kind": "image", "file": "../overlay.png", "width": 1, "height": 1 }
+      ]
+    },
+    {
+      "name": "nonpositive dimensions",
+      "sources": [
+        { "id": "image", "kind": "image", "file": "overlay.png", "width": 0, "height": 1 }
+      ]
+    },
+    {
+      "name": "video without duration",
+      "sources": [
+        { "id": "video", "kind": "video", "file": "overlay.mp4", "width": 1, "height": 1 }
+      ]
+    },
+    {
+      "name": "unknown kind",
+      "sources": [
+        { "id": "image", "kind": "gif", "file": "overlay.gif", "width": 1, "height": 1 }
+      ]
+    }
+  ],
+  "moments": {
+    "raw": [7, 2.004, -1, 2, 12, 30],
+    "duration": 10,
+    "frameDuration": 0.5,
+    "expected": [2, 7, 9.5]
+  }
+}

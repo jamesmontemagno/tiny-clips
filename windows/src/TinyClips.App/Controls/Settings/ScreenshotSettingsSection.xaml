@@ -5,6 +5,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:controls="using:CommunityToolkit.WinUI.Controls"
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:editing="using:TinyClips.Core.Editing"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:ui="using:CommunityToolkit.WinUI"
     mc:Ignorable="d">
@@ -208,6 +209,59 @@
                     Message="{x:Bind ViewModel.ScreenshotOutputExplanation, Mode=OneWay}"
                     Severity="Warning"
                     Title="Keep at least one screenshot option on" />
+            </StackPanel>
+
+            <TextBlock
+                Margin="4,16,0,0"
+                AutomationProperties.HeadingLevel="Level2"
+                Style="{StaticResource BodyStrongTextBlockStyle}"
+                Text="Floating preview" />
+            <StackPanel Spacing="2">
+                <controls:SettingsCard
+                    Description="Drag the thumbnail to share it. Pin keeps it visible until you close or unpin it."
+                    Header="Show floating preview"
+                    HeaderIcon="{ui:FontIcon Glyph=&#xE91B;}">
+                    <ComboBox
+                        AutomationProperties.AutomationId="ScreenshotPreviewModeComboBox"
+                        AutomationProperties.Name="Show floating preview"
+                        SelectedIndex="{x:Bind ViewModel.ScreenshotPreviewModeIndex, Mode=TwoWay}">
+                        <ComboBoxItem Content="When no editor opens" />
+                        <ComboBoxItem Content="Always" />
+                        <ComboBoxItem Content="Never" />
+                    </ComboBox>
+                </controls:SettingsCard>
+                <controls:SettingsCard
+                    Description="The timer pauses while you use the preview."
+                    Header="Dismiss after (seconds)"
+                    HeaderIcon="{ui:FontIcon Glyph=&#xE121;}"
+                    IsEnabled="{x:Bind ViewModel.ScreenshotPreviewTimeoutEnabled, Mode=OneWay}">
+                    <NumberBox
+                        AutomationProperties.AutomationId="ScreenshotPreviewTimeoutNumberBox"
+                        AutomationProperties.Name="Dismiss after (seconds)"
+                        Minimum="5"
+                        Maximum="60"
+                        SmallChange="1"
+                        SpinButtonPlacementMode="Inline"
+                        Value="{x:Bind ViewModel.ScreenshotPreviewTimeout, Mode=TwoWay}" />
+                </controls:SettingsCard>
+            </StackPanel>
+
+            <TextBlock
+                Margin="4,16,0,0"
+                AutomationProperties.HeadingLevel="Level2"
+                Style="{StaticResource BodyStrongTextBlockStyle}"
+                Text="Styles" />
+            <StackPanel Spacing="2">
+            <controls:SettingsCard
+                Description="Screenshot styles and Studio styles are managed on the Styles page."
+                Header="Manage styles"
+                HeaderIcon="{ui:FontIcon Glyph=&#xE790;}">
+                <Button
+                    AutomationProperties.AutomationId="ManageScreenshotStylesButton"
+                    AutomationProperties.Name="Manage screenshot styles"
+                    Click="OnManageStyles"
+                    Content="Manage styles" />
+            </controls:SettingsCard>
             </StackPanel>
         </StackPanel>
     </Border>

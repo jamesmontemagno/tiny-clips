@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <Version>2.0.0</Version>
+    <Version>3.0.0</Version>
     <TargetFramework>net11.0-windows10.0.26100.0</TargetFramework>
     <TargetPlatformMinVersion>10.0.22000.0</TargetPlatformMinVersion>
     <RootNamespace>TinyClips.App</RootNamespace>
@@ -96,6 +96,8 @@
     <Content Include="Assets\AppIcon-512.png" />
     <Content Include="Assets\TrayIcon.ico" />
     <Content Include="Assets\Wide310x150Logo.scale-200.png" />
+    <Content Include="..\..\..\shared\WhatsNew.xcassets\*.imageset\*.svg"
+             Link="Assets\WhatsNew\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!--
@@ -123,6 +125,15 @@
           Link="Backgrounds\images\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
     <None Include="..\..\..\shared\backgrounds\thumbnails\*.jpg"
           Link="Backgrounds\thumbnails\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <!--
+    Settings search reads its index from the section markup itself (SettingsXamlIndexer), so a
+    setting added to a section can be found without updating a separate list. The pages still
+    compile as XAML Pages; this only embeds a copy of their source.
+  -->
+  <ItemGroup>
+    <EmbeddedResource Include="Controls\Settings\*SettingsSection.xaml" LogicalName="SettingsSearch.%(Filename).xaml" />
   </ItemGroup>
 
   <ItemGroup>

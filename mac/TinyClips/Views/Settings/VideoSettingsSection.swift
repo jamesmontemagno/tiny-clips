@@ -18,6 +18,7 @@ struct VideoSettingsSection: View {
                 Text("60 fps").tag(60)
             }
             .help("Choose the target frame rate for video recordings.")
+            .settingsSearchAnchor("Frame rate")
 
             Picker("Video codec", selection: $settings.videoCodec) {
                 ForEach(VideoCodec.allCases, id: \.self) { codec in
@@ -25,6 +26,7 @@ struct VideoSettingsSection: View {
                 }
             }
             .help("Choose the video encoder used for MP4 recordings.")
+            .settingsSearchAnchor("Video codec")
         }
 
         SettingsFormSection("Audio", icon: "waveform") {
@@ -48,6 +50,7 @@ struct VideoSettingsSection: View {
                 }
             }
             .help("Choose which microphone to use for recordings.")
+            .settingsSearchAnchor("Microphone input")
 
             SettingsToggleRow(
                 title: "Limit microphone peaks",
@@ -85,6 +88,7 @@ struct VideoSettingsSection: View {
             }
             .help("Choose which webcam to use for the overlay.")
             .accessibilityLabel("Default camera")
+            .settingsSearchAnchor("Camera")
 
             Picker("Shape", selection: $settings.webcamShape) {
                 Text("Circle").tag("circle")
@@ -93,6 +97,7 @@ struct VideoSettingsSection: View {
             }
             .help("Choose the webcam overlay shape.")
             .accessibilityLabel("Webcam shape")
+            .settingsSearchAnchor("Shape")
 
             Picker("Corner", selection: $settings.webcamCorner) {
                 Text("Top left").tag("topLeft")
@@ -102,6 +107,7 @@ struct VideoSettingsSection: View {
             }
             .help("Choose the corner placement for the webcam overlay.")
             .accessibilityLabel("Webcam corner")
+            .settingsSearchAnchor("Corner")
 
             Picker("Size", selection: $settings.webcamSize) {
                 Text("Small").tag("small")
@@ -110,6 +116,7 @@ struct VideoSettingsSection: View {
             }
             .help("Choose the webcam overlay size preset.")
             .accessibilityLabel("Webcam size")
+            .settingsSearchAnchor("Size")
         }
 
         SettingsFormSection("Before Recording", icon: "timer") {
@@ -158,8 +165,8 @@ struct VideoSettingsSection: View {
             SettingsToggleRow(
                 title: "Show mouse clicks in recording",
                 isOn: $settings.showMouseClickVisualsInVideo,
-                help: "Adds a subtle pulse at click positions in saved video recordings.",
-                accessibilityHint: "When enabled, mouse clicks are shown as a pulse effect in saved video recordings."
+                help: "Adds a subtle pulse at click positions in saved video recordings. A Studio recording keeps clicks as a layer instead, and starts with it on or off to match this.",
+                accessibilityHint: "When enabled, mouse clicks are shown as a pulse effect in saved video recordings. A Studio recording starts with its click layer on or off to match."
             )
 
             SettingsActionRow(title: "Mouse click effect") {
@@ -231,6 +238,7 @@ struct VideoSettingsSection: View {
                 Text("Audio offset")
                 Text("A positive value delays recorded audio. A negative value plays it earlier.")
             }
+            .settingsSearchAnchor("Audio offset")
         }
     }
 }

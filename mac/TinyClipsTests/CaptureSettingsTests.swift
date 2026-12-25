@@ -28,6 +28,25 @@ final class CaptureSettingsTests: XCTestCase {
         XCTAssertEqual(CaptureSettings.imageFormat(from: "invalid"), .jpeg)
     }
 
+    func testScreenshotPreviewFollowsEditorPresentationUnlessOverridden() {
+        let settings = CaptureSettings(defaults: defaults)
+        XCTAssertTrue(settings.screenshotPreviewMode.shouldShow(editorOpened: false))
+        XCTAssertFalse(settings.screenshotPreviewMode.shouldShow(editorOpened: true))
+
+        for enabled in [false, true] {
+            defaults.set(enabled, forKey: "showScreenshotPreview")
+            let migrated = CaptureSettings(defaults: defaults)
+            XCTAssertEqual(migrated.screenshotPreviewMode.shouldShow(editorOpened: true), enabled)
+            XCTAssertEqual(migrated.screenshotPreviewMode.shouldShow(editorOpened: false), enabled)
+            migrated.screenshotPreviewMode = .whenNoEditor
+            defaults.set(enabled, forKey: "showScreenshotPreview")
+            XCTAssertEqual(CaptureSettings(defaults: defaults).screenshotPreviewMode, .whenNoEditor)
+            migrated.screenshotPreviewMode = .always
+            migrated.resetPreferences()
+            XCTAssertEqual(CaptureSettings(defaults: defaults).screenshotPreviewMode, .whenNoEditor)
+        }
+    }
+
     func testTeleprompterSpeedDefaultsToTwentyAndPreservesSavedValues() {
         let settings = CaptureSettings(defaults: defaults)
         XCTAssertEqual(settings.teleprompterScrollSpeed, 20)
@@ -37,6 +56,26 @@ final class CaptureSettingsTests: XCTestCase {
 
         settings.resetPreferences()
         XCTAssertEqual(settings.teleprompterScrollSpeed, 20)
+    }
+
+    func testStudioClickHighlightsFollowVideoUntilSetThenStayIndependent() {
+        let settings = CaptureSettings(defaults: defaults)
+        XCTAssertFalse(settings.studioShowClickHighlights)
+
+        settings.showMouseClickVisualsInVideo = true
+        XCTAssertTrue(settings.studioShowClickHighlights)
+
+        settings.studioShowClickHighlights = false
+        XCTAssertFalse(CaptureSettings(defaults: defaults).studioShowClickHighlights)
+        XCTAssertTrue(settings.showMouseClickVisualsInVideo)
+
+        settings.studioShowClickHighlights = true
+        settings.showMouseClickVisualsInVideo = false
+        XCTAssertTrue(settings.studioShowClickHighlights)
+
+        settings.resetPreferences()
+        XCTAssertNil(defaults.object(forKey: CaptureSettings.studioShowClickHighlightsKey))
+        XCTAssertFalse(settings.studioShowClickHighlights)
     }
 
     func testRegionSelectionConfirmationDefaultsOffPersistsAndResets() {
@@ -335,7 +374,7 @@ final class CaptureSettingsTests: XCTestCase {
 
     func testWhatsNewAppearsForExistingUsersUntilDismissed() {
         defaults.set(true, forKey: "hasCompletedOnboarding")
-        defaults.set(3, forKey: CaptureSettings.lastSeenWhatsNewRevisionKey)
+        defaults.set(4, forKey: CaptureSettings.lastSeenWhatsNewRevisionKey)
         XCTAssertTrue(CaptureSettings.shouldShowWhatsNew(in: defaults))
 
         CaptureSettings.markWhatsNewSeen(in: defaults)
@@ -938,5 +977,26 @@ final class CaptureSettingsTests: XCTestCase {
     func testTheTestHostIsNotANightly() {
         XCTAssertEqual(AppChannel.current.folderName, "TinyClips")
         XCTAssertEqual(CaptureSettings.defaultSaveDirectoryURL(for: .video).lastPathComponent, "TinyClips")
+    }
+
+    func testDontAskAgainTurnsOffConfirmationOnlyWithAConfirmedDelete() {
+        XCTAssertEqual(
+            ClipDeletePrompt.resolve(confirmed: true, suppress: true),
+            ClipDeletePrompt.Outcome(delete: true, confirmDelete: false)
+        )
+        XCTAssertEqual(
+            ClipDeletePrompt.resolve(confirmed: false, suppress: true),
+            ClipDeletePrompt.Outcome(delete: false, confirmDelete: true)
+        )
+        XCTAssertEqual(
+            ClipDeletePrompt.resolve(confirmed: true, suppress: false),
+            ClipDeletePrompt.Outcome(delete: true, confirmDelete: true)
+        )
+    }
+
+    func testClipDeletesFollowTheSettingButStudioProjectsAlwaysAsk() {
+        XCTAssertTrue(ClipDeletePrompt.shouldAsk(confirmDelete: true))
+        XCTAssertFalse(ClipDeletePrompt.shouldAsk(confirmDelete: false))
+        XCTAssertTrue(ClipDeletePrompt.shouldAsk(confirmDelete: false, isStudioProject: true))
     }
 }

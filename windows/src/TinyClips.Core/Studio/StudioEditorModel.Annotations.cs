@@ -18,14 +18,17 @@ public sealed partial class StudioEditorModel
     /// <summary>How long an annotation lasts when it is added, in seconds, where there is room for it.</summary>
     public const double NewAnnotationDuration = 3;
 
-    /// <summary>How wide a rectangle, an ellipse or a redaction is when it is added, as a share of what is in view.</summary>
+    /// <summary>A new redaction's share of the visible width.</summary>
     public const double NewAreaWidth = 0.2;
 
-    /// <summary>How tall a rectangle, an ellipse or a redaction is when it is added, as a share of what is in view.</summary>
+    /// <summary>A new redaction's share of the visible height, or a new shape's share of the shorter visible side.</summary>
     public const double NewAreaHeight = 0.15;
 
     /// <summary>The smallest width or height the editor gives an area, as a share of the picture.</summary>
     public const double MinimumAreaSize = 0.01;
+
+    /// <summary>How wide an image or a video is when it is added, as a share of what it is fixed to, where its height fits.</summary>
+    public const double NewMediaWidth = 0.25;
 
     /// <summary>What a callout or a text box says when it is added.</summary>
     public const string NewAnnotationText = "Your text";
@@ -104,19 +107,40 @@ public sealed partial class StudioEditorModel
     /// <summary>
     /// Adds an annotation at <paramref name="sourceTime"/>, on top of the others, lasting
     /// <see cref="NewAnnotationDuration"/> or up to the end of the recording. Text is fixed to the
-    /// frame, and an arrow and a callout to the screen, unless the frame has no screen then. It
-    /// goes in the middle of what is in view.
+    /// frame, and an arrow, a line, a pointer and a callout to the screen, unless the frame has no
+    /// screen then. It goes in the middle of what is in view. A pointer has <paramref name="pointerStyle"/>,
+    /// a shadow, and the colors of the screenshot editor's. A video starts <paramref name="mediaStart"/>
+    /// seconds into its file and lasts while the rest of it plays.
     /// </summary>
-    public StudioAnnotationEditResult AddAnnotation(string kind, double sourceTime, StudioEvents? events, double? layoutSampleTime = null)
+    public StudioAnnotationEditResult AddAnnotation(
+        string kind,
+        double sourceTime,
+        StudioEvents? events,
+        double? layoutSampleTime = null,
+        StudioPointerStyle pointerStyle = StudioPointerStyle.Arrow,
+        StudioOverlaySource? mediaSource = null,
+        double mediaStart = 0)
     {
         ArgumentNullException.ThrowIfNull(kind);
-        if (!CanAddAnnotation || !double.IsFinite(sourceTime))
+        if (!CanAddAnnotation || !double.IsFinite(sourceTime)
+            || StudioAnnotationKinds.IsMedia(kind) != (mediaSource is not null)
+            || (mediaSource is not null && !CanRegisterMedia(kind, mediaSource)))
         {
             return new StudioAnnotationEditResult(false, null);
         }
 
         var start = Math.Min(Math.Max(0, sourceTime), SourceDuration - MinimumAnnotationDuration);
         var end = Math.Min(start + NewAnnotationDuration, SourceDuration);
+        double? videoStart = null;
+        if (mediaSource?.PlayableDuration is { } videoDuration)
+        {
+            // A video lasts until the clip's edited clock has played the rest of it, cuts and speed included.
+            var from = double.IsFinite(mediaStart) ? Math.Clamp(mediaStart, 0, Math.Max(0, videoDuration - MinimumAnnotationDuration)) : 0;
+            videoStart = from > 0 ? from : null;
+            var map = TimeMap;
+            var played = map.OutputToSource(map.SourceToOutput(start) + videoDuration - from);
+            end = Math.Min(SourceDuration, Math.Max(played, start + MinimumAnnotationDuration));
+        }
         var canvas = StudioCanvasMath.NaturalSize(Project);
         var sampleTime = layoutSampleTime is { } time && double.IsFinite(time)
             ? Math.Clamp(time, 0, SourceDuration)
@@ -134,41 +158,155 @@ public sealed partial class StudioEditorModel
             ? (screen.Source.Width, screen.Source.Height)
             : (1.0, 1.0);
         var width = NewAreaWidth * viewWidth;
-        if (kind is not (StudioAnnotationKinds.Rectangle or StudioAnnotationKinds.Ellipse) && StudioAnnotationKinds.IsShape(kind))
+        var height = NewAreaHeight * viewHeight;
+        if (mediaSource is not null && MediaHeightPerWidth(mediaSource, attach, Project) is { } ratio)
         {
-            // A star, a heart and the rest are added square on the picture, so they are not stretched.
-            var (pixelsWide, pixelsHigh) = attach == StudioAnnotationAttach.Screen && frame.Screen is { } shown
-                && shown.Source.Width > 0 && shown.Source.Height > 0
-                ? (shown.Rect.Width / shown.Source.Width, shown.Rect.Height / shown.Source.Height)
-                : (canvas.Width, canvas.Height);
-            if (pixelsWide > 0 && pixelsHigh > 0)
-            {
-                width = Math.Min(1, NewAreaHeight * viewHeight * pixelsHigh / pixelsWide);
-            }
+            (width, height) = FitMediaWidth(NewMediaWidth, ratio);
+        }
+        else if (StudioAnnotationKinds.IsShape(kind))
+        {
+            var pixels = StudioAnnotationGeometry.AreaReferenceSize(attach, frame, canvas.Width, canvas.Height);
+            var preferred = NewAreaHeight * Math.Min(viewWidth * pixels.Width, viewHeight * pixels.Height);
+            // Limit one pixel length, not the two stored shares independently, to avoid stretching the shape.
+            var minimum = MinimumAreaSize * Math.Max(pixels.Width, pixels.Height);
+            var side = Math.Min(Math.Min(pixels.Width, pixels.Height), Math.Max(minimum, preferred));
+            width = side / pixels.Width;
+            height = side / pixels.Height;
         }
 
         var annotation = new StudioAnnotation
         {
             Id = Guid.NewGuid().ToString("D"),
             Kind = kind,
+            MediaSourceId = mediaSource?.Id,
+            MediaStart = videoStart,
             Attach = attach,
             Start = start,
             End = end,
             X = point.X,
             Y = point.Y,
             Text = kind == StudioAnnotationKinds.Emoji ? NewAnnotationEmoji
-                : kind is StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Magnify || isArea ? string.Empty : NewAnnotationText,
+                : kind is StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Line or StudioAnnotationKinds.Pointer or StudioAnnotationKinds.Magnify || isArea ? string.Empty : NewAnnotationText,
             Width = width,
-            Height = NewAreaHeight * viewHeight,
+            Height = height,
             Style = kind switch
             {
                 StudioAnnotationKinds.Callout or StudioAnnotationKinds.Redact => StudioAnnotationStyle.Dark,
                 StudioAnnotationKinds.Text => StudioAnnotationStyle.White,
                 _ => StudioAnnotationStyle.Red,
             },
+            PointerStyle = kind == StudioAnnotationKinds.Pointer && Enum.IsDefined(pointerStyle) ? pointerStyle : StudioPointerStyle.Arrow,
+            Shadow = kind == StudioAnnotationKinds.Pointer,
         };
-        Mutate(project => WithAnnotations(project, [.. project.Overlays.Annotations, annotation]));
+        Mutate(
+            project => WithAnnotations(project, [.. project.Overlays.Annotations, project.Canvas.MarkDefaults?.ApplyTo(annotation) ?? annotation]),
+            manifest => mediaSource is null ? manifest : WithOverlaySource(manifest, mediaSource));
         return new StudioAnnotationEditResult(true, Project.Overlays.Annotations.Length - 1);
+    }
+
+    // The registry is the project's, and an image or a video makes the project version 4.
+    private static StudioProject WithOverlaySource(StudioProject manifest, StudioOverlaySource source) => manifest with
+    {
+        SchemaVersion = Math.Max(StudioOverlaySource.MinimumSchemaVersion, manifest.SchemaVersion),
+        OverlaySources = manifest.OverlaySources?.Any(registered => registered.Id == source.Id) == true
+            ? manifest.OverlaySources
+            : [.. (manifest.OverlaySources ?? []), source],
+    };
+
+    /// <summary>
+    /// Whether an image or a video of <paramref name="kind"/> can be added that names
+    /// <paramref name="source"/>: only to a timeline project, which becomes version 4 (section
+    /// 6.10), and only a source of its own kind, a video with a length. A single recording is
+    /// converted by the session first. A source that is already registered must be the same media.
+    /// </summary>
+    private bool CanRegisterMedia(string kind, StudioOverlaySource source)
+    {
+        var expected = kind == StudioAnnotationKinds.Video ? StudioOverlaySourceKind.Video : StudioOverlaySourceKind.Image;
+        if (Manifest.SchemaVersion < 2 || source.Kind != expected
+            || (expected == StudioOverlaySourceKind.Video && source.PlayableDuration is null))
+        {
+            return false;
+        }
+
+        var registered = Manifest.OverlaySources?.FirstOrDefault(item => item.Id == source.Id);
+        return registered is null || registered.IsSameMedia(source);
+    }
+
+    /// <summary>
+    /// An image's or a video's height for each unit of its width, in the normalized numbers it is
+    /// placed in, so that it keeps its file's pixel shape. Fixed to the frame, those numbers are
+    /// shares of the natural canvas; fixed to the screen, of the whole recorded screen. Null
+    /// when the file or what it is fixed to has no size.
+    /// </summary>
+    public static double? MediaHeightPerWidth(StudioOverlaySource source, StudioAnnotationAttach attach, StudioProject project)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(project);
+        var canvas = StudioCanvasMath.NaturalSize(project);
+        var (width, height) = attach == StudioAnnotationAttach.Screen
+            ? (project.Sources.Screen.Width, project.Sources.Screen.Height)
+            : (canvas.Width, canvas.Height);
+        if (source.Width <= 0 || source.Height <= 0 || !(width > 0) || !(height > 0))
+        {
+            return null;
+        }
+
+        var ratio = source.Height / (double)source.Width * width / height;
+        return double.IsFinite(ratio) && ratio > 0 ? ratio : null;
+    }
+
+    /// <summary>
+    /// <see cref="MediaHeightPerWidth(StudioOverlaySource, StudioAnnotationAttach, StudioProject)"/>
+    /// for the image or video annotation at <paramref name="index"/>, as it is attached now. Null
+    /// for other kinds and for media that is not registered.
+    /// </summary>
+    public double? MediaHeightPerWidth(int index)
+    {
+        if (!HasAnnotation(index) || Project.Overlays.Annotations[index] is not { MediaSourceId: { } id } annotation
+            || !StudioAnnotationKinds.IsMedia(annotation.Kind)
+            || Manifest.OverlaySources?.FirstOrDefault(item => item.Id == id) is not { } source)
+        {
+            return null;
+        }
+
+        return MediaHeightPerWidth(source, annotation.Attach, Project);
+    }
+
+    /// <summary>
+    /// Sizes an image or a video by its width, with the height its file's shape gives. The width
+    /// shrinks where that height would not fit. Other kinds are left as they are.
+    /// </summary>
+    public StudioAnnotationEditResult SetAnnotationMediaWidth(int index, double width)
+    {
+        if (!double.IsFinite(width) || MediaHeightPerWidth(index) is not { } ratio)
+        {
+            return AnnotationUnchanged(index);
+        }
+
+        var (fitted, height) = FitMediaWidth(width, ratio);
+        return SetAnnotationSize(index, fitted, height);
+    }
+
+    /// <summary>The widest an image or a video can be, given its height per unit of width, so that its height still fits.</summary>
+    public static double MediaWidthMaximum(double heightPerWidth) =>
+        Math.Max(MinimumAreaSize, Math.Min(1, 1 / heightPerWidth));
+
+    private static (double Width, double Height) FitMediaWidth(double width, double ratio)
+    {
+        var fitted = Math.Clamp(width, MinimumAreaSize, MediaWidthMaximum(ratio));
+        return (fitted, Math.Clamp(fitted * ratio, MinimumAreaSize, 1));
+    }
+
+    /// <summary>The registered video an annotation plays, or null when it is not a video with one.</summary>
+    public StudioOverlaySource? GetVideoSource(int index)
+    {
+        if (!HasAnnotation(index) || Project.Overlays.Annotations[index] is not { Kind: StudioAnnotationKinds.Video, MediaSourceId: { } id })
+        {
+            return null;
+        }
+
+        var source = Manifest.OverlaySources?.FirstOrDefault(item => item.Id == id);
+        return source?.PlayableDuration is not null ? source : null;
     }
 
     /// <summary>
@@ -281,14 +419,22 @@ public sealed partial class StudioEditorModel
 
     /// <summary>A style is a set of colors, so choosing one takes back the colors chosen by hand.</summary>
     public StudioAnnotationEditResult SetAnnotationStyle(int index, StudioAnnotationStyle style) =>
-        EditAnnotation(index, annotation => annotation with { Style = style, Fill = string.Empty, TextColor = string.Empty });
+        EditAnnotation(index, annotation => annotation with { Style = style, Fill = string.Empty, TextColor = string.Empty, StrokeGradient = null });
 
     /// <summary>
     /// The color of an arrow or a box, as <c>#RRGGBB</c>. A color picker hands over many on its way
     /// to the one that is meant, which are one undo step, as text being typed is.
     /// </summary>
     public StudioAnnotationEditResult SetAnnotationFill(int index, string color) =>
-        SetAnnotationColor(index, 0, color, static (annotation, value) => annotation with { Fill = value });
+        SetAnnotationColor(index, 0, color, static (annotation, value) => annotation with { Fill = value, StrokeGradient = null });
+
+    public StudioAnnotationEditResult SetAnnotationStrokeGradient(int index, AnnotationGradient gradient) =>
+        EditAnnotation(index, annotation => StudioAnnotationKinds.CanUseStrokeGradient(annotation.Kind)
+            ? annotation with { StrokeGradient = gradient, Fill = string.Empty } : annotation);
+
+    public StudioAnnotationEditResult SetAnnotationFillGradient(int index, AnnotationGradient gradient) =>
+        EditAnnotation(index, annotation => StudioAnnotationKinds.IsFillable(annotation.Kind)
+            ? annotation with { FillGradient = gradient, ShapeFill = string.Empty } : annotation);
 
     /// <summary>The color of the text of a box, as <c>#RRGGBB</c>, in the same way.</summary>
     public StudioAnnotationEditResult SetAnnotationTextColor(int index, string color) =>
@@ -296,15 +442,15 @@ public sealed partial class StudioEditorModel
 
     /// <summary>The color inside a rectangle or an ellipse, as <c>#RRGGBB</c>, in the same way. It fills the inside if it was empty.</summary>
     public StudioAnnotationEditResult SetAnnotationShapeFill(int index, string color) =>
-        SetAnnotationColor(index, 2, color, static (annotation, value) => annotation with { ShapeFill = value });
+        SetAnnotationColor(index, 2, color, static (annotation, value) => annotation with { ShapeFill = value, FillGradient = null });
 
     /// <summary>Fills the inside of a rectangle or an ellipse in the color of its outline, or empties it.</summary>
     public StudioAnnotationEditResult SetAnnotationShapeFilled(int index, bool isFilled) =>
         EditAnnotation(index, annotation => isFilled
-            ? StudioAnnotationGeometry.GetCustomColor(annotation.ShapeFill) is null
+            ? annotation.FillGradient is null && StudioAnnotationGeometry.GetCustomColor(annotation.ShapeFill) is null
                 ? annotation with { ShapeFill = StudioAnnotationGeometry.GetEffectiveColors(annotation).Fill }
                 : annotation
-            : annotation with { ShapeFill = string.Empty });
+            : annotation with { ShapeFill = string.Empty, FillGradient = null });
 
     /// <summary>How opaque the inside of a rectangle or an ellipse is.</summary>
     public StudioAnnotationEditResult SetAnnotationShapeFillOpacity(int index, double opacity) =>
@@ -313,11 +459,79 @@ public sealed partial class StudioEditorModel
             ShapeFillOpacity = Math.Clamp(opacity, 0, 1),
         });
 
-    /// <summary>How opaque a text box's fill is, 0 to 1. Other kinds are left as they are.</summary>
+    /// <summary>How opaque a text box's fill, or a whole pointer or line, is, 0 to 1. Other kinds are left as they are.</summary>
     public StudioAnnotationEditResult SetAnnotationFillOpacity(int index, double opacity) =>
-        !double.IsFinite(opacity) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => annotation.Kind == StudioAnnotationKinds.Text
+        !double.IsFinite(opacity) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => annotation.Kind is StudioAnnotationKinds.Text or StudioAnnotationKinds.Pointer or StudioAnnotationKinds.Line
             ? annotation with { FillOpacity = Math.Clamp(opacity, 0, 1) }
             : annotation);
+
+    /// <summary>How opaque an image or a video is, 0 to 1. Fully opaque is stored as no value. Other kinds are left as they are.</summary>
+    public StudioAnnotationEditResult SetAnnotationMediaOpacity(int index, double opacity) =>
+        !double.IsFinite(opacity) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => StudioAnnotationKinds.IsMedia(annotation.Kind)
+            ? annotation with { MediaOpacity = Math.Clamp(opacity, 0, 1) is var clamped && clamped < 1 ? clamped : null }
+            : annotation);
+
+    /// <summary>
+    /// The second of its file a video starts playing at, kept at least <see cref="MinimumAnnotationDuration"/>
+    /// before the file ends. The start of the file is stored as no value. Other kinds, and a video
+    /// whose file is not registered, are left as they are.
+    /// </summary>
+    public StudioAnnotationEditResult SetAnnotationMediaStart(int index, double seconds)
+    {
+        if (!double.IsFinite(seconds) || GetVideoSource(index)?.PlayableDuration is not { } duration)
+        {
+            return AnnotationUnchanged(index);
+        }
+
+        var latest = Math.Max(0, duration - MinimumAnnotationDuration);
+        var start = Math.Clamp(seconds, 0, latest);
+        return EditAnnotation(index, annotation => annotation with { MediaStart = start > 0 ? start : null });
+    }
+
+    /// <summary>Whether a video plays again from its start when it ends (true) or holds its last frame (false). Other kinds are left as they are.</summary>
+    public StudioAnnotationEditResult SetAnnotationMediaLoop(int index, bool loops) =>
+        EditAnnotation(index, annotation => annotation.Kind == StudioAnnotationKinds.Video
+            ? annotation with { MediaLoop = loops }
+            : annotation);
+
+    /// <summary>The seconds an annotation fades in over from its start, 0 to 3, with 0 for none. A redaction never fades and is left as it is.</summary>
+    public StudioAnnotationEditResult SetAnnotationFadeIn(int index, double seconds) =>
+        !double.IsFinite(seconds) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => annotation.Kind == StudioAnnotationKinds.Redact
+            ? annotation
+            : annotation with { FadeIn = StudioAnnotationFade.Clamp(seconds) });
+
+    /// <summary>The seconds an annotation fades out over before its end, 0 to 3, with 0 for none. A redaction never fades and is left as it is.</summary>
+    public StudioAnnotationEditResult SetAnnotationFadeOut(int index, double seconds) =>
+        !double.IsFinite(seconds) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => annotation.Kind == StudioAnnotationKinds.Redact
+            ? annotation
+            : annotation with { FadeOut = StudioAnnotationFade.Clamp(seconds) });
+
+    /// <summary>The look of a pointer: an arrow, a hand or a text cursor. Other kinds are left as they are.</summary>
+    public StudioAnnotationEditResult SetAnnotationPointerStyle(int index, StudioPointerStyle style) =>
+        !Enum.IsDefined(style) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => annotation.Kind == StudioAnnotationKinds.Pointer
+            ? annotation with { PointerStyle = style }
+            : annotation);
+
+    /// <summary>
+    /// Makes a text box a callout, or a callout a text box, leaving its text, colors and turn as they
+    /// are and its box where it is in the picture at <paramref name="sampleTime"/>. A callout is given
+    /// <paramref name="shape"/>, or keeps the one it has when that is null, as one edit like any other.
+    /// </summary>
+    public StudioAnnotationEditResult SetAnnotationKind(int index, string kind, StudioEvents? events, double sampleTime, StudioCalloutShape? shape = null)
+    {
+        ArgumentNullException.ThrowIfNull(kind);
+        if (!HasAnnotation(index) || kind is not (StudioAnnotationKinds.Text or StudioAnnotationKinds.Callout)
+            || (shape is { } given && !Enum.IsDefined(given)))
+        {
+            return AnnotationUnchanged(index);
+        }
+
+        var canvas = StudioCanvasMath.NaturalSize(Project);
+        var frame = StudioLayoutResolver.Resolve(Project, events, Math.Clamp(sampleTime, 0, SourceDuration), canvas.Width, canvas.Height);
+        return EditAnnotation(index, annotation => annotation.Kind is StudioAnnotationKinds.Text or StudioAnnotationKinds.Callout
+            ? StudioAnnotationGeometry.GetKindChanged(annotation, kind, frame, canvas.Width, canvas.Height, shape)
+            : annotation);
+    }
 
     /// <summary>How round the corners of a rectangle are, as a share of the canvas's short side.</summary>
     public StudioAnnotationEditResult SetAnnotationCornerRadius(int index, double radius) =>
@@ -388,19 +602,24 @@ public sealed partial class StudioEditorModel
         }
 
         // The color it already has: a picker that says what it shows must not turn a style into a custom color.
-        var effective = StudioAnnotationGeometry.GetEffectiveColors(Project.Overlays.Annotations[index]);
+        var annotation = Project.Overlays.Annotations[index];
+        var effective = StudioAnnotationGeometry.GetEffectiveColors(annotation);
         var current = part switch
         {
+            // Picking even the first stop as a solid must remove the gradient.
+            0 when annotation.StrokeGradient is not null || (annotation.Style.Preset() is not null
+                && StudioAnnotationKinds.CanUseStrokeGradient(annotation.Kind) && StudioAnnotationGeometry.GetCustomColor(annotation.Fill) is null) => null,
+            2 when annotation.FillGradient is not null => null,
             0 => effective.Fill,
             1 => effective.Text,
-            _ => StudioAnnotationGeometry.GetCustomColor(Project.Overlays.Annotations[index].ShapeFill),
+            _ => StudioAnnotationGeometry.GetCustomColor(annotation.ShapeFill),
         };
         if (value == current)
         {
             return AnnotationUnchanged(index);
         }
 
-        var after = apply(Project.Overlays.Annotations[index], value);
+        var after = apply(annotation, value);
         var marker = (index * 3) + part;
         StudioProject Changed(StudioProject project)
         {
@@ -444,6 +663,10 @@ public sealed partial class StudioEditorModel
         });
     }
 
+    public StudioAnnotationEditResult SetAnnotationArrowBend(int index, double bend) =>
+        !double.IsFinite(bend) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation =>
+            annotation.Kind == StudioAnnotationKinds.Arrow ? annotation with { ArrowBend = Math.Clamp(bend, -1, 1) } : annotation);
+
     public StudioAnnotationEditResult SetAnnotationRotation(int index, double rotation) =>
         !double.IsFinite(rotation) ? AnnotationUnchanged(index) : EditAnnotation(index, annotation => annotation with
         {
@@ -462,6 +685,7 @@ public sealed partial class StudioEditorModel
             Height = move.Height ?? annotation.Height,
             Scale = move.Scale ?? annotation.Scale,
             Rotation = move.Rotation ?? annotation.Rotation,
+            ArrowBend = move.ArrowBend ?? annotation.ArrowBend,
             Diameter = move.Diameter ?? annotation.Diameter,
         });
 

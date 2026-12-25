@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using TinyClips.Core.Editing;
 using TinyClips.Core.Services.ClipsLibrary;
 
 namespace TinyClips.Core.Studio;
@@ -237,8 +238,22 @@ public sealed partial class StudioProjectStore : IStudioProjectStore, IStudioTim
 
         lock (_sync)
         {
-            var project = BuildDefaultProject(projectId, request, _timeProvider.GetUtcNow().ToUniversalTime());
-            SaveProjectFile(ProjectDirectory(projectId), project);
+            var directory = ProjectDirectory(projectId);
+            var recording = BuildDefaultProjectForRecording(projectId, request, _timeProvider.GetUtcNow());
+            if (!File.Exists(Path.Combine(directory, EventsFileName)))
+                recording = recording with { Sources = recording.Sources with { Events = null } };
+            var project = StudioTimelineEditing.ToTimelineProject(recording) with { SchemaVersion = 4 };
+            if (request.Annotations.Length > 0 && project.Timeline is { Clips: [var clip] } timeline)
+            {
+                project = project with
+                {
+                    Timeline = timeline with
+                    {
+                        Clips = [clip with { Overlays = recording.Overlays with { Annotations = request.Annotations } }],
+                    },
+                };
+            }
+            SaveProjectFile(directory, project);
             _exportIndexLoaded = false;
             return project;
         }
@@ -614,37 +629,39 @@ public sealed partial class StudioProjectStore : IStudioProjectStore, IStudioTim
                 }
             }
 
-            var now = _timeProvider.GetUtcNow().ToUniversalTime();
             var projectId = Guid.NewGuid().ToString("D");
-            var project = new StudioProject
-            {
-                Id = projectId,
-                Name = Path.GetFileNameWithoutExtension(normalizedVideoPath),
-                CreatedAt = now,
-                ModifiedAt = now,
-                LastOpenedAt = now,
-                App = new StudioAppInfo { Platform = "windows", Version = appVersion ?? string.Empty },
-                Canvas = new StudioCanvas { Size = StudioCanvasDimensions.FullHD },
-                Sources = new StudioSources
-                {
-                    Screen = new StudioScreenSource
-                    {
-                        File = normalizedVideoPath,
-                        External = true,
-                        Width = video.Width,
-                        Height = video.Height,
-                        Duration = video.Duration,
-                        FrameRate = video.FrameRate,
-                    },
-                    Camera = null,
-                    Events = null,
-                },
-                Scenes = [new StudioScene { Layout = StudioLayout.Screen }],
-            };
-
+            var project = BuildFlatProject(projectId, normalizedVideoPath, video, appVersion);
             SaveProjectFile(ProjectDirectory(projectId), project);
             return project;
         }
+    }
+
+    private StudioProject BuildFlatProject(string projectId, string videoPath, StudioRecordingSourceInfo video, string appVersion)
+    {
+        var now = _timeProvider.GetUtcNow().ToUniversalTime();
+        return new StudioProject
+        {
+            Id = projectId,
+            Name = Path.GetFileNameWithoutExtension(videoPath),
+            CreatedAt = now,
+            ModifiedAt = now,
+            LastOpenedAt = now,
+            App = new StudioAppInfo { Platform = "windows", Version = appVersion ?? string.Empty },
+            Canvas = new StudioCanvas { Size = StudioCanvasDimensions.FullHD },
+            Sources = new StudioSources
+            {
+                Screen = new StudioScreenSource
+                {
+                    File = videoPath,
+                    External = true,
+                    Width = video.Width,
+                    Height = video.Height,
+                    Duration = video.Duration,
+                    FrameRate = video.FrameRate,
+                },
+            },
+            Scenes = [new StudioScene { Layout = StudioLayout.Screen }],
+        };
     }
 
     public StudioEvents LoadEvents(string projectId)
@@ -755,16 +772,14 @@ public sealed partial class StudioProjectStore : IStudioProjectStore, IStudioTim
         ArgumentNullException.ThrowIfNull(request);
 
         var hasCamera = request.Camera is not null;
-        var look = request.Look;
-        var screen = (look?.Screen ?? new StudioScreenStyle()) with { Crop = null };
-        var camera = (look?.Camera ?? new StudioCameraStyle()) with { Crop = null };
+        var moments = RecordingMoments.Playable(request.Moments, request.Screen.Duration, 1 / request.Screen.FrameRate);
         var firstScene = new StudioScene
         {
             Layout = hasCamera ? StudioLayout.Bubble : StudioLayout.Screen,
             Bubble = new StudioBubble { Anchor = request.BubbleAnchor },
         };
 
-        return new StudioProject
+        var project = new StudioProject
         {
             Id = projectId,
             Name = request.Name ?? string.Empty,
@@ -781,6 +796,7 @@ public sealed partial class StudioProjectStore : IStudioProjectStore, IStudioTim
                     Height = request.Screen.Height,
                     Duration = request.Screen.Duration,
                     FrameRate = request.Screen.FrameRate,
+                    Moments = moments.Count == 0 ? null : [.. moments],
                 },
                 Camera = request.Camera is null
                     ? null
@@ -794,20 +810,27 @@ public sealed partial class StudioProjectStore : IStudioProjectStore, IStudioTim
                     },
                 Events = EventsFileName,
             },
-            Canvas = (look?.Canvas ?? new StudioCanvas()) with { Size = StudioCanvasDimensions.FullHD },
-            Screen = screen,
-            Camera = camera,
+            Canvas = new StudioCanvas { Size = StudioCanvasDimensions.FullHD },
+            Screen = new StudioScreenStyle(),
+            Camera = new StudioCameraStyle(),
             // With a camera, what was changed while recording becomes scenes (section 9.1).
             Scenes = hasCamera
                 ? StudioRecordingBuilder.BuildScenes(firstScene, request.CameraCorners, request.LayoutMarkers, request.Screen.Duration)
                 : [firstScene],
-            Edits = new StudioEdits { TrimStart = hasCamera ? Math.Max(0, request.Camera!.StartOffset) : 0 },
+            Edits = new StudioEdits
+            {
+                TrimStart = request.Camera is { StartOffset: > 0 } cameraSource && cameraSource.StartOffset < request.Screen.Duration
+                    ? cameraSource.StartOffset : 0,
+            },
             Overlays = new StudioOverlays { Clicks = request.ClickOverlay, Branding = request.Branding },
         };
-    }
 
-    private StudioProject BuildDefaultProject(string projectId, StudioProjectCreationRequest request, DateTimeOffset now) =>
-        BuildDefaultProjectForRecording(projectId, request, now);
+        // A default style gives the new project all eight sections, the frame included; sizes, crops
+        // and which layers are on come from the recording.
+        return request.Style is { } style
+            ? StudioStyleApplier.Apply(project, style, StudioStyleSections.All).Project
+            : project;
+    }
 
     private StudioProjectPaths BuildPaths(string projectId, StudioProject? project)
     {
@@ -1057,9 +1080,13 @@ public sealed record StudioProjectCreationRequest(
     StudioClickOverlay ClickOverlay,
     bool Branding,
     string AppVersion,
-    StudioLook? Look = null,
+    StudioStyle? Style = null,
     IReadOnlyList<StudioCameraCornerEvent>? CameraCorners = null,
-    IReadOnlyList<StudioLayoutMarker>? LayoutMarkers = null);
+    IReadOnlyList<StudioLayoutMarker>? LayoutMarkers = null)
+{
+    public StudioAnnotation[] Annotations { get; init; } = [];
+    public double[] Moments { get; init; } = [];
+}
 
 public sealed record StudioProjectPaths(
     string ProjectId,

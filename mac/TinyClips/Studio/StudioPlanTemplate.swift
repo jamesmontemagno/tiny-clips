@@ -434,7 +434,7 @@ enum StudioPlanTemplateJSON {
 }
 
 /// Writes indented JSON in a fixed key order, two spaces per level, matching the Windows writer.
-private struct TemplateWriter {
+struct TemplateWriter {
     private(set) var text = ""
     private var depth = 0
     private var needsComma = false
@@ -522,7 +522,7 @@ private struct TemplateWriter {
     }
 }
 
-private extension String {
+extension String {
     init?(validatingUTF8Data data: Data) {
         guard let decoded = String(data: data, encoding: .utf8),
               Data(decoded.utf8) == data else { return nil }

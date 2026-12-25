@@ -1,7 +1,9 @@
 using System;
+using System.Diagnostics;
 using System.Threading.Tasks;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using TinyClips.App.Controls;
 using Windows.ApplicationModel.DataTransfer;
 
 namespace TinyClips.App.Settings.Sections;
@@ -41,7 +43,7 @@ public sealed partial class AnalyticsSettingsSection : UserControl, ISettingsSec
     {
         var dialog = new ContentDialog
         {
-            Title = "Reset capture analytics?",
+            Title = "Reset capture stats?",
             Content = "This clears all local screenshot, video, and GIF counts — including lifetime totals. This can't be undone.",
             PrimaryButtonText = "Reset",
             CloseButtonText = "Cancel",
@@ -56,12 +58,16 @@ public sealed partial class AnalyticsSettingsSection : UserControl, ISettingsSec
 
     private async void OnCopyAnalyticsSummary(object sender, RoutedEventArgs e)
     {
-        await ViewModel.CopyAnalyticsSummaryAsync();
-
-        var originalContent = CopyAnalyticsSummaryButton.Content;
-        CopyAnalyticsSummaryButton.Content = "Copied!";
-        await Task.Delay(TimeSpan.FromSeconds(1.5));
-        CopyAnalyticsSummaryButton.Content = originalContent;
+        try
+        {
+            await ViewModel.CopyAnalyticsSummaryAsync();
+            CopyFeedback.Show(CopyAnalyticsSummaryButton);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Copy analytics summary failed: {ex}");
+            CopyFeedback.Announce(CopyAnalyticsSummaryButton, "Couldn't copy the summary. Try again.");
+        }
     }
 
     private void OnShareAnalyticsSummary(object sender, RoutedEventArgs e)

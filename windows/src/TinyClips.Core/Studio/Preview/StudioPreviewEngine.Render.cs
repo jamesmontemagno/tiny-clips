@@ -691,7 +691,8 @@ public sealed partial class StudioPreviewEngine
             height,
             Source(_clips[0]),
             _clips.Length > 1 ? Source(_clips[1]) : null,
-            target);
+            target,
+            UnfadedAnnotationId: _renderUnfaded?.AnnotationId);
         _renderer.Render(in request);
     }
 
@@ -1059,7 +1060,7 @@ public sealed partial class StudioPreviewEngine
 
             lock (_commandLock)
             {
-                if (_projectSerial != _appliedProjectSerial)
+                if (_projectSerial != _appliedProjectSerial || _unfadedSerial != _appliedUnfadedSerial)
                 {
                     return false;
                 }

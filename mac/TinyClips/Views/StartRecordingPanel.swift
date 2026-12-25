@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import AVFoundation
 
-class StartRecordingPanel: NSPanel {
+class StartRecordingPanel: CaptureBarPanel {
     struct MicrophoneSelection {
         let enabled: Bool
         let deviceID: String
@@ -28,21 +28,26 @@ class StartRecordingPanel: NSPanel {
         var notices: [String]
     }
 
-    /// The arguments are: output audio, microphone, webcam, mouse click visuals, and the video
-    /// time limit in minutes.
-    private var onStart: ((Bool, MicrophoneSelection, WebcamSelection, Bool, Int) -> Void)?
+    /// The arguments are: output audio, microphone, webcam, mouse click visuals, shortcuts, the video
+    /// time limit in minutes, and the GIF take duration.
+    private var onStart: ((Bool, MicrophoneSelection, WebcamSelection, Bool, Bool, Int, GifTakeDuration) -> Void)?
     private var onCancel: (() -> Void)?
     private let microphonePreview = MicrophoneSetupMonitor()
     private var isDismissed = false
+    private var allowsKeyFocus = false
+
+    override var canBecomeKey: Bool { allowsKeyFocus }
 
     /// `forStudio` says the recording was started with Studio Recording. The panel shows that
     /// and does not change it.
     convenience init(
         captureType: CaptureType,
         forStudio: Bool = false,
-        windowAreaSummary: String? = nil,
+        target: CaptureTarget? = nil,
         segment: SegmentSetup? = nil,
-        onStart: @escaping (Bool, MicrophoneSelection, WebcamSelection, Bool, Int) -> Void,
+        gifCapacity: GifCapacity? = nil,
+        gifNotice: String? = nil,
+        onStart: @escaping (Bool, MicrophoneSelection, WebcamSelection, Bool, Bool, Int, GifTakeDuration) -> Void,
         onCancel: @escaping () -> Void
     ) {
         self.init(
@@ -53,6 +58,7 @@ class StartRecordingPanel: NSPanel {
         )
         self.onStart = onStart
         self.onCancel = onCancel
+        self.allowsKeyFocus = captureType == .video
         self.isReleasedWhenClosed = false
         self.level = .floating
         self.isOpaque = false
@@ -84,11 +90,6 @@ class StartRecordingPanel: NSPanel {
             }
             return saved
         }()
-        let allowsMouseClickToggle: Bool
-        let defaultMouseClicksEnabled: Bool
-        
-        allowsMouseClickToggle = true
-        defaultMouseClicksEnabled = settings.shouldShowMouseClickVisuals(for: captureType)
         let segmentMicrophoneID = segment?.microphoneDeviceID.flatMap { id in
             availableMicrophones.contains { $0.id == id } ? id : nil
         }
@@ -108,13 +109,17 @@ class StartRecordingPanel: NSPanel {
             webcamCorner: settings.webcamCorner,
             webcamSize: settings.webcamSize,
             availableWebcams: availableWebcams,
-            mouseClicksEnabled: defaultMouseClicksEnabled,
-            allowsMouseClickToggle: allowsMouseClickToggle,
-            windowAreaSummary: windowAreaSummary,
+            mouseClicksEnabled: captureType == .video && forStudio
+                ? settings.studioShowClickHighlights
+                : settings.shouldShowMouseClickVisuals(for: captureType),
+            target: target,
             isStudioRecording: captureType == .video && forStudio,
             segmentCue: segment?.cue,
             segmentNotices: segment?.notices ?? [],
-            onStart: { [weak self] systemAudio, microphone, webcam, mouseClicksEnabled, videoTimeLimitMinutes in
+            gifCapacity: captureType == .gif ? gifCapacity : nil,
+            gifNotice: gifNotice,
+            isSetupWindow: { [weak self] window in window === self },
+            onStart: { [weak self] systemAudio, microphone, webcam, mouseClicksEnabled, shortcuts, videoTimeLimitMinutes, gifDuration in
                 guard let panel = self, let onStart = panel.onStart else { return }
                 panel.onStart = nil
                 panel.onCancel = nil
@@ -122,7 +127,7 @@ class StartRecordingPanel: NSPanel {
                 Task { @MainActor in
                     await panel.microphonePreview.finish()
                     guard !panel.isDismissed else { return }
-                    onStart(systemAudio, microphone, webcam, mouseClicksEnabled, videoTimeLimitMinutes)
+                    onStart(systemAudio, microphone, webcam, mouseClicksEnabled, shortcuts, videoTimeLimitMinutes, gifDuration)
                 }
             },
             onCancel: { [weak self] in
@@ -143,14 +148,13 @@ class StartRecordingPanel: NSPanel {
     }
 
     func show(at position: NSPoint? = nil) {
-        if let position {
-            setFrameOrigin(position)
-        } else if let screen = NSScreen.main {
-            let x = screen.frame.midX - frame.width / 2
-            let y = screen.frame.maxY - frame.height - 60
-            setFrameOrigin(NSPoint(x: x, y: y))
+        place(at: position)
+        if allowsKeyFocus {
+            makeKeyAndOrderFront(nil)
+            NSApp.activate()
+        } else {
+            orderFront(nil)
         }
-        orderFront(nil)
     }
 
     func dismiss() {
@@ -163,7 +167,6 @@ class StartRecordingPanel: NSPanel {
 }
 
 private struct StartRecordingView: View {
-    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var microphonePreview: MicrophoneSetupMonitor
 
     let captureType: CaptureType
@@ -177,9 +180,10 @@ private struct StartRecordingView: View {
     @State var webcamCorner: String
     @State var webcamSize: String
     let availableWebcams: [WebcamDeviceOption]
+    /// What the recording starts with. A Studio recording never draws clicks into its video, so
+    /// there this is whether the project starts with click highlights on.
     @State var mouseClicksEnabled: Bool
-    let allowsMouseClickToggle: Bool
-    let windowAreaSummary: String?
+    let target: CaptureTarget?
     /// The recording was started with Studio Recording and opens in Tiny Clips Studio. Chosen
     /// in the menu, not here: the panel only says so.
     let isStudioRecording: Bool
@@ -187,7 +191,12 @@ private struct StartRecordingView: View {
     let segmentCue: String?
     /// What the segment asked for that is not here, so it is not used silently.
     let segmentNotices: [String]
-    let onStart: (Bool, StartRecordingPanel.MicrophoneSelection, StartRecordingPanel.WebcamSelection, Bool, Int) -> Void
+    /// What a GIF of this area can hold at the current frame rate; nil for video.
+    let gifCapacity: GifCapacity?
+    /// Why the last Record was refused because the GIF no longer fit.
+    let gifNotice: String?
+    let isSetupWindow: (NSWindow) -> Bool
+    let onStart: (Bool, StartRecordingPanel.MicrophoneSelection, StartRecordingPanel.WebcamSelection, Bool, Bool, Int, GifTakeDuration) -> Void
     let onCancel: () -> Void
 
     /// Tracks that the user tried to enable an input but was blocked by a denied
@@ -195,6 +204,40 @@ private struct StartRecordingView: View {
     /// Settings) the toggle is re-applied automatically.
     @State private var pendingMicrophoneEnable = false
     @State private var pendingWebcamEnable = false
+    @State private var gifDuration: GifTakeDuration = .manual
+    @State private var showsGifInfo = false
+    @State private var recordShortcuts = false
+    @State private var shortcutPermissionMissing = false
+
+    private var canStart: Bool {
+        guard let gifCapacity else { return true }
+        return gifCapacity.fits(gifDuration)
+    }
+
+    private func gifDurationLabel(_ duration: GifTakeDuration) -> String {
+        switch duration {
+        case .manual: return gifCapacity?.manualLabel ?? "Manual"
+        case .fiveSeconds: return "5 s"
+        case .tenSeconds: return "10 s"
+        }
+    }
+
+    private func gifDurationSpokenLabel(_ duration: GifTakeDuration) -> String {
+        switch duration {
+        case .manual:
+            guard let gifCapacity, gifCapacity.canRecord else { return "Manual" }
+            return "Manual, up to \(GifTakeText.spokenSeconds(gifCapacity.manualLimitSeconds))"
+        case .fiveSeconds: return "5 seconds"
+        case .tenSeconds: return "10 seconds"
+        }
+    }
+
+    /// Explains, before Record, any preset this area can't hold.
+    private var gifCapacityNote: String? {
+        if let gifNotice { return gifNotice }
+        guard let gifCapacity else { return nil }
+        return gifCapacity.unavailableReason(for: .fiveSeconds) ?? gifCapacity.unavailableReason(for: .tenSeconds)
+    }
 
     private var webcamShapeLabel: String {
         switch webcamShape.lowercased() {
@@ -254,17 +297,16 @@ private struct StartRecordingView: View {
             }
             controls
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .modifier(CaptureBarChrome())
         .fixedSize()
         .onAppear {
             updateMicrophonePreview()
             // Pre-warm permissions for any inputs that are already enabled (e.g. from
             // saved settings) so the system prompt doesn't interrupt the countdown.
-            if microphone {
+            if captureType == .video && microphone {
                 prewarmMicrophonePermission()
             }
-            if webcamEnabled {
+            if captureType == .video && webcamEnabled {
                 prewarmCameraPermission()
             }
         }
@@ -276,14 +318,10 @@ private struct StartRecordingView: View {
             reapplyPendingPermissionsOnReturn()
             updateMicrophonePreview()
         }
-        .background {
-            RoundedRectangle(cornerRadius: 10)
-                .fill(colorScheme == .dark ? Color.black.opacity(0.8) : Color.white.opacity(0.9))
-                .shadow(color: .black.opacity(0.15), radius: 8, x: 0, y: 2)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(.primary.opacity(0.15), lineWidth: 0.5)
-                }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { notification in
+            if let window = notification.object as? NSWindow, isSetupWindow(window) {
+                reapplyShortcutPermissionOnReturn()
+            }
         }
     }
 
@@ -333,18 +371,6 @@ private struct StartRecordingView: View {
                     MicrophoneInputMeter(monitor: microphonePreview)
                         .padding(.leading, -4)
                 }
-
-                if microphone {
-                    Picker("Mic", selection: $selectedMicrophoneID) {
-                        Text("System Default").tag("")
-                        ForEach(availableMicrophones) { device in
-                            Text(device.name).tag(device.id)
-                        }
-                    }
-                    .labelsHidden()
-                    .frame(width: 170)
-                    .help("Choose microphone input device.")
-                }
             }
 
             if captureType == .video {
@@ -374,70 +400,73 @@ private struct StartRecordingView: View {
                 .accessibilityLabel("Webcam overlay")
                 .accessibilityValue(webcamEnabled ? "On" : "Off")
                 .accessibilityHint("Toggles webcam overlay for this recording.")
+            }
 
-                if webcamEnabled {
-                    Menu {
-                        Picker("Webcam device", selection: $selectedWebcamID) {
-                            Text("System Default").tag("")
-                            ForEach(availableWebcams) { device in
-                                Text(device.name).tag(device.id)
-                            }
-                        }
-
-                        Divider()
-
-                        Picker("Shape", selection: $webcamShape) {
-                            Text("Circle").tag("circle")
-                            Text("Rounded rectangle").tag("rounded")
-                            Text("Rectangle").tag("rectangle")
-                        }
-
-                        Picker("Corner", selection: $webcamCorner) {
-                            Text("Top left").tag("topLeft")
-                            Text("Top right").tag("topRight")
-                            Text("Bottom left").tag("bottomLeft")
-                            Text("Bottom right").tag("bottomRight")
-                        }
-
-                        Picker("Size", selection: $webcamSize) {
-                            Text("Small").tag("small")
-                            Text("Medium").tag("medium")
-                            Text("Large").tag("large")
-                        }
-                    } label: {
-                        Image(systemName: "gearshape.fill")
-                            .font(.system(size: 13))
-                            .foregroundStyle(.primary)
-                            .frame(width: 28, height: 28)
-                            .background(.primary.opacity(0.12))
-                            .clipShape(RoundedRectangle(cornerRadius: 6))
+            if let gifCapacity {
+                Menu {
+                    ForEach(GifTakeDuration.allCases) { duration in
+                        Toggle(gifDurationLabel(duration), isOn: Binding(
+                            get: { gifDuration == duration },
+                            set: { if $0 { gifDuration = duration } }
+                        ))
+                        .disabled(!gifCapacity.fits(duration))
+                        .accessibilityLabel(gifDurationSpokenLabel(duration))
                     }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
-                    .help("Choose webcam overlay settings.")
-                    .accessibilityLabel("Webcam settings")
-                    .accessibilityValue("\(webcamShapeLabel), \(webcamCornerLabel), \(webcamSizeLabel)")
-                    .accessibilityHint("Opens webcam device, shape, corner, and size settings.")
+                } label: {
+                    Label(gifDurationLabel(gifDuration), systemImage: "stopwatch")
+                        .font(.system(size: 12, weight: .medium))
+                        .lineLimit(1)
+                }
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                .help("How long the GIF records. 5 s and 10 s stop on their own; Manual runs until you stop it or the GIF limit is reached.")
+                .accessibilityLabel("GIF length")
+                .accessibilityValue(gifDurationSpokenLabel(gifDuration))
+                .accessibilityHint("Choose Manual, 5 seconds, or 10 seconds.")
+
+                if let gifCapacityNote {
+                    Button { showsGifInfo.toggle() } label: {
+                        Image(systemName: gifCapacity.canRecord && gifNotice == nil ? "info.circle" : "exclamationmark.circle")
+                            .font(.system(size: 14, weight: .medium))
+                            .frame(width: 24, height: 28)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(gifCapacityNote)
+                    .accessibilityLabel("GIF recording limit")
+                    .accessibilityValue(gifCapacityNote)
+                    .popover(isPresented: $showsGifInfo) {
+                        Text(gifCapacityNote)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(width: 250, alignment: .leading)
+                            .padding(14)
+                    }
                 }
             }
 
-            if allowsMouseClickToggle {
-                // Mouse click visuals toggle (Pro only)
-                Button {
-                    mouseClicksEnabled.toggle()
-                } label: {
-                    Image(systemName: "cursorarrow.rays")
-                        .font(.system(size: 13))
-                        .foregroundStyle(mouseClicksEnabled ? .white : .primary.opacity(0.5))
-                        .frame(width: 28, height: 28)
-                        .background(mouseClicksEnabled ? .blue : .primary.opacity(0.12))
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                }
-                .buttonStyle(.plain)
-                .help(mouseClicksEnabled ? "Mouse clicks in recording: ON" : "Mouse clicks in recording: OFF")
-                .accessibilityLabel("Mouse click visuals")
-                .accessibilityValue(mouseClicksEnabled ? "On" : "Off")
-                .accessibilityHint("Toggles mouse click visuals for this recording.")
+            // Mouse click visuals toggle (Pro only). A Studio recording keeps clicks as a layer
+            // and never draws them into its video; there it only sets whether the new project
+            // starts with click highlights on.
+            Button {
+                mouseClicksEnabled.toggle()
+            } label: {
+                Image(systemName: "cursorarrow.rays")
+                    .font(.system(size: 13))
+                    .foregroundStyle(mouseClicksEnabled ? .white : .primary.opacity(0.5))
+                    .frame(width: 28, height: 28)
+                    .background(mouseClicksEnabled ? .blue : .primary.opacity(0.12))
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+            }
+            .buttonStyle(.plain)
+            .help(mouseClicksHelp)
+            .accessibilityLabel(isStudioRecording ? "Click highlights in Studio" : "Mouse click visuals")
+            .accessibilityValue(mouseClicksEnabled ? "On" : "Off")
+            .accessibilityHint(isStudioRecording
+                ? "Sets whether the Studio project starts with click highlights on. Nothing is drawn into the recording."
+                : "Toggles mouse click visuals for this recording.")
+
+            if captureType == .video {
+                recordingSettings
             }
 
             if isStudioRecording {
@@ -451,15 +480,16 @@ private struct StartRecordingView: View {
                     .accessibilityLabel("Studio recording")
             }
 
-            if let windowAreaSummary {
-                Label(windowAreaSummary, systemImage: "macwindow")
+            if let area = target?.windowAreaSelection {
+                Label(area.wasClipped ? "Window area · clipped" : "Window area · fixed", systemImage: "viewfinder.rectangular")
                     .font(.system(size: 11, weight: .medium))
-                    .lineLimit(1)
-                    .frame(maxWidth: 180)
-                    .help("The display area is fixed at the selected window bounds. Visible overlays inside it are included.")
-                    .accessibilityLabel("Window area recording target")
-                    .accessibilityValue(windowAreaSummary)
-                    .accessibilityHint("The fixed display area includes anything visible inside the selected window bounds.")
+                    .help("The area is fixed to one display and includes visible overlays.")
+                    .accessibilityHint("The area is fixed to one display and includes visible overlays.")
+            } else if let window = target?.window {
+                Label("Window only", systemImage: "macwindow")
+                    .font(.system(size: 11, weight: .medium))
+                    .help(window.title ?? "Follows the selected window and excludes other windows.")
+                    .accessibilityValue(window.title ?? "Selected window")
             }
 
             Divider()
@@ -479,7 +509,9 @@ private struct StartRecordingView: View {
                         size: webcamSize
                     ),
                     mouseClicksEnabled,
-                    CaptureSettings.shared.videoRecordingTimeLimitMinutes
+                    isStudioRecording && recordShortcuts,
+                    CaptureSettings.shared.videoRecordingTimeLimitMinutes,
+                    gifDuration
                 )
             } label: {
                 HStack(spacing: 5) {
@@ -497,6 +529,8 @@ private struct StartRecordingView: View {
             }
             .buttonStyle(.plain)
             .keyboardShortcut(.defaultAction)
+            .disabled(!canStart)
+            .opacity(canStart ? 1 : 0.5)
             .accessibilityHint(
                 segmentCue != nil
                     ? "Records this segment of the Studio plan. The recording becomes the segment's active take."
@@ -522,6 +556,107 @@ private struct StartRecordingView: View {
             .accessibilityLabel("Cancel recording setup")
             .accessibilityHint("Closes this panel without recording.")
         }
+    }
+
+    // MARK: - Recording Settings
+
+    private var recordingSettings: some View {
+        Menu {
+            Picker(selection: $selectedMicrophoneID) {
+                Text("System Default").tag("")
+                ForEach(availableMicrophones) { device in
+                    Text(device.name).tag(device.id)
+                }
+            } label: {
+                Label("Microphone", systemImage: "mic")
+            }
+            .pickerStyle(.menu)
+
+            if webcamEnabled {
+                Picker(selection: $selectedWebcamID) {
+                    Text("System Default").tag("")
+                    ForEach(availableWebcams) { device in
+                        Text(device.name).tag(device.id)
+                    }
+                } label: {
+                    Label("Webcam", systemImage: "video")
+                }
+                .pickerStyle(.menu)
+
+                Divider()
+
+                Picker("Shape", selection: $webcamShape) {
+                    Text("Circle").tag("circle")
+                    Text("Rounded rectangle").tag("rounded")
+                    Text("Rectangle").tag("rectangle")
+                }
+                Picker("Corner", selection: $webcamCorner) {
+                    Text("Top left").tag("topLeft")
+                    Text("Top right").tag("topRight")
+                    Text("Bottom left").tag("bottomLeft")
+                    Text("Bottom right").tag("bottomRight")
+                }
+                Picker("Size", selection: $webcamSize) {
+                    Text("Small").tag("small")
+                    Text("Medium").tag("medium")
+                    Text("Large").tag("large")
+                }
+            }
+
+            if isStudioRecording {
+                Divider()
+                Toggle(isOn: Binding(
+                    get: { recordShortcuts },
+                    set: { enabled in
+                        recordShortcuts = enabled && (CGPreflightListenEventAccess() || CGRequestListenEventAccess())
+                        shortcutPermissionMissing = enabled && !recordShortcuts
+                    }
+                )) {
+                    Label("Show keyboard shortcuts", systemImage: "keyboard")
+                }
+                .accessibilityHint("For this take only. Requires Input Monitoring. Regular typing is not captured.")
+                Text("This take only. Regular typing is not captured.")
+                if shortcutPermissionMissing {
+                    Text("Input Monitoring is off. You can record without shortcuts.")
+                    Button("Open Input Monitoring Settings…", systemImage: "gear") {
+                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ListenEvent") {
+                            NSWorkspace.shared.open(url)
+                        }
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: shortcutPermissionMissing ? "exclamationmark.triangle" : "gearshape.fill")
+                .font(.system(size: 13))
+                .frame(width: 28, height: 28)
+                .background(.primary.opacity(0.12), in: RoundedRectangle(cornerRadius: 6))
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("Recording settings. \(settingsSummary)")
+        .accessibilityLabel("Recording settings")
+        .accessibilityValue(settingsSummary)
+    }
+
+    private var mouseClicksHelp: String {
+        let state = mouseClicksEnabled ? "On" : "Off"
+        return isStudioRecording
+            ? "Click highlights in Studio: \(state). The project starts with them \(mouseClicksEnabled ? "on" : "off"); nothing is drawn into the recording."
+            : "Mouse clicks in recording: \(state.uppercased())"
+    }
+
+    private var settingsSummary: String {
+        let deviceName = availableMicrophones.first { $0.id == selectedMicrophoneID }?.name ?? "System Default"
+        var summary = microphone ? "Microphone: \(deviceName)." : "Microphone off. Selected input: \(deviceName)."
+        if webcamEnabled {
+            summary += " Webcam: \(webcamShapeLabel), \(webcamCornerLabel), \(webcamSizeLabel)."
+        }
+        if isStudioRecording {
+            summary += shortcutPermissionMissing
+                ? " Input Monitoring is off. You can record without shortcuts."
+                : " Keyboard shortcuts: \(recordShortcuts ? "On" : "Off")."
+        }
+        return summary
     }
 
     // MARK: - Permission Handling
@@ -581,6 +716,8 @@ private struct StartRecordingView: View {
     /// denied permission, now that the app is active again and the permission may
     /// have been granted in System Settings.
     private func reapplyPendingPermissionsOnReturn() {
+        reapplyShortcutPermissionOnReturn()
+
         if pendingWebcamEnable,
            AVCaptureDevice.authorizationStatus(for: .video) == .authorized {
             pendingWebcamEnable = false
@@ -592,6 +729,13 @@ private struct StartRecordingView: View {
            AVCaptureDevice.authorizationStatus(for: .audio) == .authorized {
             pendingMicrophoneEnable = false
             microphone = true
+        }
+    }
+
+    private func reapplyShortcutPermissionOnReturn() {
+        if shortcutPermissionMissing, CGPreflightListenEventAccess() {
+            shortcutPermissionMissing = false
+            recordShortcuts = true
         }
     }
 

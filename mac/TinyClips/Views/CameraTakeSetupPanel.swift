@@ -173,9 +173,12 @@ private struct CameraTakeSetupView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Camera only", systemImage: "video")
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
+            HStack(spacing: 6) {
+                CapturePanelDragArea().frame(width: 22, height: 24)
+                Label("Camera only", systemImage: "video")
+                    .font(.headline)
+                    .accessibilityAddTraits(.isHeader)
+            }
             Text(cue)
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
@@ -471,10 +474,7 @@ enum CameraTakePanelPlacement {
         guard let work = screen?.visibleFrame else { return }
         let size = panel.frame.size
         let preferred = saved ?? NSPoint(x: work.midX - size.width / 2, y: work.maxY - size.height - 60)
-        panel.setFrameOrigin(NSPoint(
-            x: max(work.minX, min(preferred.x, work.maxX - size.width)),
-            y: max(work.minY, min(preferred.y, work.maxY - size.height))
-        ))
+        panel.setFrameOrigin(CaptureBarPanel.fittingOrigin(preferred, size: size, in: work))
     }
 
     static func move(_ panel: NSPanel, clearOf other: NSRect) {
@@ -494,10 +494,7 @@ enum CameraTakePanelPlacement {
             NSPoint(x: other.maxX + gap, y: frame.minY)
         ]
         for candidate in candidates {
-            let origin = NSPoint(
-                x: max(work.minX, min(candidate.x, work.maxX - frame.width)),
-                y: max(work.minY, min(candidate.y, work.maxY - frame.height))
-            )
+            let origin = CaptureBarPanel.fittingOrigin(candidate, size: frame.size, in: work)
             if NSRect(origin: origin, size: frame.size).intersection(other).isEmpty {
                 return origin
             }

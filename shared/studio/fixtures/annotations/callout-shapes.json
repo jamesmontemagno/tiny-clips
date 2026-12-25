@@ -1,0 +1,716 @@
+{
+  "description": "Callout shapes: calloutShape rectangle (the default), oval and thought. The body is the padded text box divided by a text factor of 1, 1/sqrt(2) and 0.56, with the text centered in it; an oval has its tail between two points on its ellipse (tailBase), a thought bubble has three dots (dots) from its cloud toward the anchor, and a callout whose anchor is inside the body has neither; an unknown calloutShape reads as rectangle and a text box ignores it; maxTextWidth takes the factor too",
+  "project": {
+    "schemaVersion": 1,
+    "id": "00000000-0000-0000-0000-000000000001",
+    "sources": {
+      "screen": {
+        "width": 1920,
+        "height": 1080,
+        "duration": 20
+      }
+    },
+    "canvas": {
+      "padding": 0
+    },
+    "screen": {
+      "cornerRadius": 0,
+      "shadow": 0
+    },
+    "scenes": [
+      {
+        "start": 0,
+        "layout": "screen"
+      }
+    ],
+    "overlays": {
+      "annotations": [
+        {
+          "id": "rectangle",
+          "kind": "callout",
+          "calloutShape": "rectangle",
+          "attach": "frame",
+          "start": 0,
+          "end": 9,
+          "x": 0.3,
+          "y": 0.8,
+          "offsetX": 0.15,
+          "offsetY": -0.35,
+          "text": "Rectangle"
+        },
+        {
+          "id": "oval",
+          "kind": "callout",
+          "calloutShape": "oval",
+          "attach": "frame",
+          "start": 0,
+          "end": 9,
+          "x": 0.3,
+          "y": 0.8,
+          "offsetX": 0.15,
+          "offsetY": -0.35,
+          "style": "blue",
+          "text": "Oval"
+        },
+        {
+          "id": "oval-point-inside",
+          "kind": "callout",
+          "calloutShape": "oval",
+          "attach": "frame",
+          "start": 0,
+          "end": 9,
+          "x": 0.5,
+          "y": 0.5,
+          "offsetX": 0,
+          "offsetY": 0,
+          "style": "dark",
+          "text": "Oval, no tail"
+        },
+        {
+          "id": "thought",
+          "kind": "callout",
+          "calloutShape": "thought",
+          "attach": "frame",
+          "start": 0,
+          "end": 9,
+          "x": 0.7,
+          "y": 0.85,
+          "offsetX": -0.1,
+          "offsetY": -0.4,
+          "style": "yellow",
+          "text": "Thought"
+        },
+        {
+          "id": "thought-point-inside",
+          "kind": "callout",
+          "calloutShape": "thought",
+          "attach": "frame",
+          "start": 0,
+          "end": 9,
+          "x": 0.2,
+          "y": 0.2,
+          "offsetX": 0,
+          "offsetY": 0,
+          "style": "white",
+          "text": "Thought, no dots"
+        },
+        {
+          "id": "oval-pushed-inside",
+          "kind": "callout",
+          "calloutShape": "oval",
+          "attach": "frame",
+          "start": 0,
+          "end": 9,
+          "x": 0.95,
+          "y": 0.1,
+          "offsetX": 0.1,
+          "offsetY": -0.05,
+          "scale": 1.5,
+          "fill": "#00ff88",
+          "textColor": "#102030",
+          "text": "Oval at the corner"
+        },
+        {
+          "id": "text-ignores-shape",
+          "kind": "text",
+          "calloutShape": "oval",
+          "attach": "frame",
+          "start": 0,
+          "end": 9,
+          "x": 0.5,
+          "y": 0.9,
+          "text": "Text box"
+        },
+        {
+          "id": "unknown-shape",
+          "kind": "callout",
+          "calloutShape": "hexagon",
+          "attach": "frame",
+          "start": 0,
+          "end": 9,
+          "x": 0.8,
+          "y": 0.3,
+          "offsetX": -0.2,
+          "offsetY": 0.2,
+          "text": "Unknown shape"
+        }
+      ]
+    }
+  },
+  "cases": [
+    {
+      "time": 1,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "textSize": {
+        "width": 300,
+        "height": 40
+      },
+      "expected": [
+        {
+          "index": 0,
+          "kind": "callout",
+          "opacity": 1,
+          "fill": "#FF453A",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 576,
+            "y": 864
+          },
+          "font": 38.88,
+          "maxTextWidth": 1289.568,
+          "radius": 15.552,
+          "fillOpacity": 1,
+          "box": {
+            "x": 560.784,
+            "y": 448.504,
+            "width": 354.432,
+            "height": 74.992
+          },
+          "textRect": {
+            "x": 588,
+            "y": 466,
+            "width": 300,
+            "height": 40
+          },
+          "pointer": [
+            {
+              "x": 576.336,
+              "y": 523.496
+            },
+            {
+              "x": 611.328,
+              "y": 523.496
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "kind": "callout",
+          "calloutShape": "oval",
+          "opacity": 1,
+          "fill": "#0A84FF",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 576,
+            "y": 864
+          },
+          "font": 38.88,
+          "maxTextWidth": 895.919513915,
+          "radius": 15.552,
+          "fillOpacity": 1,
+          "box": {
+            "x": 487.37872933,
+            "y": 432.972648265,
+            "width": 501.242541339,
+            "height": 106.054703469
+          },
+          "textRect": {
+            "x": 588,
+            "y": 466,
+            "width": 300,
+            "height": 40
+          },
+          "tailBase": [
+            {
+              "x": 697.92972572,
+              "y": 538.345199736
+            },
+            {
+              "x": 732.915287091,
+              "y": 539.016437038
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "kind": "callout",
+          "calloutShape": "oval",
+          "opacity": 1,
+          "fill": "#1C1C1E",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 960,
+            "y": 540
+          },
+          "font": 38.88,
+          "maxTextWidth": 895.919513915,
+          "radius": 15.552,
+          "fillOpacity": 1,
+          "box": {
+            "x": 709.37872933,
+            "y": 486.972648265,
+            "width": 501.242541339,
+            "height": 106.054703469
+          },
+          "textRect": {
+            "x": 810,
+            "y": 520,
+            "width": 300,
+            "height": 40
+          }
+        },
+        {
+          "index": 3,
+          "kind": "callout",
+          "calloutShape": "thought",
+          "opacity": 1,
+          "fill": "#FFD60A",
+          "textColor": "#1C1C1E",
+          "anchor": {
+            "x": 1344,
+            "y": 918
+          },
+          "font": 38.88,
+          "maxTextWidth": 698.208,
+          "radius": 15.552,
+          "fillOpacity": 1,
+          "box": {
+            "x": 919.542857143,
+            "y": 419.042857143,
+            "width": 632.914285714,
+            "height": 133.914285714
+          },
+          "textRect": {
+            "x": 1086,
+            "y": 466,
+            "width": 300,
+            "height": 40
+          },
+          "dots": [
+            {
+              "x": 1272.79841501,
+              "y": 633.19366004,
+              "r": 17.496
+            },
+            {
+              "x": 1302.922162506,
+              "y": 753.688650023,
+              "r": 11.54736
+            },
+            {
+              "x": 1342.302638682,
+              "y": 911.210554727,
+              "r": 6.9984
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "kind": "callout",
+          "calloutShape": "thought",
+          "opacity": 1,
+          "fill": "#FFFFFF",
+          "textColor": "#1C1C1E",
+          "anchor": {
+            "x": 384,
+            "y": 216
+          },
+          "font": 38.88,
+          "maxTextWidth": 698.208,
+          "radius": 15.552,
+          "fillOpacity": 1,
+          "box": {
+            "x": 67.542857143,
+            "y": 149.042857143,
+            "width": 632.914285714,
+            "height": 133.914285714
+          },
+          "textRect": {
+            "x": 234,
+            "y": 196,
+            "width": 300,
+            "height": 40
+          }
+        },
+        {
+          "index": 5,
+          "kind": "callout",
+          "calloutShape": "oval",
+          "opacity": 1,
+          "fill": "#00FF88",
+          "textColor": "#102030",
+          "anchor": {
+            "x": 1824,
+            "y": 108
+          },
+          "font": 58.32,
+          "maxTextWidth": 868.703513915,
+          "radius": 23.328,
+          "fillOpacity": 1,
+          "box": {
+            "x": 1380.268222347,
+            "y": 0,
+            "width": 539.731777653,
+            "height": 130.797783957
+          },
+          "textRect": {
+            "x": 1500.134111174,
+            "y": 45.398891978,
+            "width": 300,
+            "height": 40
+          }
+        },
+        {
+          "index": 6,
+          "kind": "text",
+          "opacity": 1,
+          "fill": "#FF453A",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 960,
+            "y": 972
+          },
+          "font": 38.88,
+          "maxTextWidth": 1289.568,
+          "radius": 15.552,
+          "fillOpacity": 1,
+          "box": {
+            "x": 782.784,
+            "y": 934.504,
+            "width": 354.432,
+            "height": 74.992
+          },
+          "textRect": {
+            "x": 810,
+            "y": 952,
+            "width": 300,
+            "height": 40
+          },
+          "pointer": null
+        },
+        {
+          "index": 7,
+          "kind": "callout",
+          "opacity": 1,
+          "fill": "#FF453A",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 1536,
+            "y": 324
+          },
+          "font": 38.88,
+          "maxTextWidth": 1289.568,
+          "radius": 15.552,
+          "fillOpacity": 1,
+          "box": {
+            "x": 1142.784,
+            "y": 502.504,
+            "width": 354.432,
+            "height": 74.992
+          },
+          "textRect": {
+            "x": 1170,
+            "y": 520,
+            "width": 300,
+            "height": 40
+          },
+          "pointer": [
+            {
+              "x": 1446.672,
+              "y": 502.504
+            },
+            {
+              "x": 1481.664,
+              "y": 502.504
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "time": 1,
+      "canvas": {
+        "width": 720,
+        "height": 1280
+      },
+      "textSize": {
+        "width": 300,
+        "height": 40
+      },
+      "expected": [
+        {
+          "index": 0,
+          "kind": "callout",
+          "opacity": 1,
+          "fill": "#FF453A",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 216,
+            "y": 1024
+          },
+          "font": 25.92,
+          "maxTextWidth": 467.712,
+          "radius": 10.368,
+          "fillOpacity": 1,
+          "box": {
+            "x": 155.856,
+            "y": 740.336,
+            "width": 336.288,
+            "height": 63.328
+          },
+          "textRect": {
+            "x": 174,
+            "y": 752,
+            "width": 300,
+            "height": 40
+          },
+          "pointer": [
+            {
+              "x": 204.336,
+              "y": 803.664
+            },
+            {
+              "x": 227.664,
+              "y": 803.664
+            }
+          ]
+        },
+        {
+          "index": 1,
+          "kind": "callout",
+          "calloutShape": "oval",
+          "opacity": 1,
+          "fill": "#0A84FF",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 216,
+            "y": 1024
+          },
+          "font": 25.92,
+          "maxTextWidth": 320.093817718,
+          "radius": 10.368,
+          "fillOpacity": 1,
+          "box": {
+            "x": 86.208474768,
+            "y": 727.220341761,
+            "width": 475.583050463,
+            "height": 89.559316478
+          },
+          "textRect": {
+            "x": 174,
+            "y": 752,
+            "width": 300,
+            "height": 40
+          },
+          "tailBase": [
+            {
+              "x": 293.231433635,
+              "y": 816.403212941
+            },
+            {
+              "x": 316.556739891,
+              "y": 816.7577155
+            }
+          ]
+        },
+        {
+          "index": 2,
+          "kind": "callout",
+          "calloutShape": "oval",
+          "opacity": 1,
+          "fill": "#1C1C1E",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 360,
+            "y": 640
+          },
+          "font": 25.92,
+          "maxTextWidth": 320.093817718,
+          "radius": 10.368,
+          "fillOpacity": 1,
+          "box": {
+            "x": 122.208474768,
+            "y": 595.220341761,
+            "width": 475.583050463,
+            "height": 89.559316478
+          },
+          "textRect": {
+            "x": 210,
+            "y": 620,
+            "width": 300,
+            "height": 40
+          }
+        },
+        {
+          "index": 3,
+          "kind": "callout",
+          "calloutShape": "thought",
+          "opacity": 1,
+          "fill": "#FFD60A",
+          "textColor": "#1C1C1E",
+          "anchor": {
+            "x": 504,
+            "y": 1088
+          },
+          "font": 25.92,
+          "maxTextWidth": 245.952,
+          "radius": 10.368,
+          "fillOpacity": 1,
+          "box": {
+            "x": 119.485714286,
+            "y": 743.457142857,
+            "width": 600.514285714,
+            "height": 113.085714286
+          },
+          "textRect": {
+            "x": 269.742857143,
+            "y": 780,
+            "width": 300,
+            "height": 40
+          },
+          "dots": [
+            {
+              "x": 451.16276924,
+              "y": 907.396647657,
+              "r": 11.664
+            },
+            {
+              "x": 473.516982254,
+              "y": 983.805758263,
+              "r": 7.69824
+            },
+            {
+              "x": 502.68994777,
+              "y": 1083.522100212,
+              "r": 4.6656
+            }
+          ]
+        },
+        {
+          "index": 4,
+          "kind": "callout",
+          "calloutShape": "thought",
+          "opacity": 1,
+          "fill": "#FFFFFF",
+          "textColor": "#1C1C1E",
+          "anchor": {
+            "x": 144,
+            "y": 256
+          },
+          "font": 25.92,
+          "maxTextWidth": 245.952,
+          "radius": 10.368,
+          "fillOpacity": 1,
+          "box": {
+            "x": 0,
+            "y": 199.457142857,
+            "width": 600.514285714,
+            "height": 113.085714286
+          },
+          "textRect": {
+            "x": 150.257142857,
+            "y": 236,
+            "width": 300,
+            "height": 40
+          }
+        },
+        {
+          "index": 5,
+          "kind": "callout",
+          "calloutShape": "oval",
+          "opacity": 1,
+          "fill": "#00FF88",
+          "textColor": "#102030",
+          "anchor": {
+            "x": 684,
+            "y": 128
+          },
+          "font": 38.88,
+          "maxTextWidth": 301.949817718,
+          "radius": 15.552,
+          "fillOpacity": 1,
+          "box": {
+            "x": 218.757458661,
+            "y": 38.972648265,
+            "width": 501.242541339,
+            "height": 106.054703469
+          },
+          "textRect": {
+            "x": 319.37872933,
+            "y": 72,
+            "width": 300,
+            "height": 40
+          },
+          "tailBase": [
+            {
+              "x": 647.706409748,
+              "y": 129.259301807
+            },
+            {
+              "x": 681.515011951,
+              "y": 120.236082809
+            }
+          ]
+        },
+        {
+          "index": 6,
+          "kind": "text",
+          "opacity": 1,
+          "fill": "#FF453A",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 360,
+            "y": 1152
+          },
+          "font": 25.92,
+          "maxTextWidth": 467.712,
+          "radius": 10.368,
+          "fillOpacity": 1,
+          "box": {
+            "x": 191.856,
+            "y": 1120.336,
+            "width": 336.288,
+            "height": 63.328
+          },
+          "textRect": {
+            "x": 210,
+            "y": 1132,
+            "width": 300,
+            "height": 40
+          },
+          "pointer": null
+        },
+        {
+          "index": 7,
+          "kind": "callout",
+          "opacity": 1,
+          "fill": "#FF453A",
+          "textColor": "#FFFFFF",
+          "anchor": {
+            "x": 576,
+            "y": 384
+          },
+          "font": 25.92,
+          "maxTextWidth": 467.712,
+          "radius": 10.368,
+          "fillOpacity": 1,
+          "box": {
+            "x": 263.856,
+            "y": 496.336,
+            "width": 336.288,
+            "height": 63.328
+          },
+          "textRect": {
+            "x": 282,
+            "y": 508,
+            "width": 300,
+            "height": 40
+          },
+          "pointer": [
+            {
+              "x": 564.336,
+              "y": 496.336
+            },
+            {
+              "x": 587.664,
+              "y": 496.336
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

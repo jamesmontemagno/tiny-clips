@@ -32,10 +32,20 @@ namespace TinyClips.App.ScreenshotEditor;
 /// and <see cref="EditorInspector"/> own their own controls, and all three react to this
 /// controller's narrow events.
 /// </summary>
-internal sealed class EditorController : IDisposable
+internal sealed partial class EditorController : IDisposable
 {
     private readonly DispatcherQueue _dispatcherQueue;
 
+    // The original pixels stay in memory for the whole session; a crop is only a rectangle.
+    // _bitmap/_imageOwner are the displayed region (_view) of _source: the applied crop, or the
+    // whole source while Crop is reframing. Live annotation coordinates are relative to _view.
+    private SoftwareBitmap? _source;
+    private SharedResource<EditorImage>? _sourceOwner;
+    private PixelRect? _appliedCrop;
+    private PixelRect _view;
+    private int _viewRequest;
+    private int _viewFailures;
+    private CancellationTokenSource _viewCancellation = new();
     private SoftwareBitmap? _bitmap;
     private SharedResource<EditorImage>? _imageOwner;
     private SharedResource<EditorImage>? _backgroundOwner;
@@ -44,32 +54,39 @@ internal sealed class EditorController : IDisposable
     private CancellationTokenSource _documentCancellation = new();
     private readonly SemaphoreSlim _renderGate = new(1, 1);
     private readonly Dictionary<Annotation, RedactPreviewRequest> _previewRequests = new();
-    private CancellationTokenSource? _cropCancellation;
     private bool _isReplacingImage;
     private bool _isDisposed;
 
     private readonly List<Annotation> _annotations = new();
-    private readonly Stack<CropUndoEntry> _cropUndo = new();
-    private readonly Stack<CropUndoEntry> _cropRedo = new();
-    private AnnotationEditHistory<AnnotationState[]> _annotationHistory = NewAnnotationHistory();
+    private AnnotationEditHistory<EditorHistoryState> _history = NewHistory();
     private int _counterValue = 1;
     private bool _isUndoing;
     private bool _hasResettableExportEdits;
 
     private sealed record AnnotationState(Annotation Annotation, AnnotationSnapshot Snapshot);
 
-    private sealed class AnnotationStateComparer : IEqualityComparer<AnnotationState[]>
-    {
-        public static readonly AnnotationStateComparer Instance = new();
+    /// <summary>
+    /// One undo step: the ordered annotations, in coordinates relative to the applied crop, and
+    /// that crop in source pixels. Consecutive states share the same Look marker until a
+    /// canvas-changing switch. Only crossing that boundary restores defaults. Pixel owners are shared.
+    /// </summary>
+    private sealed record EditorHistoryState(AnnotationState[] Annotations, PixelRect? Crop,
+        int NextNumber, LookSwitch? LastSwitch, SharedResource<EditorImage>? Source);
 
-        public bool Equals(AnnotationState[]? left, AnnotationState[]? right)
+    private sealed class HistoryStateComparer : IEqualityComparer<EditorHistoryState>
+    {
+        public static readonly HistoryStateComparer Instance = new();
+
+        public bool Equals(EditorHistoryState? left, EditorHistoryState? right)
         {
             if (ReferenceEquals(left, right)) return true;
-            if (left is null || right is null || left.Length != right.Length) return false;
-            for (var i = 0; i < left.Length; i++)
+            if (left is null || right is null || left.Crop != right.Crop || left.NextNumber != right.NextNumber
+                || !ReferenceEquals(left.Source, right.Source) || !ReferenceEquals(left.LastSwitch, right.LastSwitch)
+                || left.Annotations.Length != right.Annotations.Length) return false;
+            for (var i = 0; i < left.Annotations.Length; i++)
             {
-                var a = left[i];
-                var b = right[i];
+                var a = left.Annotations[i];
+                var b = right.Annotations[i];
                 if (!ReferenceEquals(a.Annotation, b.Annotation)
                     || a.Snapshot with { Points = ImmutableArray<Vector2>.Empty }
                         != b.Snapshot with { Points = ImmutableArray<Vector2>.Empty }
@@ -79,43 +96,28 @@ internal sealed class EditorController : IDisposable
             return true;
         }
 
-        public int GetHashCode(AnnotationState[] value) => value.Length;
+        public int GetHashCode(EditorHistoryState value) => value.Annotations.Length;
     }
 
-    private static AnnotationEditHistory<AnnotationState[]> NewAnnotationHistory() =>
-        new([], AnnotationStateComparer.Instance);
+    private static AnnotationEditHistory<EditorHistoryState> NewHistory(SharedResource<EditorImage>? source = null) =>
+        new(new EditorHistoryState([], null, 1, null, source), HistoryStateComparer.Instance);
 
-    private AnnotationState[] CaptureAnnotations() =>
-        _annotations.Select(a => new AnnotationState(a, a.CaptureSnapshot())).ToArray();
+    private PixelRect SourceRect => _source is { } source
+        ? new PixelRect(0, 0, source.PixelWidth, source.PixelHeight)
+        : default;
 
-    private sealed class CropUndoEntry(
-        SharedResource<EditorImage> imageOwner,
-        SoftwareBitmap bitmap,
-        Annotation[] annotations,
-        AnnotationEditHistory<AnnotationState[]> annotationHistory,
-        int counterValue) : IDisposable
+    /// <summary>The source region Copy and Save render: the applied crop or the full image.</summary>
+    private PixelRect OutputRect => _appliedCrop ?? SourceRect;
+
+    /// <summary>Live (view-relative) coordinates to applied-frame coordinates.</summary>
+    private (int Dx, int Dy) ViewToFrame => ScreenshotCropFrame.Offset(_view, OutputRect);
+
+    private EditorHistoryState CaptureHistoryState()
     {
-        private SharedResource<EditorImage>? _imageOwner = imageOwner;
-
-        public SoftwareBitmap Bitmap { get; } = bitmap;
-        public Annotation[] Annotations { get; } = annotations;
-        public AnnotationEditHistory<AnnotationState[]> AnnotationHistory { get; } = annotationHistory;
-        public int CounterValue { get; } = counterValue;
-
-        public bool HasImageOwner => _imageOwner is not null;
-
-        public SharedResource<EditorImage> TakeImageOwner()
-        {
-            var owner = _imageOwner;
-            _imageOwner = null;
-            return owner ?? throw new InvalidOperationException("Crop undo image has already been restored.");
-        }
-
-        public void Dispose()
-        {
-            _imageOwner?.Dispose();
-            _imageOwner = null;
-        }
+        var (dx, dy) = ViewToFrame;
+        return new EditorHistoryState(
+            _annotations.Select(a => new AnnotationState(a, ScreenshotCropFrame.Translate(a.CaptureSnapshot(), dx, dy))).ToArray(),
+            _appliedCrop, _counterValue, _history.Current.LastSwitch, _sourceOwner);
     }
 
     public static readonly BackgroundPreset[] SolidPresets =
@@ -151,19 +153,19 @@ internal sealed class EditorController : IDisposable
     };
 
     public EditorController(DispatcherQueue dispatcherQueue, EditTool initialTool = EditTool.Background,
-        ScreenshotShapeDefaults? shapeDefaults = null)
+        ScreenshotShapeDefaults? shapeDefaults = null, ScreenshotLookTools? toolDefaults = null)
     {
         _dispatcherQueue = dispatcherQueue;
         if (shapeDefaults is { } shapes)
         {
             LastShapeKind = shapes.Kind;
             if (shapes.Kind is not (ShapeKind.Rectangle or ShapeKind.Ellipse)) ShapeToolKind = shapes.Kind;
-            ShapeOptionsDefault = shapes.Options;
-            CornerRadiusDefault = Math.Clamp(shapes.CornerRadius, 0, ShapeGeometry.MaximumCornerRadius);
+            _tools = _tools with { Shapes = shapes.Options, Radius = Math.Clamp(shapes.CornerRadius, 0, ShapeGeometry.MaximumCornerRadius) };
         }
+        if (toolDefaults is not null) _tools = toolDefaults;
         if (initialTool == EditTool.Shape) initialTool = ToolForShape(LastShapeKind);
         Tool = Enum.IsDefined(initialTool) ? initialTool.ToolbarTool() : EditTool.Background;
-        if (initialTool == EditTool.Callout) SetTextShapeDefault(CalloutShape.Rectangle);
+        if (initialTool == EditTool.Callout) TextShapeDefault = CalloutShape.Rectangle;
     }
 
     // -- State ------------------------------------------------------------------------------
@@ -187,15 +189,13 @@ internal sealed class EditorController : IDisposable
     /// </summary>
     public bool IsDirty => _revision.IsDirty;
 
-    public bool CanUndo => !_isUndoing
-        && CanExport
-        && (_annotationHistory.CanUndo || _cropUndo.Count > 0);
+    public bool CanUndo => !_isUndoing && !IsSwitchingSource && CanExport && _history.CanUndo;
 
-    public bool CanRedo => !_isUndoing && CanExport && (_annotationHistory.CanRedo || _cropRedo.Count > 0);
+    public bool CanRedo => !_isUndoing && !IsSwitchingSource && CanExport && _history.CanRedo;
 
     public bool CanReset => CanExport
         && IsDirty
-        && (_annotations.Count > 0 || _annotationHistory.CanUndo || _cropUndo.Count > 0 || _hasResettableExportEdits);
+        && (_annotations.Count > 0 || _history.CanUndo || _hasResettableExportEdits);
 
     public bool CanDeleteSelected => CanExport && SelectedAnnotation is not null;
 
@@ -203,27 +203,30 @@ internal sealed class EditorController : IDisposable
 
     private void MarkDirty(bool resettableExportEdit = false)
     {
+        if (IsStyleDraft) return;
         if (resettableExportEdit)
         {
             _hasResettableExportEdits = true;
         }
         if (!_isUndoing)
         {
-            var state = CaptureAnnotations();
-            if (AnnotationStateComparer.Instance.Equals(_annotationHistory.Current, state))
+            var state = CaptureHistoryState();
+            if (HistoryStateComparer.Instance.Equals(_history.Current, state))
             {
-                if (!_annotationHistory.IsGrouping)
-                {
-                    _annotationHistory.DiscardRedo();
-                    ClearCropRedo();
-                }
+                if (!_history.IsGrouping) _history.DiscardRedo();
             }
             else
             {
-                _annotationHistory.Record(state);
-                ClearCropRedo();
+                _history.Record(state);
             }
         }
+        NotifyEdit();
+    }
+
+    private void NotifyEdit()
+    {
+        PruneHistorySources();
+        _review.Observe(_appliedCrop, _history.Current.Annotations.Select(entry => entry.Snapshot));
         _revision.MarkEdited();
         DocumentChanged?.Invoke(this, EventArgs.Empty);
         if (!_isLayoutFrozen)
@@ -236,18 +239,25 @@ internal sealed class EditorController : IDisposable
     private bool _isLayoutFrozen;
 
     /// <summary>
-    /// Grow the exported canvas on the sides vector annotations reach past the screenshot.
-    /// When off, annotations are clipped to the image card like before.
+    /// The saved preference: grow the exported canvas on the sides vector annotations reach past
+    /// the screenshot. When off, annotations are clipped to the image card like before. An
+    /// applied crop suspends it without changing it; see <see cref="AllowsCanvasExpansion"/>.
     /// </summary>
     public bool ExpandCanvasForAnnotations { get; private set; } = true;
 
+    /// <summary>Whether annotations may currently grow the canvas: the preference, unless a crop is applied.</summary>
+    public bool AllowsCanvasExpansion => ExpandCanvasForAnnotations && _appliedCrop is null;
+
     /// <summary>Per-side canvas growth for committed annotations, frozen while a drag is in progress.</summary>
-    public AnnotationOverflow AnnotationOverflow => ExpandCanvasForAnnotations ? _annotationOverflow : AnnotationOverflow.Zero;
+    public AnnotationOverflow AnnotationOverflow => AllowsCanvasExpansion ? _annotationOverflow : AnnotationOverflow.Zero;
+
+    public event EventHandler<bool>? ExpansionPreferenceChanged;
 
     public void SetExpandCanvasForAnnotations(bool expand)
     {
         if (ExpandCanvasForAnnotations == expand) return;
         ExpandCanvasForAnnotations = expand;
+        if (CanRememberPreferences) ExpansionPreferenceChanged?.Invoke(this, expand);
         var hadOverflow = !_annotationOverflow.IsZero;
         RefreshAnnotationOverflow(raiseChanged: false);
         if (_bitmap is not null && (hadOverflow || !_annotationOverflow.IsZero))
@@ -267,7 +277,7 @@ internal sealed class EditorController : IDisposable
     {
         var width = _bitmap?.PixelWidth ?? 0;
         var height = _bitmap?.PixelHeight ?? 0;
-        return ExpandCanvasForAnnotations && tool.CanOverflowImage()
+        return AllowsCanvasExpansion && tool.CanOverflowImage()
             ? new Rect(-width, -height, width * 3.0, height * 3.0)
             : new Rect(0, 0, width, height);
     }
@@ -278,14 +288,14 @@ internal sealed class EditorController : IDisposable
     /// </summary>
     private Point ClampToOverflowLimits(EditTool tool, Point point)
     {
-        if (!ExpandCanvasForAnnotations || !tool.CanOverflowImage() || _bitmap is null) return point;
+        if (!AllowsCanvasExpansion || !tool.CanOverflowImage() || _bitmap is null) return point;
         var limits = AnnotationPixelLimits(tool);
         return new Point(Math.Clamp(point.X, limits.Left, limits.Right), Math.Clamp(point.Y, limits.Top, limits.Bottom));
     }
 
     private void RefreshAnnotationOverflow(bool raiseChanged = true)
     {
-        var next = ExpandCanvasForAnnotations && _bitmap is not null
+        var next = AllowsCanvasExpansion && _bitmap is not null
             ? AnnotationOverflowMath.Compute(
                 _annotations.Select(a => a.CaptureSnapshot()), _bitmap.PixelWidth, _bitmap.PixelHeight)
             : AnnotationOverflow.Zero;
@@ -319,13 +329,17 @@ internal sealed class EditorController : IDisposable
 
     public EditTool Tool { get; private set; }
 
-    public Color StrokeColor { get; private set; } = Colors.Red;
-
-    public double StrokeThickness { get; private set; } = 6;
-
-    public bool FillEnabled { get; private set; }
-
-    public Color FillColor { get; private set; } = Color.FromArgb(96, 255, 213, 0);
+    private LookStroke Stroke => _tools.Strokes.For(Tool, CurrentShapeKind);
+    public LookText TextDefault => _tools.Labels.For(TextShapeDefault);
+    public Color StrokeColor => Tool switch
+    {
+        EditTool.Counter => _tools.Counter.Ink,
+        EditTool.Text => TextDefault.Accent,
+        _ => Stroke.Ink,
+    };
+    public double StrokeThickness => Stroke.Width;
+    public bool FillEnabled => Stroke.HasFill;
+    public Color FillColor => Stroke.Fill ?? ScreenshotLookTools.Default.Strokes.Rectangle.Fill!.Value;
 
     /// <summary>The shape the toolbar's Shape button shows and re-selects, including rectangle and ellipse.</summary>
     public ShapeKind LastShapeKind { get; private set; } = ShapeKind.Rectangle;
@@ -333,10 +347,10 @@ internal sealed class EditorController : IDisposable
     /// <summary>The outline new <see cref="EditTool.Shape"/> annotations draw; never rectangle or ellipse.</summary>
     public ShapeKind ShapeToolKind { get; private set; } = ShapeKind.Star;
 
-    public ShapeOptions ShapeOptionsDefault { get; private set; } = ShapeOptions.Default;
+    public ShapeOptions ShapeOptionsDefault => _tools.Shapes;
 
     /// <summary>Corner radius for new rectangles, in source-image pixels.</summary>
-    public double CornerRadiusDefault { get; private set; }
+    public double CornerRadiusDefault => _tools.Radius;
 
     public ScreenshotShapeDefaults ShapeDefaults => new(LastShapeKind, ShapeOptionsDefault, CornerRadiusDefault);
 
@@ -349,62 +363,36 @@ internal sealed class EditorController : IDisposable
         _ => LastShapeKind,
     };
 
-    public double NumberScale { get; private set; } = 1.0;
-
-    public Color NumberTextColor { get; private set; } = Colors.White;
-
-    public double TextFontSize { get; private set; } = 28;
-
-    public string TextFontFamily { get; private set; } = "Segoe UI";
-
-    public bool TextBold { get; private set; }
-
-    public bool TextItalic { get; private set; }
-
-    public bool TextUnderline { get; private set; }
-
-    public bool TextStrikethrough { get; private set; }
-
-    public TextBoxStyle TextBoxStyleDefault { get; private set; } = TextBoxStyle.Plain;
+    public double NumberScale => _tools.Counter.Scale;
+    public Color NumberTextColor => _tools.Counter.Numeral;
+    public double TextFontSize => TextDefault.Size;
+    public string TextFontFamily => TextDefault.Font;
+    public bool TextBold => TextDefault.Bold;
+    public bool TextItalic => TextDefault.Italic;
+    public bool TextUnderline => TextDefault.Underline;
+    public bool TextStrikethrough => TextDefault.Strikethrough;
+    public TextBoxStyle TextBoxStyleDefault => TextDefault.Box;
     public CalloutShape? TextShapeDefault { get; private set; }
-    public double? CalloutPointerWidthOverride { get; private set; }
+    public double? CalloutPointerWidthOverride => TextDefault.PointerWidth;
     public double CalloutPointerWidthDefault => CalloutPointerWidthOverride ?? CalloutAppearance.InitialPointerWidth(TextFontSize);
-    public Color TextColorDefault { get; private set; } = Colors.Red;
-
-    public RedactionLevel RedactionLevelDefault { get; private set; } = RedactionLevel.Medium;
-
-    public RedactionStyle RedactionStyleDefault { get; private set; } = RedactionStyle.Blur;
-
-    public ArrowShapeOptions ArrowDefault { get; private set; } = ArrowShapeOptions.Classic;
-
-    public StrokeCap StartCapDefault { get; private set; } = AnnotationStroke.DefaultCap;
-
-    public StrokeCap EndCapDefault { get; private set; } = AnnotationStroke.DefaultCap;
-
-    public StrokeJoin LineJoinDefault { get; private set; } = AnnotationStroke.DefaultJoin;
-
-    public StrokeAlignment StrokeAlignmentDefault { get; private set; } = StrokeAlignment.Center;
-
-    public Color OutlineColorDefault { get; private set; } = Colors.Black;
-
-    /// <summary>New arrows and lines start without an outline.</summary>
-    public double OutlineWidthDefault { get; private set; }
-
-    /// <summary>Arrow and line outlines start outside the body, so they frame it rather than cover it.</summary>
-    public StrokeAlignment OutlineAlignmentDefault { get; private set; } = StrokeAlignment.Outside;
-
-    public string EmojiDefault { get; private set; } = EmojiAnnotationMath.DefaultEmoji;
-
-    /// <summary>Appearance for the next pointer placed; lasts for this editor session.</summary>
-    public PointerAppearance PointerDefault { get; private set; } = PointerAppearance.Default;
-
-    private double? _pointerSizeOverride;
+    public Color TextColorDefault => TextDefault.Color;
+    public RedactionLevel RedactionLevelDefault => _tools.Strength;
+    public RedactionStyle RedactionStyleDefault => _tools.Redaction;
+    public ArrowShapeOptions ArrowDefault => _tools.Arrow;
+    public StrokeCap StartCapDefault => Stroke.Start;
+    public StrokeCap EndCapDefault => Stroke.End;
+    public StrokeJoin LineJoinDefault => Stroke.Join;
+    public StrokeAlignment StrokeAlignmentDefault => Stroke.Position;
+    public Color OutlineColorDefault => Stroke.Outline;
+    public double OutlineWidthDefault => Stroke.OutlineWidth;
+    public string EmojiDefault => _tools.Emoji;
+    public PointerAppearance PointerDefault => _tools.Pointer;
 
     // Shared across editor windows for the lifetime of the process so the "Recent" row survives
     // closing and reopening the editor.
     private static List<string> s_recentEmoji = new();
 
-    public IReadOnlyList<string> RecentEmoji => s_recentEmoji;
+    public IReadOnlyList<string> RecentEmoji => IsStyleDraft ? [] : s_recentEmoji;
 
     public ExportBackgroundStyle BgStyle { get; private set; } = ExportBackgroundStyle.Transparent;
 
@@ -454,6 +442,7 @@ internal sealed class EditorController : IDisposable
 
     /// <summary>The remembered shape kind, star/polygon options or rectangle corner radius changed.</summary>
     public event EventHandler? ShapeDefaultsChanged;
+    public event EventHandler<ShapeKind>? ShapeKindPreferenceChanged;
 
     /// <summary>The default emoji (or the selected sticker's emoji) changed via <see cref="SetEmoji"/>.</summary>
     public event EventHandler<string>? EmojiChanged;
@@ -472,6 +461,50 @@ internal sealed class EditorController : IDisposable
 
     /// <summary>Export background/padding/corner/shadow changed — affects canvas layout.</summary>
     public event EventHandler? BackgroundChanged;
+
+    /// <summary>The applied crop changed (apply, undo, redo or load). Crop drafts restart from it.</summary>
+    public event EventHandler? CropChanged;
+
+    /// <summary>Raised with a user-facing message when the editor could not switch to the requested view.</summary>
+    public event EventHandler<string>? ViewSwitchFailed;
+
+    // -- Applied crop -------------------------------------------------------------------------
+
+    /// <summary>The crop Copy and Save use, in source pixels; <c>null</c> for the full image.</summary>
+    public PixelRect? AppliedCrop => _appliedCrop;
+
+    public bool HasAppliedCrop => _appliedCrop is not null;
+
+    public int SourcePixelWidth => _source?.PixelWidth ?? 0;
+
+    public int SourcePixelHeight => _source?.PixelHeight ?? 0;
+
+    /// <summary>
+    /// True while Crop shows the whole original and the displayed bitmap matches it, so crop
+    /// drafts in <see cref="Bitmap"/> pixels are source pixels.
+    /// </summary>
+    public bool IsCropViewReady => Tool == EditTool.Crop && _source is not null && _view == SourceRect;
+
+    /// <summary>
+    /// True while the display is not the applied output: Crop showing the whole original, or the
+    /// moment between applying a crop and installing its view. Lenses must not sample then.
+    /// </summary>
+    public bool IsReframing => _source is not null && _view != OutputRect;
+
+    /// <summary>True when the display is the applied crop, so markup outside it is hidden.</summary>
+    public bool ClipsToAppliedCrop => _appliedCrop is not null && _view == _appliedCrop.Value;
+
+    /// <summary>Maps an applied-frame rectangle (Copy/Save and OCR pixels) to live canvas pixels.</summary>
+    public Rect FrameToView(Rect frame)
+    {
+        var (dx, dy) = ViewToFrame;
+        return ScreenshotCropFrame.Translate(frame, -dx, -dy);
+    }
+
+    /// <summary>Whether any part of an annotation is drawn in the displayed region.</summary>
+    public bool IsAnnotationVisible(Annotation annotation) =>
+        _bitmap is null || !ClipsToAppliedCrop
+        || ScreenshotCropFrame.IsVisible(annotation.CaptureSnapshot(), _bitmap.PixelWidth, _bitmap.PixelHeight);
 
     // -- Image lifecycle ---------------------------------------------------------------------
 
@@ -493,7 +526,11 @@ internal sealed class EditorController : IDisposable
         }
         finally
         {
-            if (IsSameDocument(revision)) _isReplacingImage = false;
+            if (IsSameDocument(revision))
+            {
+                _isReplacingImage = false;
+                DocumentChanged?.Invoke(this, EventArgs.Empty);
+            }
         }
     }
 
@@ -514,7 +551,11 @@ internal sealed class EditorController : IDisposable
         }
         finally
         {
-            if (IsSameDocument(revision)) _isReplacingImage = false;
+            if (IsSameDocument(revision))
+            {
+                _isReplacingImage = false;
+                DocumentChanged?.Invoke(this, EventArgs.Empty);
+            }
         }
     }
 
@@ -535,17 +576,37 @@ internal sealed class EditorController : IDisposable
         _documentCancellation.Cancel();
         _documentCancellation.Dispose();
         _documentCancellation = new CancellationTokenSource();
-        _cropCancellation?.Cancel();
+        ResetViewCancellation();
+        CancelRedactPreviews();
+    }
+
+    /// <summary>Lens previews and redaction previews are sampled from the displayed region.</summary>
+    private void ResetViewCancellation()
+    {
+        _viewCancellation.Cancel();
+        _viewCancellation.Dispose();
+        _viewCancellation = CancellationTokenSource.CreateLinkedTokenSource(_documentCancellation.Token);
+    }
+
+    private void CancelRedactPreviews()
+    {
         foreach (var request in _previewRequests.Values) request.Cancellation.Cancel();
         _previewRequests.Clear();
+    }
+
+    private static async Task SetPreviewBitmapAsync(SoftwareBitmapSource preview, SoftwareBitmap bitmap)
+    {
+        // Closing a XAML preview may close the supplied bitmap. Keep the original and
+        // outstanding export leases alive across crop view changes without copying pixels.
+        using var view = bitmap.GetReadOnlyView();
+        await preview.SetBitmapAsync(view);
     }
 
     private async Task<bool> SetBitmapAsync(
         SoftwareBitmap bitmap,
         DocumentRevision revision,
         bool resetAnnotations,
-        CancellationToken cancellationToken = default,
-        Action<SharedResource<EditorImage>>? transferPreviousImage = null)
+        CancellationToken cancellationToken = default)
     {
         var ownsBitmap = true;
         SoftwareBitmapSource? source = null;
@@ -555,36 +616,33 @@ internal sealed class EditorController : IDisposable
                 && (resetAnnotations ? IsSameDocument(revision) : IsCurrent(revision, cancellationToken));
             if (!CanInstall()) return false;
             source = new SoftwareBitmapSource();
-            await source.SetBitmapAsync(bitmap);
+            await SetPreviewBitmapAsync(source, bitmap);
             if (!CanInstall()) return false;
 
             CancelActiveAnnotation();
             CancelDocumentWork();
             if (!resetAnnotations) _revision.ReplaceDocument();
-            var previousImageOwner = _imageOwner;
+            ReleaseImages();
+            _source = bitmap;
+            _sourceOwner = new SharedResource<EditorImage>(new EditorImage(bitmap));
             _bitmap = bitmap;
-            _imageOwner = new SharedResource<EditorImage>(new EditorImage(bitmap));
+            _imageOwner = _sourceOwner;
+            _appliedCrop = null;
+            _view = SourceRect;
+            _viewRequest++;
             ownsBitmap = false;
+            PreviewSource?.Dispose();
             PreviewSource = source;
             source = null;
             _annotations.Clear();
             _annotationOverflow = AnnotationOverflow.Zero;
             _isLayoutFrozen = false;
-            _annotationHistory = NewAnnotationHistory();
-            if (resetAnnotations) ClearCropUndo();
+            _historySources.Add(_sourceOwner);
+            _history = NewHistory(_sourceOwner);
+            if (HasReplacement) RestartReplacementOutput();
+            _activeLook = null;
             _counterValue = 1;
             SelectedAnnotation = null;
-            if (previousImageOwner is not null)
-            {
-                if (transferPreviousImage is null)
-                {
-                    previousImageOwner.Dispose();
-                }
-                else
-                {
-                    transferPreviousImage(previousImageOwner);
-                }
-            }
             if (resetAnnotations)
             {
                 ReleaseBackgroundImage();
@@ -594,6 +652,7 @@ internal sealed class EditorController : IDisposable
             }
             else MarkDirty();
             ImageChanged?.Invoke(this, EventArgs.Empty);
+            CropChanged?.Invoke(this, EventArgs.Empty);
             if (resetAnnotations) BackgroundChanged?.Invoke(this, EventArgs.Empty);
             AnnotationsStructureChanged?.Invoke(this, EventArgs.Empty);
             return true;
@@ -605,12 +664,25 @@ internal sealed class EditorController : IDisposable
         }
     }
 
+    /// <summary>Releases the controller's references; running workers keep their own leases.</summary>
+    private void ReleaseImages()
+    {
+        if (_imageOwner is not null && !ReferenceEquals(_imageOwner, _sourceOwner)) _imageOwner.Dispose();
+        foreach (var source in _historySources) source.Dispose();
+        _historySources.Clear();
+        _history = NewHistory();
+        _imageOwner = null;
+        _sourceOwner = null;
+        _bitmap = null;
+        _source = null;
+    }
+
     /// <summary>Bindable image source for the preview <c>Image</c> element.</summary>
     public SoftwareBitmapSource? PreviewSource { get; private set; }
 
     // -- Tool / selection ----------------------------------------------------------------------
 
-    public void SetTool(EditTool tool)
+    public void SetTool(EditTool tool, bool rememberShape = true)
     {
         // A tool hotkey (or toolbar click) can land mid-drag — e.g. the user starts drawing a
         // rectangle, then presses "A" for Arrow before releasing the mouse. Discard any
@@ -620,10 +692,12 @@ internal sealed class EditorController : IDisposable
 
         Tool = tool.ToolbarTool();
         SelectedAnnotation = null;
-        if (tool == EditTool.Callout) SetTextShapeDefault(CalloutShape.Rectangle);
-        RememberShapeKind(CurrentShapeKind);
+        if (tool == EditTool.Callout) TextShapeDefault = CalloutShape.Rectangle;
+        if (rememberShape) RememberShapeKind(CurrentShapeKind);
+        else LastShapeKind = CurrentShapeKind; // Keyboard switches update only this window.
         ToolChanged?.Invoke(this, Tool);
         SelectionChanged?.Invoke(this, null);
+        if (!IsStyleDraft) _ = EnsureViewAsync();
     }
 
     private static EditTool ToolForShape(ShapeKind kind) => kind switch
@@ -637,6 +711,8 @@ internal sealed class EditorController : IDisposable
     {
         if (LastShapeKind == kind) return;
         LastShapeKind = kind;
+        if (CanRememberPreferences && SelectedAnnotation is null)
+            ShapeKindPreferenceChanged?.Invoke(this, kind);
         ShapeDefaultsChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -682,7 +758,7 @@ internal sealed class EditorController : IDisposable
             return;
         }
         if (CornerRadiusDefault == radius) return;
-        CornerRadiusDefault = radius;
+        SetTools(_tools with { Radius = radius });
         ShapeDefaultsChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -698,7 +774,7 @@ internal sealed class EditorController : IDisposable
             return;
         }
         if (ShapeOptionsDefault == options) return;
-        ShapeOptionsDefault = options;
+        SetTools(_tools with { Shapes = options });
         ShapeDefaultsChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -708,8 +784,16 @@ internal sealed class EditorController : IDisposable
         SelectionChanged?.Invoke(this, annotation);
     }
 
-    public Annotation? HitTest(EditTool tool, Point pixelPoint) =>
-        ScreenshotAnnotationHitTest.FindBody(tool, _annotations, SelectedAnnotation, pixelPoint);
+    public Annotation? HitTest(EditTool tool, Point pixelPoint)
+    {
+        if (!ClipsToAppliedCrop || _bitmap is null)
+            return ScreenshotAnnotationHitTest.FindBody(tool, _annotations, SelectedAnnotation, pixelPoint);
+        // Markup is clipped to the crop: only its visible part responds, and hidden marks never do.
+        if (!new Rect(0, 0, _bitmap.PixelWidth, _bitmap.PixelHeight).Contains(pixelPoint)) return null;
+        var visible = _annotations.Where(IsAnnotationVisible).ToArray();
+        var selected = SelectedAnnotation is { } current && IsAnnotationVisible(current) ? current : null;
+        return ScreenshotAnnotationHitTest.FindBody(tool, visible, selected, pixelPoint);
+    }
 
     internal static RectD ToRectD(Rect rect) => new(rect.X, rect.Y, rect.Width, rect.Height);
 
@@ -718,7 +802,26 @@ internal sealed class EditorController : IDisposable
     // the change applies to it (and only its retained visual is invalidated); otherwise it becomes
     // the default used for the next annotation created with that tool.
 
-    public void SetStrokeColor(Color color)
+    public StrokeGradient? CurrentGradient => SelectedAnnotation is { } selected ? selected.Gradient : Stroke.Gradient;
+
+    public AnnotationGradient? CurrentStrokeGradient => SelectedAnnotation is { } selected ? selected.StrokeGradient : Stroke.StrokeGradient;
+    public AnnotationGradient? CurrentFillGradient => SelectedAnnotation is { } selected ? selected.FillGradient : Stroke.FillGradient;
+
+    public void SetStrokeGradient(AnnotationGradient gradient)
+    {
+        if (!(SelectedAnnotation?.Tool ?? Tool).UsesGradient() || CurrentStrokeGradient == gradient) return;
+        SetStrokePaint(SelectedAnnotation?.Color ?? StrokeColor, null, gradient);
+    }
+
+    public void SetStrokeGradient(StrokeGradient gradient)
+    {
+        if (!(SelectedAnnotation?.Tool ?? Tool).UsesGradient() || (CurrentGradient == gradient && CurrentStrokeGradient is null)) return;
+        SetStrokePaint(SelectedAnnotation?.Color ?? StrokeColor, gradient);
+    }
+
+    public void SetStrokeColor(Color color) => SetStrokePaint(color, null);
+
+    private void SetStrokePaint(Color color, StrokeGradient? gradient, AnnotationGradient? custom = null)
     {
         if (SelectedAnnotation is { Tool: EditTool.Text or EditTool.Callout } selectedText)
         {
@@ -732,27 +835,24 @@ internal sealed class EditorController : IDisposable
         if (SelectedAnnotation is not null)
         {
             SelectedAnnotation.Color = color;
+            SelectedAnnotation.Gradient = gradient;
+            SelectedAnnotation.StrokeGradient = custom;
             MarkDirty();
             AnnotationVisualInvalidated?.Invoke(this, SelectedAnnotation);
             return;
         }
         if (Tool == EditTool.Text)
-        {
-            TextColorDefault = color;
-            TextBoxStyleDefault = TextBoxStyleDefault.WithExplicitForeground();
-            TextDefaultsChanged?.Invoke(this, EventArgs.Empty);
-        }
+            SetTextDefault(TextDefault with { Foreground = color, Box = TextBoxStyleDefault.WithExplicitForeground() });
+        else if (Tool == EditTool.Counter)
+            SetTools(_tools with { Counter = _tools.Counter with { Ink = color } });
         else
-        {
-            StrokeColor = color;
-            SetTextShapeDefault(TextShapeDefault); // Unpinned starters follow the annotation ink.
-        }
+            SetStroke(Stroke with { Ink = color, Gradient = gradient, StrokeGradient = custom });
     }
 
     public void SetStrokeOpacity(double opacity)
     {
         var source = SelectedAnnotation?.Color ?? (Tool == EditTool.Text ? TextColorDefault : StrokeColor);
-        SetStrokeColor(AnnotationColorMath.WithOpacity(source, opacity));
+        SetStrokePaint(AnnotationColorMath.WithOpacity(source, opacity), CurrentGradient, CurrentStrokeGradient);
     }
 
     public void SetNumberColor(Color color)
@@ -765,7 +865,7 @@ internal sealed class EditorController : IDisposable
         }
         else
         {
-            NumberTextColor = color;
+            SetTools(_tools with { Counter = _tools.Counter with { Numeral = color } });
         }
     }
 
@@ -779,7 +879,7 @@ internal sealed class EditorController : IDisposable
         }
         else
         {
-            StrokeThickness = thickness;
+            SetStroke(Stroke with { Width = thickness });
         }
     }
 
@@ -793,7 +893,7 @@ internal sealed class EditorController : IDisposable
         }
         else
         {
-            ArrowDefault = shape;
+            SetTools(_tools with { Arrow = shape });
             if (ActiveAnnotation is { Tool: EditTool.Arrow } active)
             {
                 active.Arrow = shape;
@@ -837,7 +937,7 @@ internal sealed class EditorController : IDisposable
         }
         else
         {
-            StartCapDefault = cap;
+            SetStroke(Stroke with { Start = cap });
         }
     }
 
@@ -851,7 +951,7 @@ internal sealed class EditorController : IDisposable
         }
         else
         {
-            EndCapDefault = cap;
+            SetStroke(Stroke with { End = cap });
         }
     }
 
@@ -865,7 +965,7 @@ internal sealed class EditorController : IDisposable
         }
         else
         {
-            LineJoinDefault = join;
+            SetStroke(Stroke with { Join = join });
         }
     }
 
@@ -879,7 +979,7 @@ internal sealed class EditorController : IDisposable
         }
         else
         {
-            OutlineColorDefault = color;
+            SetStroke(Stroke with { Outline = color });
         }
     }
 
@@ -901,7 +1001,7 @@ internal sealed class EditorController : IDisposable
         }
         else
         {
-            OutlineWidthDefault = width;
+            SetStroke(Stroke with { OutlineWidth = width });
         }
     }
 
@@ -913,22 +1013,17 @@ internal sealed class EditorController : IDisposable
             MarkDirty();
             AnnotationVisualInvalidated?.Invoke(this, ann);
         }
-        else if (Tool.UsesOutline())
-        {
-            OutlineAlignmentDefault = alignment;
-        }
-        else
-        {
-            StrokeAlignmentDefault = alignment;
-        }
+        else SetStroke(Stroke with { Position = alignment });
     }
 
     public void SetFillEnabled(bool enabled)
     {
         if (SelectedAnnotation is { } fillable && fillable.Tool.UsesFill(fillable.Shape))
-            SetFillColor(enabled ? CurrentFillColor() : Colors.Transparent);
+            SetFillPaint(enabled ? CurrentFillColor() : Colors.Transparent, CurrentFillGradient);
         else
-            FillEnabled = enabled;
+        {
+            if (Stroke.Fill.HasValue) SetStroke(Stroke with { HasFill = enabled });
+        }
     }
 
     private Color CurrentFillColor() =>
@@ -936,25 +1031,36 @@ internal sealed class EditorController : IDisposable
             ? ann.FillColor.A > 0 ? ann.FillColor : ann.LastVisibleFill ?? FillColor
             : FillColor;
 
-    public void SetFillColor(Color color)
+    public void SetFillColor(Color color) => SetFillPaint(color, null);
+
+    public void SetFillGradient(AnnotationGradient gradient)
+    {
+        if (!(SelectedAnnotation?.Tool ?? Tool).UsesFill(SelectedAnnotation?.Shape ?? CurrentShapeKind)) return;
+        if (CurrentFillGradient == gradient) return;
+        var visible = SelectedAnnotation?.FillColor ?? Stroke.VisibleFill;
+        // Start an empty fill at full opacity; editing an existing gradient keeps even 0%.
+        SetFillPaint(visible.A > 0 || CurrentFillGradient is not null ? visible : gradient.Stops().Start, gradient);
+    }
+
+    private void SetFillPaint(Color color, AnnotationGradient? gradient)
     {
         if (SelectedAnnotation is { } ann && ann.Tool.UsesFill(ann.Shape))
         {
             if (ann.FillColor.A > 0) ann.LastVisibleFill = ann.FillColor;
             ann.FillColor = color.A > 0 ? color : Colors.Transparent;
+            ann.FillGradient = gradient;
             MarkDirty();
             AnnotationVisualInvalidated?.Invoke(this, ann);
         }
         else
         {
-            FillEnabled = color.A > 0;
-            if (FillEnabled) FillColor = color;
+            if (Stroke.Fill.HasValue) SetStroke(Stroke with { HasFill = color.A > 0, Fill = color.A > 0 ? color : Stroke.Fill, FillGradient = gradient });
         }
     }
 
     public void SetFillOpacity(double opacity)
     {
-        SetFillColor(AnnotationColorMath.WithOpacity(CurrentFillColor(), opacity));
+        SetFillPaint(AnnotationColorMath.WithOpacity(CurrentFillColor(), opacity), CurrentFillGradient);
     }
 
     public void SetFontFamily(string font)
@@ -969,8 +1075,7 @@ internal sealed class EditorController : IDisposable
             return;
         }
         if (Tool != EditTool.Text) return;
-        TextFontFamily = font;
-        TextDefaultsChanged?.Invoke(this, EventArgs.Empty);
+        SetTextDefault(TextDefault with { Font = font });
     }
 
     public void SetFontSize(double size)
@@ -985,10 +1090,7 @@ internal sealed class EditorController : IDisposable
             return;
         }
         if (Tool != EditTool.Text) return;
-        TextFontSize = size;
-        TextColorDefault = TextBoxStyleDefault.TextColorAtFontSize(TextColorDefault, size);
-        TextBoxStyleDefault = TextBoxStyleDefault.AtFontSize(size);
-        TextDefaultsChanged?.Invoke(this, EventArgs.Empty);
+        SetTextDefault(TextDefault with { Size = size, Box = TextBoxStyleDefault.AtFontSize(size) });
     }
 
     public void SetNumberSize(double scale)
@@ -1004,7 +1106,7 @@ internal sealed class EditorController : IDisposable
         }
         else
         {
-            NumberScale = scale;
+            SetTools(_tools with { Counter = _tools.Counter with { Scale = scale } });
         }
     }
 
@@ -1019,7 +1121,7 @@ internal sealed class EditorController : IDisposable
         }
         else
         {
-            RedactionLevelDefault = level;
+            SetTools(_tools with { Strength = level });
         }
     }
 
@@ -1034,36 +1136,40 @@ internal sealed class EditorController : IDisposable
         }
         else
         {
-            RedactionStyleDefault = style;
+            SetTools(_tools with { Redaction = style });
         }
     }
 
-    /// <summary>
-    /// Remembers the styling chosen in the text-entry dialog as the new tool defaults for the
-    /// next text annotation (mirrors the dialog also doubling as the "current" stroke color).
-    /// </summary>
     private void UpdateTextDefaults(AnnotationText text)
     {
-        TextFontFamily = text.FontFamily;
-        TextFontSize = text.FontSize;
         TextShapeDefault = text.Shape;
-        TextColorDefault = text.Color;
-        CalloutPointerWidthOverride = text.HasExplicitPointerWidth ? text.PointerWidth : null;
-        TextBold = text.Bold;
-        TextItalic = text.Italic;
-        TextUnderline = text.Underline;
-        TextStrikethrough = text.Strikethrough;
-        TextBoxStyleDefault = text.Style;
+        SetTextDefault(new(TextDefault.Accent,
+            text.Style.Overrides.HasFlag(TextStyleOverrides.Foreground) ? text.Color : null,
+            text.Style, text.FontFamily, text.FontSize, text.Bold, text.Italic, text.Underline, text.Strikethrough,
+            text.HasExplicitPointerWidth ? text.PointerWidth : null));
+    }
+
+    public void SetTextDefault(LookText text)
+    {
+        SetTools(_tools with { Labels = _tools.Labels.With(TextShapeDefault, text) });
         TextDefaultsChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private void SetTextShapeDefault(CalloutShape? shape)
+    public void SetTextAccent(Color color)
     {
-        var (style, color) = CalloutAppearance.ForShape(shape, TextBoxStyleDefault, TextColorDefault, StrokeColor,
-            TextFontSize, TextShapeDefault);
-        TextShapeDefault = shape;
-        TextBoxStyleDefault = style;
-        TextColorDefault = color;
+        var text = TextDefault;
+        var preset = text.Box.Preset;
+        var starter = CalloutAppearance.Starter(TextShapeDefault, color, text.Size).Style;
+        var box = preset == TextBoxPreset.Custom ? starter : TextBoxStyle.Resolve(preset, color, text.Size).Style;
+        SetTextDefault(text with
+        {
+            Accent = color,
+            Box = text.Box with
+            {
+                BackgroundColor = text.Box.Overrides.HasFlag(TextStyleOverrides.Background) ? text.Box.BackgroundColor : box.BackgroundColor,
+                BorderColor = text.Box.Overrides.HasFlag(TextStyleOverrides.Border) ? text.Box.BorderColor : box.BorderColor,
+            },
+        });
     }
 
     public void SetTextShape(CalloutShape? shape)
@@ -1072,21 +1178,21 @@ internal sealed class EditorController : IDisposable
         {
             if (shape == ann.TextShape) return;
             if (_bitmap is null || !CalloutLayout.TryChangeShape(ann, shape, _bitmap.PixelWidth, _bitmap.PixelHeight,
-                StrokeColor, CalloutTextMetrics.Measure, UpdateTextBounds, CalloutTextMetrics.NaturalWidth,
+                _tools.Labels.For(ann.TextShape).Accent, CalloutTextMetrics.Measure, UpdateTextBounds, CalloutTextMetrics.NaturalWidth,
                 InteractiveCalloutFitBounds()))
             {
                 Select(ann); // Put the picker back on the actual shape.
                 CalloutLayoutError?.Invoke(this, CalloutFitError);
                 return;
             }
-            _annotationHistory.EndGroup();
+            _history.EndGroup();
             MarkDirty();
             AnnotationVisualInvalidated?.Invoke(this, ann);
             Select(ann);
         }
         else if (SelectedAnnotation is null && Tool == EditTool.Text && shape != TextShapeDefault)
         {
-            SetTextShapeDefault(shape);
+            TextShapeDefault = shape;
             TextDefaultsChanged?.Invoke(this, EventArgs.Empty);
         }
     }
@@ -1096,7 +1202,7 @@ internal sealed class EditorController : IDisposable
         if (SelectedAnnotation is { Tool: EditTool.Text or EditTool.Callout } ann)
         {
             var before = ann.CaptureSnapshot();
-            var resolved = TextBoxStyle.Resolve(preset, StrokeColor, ann.FontSize);
+            var resolved = TextBoxStyle.Resolve(preset, _tools.Labels.For(ann.TextShape).Accent, ann.FontSize);
             if (ann.TextBoxStyle == (resolved.Style with { Overrides = TextStyleOverrides.All }) && ann.Color == resolved.TextColor) return;
             ann.TextBoxStyle = resolved.Style with { Overrides = TextStyleOverrides.All };
             ann.Color = resolved.TextColor;
@@ -1111,10 +1217,8 @@ internal sealed class EditorController : IDisposable
             return;
         }
 
-        var defaults = TextBoxStyle.Resolve(preset, StrokeColor, TextFontSize);
-        TextBoxStyleDefault = defaults.Style with { Overrides = TextStyleOverrides.All };
-        TextColorDefault = defaults.TextColor;
-        TextDefaultsChanged?.Invoke(this, EventArgs.Empty);
+        var defaults = TextBoxStyle.Resolve(preset, TextDefault.Accent, TextFontSize);
+        SetTextDefault(TextDefault with { Box = defaults.Style, Foreground = null });
     }
 
     public void SetTextBoxBackground(Color color) =>
@@ -1160,13 +1264,12 @@ internal sealed class EditorController : IDisposable
             return;
         }
 
-        TextBoxStyleDefault = update(TextBoxStyleDefault).AsCustom(fields);
-        TextDefaultsChanged?.Invoke(this, EventArgs.Empty);
+        SetTextDefault(TextDefault with { Box = update(TextBoxStyleDefault).AsCustom(fields) });
     }
 
-    public void BeginSelectedTextStyleEdit() => _annotationHistory.BeginGroup();
+    public void BeginSelectedTextStyleEdit() => _history.BeginGroup();
 
-    public void EndSelectedTextStyleEdit() => _annotationHistory.EndGroup();
+    public void EndSelectedTextStyleEdit() => _history.EndGroup();
 
     public event EventHandler<string>? CalloutLayoutError;
 
@@ -1191,7 +1294,7 @@ internal sealed class EditorController : IDisposable
         if (SelectedAnnotation is not { Tool: EditTool.Callout } ann)
         {
             if (SelectedAnnotation is null && Tool == EditTool.Text && TextShapeDefault.HasValue)
-                CalloutPointerWidthOverride = Math.Clamp(width, 0, 120);
+                SetTextDefault(TextDefault with { PointerWidth = Math.Clamp(width, 0, 120) });
             return;
         }
         var before = ann.CaptureSnapshot();
@@ -1215,7 +1318,7 @@ internal sealed class EditorController : IDisposable
             return;
         }
 
-        s_recentEmoji = EmojiAnnotationMath.PushRecent(s_recentEmoji, emoji);
+        if (!IsStyleDraft) s_recentEmoji = EmojiAnnotationMath.PushRecent(s_recentEmoji, emoji);
         if (SelectedAnnotation is { Tool: EditTool.Emoji } ann)
         {
             if (ann.Text != emoji)
@@ -1227,7 +1330,7 @@ internal sealed class EditorController : IDisposable
         }
         else
         {
-            EmojiDefault = emoji;
+            SetTools(_tools with { Emoji = emoji });
         }
         EmojiChanged?.Invoke(this, emoji);
     }
@@ -1319,48 +1422,47 @@ internal sealed class EditorController : IDisposable
 
     public Annotation AddEmojiAnnotation(Point pixelCenter)
     {
-        var imageWidth = _bitmap?.PixelWidth ?? 1000;
-        var imageHeight = _bitmap?.PixelHeight ?? 1000;
-        var side = EmojiAnnotationMath.DefaultSidePixels(imageWidth, imageHeight);
-        var bounds = EmojiAnnotationMath.SquareBounds(new PointD(pixelCenter.X, pixelCenter.Y), side);
-        var ann = new Annotation
-        {
-            Tool = EditTool.Emoji,
-            Color = StrokeColor,
-            Thickness = 0,
-            Text = EmojiDefault,
-            Bounds = new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height),
-        };
-        s_recentEmoji = EmojiAnnotationMath.PushRecent(s_recentEmoji, EmojiDefault);
+        var ann = NewEmoji(EmojiDefault, pixelCenter, _bitmap?.PixelWidth ?? 1000, _bitmap?.PixelHeight ?? 1000);
+        if (!IsStyleDraft) s_recentEmoji = EmojiAnnotationMath.PushRecent(s_recentEmoji, EmojiDefault);
         CommitManualAnnotation(ann);
         EmojiChanged?.Invoke(this, EmojiDefault);
         return ann;
     }
 
-    private MagnifyLens _lensDefault = MagnifyLens.Default;
-    private double _lensSizeDefault = MagnifyLens.DefaultSizePercent;
+    private static Annotation NewEmoji(string emoji, Point pixelCenter, int imageWidth, int imageHeight)
+    {
+        var side = EmojiAnnotationMath.DefaultSidePixels(imageWidth, imageHeight);
+        var bounds = EmojiAnnotationMath.SquareBounds(new PointD(pixelCenter.X, pixelCenter.Y), side);
+        return new Annotation
+        {
+            Tool = EditTool.Emoji,
+            Thickness = 0,
+            Text = emoji,
+            Bounds = new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height),
+        };
+    }
 
-    public MagnifyLens LensForInspector => SelectedAnnotation is { Tool: EditTool.Magnify } ann ? ann.Lens : _lensDefault;
+    public MagnifyLens LensForInspector => SelectedAnnotation is { Tool: EditTool.Magnify } ann ? ann.Lens : _tools.Lens;
     public double LensSizePercent => SelectedAnnotation is { Tool: EditTool.Magnify } ann && _bitmap is not null
-        ? ann.Bounds.Width * 100 / Math.Min(_bitmap.PixelWidth, _bitmap.PixelHeight) : _lensSizeDefault;
+        ? ann.Bounds.Width * 100 / Math.Min(_bitmap.PixelWidth, _bitmap.PixelHeight) : _tools.LensSize;
 
     public void PlaceLens(Point center)
     {
         if (_bitmap is null) return;
-        CommitManualAnnotation(new Annotation
-        {
-            Tool = EditTool.Magnify,
-            Lens = _lensDefault,
-            Bounds = MagnifyLens.Place(center, _lensSizeDefault, _bitmap.PixelWidth, _bitmap.PixelHeight),
-        });
+        CommitManualAnnotation(NewLens(_tools, center, _bitmap.PixelWidth, _bitmap.PixelHeight));
     }
+
+    private static Annotation NewLens(ScreenshotLookTools tools, Point center, int width, int height) => new()
+    {
+        Tool = EditTool.Magnify, Lens = tools.Lens,
+        Bounds = MagnifyLens.Place(center, tools.LensSize, width, height),
+    };
 
     public void UpdateLens(MagnifyLens lens, double? sizePercent = null)
     {
         if (SelectedAnnotation is not { Tool: EditTool.Magnify } ann || _bitmap is null)
         {
-            _lensDefault = lens;
-            if (sizePercent.HasValue) _lensSizeDefault = sizePercent.Value;
+            SetTools(_tools with { Lens = lens, LensSize = sizePercent ?? _tools.LensSize });
             return;
         }
         var b = ann.Bounds;
@@ -1384,7 +1486,7 @@ internal sealed class EditorController : IDisposable
         _bitmap?.PixelWidth ?? 1000, _bitmap?.PixelHeight ?? 1000);
 
     private double DefaultPointerSize => Math.Min(
-        _pointerSizeOverride ?? PointerGeometry.DefaultSidePixels, MaximumPointerSize);
+        _tools.PointerSize, MaximumPointerSize);
 
     public double PointerSizeForInspector =>
         SelectedAnnotation is { Tool: EditTool.Pointer } ann ? ann.Bounds.Width : DefaultPointerSize;
@@ -1411,24 +1513,29 @@ internal sealed class EditorController : IDisposable
         {
             return;
         }
-        PointerDefault = next;
+        SetTools(_tools with { Pointer = next });
         PointerAppearanceChanged?.Invoke(this, next);
     }
 
     /// <summary>Places a pointer so its hotspot lands on <paramref name="pixelHotspot"/>.</summary>
     public Annotation AddPointerAnnotation(Point pixelHotspot)
     {
-        var bounds = PointerGeometry.Place(new PointD(pixelHotspot.X, pixelHotspot.Y), PointerDefault.Style, DefaultPointerSize);
-        var ann = new Annotation
-        {
-            Tool = EditTool.Pointer,
-            Color = PointerDefault.Stroke,
-            Thickness = 0,
-            Pointer = PointerDefault,
-            Bounds = new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height),
-        };
+        var ann = NewPointer(PointerDefault, DefaultPointerSize, pixelHotspot);
         CommitManualAnnotation(ann);
         return ann;
+    }
+
+    private static Annotation NewPointer(PointerAppearance pointer, double size, Point pixelHotspot)
+    {
+        var bounds = PointerGeometry.Place(new PointD(pixelHotspot.X, pixelHotspot.Y), pointer.Style, size);
+        return new Annotation
+        {
+            Tool = EditTool.Pointer,
+            Color = pointer.Stroke,
+            Thickness = 0,
+            Pointer = pointer,
+            Bounds = new Rect(bounds.X, bounds.Y, bounds.Width, bounds.Height),
+        };
     }
 
     /// <summary>Keyboard alternative to clicking: places a pointer at the image center and selects it.</summary>
@@ -1446,7 +1553,7 @@ internal sealed class EditorController : IDisposable
         side = Math.Clamp(side, EmojiAnnotationMath.MinimumSidePixels, MaximumPointerSize);
         if (SelectedAnnotation is not { Tool: EditTool.Pointer } ann)
         {
-            _pointerSizeOverride = side;
+            SetTools(_tools with { PointerSize = side });
             return;
         }
         if (side == ann.Bounds.Width)
@@ -1557,7 +1664,7 @@ internal sealed class EditorController : IDisposable
         if (!Enum.IsDefined(placement)) throw new ArgumentOutOfRangeException(nameof(placement));
         if (ImagePlacement == placement) return;
         ImagePlacement = placement;
-        if (BgStyle != ExportBackgroundStyle.Image) return;
+        if (!IsStyleDraft && BgStyle != ExportBackgroundStyle.Image) return;
         MarkDirty(resettableExportEdit: true);
         BackgroundChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -1576,7 +1683,7 @@ internal sealed class EditorController : IDisposable
 
     public void SetBackgroundStyle(ExportBackgroundStyle style)
     {
-        if (style == ExportBackgroundStyle.Image && !HasBackgroundImage)
+        if (style == ExportBackgroundStyle.Image && !IsStyleDraft && !HasBackgroundImage)
             throw new InvalidOperationException("Choose a background image before selecting Image.");
         CancelBackgroundSelection();
         var paddingChanged = EnsureBackgroundPadding(style);
@@ -1634,6 +1741,7 @@ internal sealed class EditorController : IDisposable
 
     private bool EnsureBackgroundPadding(ExportBackgroundStyle style)
     {
+        if (IsStyleDraft) return false;
         if (style == ExportBackgroundStyle.Transparent || CanvasPadding != 0) return false;
         CanvasPadding = 48;
         return true;
@@ -1687,31 +1795,42 @@ internal sealed class EditorController : IDisposable
         BackgroundChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>The Copy/Save frame: the applied crop's size, padding, preset and overflow.</summary>
     public ExportFrameLayout GetExportFrameLayout()
     {
-        var imageWidth = _bitmap?.PixelWidth ?? 0;
-        var imageHeight = _bitmap?.PixelHeight ?? 0;
-        return ExportFrameLayout.Create(
+        var output = _source is null ? default : OutputRect;
+        return CreateFrameLayout(output.Width, output.Height);
+    }
+
+    /// <summary>
+    /// The frame around the displayed region. It equals <see cref="GetExportFrameLayout"/> except
+    /// while Crop shows the whole original for reframing.
+    /// </summary>
+    public ExportFrameLayout GetViewFrameLayout() =>
+        CreateFrameLayout(_bitmap?.PixelWidth ?? 0, _bitmap?.PixelHeight ?? 0);
+
+    private ExportFrameLayout CreateFrameLayout(int imageWidth, int imageHeight, AnnotationOverflow? overflow = null) =>
+        ExportFrameLayout.Create(
             imageWidth,
             imageHeight,
             CanvasPadding,
             FramePreset,
             HorizontalExportAlignment,
             VerticalExportAlignment,
-            AnnotationOverflow);
-    }
+            overflow ?? AnnotationOverflow);
 
     public bool HasHorizontalExportFrameSpace
     {
         get
         {
-            if (_bitmap is null)
+            if (_source is null)
             {
                 return false;
             }
 
             var layout = GetExportFrameLayout();
-            var baseSize = ExportFrameLayout.BaseSize(_bitmap.PixelWidth, _bitmap.PixelHeight, CanvasPadding, AnnotationOverflow);
+            var output = OutputRect;
+            var baseSize = ExportFrameLayout.BaseSize(output.Width, output.Height, CanvasPadding, AnnotationOverflow);
             return layout.FrameSize.Width > baseSize.Width;
         }
     }
@@ -1720,13 +1839,14 @@ internal sealed class EditorController : IDisposable
     {
         get
         {
-            if (_bitmap is null)
+            if (_source is null)
             {
                 return false;
             }
 
             var layout = GetExportFrameLayout();
-            var baseSize = ExportFrameLayout.BaseSize(_bitmap.PixelWidth, _bitmap.PixelHeight, CanvasPadding, AnnotationOverflow);
+            var output = OutputRect;
+            var baseSize = ExportFrameLayout.BaseSize(output.Width, output.Height, CanvasPadding, AnnotationOverflow);
             return layout.FrameSize.Height > baseSize.Height;
         }
     }
@@ -1742,7 +1862,7 @@ internal sealed class EditorController : IDisposable
             return (1, 0, 0);
         }
 
-        var frame = GetExportFrameLayout();
+        var frame = GetViewFrameLayout();
         var scale = Math.Min(hostW / frame.FrameSize.Width, hostH / frame.FrameSize.Height);
         var frameOffsetX = (hostW - frame.FrameSize.Width * scale) / 2.0;
         var frameOffsetY = (hostH - frame.FrameSize.Height * scale) / 2.0;
@@ -1774,26 +1894,7 @@ internal sealed class EditorController : IDisposable
     public Annotation BeginAnnotation(EditTool tool, Point pixelStart)
     {
         pixelStart = ClampToOverflowLimits(tool, pixelStart);
-        var ann = new Annotation
-        {
-            Tool = tool,
-            Color = StrokeColor,
-            FillColor = (tool.UsesFill(ShapeToolKind) && FillEnabled) ? FillColor : Colors.Transparent,
-            Shape = ShapeToolKind,
-            ShapeOptions = ShapeOptionsDefault,
-            CornerRadius = tool == EditTool.Rectangle ? CornerRadiusDefault : 0,
-            Thickness = StrokeThickness,
-            Redaction = RedactionLevelDefault,
-            RedactStyle = RedactionStyleDefault,
-            Arrow = ArrowDefault,
-            StartCap = StartCapDefault,
-            EndCap = EndCapDefault,
-            LineJoin = LineJoinDefault,
-            StrokeAlignment = tool.UsesOutline() ? OutlineAlignmentDefault : StrokeAlignmentDefault,
-            OutlineColor = OutlineColorDefault,
-            OutlineWidth = OutlineWidthDefault,
-            Bounds = new Rect(pixelStart.X, pixelStart.Y, 0, 0),
-        };
+        var ann = NewStroke(_tools, tool, ShapeToolKind, new Rect(pixelStart.X, pixelStart.Y, 0, 0));
 
         if (tool == EditTool.Pen)
         {
@@ -1920,17 +2021,7 @@ internal sealed class EditorController : IDisposable
 
     public Annotation AddCounterAnnotation(Point pixelCenter)
     {
-        var radius = CounterRadius(NumberScale);
-        var ann = new Annotation
-        {
-            Tool = EditTool.Counter,
-            Color = StrokeColor,
-            Thickness = StrokeThickness,
-            SizeScale = NumberScale,
-            TextColor = NumberTextColor,
-            Number = _counterValue++,
-            Bounds = new Rect(pixelCenter.X - radius, pixelCenter.Y - radius, radius * 2, radius * 2),
-        };
+        var ann = NewCounter(_tools.Counter, pixelCenter, _counterValue++);
         CommitManualAnnotation(ann);
         return ann;
     }
@@ -1985,7 +2076,7 @@ internal sealed class EditorController : IDisposable
             error = CalloutFitError;
             return false;
         }
-        _annotationHistory.EndGroup();
+        _history.EndGroup();
         MarkDirty();
         AnnotationVisualInvalidated?.Invoke(this, ann);
         if (ReferenceEquals(SelectedAnnotation, ann)) Select(ann);
@@ -1994,7 +2085,7 @@ internal sealed class EditorController : IDisposable
 
     public void BeginAnnotationEdit()
     {
-        _annotationHistory.BeginGroup();
+        _history.BeginGroup();
         // Keep the frame still while dragging so the canvas doesn't rescale under the cursor.
         _isLayoutFrozen = true;
     }
@@ -2002,9 +2093,10 @@ internal sealed class EditorController : IDisposable
     public void EndAnnotationEdit()
     {
         var wasEditing = _isLayoutFrozen;
-        _annotationHistory.EndGroup();
+        _history.EndGroup();
         _isLayoutFrozen = false;
         RefreshAnnotationOverflow();
+        if (wasEditing && HasReplacement) ReplacementControlsChanged?.Invoke(this, EventArgs.Empty);
         if (wasEditing && SelectedAnnotation is { Tool: EditTool.Magnify } ann)
             AnnotationVisualInvalidated?.Invoke(this, ann);
     }
@@ -2022,7 +2114,7 @@ internal sealed class EditorController : IDisposable
         if (!CalloutFits(ann))
         {
             ann.Points[0] = previous;
-            CalloutLayoutError?.Invoke(this, ExpandCanvasForAnnotations
+            CalloutLayoutError?.Invoke(this, AllowsCanvasExpansion
                 ? "The callout outline would extend too far beyond the image."
                 : "The callout outline would extend beyond the image.");
             return;
@@ -2049,7 +2141,7 @@ internal sealed class EditorController : IDisposable
             if (dx == 0 && dy == 0) return;
         }
         else if (_bitmap is not null && (ann.Tool == EditTool.Callout ? ann.Points.Count == 1
-            : ExpandCanvasForAnnotations && ann.Tool.CanOverflowImage()))
+            : AllowsCanvasExpansion && ann.Tool.CanOverflowImage()))
         {
             // Callouts always stay inside their limit; other vector annotations stay within the
             // area the canvas can grow into, so the export never cuts them off.
@@ -2336,96 +2428,118 @@ internal sealed class EditorController : IDisposable
         AnnotationVisualInvalidated?.Invoke(this, ann);
     }
 
-    /// <summary>Each approved rectangle is a normal annotation and an ordinary Undo step.</summary>
+    /// <summary>Each rectangle stays editable, but Apply records a single Undo step.</summary>
     public bool ApplySensitiveTextRedactions(DocumentRevision revision, IEnumerable<SensitiveTextSuggestion> approved)
     {
         VerifyAccess();
         if (!CanExport || !IsCurrent(revision)) return false;
+        // Suggestions come from the applied frame; place them in the displayed region once.
+        var (dx, dy) = ViewToFrame;
         var annotations = approved.Select(suggestion =>
         {
             var annotation = new Annotation();
-            annotation.RestoreSnapshot(SensitiveTextDetector.CreateRedaction(suggestion).CaptureSnapshot());
+            annotation.RestoreSnapshot(ScreenshotCropFrame.Translate(
+                SensitiveTextDetector.CreateRedaction(suggestion).CaptureSnapshot(), -dx, -dy));
             return annotation;
         }).ToArray();
         if (annotations.Length == 0) return false;
         CancelActiveAnnotation();
         Select(null);
-        foreach (var annotation in annotations)
-        {
-            _annotations.Add(annotation);
-            MarkDirty();
-        }
+        _history.EndGroup();
+        _annotations.AddRange(annotations);
+        MarkDirty();
         AnnotationsStructureChanged?.Invoke(this, EventArgs.Empty);
         return true;
     }
 
     public void Undo() => _ = UndoAsync();
 
-    public async Task UndoAsync()
+    public Task UndoAsync()
     {
-        if (_isUndoing)
-        {
-            return;
-        }
-
+        VerifyAccess();
+        if (!CanUndo) return Task.CompletedTask;
+        if (!ReferenceEquals(_history.Previous.Source, _sourceOwner))
+            return SwitchSourceAsync(_history.Previous, () => _history.Undo(), _documentCancellation.Token);
         _isUndoing = true;
         try
         {
-            if (_annotationHistory.CanUndo)
-            {
-                ApplyAnnotationHistory(_annotationHistory.Undo());
-                return;
-            }
-
-            if (_cropUndo.Count > 0)
-            {
-                await RestoreCropStateAsync(_cropUndo, _cropRedo);
-            }
+            var change = _history.Current.LastSwitch;
+            var state = _history.Undo();
+            if (change is not null && !ReferenceEquals(change, state.LastSwitch))
+                RestoreLook(change.Before);
+            else
+                ApplyHistory(state);
         }
         finally
         {
             _isUndoing = false;
         }
+        return Task.CompletedTask;
     }
 
-    public async Task RedoAsync()
+    public Task RedoAsync()
     {
-        if (!CanRedo) return;
+        VerifyAccess();
+        if (!CanRedo) return Task.CompletedTask;
+        if (!ReferenceEquals(_history.Next.Source, _sourceOwner))
+            return SwitchSourceAsync(_history.Next, () => _history.Redo(), _documentCancellation.Token);
         _isUndoing = true;
         try
         {
-            if (_annotationHistory.CanRedo)
-                ApplyAnnotationHistory(_annotationHistory.Redo());
-            else if (_cropRedo.Count > 0)
-                await RestoreCropStateAsync(_cropRedo, _cropUndo);
+            var previous = _history.Current.LastSwitch;
+            var state = _history.Redo();
+            if (state.LastSwitch is { } change && !ReferenceEquals(previous, change))
+                RestoreLook(change.After);
+            else
+                ApplyHistory(state);
         }
         finally
         {
             _isUndoing = false;
         }
+        return Task.CompletedTask;
     }
 
-    private void ApplyAnnotationHistory(AnnotationState[] state)
+    private void ApplyHistory(EditorHistoryState state)
     {
+        CancelActiveAnnotation();
         foreach (var existing in _annotations)
         {
             CancelRedactPreview(existing);
             existing.RedactPreview = null;
         }
+        var cropChanged = _appliedCrop != state.Crop;
+        _appliedCrop = state.Crop;
+        // History stores applied-frame coordinates; convert them to the displayed region.
+        var (dx, dy) = ScreenshotCropFrame.Offset(OutputRect, _view);
         var old = _annotations.ToHashSet();
         _annotations.Clear();
-        foreach (var entry in state)
+        foreach (var entry in state.Annotations)
         {
-            entry.Annotation.RestoreSnapshot(entry.Snapshot);
+            entry.Annotation.RedactPreview = null;
+            entry.Annotation.RestoreSnapshot(ScreenshotCropFrame.Translate(entry.Snapshot, dx, dy));
             _annotations.Add(entry.Annotation);
         }
-        if (SelectedAnnotation is null || !_annotations.Contains(SelectedAnnotation))
+        if (cropChanged)
+        {
+            SelectedAnnotation = null;
+        }
+        else if (SelectedAnnotation is null || !_annotations.Contains(SelectedAnnotation))
+        {
             SelectedAnnotation = _annotations.LastOrDefault(a => !old.Contains(a));
-        _counterValue = Math.Max(1, _annotations.Where(a => a.Tool == EditTool.Counter)
-            .Select(a => a.Number + 1).DefaultIfEmpty(1).Max());
-        MarkDirty();
+        }
+        if (SelectedAnnotation is { } selected && (Tool == EditTool.Crop || !IsAnnotationVisible(selected)))
+            SelectedAnnotation = null;
+        _counterValue = state.NextNumber;
+        NotifyEdit();
+        if (cropChanged)
+        {
+            CropChanged?.Invoke(this, EventArgs.Empty);
+            BackgroundChanged?.Invoke(this, EventArgs.Empty);
+        }
         AnnotationsStructureChanged?.Invoke(this, EventArgs.Empty);
         SelectionChanged?.Invoke(this, SelectedAnnotation);
+        if (cropChanged) _ = EnsureViewAsync();
     }
 
     public void DeleteSelected()
@@ -2445,155 +2559,138 @@ internal sealed class EditorController : IDisposable
 
     // -- Crop -------------------------------------------------------------------------------
 
-    public async Task ApplyCropAsync(BitmapBounds bounds)
+    /// <summary>
+    /// Commits a crop of the original, in source pixels. <c>null</c> or the full image removes the
+    /// crop. A changed frame is one Undo step; annotations, their order and identity are kept and
+    /// only clipped. Crop then returns to Select so the same marks can be edited.
+    /// </summary>
+    public Task ApplyCropAsync(PixelRect? crop)
     {
-        if (!CanExport || _isUndoing || bounds.Width < 1 || bounds.Height < 1)
+        VerifyAccess();
+        if (!CanExport || _isUndoing) return Task.CompletedTask;
+        var next = ScreenshotCropFrame.Normalize(crop, SourcePixelWidth, SourcePixelHeight);
+        CancelActiveAnnotation();
+        if (next != _appliedCrop)
         {
-            return;
-        }
-
-        using var snapshot = CaptureRenderSnapshot(includeBackground: false);
-        var previousBitmap = _bitmap!;
-        var previousAnnotations = _annotations.ToArray();
-        var previousAnnotationHistory = _annotationHistory.Copy();
-        previousAnnotationHistory.DiscardRedo();
-        var previousCounterValue = _counterValue;
-        _cropCancellation?.Cancel();
-        using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(snapshot.DocumentCancellation);
-        _cropCancellation = cancellation;
-        try
-        {
-            // Crop pre-baking excludes export styling and always uses native image dimensions.
-            using var flattened = await RenderToBitmapAsync(snapshot, cancellation.Token);
-            var cropped = await Task.Run(() => CropAsync(flattened, bounds), cancellation.Token);
-            if (cancellation.IsCancellationRequested)
-            {
-                cropped.Dispose();
-                cancellation.Token.ThrowIfCancellationRequested();
-            }
-            await SetBitmapAsync(
-                cropped,
-                snapshot.Revision,
-                resetAnnotations: false,
-                cancellationToken: cancellation.Token,
-                transferPreviousImage: previousImageOwner =>
-                    _cropUndo.Push(new CropUndoEntry(
-                        previousImageOwner,
-                        previousBitmap,
-                        previousAnnotations,
-                        previousAnnotationHistory,
-                        previousCounterValue)));
-        }
-        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
-        {
-            // Replacement, closure or a newer crop superseded this operation.
-        }
-        finally
-        {
-            if (ReferenceEquals(_cropCancellation, cancellation)) _cropCancellation = null;
-        }
-    }
-
-    private async Task RestoreCropStateAsync(Stack<CropUndoEntry> sourceStack, Stack<CropUndoEntry> targetStack)
-    {
-        var entry = sourceStack.Pop();
-        var revision = _revision.Current;
-        SoftwareBitmapSource? source = null;
-        try
-        {
-            _cropCancellation?.Cancel();
-            source = new SoftwareBitmapSource();
-            await source.SetBitmapAsync(entry.Bitmap);
-            if (_isDisposed || !IsCurrent(revision))
-            {
-                PutBackCropState(sourceStack, entry, revision);
-                return;
-            }
-
-            CancelActiveAnnotation();
-            CancelDocumentWork();
-
-            var currentImageOwner = _imageOwner;
-            var currentBitmap = _bitmap!;
-            var currentAnnotations = _annotations.ToArray();
-            var currentHistory = _annotationHistory.Copy();
-            var currentCounter = _counterValue;
-            var previousImageOwner = entry.TakeImageOwner();
-            _revision.ReplaceDocument();
-            _imageOwner = previousImageOwner;
-            _bitmap = entry.Bitmap;
-            PreviewSource = source;
-            source = null;
-            _annotations.Clear();
-            _annotations.AddRange(entry.Annotations);
-            _annotationHistory = entry.AnnotationHistory;
-            _counterValue = entry.CounterValue;
+            _appliedCrop = next;
             SelectedAnnotation = null;
-            if (currentImageOwner is not null)
-                targetStack.Push(new CropUndoEntry(currentImageOwner, currentBitmap, currentAnnotations,
-                    currentHistory, currentCounter));
-
             MarkDirty();
-            ImageChanged?.Invoke(this, EventArgs.Empty);
-            AnnotationsStructureChanged?.Invoke(this, EventArgs.Empty);
+            CropChanged?.Invoke(this, EventArgs.Empty);
+            BackgroundChanged?.Invoke(this, EventArgs.Empty);
             SelectionChanged?.Invoke(this, null);
         }
-        catch
+        SetTool(EditTool.Select);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>The region the canvas should show: the whole original while cropping, otherwise the crop.</summary>
+    private PixelRect DesiredView => Tool == EditTool.Crop ? SourceRect : OutputRect;
+
+    /// <summary>
+    /// Shows <see cref="DesiredView"/>. Only the latest request installs; the history and the
+    /// committed crop never depend on which region is displayed.
+    /// </summary>
+    private async Task EnsureViewAsync()
+    {
+        var request = ++_viewRequest;
+        if (_isDisposed || _source is null || _sourceOwner is null) return;
+        var target = DesiredView;
+        if (target == _view)
         {
-            if (entry.HasImageOwner)
+            _viewFailures = 0;
+            return;
+        }
+        var document = _revision.Current;
+        SharedResource<EditorImage>? owner = null;
+        SoftwareBitmapSource? preview = null;
+        try
+        {
+            SoftwareBitmap bitmap;
+            if (target == SourceRect)
             {
-                PutBackCropState(sourceStack, entry, revision);
+                bitmap = _source;
             }
-            throw;
+            else
+            {
+                using (var lease = _sourceOwner.Acquire())
+                {
+                    var source = lease.Value.Bitmap;
+                    bitmap = await Task.Run(() => CopyRegion(source, target));
+                }
+                owner = new SharedResource<EditorImage>(new EditorImage(bitmap));
+            }
+            preview = new SoftwareBitmapSource();
+            await SetPreviewBitmapAsync(preview, bitmap);
+            if (_isDisposed || request != _viewRequest || !IsSameDocument(document) || DesiredView != target
+                || _sourceOwner is null) return;
+            InstallView(target, bitmap, owner ?? _sourceOwner, preview);
+            owner = null;
+            preview = null;
+        }
+        catch (Exception ex) when (!_isDisposed)
+        {
+            System.Diagnostics.Debug.WriteLine($"Crop view failed: {ex}");
+            if (request != _viewRequest || DesiredView != target) return;
+            // Keep the picture and the tool consistent: if the crop can't be shown on its own, stay in
+            // Crop over the whole original (the crop is still applied); otherwise keep the current view.
+            if (++_viewFailures == 1) SetTool(target == SourceRect ? EditTool.Select : EditTool.Crop);
+            ViewSwitchFailed?.Invoke(this, target == SourceRect
+                ? "Couldn't show the whole screenshot. Try Crop again."
+                : "Couldn't show the cropped image. The crop is still applied; Copy and Save use it.");
         }
         finally
         {
-            source?.Dispose();
+            owner?.Dispose();
+            preview?.Dispose();
         }
     }
 
-    private void PutBackCropState(Stack<CropUndoEntry> stack, CropUndoEntry entry, DocumentRevision revision)
+    private void InstallView(PixelRect view, SoftwareBitmap bitmap, SharedResource<EditorImage> owner, SoftwareBitmapSource preview)
     {
-        if (!_isDisposed && IsSameDocument(revision))
+        _viewFailures = 0;
+        CancelActiveAnnotation();
+        CancelRedactPreviews();
+        ResetViewCancellation();
+        var (dx, dy) = ScreenshotCropFrame.Offset(_view, view);
+        foreach (var annotation in _annotations)
         {
-            stack.Push(entry);
+            annotation.RedactPreview = null;
+            ScreenshotCropFrame.Translate(annotation, dx, dy);
         }
-        else
+        if (_imageOwner is not null && !ReferenceEquals(_imageOwner, _sourceOwner)) _imageOwner.Dispose();
+        _imageOwner = owner;
+        _bitmap = bitmap;
+        _view = view;
+        var previousPreview = PreviewSource;
+        PreviewSource = preview;
+        if (SelectedAnnotation is { } selected && !IsAnnotationVisible(selected)) SelectedAnnotation = null;
+        RefreshAnnotationOverflow(raiseChanged: false);
+        ImageChanged?.Invoke(this, EventArgs.Empty);
+        BackgroundChanged?.Invoke(this, EventArgs.Empty);
+        AnnotationsStructureChanged?.Invoke(this, EventArgs.Empty);
+        SelectionChanged?.Invoke(this, SelectedAnnotation);
+        previousPreview?.Dispose();
+    }
+
+    /// <summary>Copies one region of a premultiplied BGRA bitmap into a new bitmap of that size.</summary>
+    internal static SoftwareBitmap CopyRegion(SoftwareBitmap source, PixelRect region)
+    {
+        const int bytesPerPixel = 4;
+        var sourceStride = source.PixelWidth * bytesPerPixel;
+        var pixels = new byte[checked(sourceStride * source.PixelHeight)];
+        source.CopyToBuffer(pixels.AsBuffer());
+        var rowBytes = region.Width * bytesPerPixel;
+        var cropped = new byte[checked(rowBytes * region.Height)];
+        for (var row = 0; row < region.Height; row++)
         {
-            entry.Dispose();
+            System.Buffer.BlockCopy(pixels, (region.Y + row) * sourceStride + region.X * bytesPerPixel,
+                cropped, row * rowBytes, rowBytes);
         }
-    }
-
-    private void ClearCropUndo()
-    {
-        while (_cropUndo.Count > 0)
-        {
-            _cropUndo.Pop().Dispose();
-        }
-        ClearCropRedo();
-    }
-
-    private void ClearCropRedo()
-    {
-        while (_cropRedo.Count > 0) _cropRedo.Pop().Dispose();
-    }
-
-    private static async Task<SoftwareBitmap> CropAsync(SoftwareBitmap source, BitmapBounds bounds)
-    {
-        using var stream = new InMemoryRandomAccessStream();
-        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, stream);
-        encoder.SetSoftwareBitmap(source);
-        await encoder.FlushAsync();
-
-        stream.Seek(0);
-        var decoder = await BitmapDecoder.CreateAsync(stream);
-        var transform = new BitmapTransform { Bounds = bounds };
-        return await decoder.GetSoftwareBitmapAsync(
-            BitmapPixelFormat.Bgra8,
-            BitmapAlphaMode.Premultiplied,
-            transform,
-            ExifOrientationMode.IgnoreExifOrientation,
-            ColorManagementMode.DoNotColorManage);
+        var result = SoftwareBitmap.CreateCopyFromBuffer(cropped.AsBuffer(), BitmapPixelFormat.Bgra8,
+            region.Width, region.Height, BitmapAlphaMode.Premultiplied);
+        result.DpiX = source.DpiX;
+        result.DpiY = source.DpiY;
+        return result;
     }
 
     // -- Win2D baking of annotations ----------------------------------------------------------
@@ -2606,34 +2703,36 @@ internal sealed class EditorController : IDisposable
         }
     }
 
-    public EditorRenderSnapshot CaptureRenderSnapshot(int scalePercent = 100, bool includeBackground = true)
+    public EditorRenderSnapshot CaptureRenderSnapshot(int scalePercent = 100, bool includeBackground = true, bool includeLenses = true)
     {
         VerifyAccess();
-        if (!CanExport || _imageOwner is null) throw new InvalidOperationException("No image ready for export.");
+        if (!CanExport || _imageOwner is null || _sourceOwner is null) throw new InvalidOperationException("No image ready for export.");
+        // Copy and Save always use the applied crop, never a crop draft or the region on screen.
+        var output = OutputRect;
         var frame = includeBackground
             ? GetExportFrameLayout()
-            : ExportFrameLayout.Create(_bitmap!.PixelWidth, _bitmap.PixelHeight, 0,
+            : ExportFrameLayout.Create(output.Width, output.Height, 0,
                 ExportFramePreset.Original, ExportHorizontalAlignment.Center, ExportVerticalAlignment.Center);
-        var state = new ScreenshotRenderState(
-            _annotations.Select(ann => ann.CaptureSnapshot()).ToImmutableArray(),
-            frame,
-            BgStyle,
-            BgColor,
-            BgColor2,
-            GradientDirectionDegrees,
-            CanvasCornerRadius,
-            CanvasShadow,
-            includeBackground,
-            ScreenshotExportSize.Create(frame.FrameSize, scalePercent),
-            ImagePlacement,
-            AllowsAnnotationOverflow: includeBackground && ExpandCanvasForAnnotations);
-        var image = _imageOwner.Acquire();
+        var marks = CaptureHistoryState().Annotations.Select(entry => entry.Snapshot)
+            .Where(a => includeLenses || a.Tool != EditTool.Magnify).ToImmutableArray();
+        var state = CreateRenderState(marks, frame, scalePercent, includeBackground, includeBackground && AllowsCanvasExpansion);
+        return _view == output ? LeaseSnapshot(_imageOwner, state, null) : LeaseSnapshot(_sourceOwner, state, _appliedCrop);
+    }
+
+    private ScreenshotRenderState CreateRenderState(ImmutableArray<AnnotationSnapshot> marks, ExportFrameLayout frame,
+        int scalePercent, bool includeBackground, bool expand) =>
+        new(marks, frame, BgStyle, BgColor, BgColor2, GradientDirectionDegrees, CanvasCornerRadius, CanvasShadow,
+            includeBackground, ScreenshotExportSize.Create(frame.FrameSize, scalePercent), ImagePlacement, expand);
+
+    private EditorRenderSnapshot LeaseSnapshot(SharedResource<EditorImage> owner, ScreenshotRenderState state, PixelRect? region)
+    {
+        var image = owner.Acquire();
         try
         {
-            var background = includeBackground && BgStyle == ExportBackgroundStyle.Image
+            var background = state.IncludeBackground && BgStyle == ExportBackgroundStyle.Image
                 ? (_backgroundOwner ?? throw new InvalidOperationException("No background image ready for export.")).Acquire()
                 : null;
-            return new EditorRenderSnapshot(image, state, _revision.Current, _documentCancellation.Token, background);
+            return new EditorRenderSnapshot(image, state, Revision, _documentCancellation.Token, background, region);
         }
         catch
         {
@@ -2663,9 +2762,16 @@ internal sealed class EditorController : IDisposable
         var state = snapshot.State;
         var image = snapshot.Image;
         var device = CanvasDevice.GetSharedDevice();
-        var source = image.GetCanvasSource(device);
-        var imgW = (float)image.Bitmap.PixelWidth;
-        var imgH = (float)image.Bitmap.PixelHeight;
+        var fullSource = image.GetCanvasSource(device);
+        // Copy just the applied crop first, so blur, pixelation and lenses can't sample beyond it.
+        using var regionSource = snapshot.SourceRegion is { } region
+            ? CanvasBitmap.CreateFromBytes(device,
+                fullSource.GetPixelBytes(region.X, region.Y, region.Width, region.Height),
+                region.Width, region.Height, fullSource.Format, fullSource.Dpi, fullSource.AlphaMode)
+            : null;
+        var source = regionSource ?? fullSource;
+        var imgW = (float)source.SizeInPixels.Width;
+        var imgH = (float)source.SizeInPixels.Height;
         var frame = state.Frame;
         var corner = (float)state.CornerRadius;
         var outW = (float)frame.FrameSize.Width;
@@ -2690,13 +2796,7 @@ internal sealed class EditorController : IDisposable
             }
             else if (state.IncludeBackground && state.BackgroundStyle == ExportBackgroundStyle.Gradient)
             {
-                var endpoints = ScreenshotGradientMath.Endpoints(state.GradientDirectionDegrees, outW, outH);
-                using var brush = new CanvasLinearGradientBrush(device, state.BackgroundColor, state.BackgroundColor2)
-                {
-                    StartPoint = new Vector2((float)(endpoints.Start.X * outW), (float)(endpoints.Start.Y * outH)),
-                    EndPoint = new Vector2((float)(endpoints.End.X * outW), (float)(endpoints.End.Y * outH)),
-                };
-                ds.FillRectangle(fullRect, brush);
+                DrawCanvasGradient(ds, fullRect, state.BackgroundColor, state.BackgroundColor2, state.GradientDirectionDegrees);
             }
             else if (state.IncludeBackground && state.BackgroundStyle == ExportBackgroundStyle.Image)
             {
@@ -2715,7 +2815,11 @@ internal sealed class EditorController : IDisposable
             if (!state.IncludeBackground)
             {
                 ds.DrawImage(source);
-                foreach (var ann in annotations) DrawAnnotation(ds, source, ann, masks, cancellationToken);
+                foreach (var ann in annotations)
+                {
+                    if (!ScreenshotCropFrame.ShouldRender(ann, imgW, imgH, clipsToImage: true)) continue;
+                    DrawAnnotation(ds, source, ann, masks, cancellationToken);
+                }
             }
             else
             {
@@ -2730,19 +2834,7 @@ internal sealed class EditorController : IDisposable
 
                 if (state.Shadow > 0)
                 {
-                    using var shadowList = new CanvasCommandList(device);
-                    using (var sds = shadowList.CreateDrawingSession())
-                    {
-                        sds.FillGeometry(cardGeo, Colors.Black);
-                    }
-
-                    using var shadow = new ShadowEffect
-                    {
-                        Source = shadowList,
-                        BlurAmount = (float)state.Shadow,
-                        ShadowColor = Color.FromArgb(120, 0, 0, 0),
-                    };
-                    ds.DrawImage(shadow, new Vector2(0, (float)(state.Shadow * 0.35)));
+                    DrawCardShadow(ds, cardGeo, state.Shadow);
                 }
 
                 var imageTransform = Matrix3x2.CreateTranslation((float)frame.ImageBounds.X, (float)frame.ImageBounds.Y);
@@ -2755,8 +2847,9 @@ internal sealed class EditorController : IDisposable
 
                 foreach (var ann in annotations)
                 {
-                    using var clip = state.AllowsAnnotationOverflow && ann.Tool.CanOverflowImage()
-                        ? null : ds.CreateLayer(1f, cardGeo);
+                    var clipsToImage = !(state.AllowsAnnotationOverflow && ann.Tool.CanOverflowImage());
+                    if (!ScreenshotCropFrame.ShouldRender(ann, imgW, imgH, clipsToImage)) continue;
+                    using var clip = clipsToImage ? ds.CreateLayer(1f, cardGeo) : null;
                     ds.Transform = imageTransform;
                     DrawAnnotation(ds, source, ann, masks, cancellationToken);
                     ds.Transform = Matrix3x2.Identity;
@@ -2775,7 +2868,37 @@ internal sealed class EditorController : IDisposable
                 new Rect(0, 0, size.RenderWidth, size.RenderHeight));
         }
 
-        return ReadTarget(target, size.Width, size.Height, cancellationToken);
+        var rendered = ReadTarget(target, size.Width, size.Height, cancellationToken);
+        rendered.DpiX = image.Bitmap.DpiX;
+        rendered.DpiY = image.Bitmap.DpiY;
+        return rendered;
+    }
+
+    private static void DrawCanvasGradient(CanvasDrawingSession ds, Rect frame, Color first, Color second, double direction)
+    {
+        var endpoints = ScreenshotGradientMath.Endpoints(direction, frame.Width, frame.Height);
+        using var brush = new CanvasLinearGradientBrush(ds.Device, first, second)
+        {
+            StartPoint = new Vector2((float)(endpoints.Start.X * frame.Width), (float)(endpoints.Start.Y * frame.Height)),
+            EndPoint = new Vector2((float)(endpoints.End.X * frame.Width), (float)(endpoints.End.Y * frame.Height)),
+        };
+        ds.FillRectangle(frame, brush);
+    }
+
+    private static void DrawCardShadow(CanvasDrawingSession ds, CanvasGeometry card, double radius)
+    {
+        using var shadowList = new CanvasCommandList(ds.Device);
+        using (var shadowSession = shadowList.CreateDrawingSession())
+        {
+            shadowSession.FillGeometry(card, Colors.Black);
+        }
+        using var shadow = new ShadowEffect
+        {
+            Source = shadowList,
+            BlurAmount = (float)radius,
+            ShadowColor = Color.FromArgb(120, 0, 0, 0),
+        };
+        ds.DrawImage(shadow, new Vector2(0, (float)(radius * 0.35)));
     }
 
     /// <summary>
@@ -2884,7 +3007,7 @@ internal sealed class EditorController : IDisposable
         }
 
         var request = new RedactPreviewRequest(b, ann.Redaction, ann.RedactStyle, _revision.Current,
-            CancellationTokenSource.CreateLinkedTokenSource(_documentCancellation.Token));
+            CancellationTokenSource.CreateLinkedTokenSource(_viewCancellation.Token));
         _previewRequests[ann] = request;
         _ = GenerateRedactPreviewAsync(ann, request, _imageOwner.Acquire());
     }
@@ -3075,13 +3198,15 @@ internal sealed class EditorController : IDisposable
 
     private static void DrawRedaction(CanvasDrawingSession ds, CanvasBitmap source, AnnotationSnapshot ann)
     {
+        // Like magnification, mask every touched physical pixel. A mapped redaction can
+        // straddle an image edge or be less than a pixel wide; never silently drop it.
         var b = NormalizedBounds(ann);
-        if (b.Width < 1 || b.Height < 1)
-        {
-            return;
-        }
-
-        var rect = new Rect(b.X, b.Y, b.Width, b.Height);
+        var left = Math.Max(0, Math.Floor(b.Left));
+        var top = Math.Max(0, Math.Floor(b.Top));
+        var right = Math.Min(source.SizeInPixels.Width, Math.Ceiling(b.Right));
+        var bottom = Math.Min(source.SizeInPixels.Height, Math.Ceiling(b.Bottom));
+        if (right <= left || bottom <= top) return;
+        var rect = new Rect(left, top, right - left, bottom - top);
         using var effect = BuildRedactEffect(source, rect, ann.Redaction, ann.RedactStyle);
         ds.DrawImage(effect, rect, rect);
     }
@@ -3097,12 +3222,15 @@ internal sealed class EditorController : IDisposable
         if (ActiveAnnotation is { Tool: EditTool.Redact } drawing) redactions = redactions.Append(drawing);
         var limit = _isLayoutFrozen && ReferenceEquals(ann, SelectedAnnotation) ? 512 : 2048;
         var side = Math.Min(limit, (int)Math.Ceiling(MagnifyLens.VisualBounds(ann.Bounds).Width));
-        return new(ann.Bounds, ann.Lens, side, redactions.Select(NormalizedBounds).ToArray(), _documentCancellation.Token);
+        return new(ann.Bounds, ann.Lens, side, redactions.Select(NormalizedBounds).ToArray(), _viewCancellation.Token);
     }
 
     internal async Task<byte[]> RenderLensPreviewAsync(LensPreview request)
     {
-        using var image = _imageOwner!.Acquire();
+        // A request from an earlier view must not read the bitmap that replaced it.
+        request.Document.ThrowIfCancellationRequested();
+        if (IsReframing || _imageOwner is null) throw new OperationCanceledException(request.Document);
+        using var image = _imageOwner.Acquire();
         var token = request.Document;
         await _renderGate.WaitAsync(token).ConfigureAwait(false);
         try
@@ -3121,7 +3249,10 @@ internal sealed class EditorController : IDisposable
     {
         var size = source.SizeInPixels;
         var region = lens.SampleRegion(bounds, (int)size.Width, (int)size.Height);
-        var pixels = source.GetPixelBytes((int)region.X, (int)region.Y, (int)region.Width, (int)region.Height);
+        // A lens past the image (or the applied crop) has nothing to read; its glass renders empty.
+        var pixels = region.Width < 1 || region.Height < 1
+            ? []
+            : source.GetPixelBytes((int)region.X, (int)region.Y, (int)region.Width, (int)region.Height);
         return lens.Render(pixels, region, bounds, masks, side, token);
     }
 
@@ -3233,6 +3364,23 @@ internal sealed class EditorController : IDisposable
         ds.DrawImage(body);
     }
 
+    private static ICanvasBrush StrokePaint(CanvasDrawingSession ds, AnnotationSnapshot ann, Color color) =>
+        MarkPaint(ds, ann, color, ann.StrokeGradient ?? ann.Gradient?.Expand());
+
+    private static ICanvasBrush MarkPaint(CanvasDrawingSession ds, AnnotationSnapshot ann, Color color, AnnotationGradient? gradient)
+    {
+        if (gradient is null) return new CanvasSolidColorBrush(ds, color);
+        var bounds = NormalizedBounds(ann);
+        var (start, end) = ann.Tool.UsesOutline() ? Segment(ann)
+            : (new Vector2((float)bounds.X, (float)bounds.Y), new Vector2((float)bounds.Right, (float)bounds.Bottom));
+        (start, end) = AnnotationGradient.VectorAxis(start, end, gradient.Angle, ann.Tool.UsesOutline() ? ann.Thickness : 0);
+        var stops = gradient.Stops();
+        return new CanvasLinearGradientBrush(ds, stops.Start, stops.End)
+        {
+            StartPoint = start, EndPoint = end, Opacity = color.A / 255f,
+        };
+    }
+
     private static void DrawAnnotationCore(CanvasDrawingSession ds, AnnotationSnapshot ann, Color color, float thickness)
     {
         switch (ann.Tool)
@@ -3243,8 +3391,9 @@ internal sealed class EditorController : IDisposable
                 var radius = (float)ShapeGeometry.ClampCornerRadius(ann.CornerRadius, b.Width, b.Height);
                 if (ann.FillColor.A > 0)
                 {
-                    if (radius > 0) ds.FillRoundedRectangle(b, radius, radius, ann.FillColor);
-                    else ds.FillRectangle((float)b.X, (float)b.Y, (float)b.Width, (float)b.Height, ann.FillColor);
+                    using var fill = MarkPaint(ds, ann, ann.FillColor, ann.FillGradient);
+                    if (radius > 0) ds.FillRoundedRectangle(b, radius, radius, fill);
+                    else ds.FillRectangle((float)b.X, (float)b.Y, (float)b.Width, (float)b.Height, fill);
                 }
                 var ring = StrokeAlignmentGeometry.RectangleRing(
                     new RectD(b.X, b.Y, b.Width, b.Height), thickness, ann.StrokeAlignment, ann.LineJoin);
@@ -3252,7 +3401,8 @@ internal sealed class EditorController : IDisposable
                     ? CreateRoundedRingGeometry(ds, new RectD(b.X, b.Y, b.Width, b.Height), radius, ring)
                     : CreateRingGeometry(ds, ring))
                 {
-                    ds.FillGeometry(ringGeometry, color);
+                    using var ink = StrokePaint(ds, ann, color);
+                    ds.FillGeometry(ringGeometry, ink);
                 }
                 break;
             }
@@ -3260,6 +3410,7 @@ internal sealed class EditorController : IDisposable
             {
                 var b = NormalizedBounds(ann);
                 var outline = ShapeGeometry.Outline(ann.Shape, new RectD(b.X, b.Y, b.Width, b.Height), ann.ShapeOptions);
+                using var ink = StrokePaint(ds, ann, color);
                 using var geometry = CreateShapeGeometry(ds, outline);
                 if (!outline.IsClosed)
                 {
@@ -3271,14 +3422,15 @@ internal sealed class EditorController : IDisposable
                         LineJoin = ToCanvasJoin(ann.LineJoin),
                         MiterLimit = (float)ShapeGeometry.MiterLimit,
                     };
-                    ds.DrawGeometry(geometry, color, thickness, openStyle);
+                    ds.DrawGeometry(geometry, ink, thickness, openStyle);
                     break;
                 }
                 if (ann.FillColor.A > 0)
                 {
-                    ds.FillGeometry(geometry, ann.FillColor);
+                    using var fill = MarkPaint(ds, ann, ann.FillColor, ann.FillGradient);
+                    ds.FillGeometry(geometry, fill);
                 }
-                DrawAlignedGeometryStroke(ds, geometry, color, thickness, ann.StrokeAlignment, ann.LineJoin);
+                DrawAlignedGeometryStroke(ds, geometry, ink, thickness, ann.StrokeAlignment, ann.LineJoin);
                 break;
             }
             case EditTool.Ellipse:
@@ -3286,14 +3438,16 @@ internal sealed class EditorController : IDisposable
                 var b = NormalizedBounds(ann);
                 if (ann.FillColor.A > 0)
                 {
+                    using var fill = MarkPaint(ds, ann, ann.FillColor, ann.FillGradient);
                     ds.FillEllipse(
                         (float)(b.X + b.Width / 2),
                         (float)(b.Y + b.Height / 2),
                         (float)(b.Width / 2),
                         (float)(b.Height / 2),
-                        ann.FillColor);
+                        fill);
                 }
-                DrawAlignedEllipseStroke(ds, b, color, thickness, ann.StrokeAlignment);
+                using var ink = StrokePaint(ds, ann, color);
+                DrawAlignedEllipseStroke(ds, b, ink, thickness, ann.StrokeAlignment);
                 break;
             }
             case EditTool.Line:
@@ -3419,7 +3573,7 @@ internal sealed class EditorController : IDisposable
     private static void DrawArrowToSession(CanvasDrawingSession ds, AnnotationSnapshot ann, Color color, float thickness)
     {
         var (start, end) = Segment(ann);
-        var outline = ArrowGeometry.Build(ToPoint(start), ToPoint(end), thickness, ann.Arrow, ann.StartCap, ann.LineJoin);
+        var outline = ArrowGeometry.Build(ToPoint(start), ToPoint(end), thickness, ann.Arrow, ann.StartCap, ann.LineJoin, sizeScale: ann.SizeScale);
         DrawBodyWithOutline(ds, outline.Points, color, ann);
     }
 
@@ -3444,7 +3598,8 @@ internal sealed class EditorController : IDisposable
         }
         pb.EndFigure(CanvasFigureLoop.Closed);
         using var body = CanvasGeometry.CreatePath(pb);
-        ds.FillGeometry(body, fill);
+        using var ink = StrokePaint(ds, ann, fill);
+        ds.FillGeometry(body, ink);
 
         var width = (float)ann.OutlineWidth;
         if (width <= 0 || ann.OutlineColor.A == 0)
@@ -3573,7 +3728,7 @@ internal sealed class EditorController : IDisposable
     }
 
     /// <summary>Strokes a closed outline; inside and outside strokes are doubled and clipped to (or outside) it.</summary>
-    private static void DrawAlignedGeometryStroke(CanvasDrawingSession ds, CanvasGeometry shape, Color color, float thickness,
+    private static void DrawAlignedGeometryStroke(CanvasDrawingSession ds, CanvasGeometry shape, ICanvasBrush color, float thickness,
         StrokeAlignment alignment, StrokeJoin join)
     {
         using var style = new CanvasStrokeStyle { LineJoin = ToCanvasJoin(join), MiterLimit = (float)ShapeGeometry.MiterLimit };
@@ -3610,7 +3765,7 @@ internal sealed class EditorController : IDisposable
     /// An ellipse's offset curve is not an ellipse, so inside and outside strokes are drawn at
     /// double width and clipped to the shape (or to everything outside it).
     /// </summary>
-    private static void DrawAlignedEllipseStroke(CanvasDrawingSession ds, Rect b, Color color, float thickness, StrokeAlignment alignment)
+    private static void DrawAlignedEllipseStroke(CanvasDrawingSession ds, Rect b, ICanvasBrush color, float thickness, StrokeAlignment alignment)
     {
         var center = new Vector2((float)(b.X + b.Width / 2), (float)(b.Y + b.Height / 2));
         var rx = (float)(b.Width / 2);
@@ -3812,10 +3967,10 @@ internal sealed class EditorController : IDisposable
         _revision.Close();
         CancelDocumentWork();
         _documentCancellation.Dispose();
-        ClearCropUndo();
-        _imageOwner?.Dispose();
-        _imageOwner = null;
-        _bitmap = null;
+        _viewCancellation.Cancel();
+        _viewCancellation.Dispose();
+        ReleaseImages();
+        PreviewSource?.Dispose();
         PreviewSource = null;
         ReleaseBackgroundImage();
     }

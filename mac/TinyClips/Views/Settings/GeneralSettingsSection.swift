@@ -33,11 +33,12 @@ struct GeneralSettingsSection: View {
             .accessibilityLabel("Recent captures to show")
             .accessibilityValue("\(settings.recentCapturesLimit)")
             .help("Choose how many saved captures and Studio drafts appear in the menu bar’s Recent Captures popover.")
+            .settingsSearchAnchor("Recent captures to show")
             SettingsToggleRow(
                 title: "Confirm before closing editors with Esc",
                 description: "Ask before Esc closes an editor with unsaved work.",
                 isOn: $settings.confirmEditorEscape,
-                help: "Ask before Esc closes the screenshot editor, video trimmer, or GIF trimmer. Turn off to close them right away, discarding anything unsaved."
+                help: "Ask before Esc closes the screenshot editor, video trimmer, or GIF trimmer. Turn off to close them right away, discarding unsaved edits. An unsaved video recording always asks before it is discarded."
             )
         }
 
@@ -98,20 +99,5 @@ struct GeneralSettingsSection: View {
 
     private func refreshNotificationPermission() async {
         notificationPermission = await PermissionManager.shared.notificationPermissionState()
-    }
-}
-
-struct BrandingSettingsSection: View {
-    @ObservedObject var settings: CaptureSettings
-
-    var body: some View {
-        SettingsFormSection("Branding", icon: "flag") {
-            SettingsToggleRow(
-                title: "Show 'Captured on Tiny Clips' overlay",
-                description: "Adds a small watermark to the bottom-right corner of screenshots, recordings, and GIFs.",
-                isOn: $settings.showBrandingOverlay,
-                help: "Adds a 'Captured on Tiny Clips' watermark to the bottom-right corner of screenshots, recordings, and GIFs."
-            )
-        }
     }
 }

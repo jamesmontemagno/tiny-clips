@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
 using Microsoft.UI.Windowing;
@@ -44,6 +46,7 @@ public sealed partial class StudioWindow : Window
     private readonly IStudioProjectHost _projects;
     private readonly WindowChromeController _chromeController;
     private readonly StudioInspector _inspector;
+    private readonly StudioStylesFlyout _stylesFlyout;
     private readonly StudioTimelineControl _timeline;
     private readonly StudioPlanPane _planPane;
     private readonly Action<StudioWindow, Task> _onClosed;
@@ -89,16 +92,14 @@ public sealed partial class StudioWindow : Window
 
         // The Project button has the picture of the Project panel, as the rail has it.
         ProjectMenuIcon.Glyph = StudioInspectorPanels.GetGlyph(StudioInspectorPanel.Project);
-
-        foreach (var aspect in Enum.GetValues<StudioCanvasAspect>())
-        {
-            CanvasChoice.Items.Add(StudioEditorModel.GetAspectName(aspect));
-        }
+        _stylesFlyout = new StudioStylesFlyout(StylesButton, viewModel, OnManageStyles);
 
         _inspector = new StudioInspector(viewModel);
         InspectorHost.Child = _inspector;
         _timeline = new StudioTimelineControl(viewModel);
         TimelineHost.Child = _timeline;
+        _timeline.FrameActionRequested += OnFrameActionRequested;
+        _timeline.HighlightActionRequested += OnHighlightActionRequested;
         var overlay = new StudioPreviewOverlay(viewModel);
         overlay.CameraPressed += (_, _) => DeselectAnnotationFromPreview();
         CanvasHost.Children.Add(overlay);
@@ -140,8 +141,13 @@ public sealed partial class StudioWindow : Window
         ViewModel.ChooseExportFile = ChooseExportFileAsync;
         ViewModel.ChooseCaptionFile = ChooseCaptionFileAsync;
         ViewModel.ChooseCaptionExportFile = ChooseCaptionExportFileAsync;
+        ViewModel.ConfirmFinishedCaptionUpgrade = ConfirmFinishedCaptionUpgradeAsync;
+        ViewModel.ConfirmHighlightUpgrade = ConfirmHighlightUpgradeAsync;
         ViewModel.IsWindowInFront = () => _isActive && !_isClosed;
-        ViewModel.ChooseExportOptions = ChooseExportOptionsAsync;
+        ViewModel.ChooseExportOptions = options => ChooseExportOptionsAsync(options, omitCaptions: false);
+        ViewModel.ChooseExportWithoutCaptionsOptions = options => ChooseExportOptionsAsync(options, omitCaptions: true);
+        ViewModel.ChooseAudioExportOptions = ChooseAudioExportOptionsAsync;
+        ViewModel.ChooseAudioExportFile = ChooseAudioExportFileAsync;
         ViewModel.DeleteProjectRequested += OnDeleteProjectRequested;
         ViewModel.ProjectSaved += OnProjectSaved;
         ViewModel.ShowInLibraryRequested += OnShowInLibraryRequested;
@@ -424,6 +430,14 @@ public sealed partial class StudioWindow : Window
         }
     }
 
+    // Settings opens on the Styles page with the Studio styles in view. The style in use, if any, has the focus.
+    private static void OnManageStyles(Guid? styleId) =>
+        (Application.Current as App)?.OpenSettingsWindow(
+            global::TinyClips.App.Settings.SettingsSectionKind.Styles,
+            focusStyles: true,
+            styleId: styleId,
+            studioStyles: true);
+
     private void OnViewModelPropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
         if (_isClosed)
@@ -470,7 +484,32 @@ public sealed partial class StudioWindow : Window
     private void OnClipNameTrimmedChanged(TextBlock sender, IsTextTrimmedChangedEventArgs args) =>
         ToolTipService.SetToolTip(sender, sender.IsTextTrimmed ? sender.Text : null);
 
-    private void OnExportClick(object sender, RoutedEventArgs e) => _ = ViewModel.ExportAsync();
+    private void OnExportClick(SplitButton sender, SplitButtonClickEventArgs e) => _ = ViewModel.ExportAsync();
+
+    private void OnExportVideoMenuClick(object sender, RoutedEventArgs e) => _ = ViewModel.ExportAsync();
+
+    private void OnExportAudioMenuClick(object sender, RoutedEventArgs e) => _ = ViewModel.ExportAudioAsync();
+
+    private void OnShowAudioExportInFolder(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.AudioExportedPath is { } path)
+        {
+            _projects.Reveal(path);
+        }
+    }
+
+    private void OnOpenAudioExport(object sender, RoutedEventArgs e)
+    {
+        if (ViewModel.AudioExportedPath is not { } path) return;
+        try
+        {
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or FileNotFoundException)
+        {
+            ViewModel.ShowError($"The audio could not be opened: {ex.Message}");
+        }
+    }
 
     // Never fails: what came of it is shown under the button and read out.
     private void OnSaveScreenRecordingClick(object sender, RoutedEventArgs e) => _ = ViewModel.SaveScreenRecordingAsync();
@@ -649,6 +688,9 @@ public sealed partial class StudioWindow : Window
             // With the focus on the scene lane, Delete is about the scene the playhead is in.
             IsSceneFocused = focused is StudioSceneLane,
 
+            // With the focus on the Highlights lane, Delete removes the selected highlight.
+            IsHighlightFocused = focused is StudioHighlightLane && ViewModel.HasSelectedHighlight,
+
             // A drag keeps what it holds: Delete or a layout key in the middle of one would take
             // it away from under the pointer.
             IsDragging = ViewModel.IsInGesture,
@@ -746,6 +788,7 @@ public sealed partial class StudioWindow : Window
         VirtualKey.Z => StudioShortcutKey.Z,
         VirtualKey.Y => StudioShortcutKey.Y,
         VirtualKey.E => StudioShortcutKey.E,
+        VirtualKey.L => StudioShortcutKey.L,
         VirtualKey.Delete or VirtualKey.Back => StudioShortcutKey.Delete,
 
         VirtualKey.Add or (VirtualKey)187 => StudioShortcutKey.Plus,
@@ -778,8 +821,8 @@ public sealed partial class StudioWindow : Window
     {
         StudioCloseQuestion.RunningExport => AskAboutRunningExportAsync(),
         StudioCloseQuestion.RunningProjectSave => AskAboutRunningProjectSaveAsync(),
-        StudioCloseQuestion.Draft => AskAboutDraftAsync(),
-        StudioCloseQuestion.UnsavedChanges => AskAboutUnsavedChangesAsync(),
+        StudioCloseQuestion.Draft => AskAboutProjectAsync(isSaved: false),
+        StudioCloseQuestion.UnsavedChanges => AskAboutProjectAsync(isSaved: true),
         StudioCloseQuestion.Escape => AskWhetherEscapeWasMeantAsync(),
         _ => Task.CompletedTask,
     };
@@ -792,6 +835,12 @@ public sealed partial class StudioWindow : Window
     {
         if (_closeConfirmed)
         {
+            return;
+        }
+
+        if (FocusOpenGifEditor())
+        {
+            args.Cancel = true;
             return;
         }
 
@@ -835,6 +884,11 @@ public sealed partial class StudioWindow : Window
         if (_isClosed || _isPromptOpen)
         {
             return false;
+        }
+
+        if (FocusOpenGifEditor())
+        {
+            return true;
         }
 
         var question = QuestionBeforeClosing(StudioCloseRequest.Escape);
@@ -886,11 +940,31 @@ public sealed partial class StudioWindow : Window
             CloseButtonText = "Keep exporting",
             DefaultButton = ContentDialogButton.Close,
         };
+        AutomationProperties.SetAutomationId(dialog, "StudioExportCloseDialog");
 
-        if (await ShowPromptAsync(dialog) == ContentDialogResult.Primary && !_isClosed)
+        void OnExportChanged(object? sender, PropertyChangedEventArgs args)
         {
-            // Closing the session stops the export.
-            CloseWithoutAsking();
+            if (_isClosed || ViewModel.IsExporting || !dialog.IsPrimaryButtonEnabled) return;
+
+            // Keep the dialog and its keyboard focus, even if the export failed or was cancelled.
+            dialog.Title = "The export has ended.";
+            dialog.Content = "Your edits are kept.";
+            dialog.CloseButtonText = "Back to Studio";
+            dialog.IsPrimaryButtonEnabled = false;
+            dialog.PrimaryButtonText = string.Empty;
+        }
+
+        ViewModel.PropertyChanged += OnExportChanged;
+        try
+        {
+            if (await ShowPromptAsync(dialog) == ContentDialogResult.Primary && !_isClosed && ViewModel.IsExporting)
+            {
+                CloseWithoutAsking();
+            }
+        }
+        finally
+        {
+            ViewModel.PropertyChanged -= OnExportChanged;
         }
     }
 
@@ -920,10 +994,12 @@ public sealed partial class StudioWindow : Window
         }
     }
 
-    private async Task AskAboutDraftAsync()
+    private async Task AskAboutProjectAsync(bool isSaved)
     {
         ViewModel.Pause();
-        var dialog = new StudioClosePromptDialog();
+        var dialog = new StudioClosePromptDialog(
+            isSaved ? ViewModel.ClipName : null,
+            offerCaptionlessExport: ViewModel.IsCaptionReviewRequired && ViewModel.CanExport);
         await ShowPromptAsync(dialog);
         if (_isClosed)
         {
@@ -939,40 +1015,17 @@ public sealed partial class StudioWindow : Window
                 _deleteOnClose = true;
                 CloseWithoutAsking();
                 break;
-        }
-    }
-
-    /// <summary>
-    /// A saved project that has changed since its last save: Save writes the folder and closes
-    /// once that has worked, Don't save puts the composition back and closes, Cancel stays.
-    /// </summary>
-    private async Task AskAboutUnsavedChangesAsync()
-    {
-        ViewModel.Pause();
-        var dialog = new ContentDialog
-        {
-            Title = $"Save changes to “{ViewModel.ClipName}”?",
-            Content = "If you don't save, your changes since the last save are discarded.",
-            PrimaryButtonText = "Save",
-            SecondaryButtonText = "Don't save",
-            CloseButtonText = "Cancel",
-            DefaultButton = ContentDialogButton.Primary,
-        };
-
-        var answer = await ShowPromptAsync(dialog);
-        if (_isClosed)
-        {
-            return;
-        }
-
-        switch (answer)
-        {
-            case ContentDialogResult.Primary:
+            case StudioClosePromptChoice.Save:
                 await SaveAndCloseAsync();
                 break;
-            case ContentDialogResult.Secondary:
+            case StudioClosePromptChoice.DiscardChanges:
                 ViewModel.DiscardChangesSinceProjectSave();
                 CloseWithoutAsking();
+                break;
+            case StudioClosePromptChoice.ExportWithoutCaptions:
+                // A movie-only export isn't a decision to save or discard the project. Leave
+                // the editor open and require the same explicit options as the Export button.
+                if (ViewModel.IsCaptionReviewRequired) await ViewModel.ExportAsync();
                 break;
         }
     }
@@ -1021,6 +1074,10 @@ public sealed partial class StudioWindow : Window
         }
 
         _isClosed = true;
+        _kitLifetime?.Cancel();
+        _handoff?.Cancel();
+        _timeline.FrameActionRequested -= OnFrameActionRequested;
+        _timeline.HighlightActionRequested -= OnHighlightActionRequested;
         ViewModel.DetachAnnotationClipboard();
         ViewModel.CanUseWindowClipboard = null;
         Closed -= OnClosed;
@@ -1042,11 +1099,18 @@ public sealed partial class StudioWindow : Window
         ViewModel.ChooseExportFile = null;
         ViewModel.ChooseCaptionFile = null;
         ViewModel.ChooseCaptionExportFile = null;
+        ViewModel.ConfirmFinishedCaptionUpgrade = null;
+        ViewModel.ConfirmHighlightUpgrade = null;
         ViewModel.IsWindowInFront = null;
         ViewModel.ChooseExportOptions = null;
+        ViewModel.ChooseExportWithoutCaptionsOptions = null;
+        ViewModel.ChooseAudioExportOptions = null;
+        ViewModel.ChooseAudioExportFile = null;
         _exportOptionsFlyout?.Hide();
         _exportOptionsAnswer?.TrySetResult(false);
         ViewModel.AddNarrationRequested -= OnAddNarration;
+        ViewModel.AddImageOverlayRequested -= OnAddImageOverlay;
+        ViewModel.AddVideoOverlayRequested -= OnAddVideoOverlay;
         _timeline.ClipStrip.AddRequested -= OnClipAddRequested;
         _timeline.ClipStrip.CanRecordSegment = null;
         DisconnectPlanPane();
@@ -1056,6 +1120,9 @@ public sealed partial class StudioWindow : Window
         ViewModel.ShowInLibraryRequested -= OnShowInLibraryRequested;
         DisconnectTakeNotice();
 
+        _stylesFlyout.Dispose();
+        _inspector.Detach();
+        Bindings.StopTracking();
         WindowBindingsRelease.LetGo(this, Bindings);
         DetachPreviewView();
         var teardown = ViewModel.CloseAsync(_deleteOnClose);

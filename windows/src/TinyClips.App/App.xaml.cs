@@ -16,6 +16,8 @@ using Microsoft.UI.Xaml.Media.Imaging;
 using Microsoft.Windows.AppNotifications;
 using Microsoft.Windows.AppNotifications.Builder;
 using TinyClips.App.Controls;
+using TinyClips.App.Controls.ClipsLibrary;
+using TinyClips.App.Infrastructure;
 using TinyClips.App.Models.Studio;
 using TinyClips.App.Services.ClipsLibrary;
 using TinyClips.App.Services.Files;
@@ -26,6 +28,7 @@ using TinyClips.App.Views.ClipsLibrary;
 using TinyClips.App.Views.Studio;
 using TinyClips.Core.Automation;
 using TinyClips.Core.Capture;
+using TinyClips.Core.Editing;
 using TinyClips.Core.Models;
 using TinyClips.Core.Services;
 using TinyClips.Core.Services.ClipsLibrary;
@@ -73,6 +76,7 @@ public partial class App : Application
     private SettingsWindow? _settingsWindow;
     private GuideWindow? _guideWindow;
     private ClipsLibraryWindow? _clipsManagerWindow;
+    private PrecisionResultWindow? _precisionResultWindow;
     private QuickBugReportWindow? _quickBugReportWindow;
     private OnboardingWindow? _onboardingWindow;
     private readonly HashSet<ScreenshotEditorWindow> _editorWindows = new(ReferenceEqualityComparer.Instance);
@@ -82,12 +86,19 @@ public partial class App : Application
     private readonly List<Action> _deferredScreenshotRecoveries = [];
     private const string NoScreenshotOutputMessage =
         "Choose at least one screenshot output in Settings before capturing.";
-    private Window? _trimmerWindow;
+    private VideoTrimmerWindow? _trimmerWindow;
+    private readonly HashSet<VideoTrimmerWindow> _videoTrimmers = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<GifTrimmerWindow> _gifEditors = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Window> _replacedTrimmerWindows = new(ReferenceEqualityComparer.Instance);
     private StudioWindowService? _studioWindows;
     private StudioStartWindow? _studioStartWindow;
-    private string? _lastTrimmerSourcePath;
     private RecordingIndicatorWindow? _recordingIndicator;
+    // The GIF duration chosen in setup, kept for Restart; a new take starts at Manual.
+    private GifTakeDuration _activeGifDuration = GifTakeDuration.Manual;
+    // The one owner of the video or GIF take's phase. Agents read recording.status from it, and
+    // a GIF stop that is already finalizing is joined rather than started again.
+    private readonly RecordingLifecycle _recording = CreateRecordingLifecycle();
+    private bool _gifLimitWarningAnnounced;
     private TeleprompterWindow? _teleprompter;
     private WebcamPreviewWindow? _webcamPreview;
     private ProcessingIndicatorWindow? _processingIndicator;
@@ -108,7 +119,9 @@ public partial class App : Application
 
     // The capture picker that is open and may be replaced by another capture command.
     private CapturePickerIntent? _replaceablePickerIntent;
-    private DispatcherTimer? _recordingTimer;
+    private bool _recordingClockRunning;
+    private bool _recordingClockTicked;
+    private RecordingIndicatorWindow? _recordingClockOwner;
     private DateTime _recordingStartedUtc;
     private TimeSpan _recordingElapsedBeforePause;
     private TargetSelection? _activeRecordingSelection;
@@ -116,6 +129,10 @@ public partial class App : Application
     private VideoRecordingOptions _activeVideoRecordingOptions = VideoRecordingOptions.Default;
     private bool _activeRecordingWasPickerInitiated;
     private bool _activeRecordingWasStartedByAutomation;
+
+    // Drives panel feedback and the trimmer. The recording service saves Studio marks at stop.
+    private readonly List<double> _recordingMoments = [];
+    private bool _canMarkRecordingMoments;
 
     // Whether the video recording being set up was asked for with Studio recording. Kept from
     // one recording to the next, so that a capture picker that comes back by itself is for the
@@ -145,6 +162,7 @@ public partial class App : Application
     private CaptureTile? _screenshotTile;
     private Button? _trayTextButton;
     private double _trayPopupWidth = TrayPopupLayout.Width;
+    private double _trayPopupHeight = TrayPopupFallbackHeight;
     private bool _isTrayTilesRefreshPending;
     private bool _isTrayWidthRefreshPending;
     private CoalescedAction? _trayWidthInvalidation;
@@ -157,7 +175,9 @@ public partial class App : Application
     private StudioRecentDrafts? _trayDrafts;
     private StudioProjectTracker? _trayProjectTracker;
     private AutomationNotificationAnnouncer? _automationNotificationAnnouncer;
-    private const double TrayPopupHeight = 242;
+    // The popup's height until its content is measured, and where it cannot be.
+    private const double TrayPopupFallbackHeight = 254;
+    private const double TrayPopupContentSpacing = 12;
     private const double TrayPopupFooterHeight = 48;
     private const double TrayPopupFooterButtonSize = 32;
     // Shell_NotifyIcon(NIM_ADD) fails while Explorer's taskbar is not yet up (fresh sign-in,
@@ -208,6 +228,18 @@ public partial class App : Application
             .AddSingleton<IStudioPreviewViewFactory, StudioPreviewViewFactory>()
             .AddSingleton<StudioWindowService>()
             .AddSingleton<StudioRecentDrafts>()
+            .AddSingleton(_ => new ScreenshotLookCatalog(
+                Path.Combine(ClipsLibraryPaths.LocalDataDirectory(), "TinyClips", "ScreenshotLooks.json")))
+            .AddSingleton(provider =>
+            {
+                var settings = provider.GetRequiredService<ICaptureSettings>();
+                var catalog = new StudioStyleCatalog(
+                    Path.Combine(ClipsLibraryPaths.LocalDataDirectory(), "TinyClips", "StudioStyles.json"),
+                    settings);
+                // Moves the default look that earlier releases kept in settings into the saved styles, once.
+                StudioLegacyLook.Migrate(catalog, settings);
+                return catalog;
+            })
             .AddSingleton(provider => new ScreenshotTemporaryCleanupService(
                 provider.GetRequiredService<ScreenshotTemporaryFileStore>()))
             .AddSingleton<AgentControlService>(CreateAgentControlService)
@@ -883,7 +915,7 @@ public partial class App : Application
         // Prepare the content ahead of time, but create no window until it is requested.
         // A hidden acrylic window can otherwise leave an empty surface at startup.
         _trayPopup ??= new TrayPopupWindow(_trayLayout);
-        _trayPopup.ShowNearCursor(_trayPopupWidth, TrayPopupHeight);
+        _trayPopup.ShowNearCursor(_trayPopupWidth, _trayPopupHeight);
         ResumeTrayRefresh();
     }
 
@@ -929,10 +961,37 @@ public partial class App : Application
         }
 
         _isTrayWidthRefreshPending = false;
-        _trayPopupWidth = TrayPopupLayout.WidthFor(_captureTiles.Count,
-            _captureTiles.Count > 3 ? WidestCaptureTileLabel() : 0);
+        _trayPopupWidth = Math.Max(_trayLayout.MinWidth, TrayPopupLayout.WidthFor(_captureTiles.Count,
+            _captureTiles.Count > 3 ? WidestCaptureTileLabel() : 0));
         _trayLayout.Width = _trayPopupWidth;
-        _trayPopup?.Resize(_trayPopupWidth, TrayPopupHeight);
+        _trayPopupHeight = MeasureTrayPopupHeight(_trayPopupWidth);
+        _trayPopup?.Resize(_trayPopupWidth, _trayPopupHeight);
+    }
+
+    /// <summary>
+    /// How tall the popup is at this width: its content as tall as it needs to be, and its footer.
+    /// Text drawn larger in Windows makes the content taller, so a fixed height would clip it or
+    /// leave a gap above the footer. The fallback where it cannot be measured.
+    /// </summary>
+    private double MeasureTrayPopupHeight(double width)
+    {
+        if (_trayLayout is null)
+        {
+            return TrayPopupFallbackHeight;
+        }
+
+        try
+        {
+            _trayLayout.InvalidateMeasure();
+            _trayLayout.Measure(new Windows.Foundation.Size(width, double.PositiveInfinity));
+            var height = Math.Ceiling(_trayLayout.DesiredSize.Height);
+            return double.IsFinite(height) && height > TrayPopupFooterHeight ? height : TrayPopupFallbackHeight;
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"The tray popup's height could not be measured: {ex}");
+            return TrayPopupFallbackHeight;
+        }
     }
 
     /// <summary>
@@ -966,16 +1025,16 @@ public partial class App : Application
     {
         void Dismiss() => _trayPopup?.Hide();
 
+        // Even 12 DIP between the title row, the tiles, the quick-access row and the footer.
         var content = new StackPanel
         {
-            Padding = new Thickness(TrayPopupLayout.ContentPadding),
-            Spacing = 12,
+            Padding = new Thickness(TrayPopupLayout.ContentPadding, TrayPopupContentSpacing, TrayPopupLayout.ContentPadding, TrayPopupContentSpacing),
+            Spacing = TrayPopupContentSpacing,
         };
 
         content.Children.Add(BuildTrayHeader(new TextBlock
         {
             Text = BuildFlavor.DisplayName,
-            Margin = new Thickness(0, 0, 0, 2),
             Style = ResourceStyle("BodyStrongTextBlockStyle"),
         }));
 
@@ -1071,6 +1130,7 @@ public partial class App : Application
             new RelayCommand(OpenClipsManagerWindow),
             Dismiss));
 
+        footerActions.Children.Add(CreatePrecisionToolsButton());
         _trayTextButton = CreateFooterButton(
             GlyphTextRecognition,
             $"Recognize Text ({hotKeys.GetBinding(HotKeyAction.RecognizeText).DisplayString})",
@@ -1128,7 +1188,13 @@ public partial class App : Application
             Dismiss));
         footer.Children.Add(footerActions);
 
-        var layout = new Grid { Width = TrayPopupLayout.Width };
+        var layout = new Grid
+        {
+            Width = TrayPopupLayout.Width,
+            MinWidth = footer.Padding.Left + footer.Padding.Right
+                + footerActions.Children.Count * TrayPopupFooterButtonSize
+                + (footerActions.Children.Count - 1) * footerActions.Spacing,
+        };
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         layout.RowDefinitions.Add(new RowDefinition { Height = new GridLength(TrayPopupFooterHeight) });
         layout.Children.Add(contentArea);
@@ -1136,6 +1202,24 @@ public partial class App : Application
         layout.Children.Add(footer);
 
         return layout;
+    }
+
+    private Button CreatePrecisionToolsButton()
+    {
+        var flyout = new MenuFlyout();
+        var button = CreateFooterButton("\uEF3C", "Precision tools", "TrayPrecisionToolsButton", null, null);
+        button.Flyout = flyout;
+        Add("Pick color", "\uEF3C", PrecisionTool.Color);
+        Add("Measure area", "\uECC6", PrecisionTool.Measure);
+        Add("Read QR or barcode", "\uED14", PrecisionTool.Barcode);
+        return button;
+
+        void Add(string label, string glyph, PrecisionTool tool)
+        {
+            var item = new MenuFlyoutItem { Text = label, Icon = new FontIcon { Glyph = glyph, FontFamily = FluentIconFont } };
+            item.Click += async (_, _) => await RunPrecisionToolAsync(tool);
+            flyout.Items.Add(item);
+        }
     }
 
     private ButtonBase CreateFolderButton(Action dismiss)
@@ -1165,10 +1249,114 @@ public partial class App : Application
             };
             flyout.Items.Add(item);
         }
+        var studio = new MenuFlyoutItem { Text = "Open Studio Folder" };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(studio, "TrayFolderStudioItem");
+        studio.Click += (_, _) =>
+        {
+            dismiss();
+            var settings = Services.GetRequiredService<ICaptureSettings>();
+            OpenFolder(StudioProjectSaveLocation.Prepare(settings.StudioProjectFolder,
+                storage.OutputDirectory(CaptureType.Video), settings.UseDefaultSaveDirectories));
+        };
+        flyout.Items.Add(studio);
         return button;
     }
 
     private DropDownButton? _recentCapturesButton;
+    private readonly List<ScreenshotPinWindow> _screenshotPins = new();
+    private Button? _pinnedScreenshotsButton;
+
+    private Button CreatePinnedScreenshotsButton(Action dismissTray)
+    {
+        var button = CreateFooterButton("\uE718", "Pinned screenshots", "TrayPinsButton", null, null);
+        button.Visibility = Visibility.Collapsed;
+        var flyout = new MenuFlyout();
+        flyout.Opening += (_, _) =>
+        {
+            flyout.Items.Clear();
+            foreach (var pin in _screenshotPins)
+            {
+                var item = new MenuFlyoutSubItem { Text = pin.Title };
+                var focus = new MenuFlyoutItem { Text = "Focus and enable interaction" };
+                focus.Click += (_, _) =>
+                {
+                    dismissTray();
+                    pin.RestoreInteraction();
+                };
+                var close = new MenuFlyoutItem { Text = "Close pin" };
+                close.Click += (_, _) => pin.Close();
+                item.Items.Add(focus);
+                item.Items.Add(close);
+                flyout.Items.Add(item);
+            }
+        };
+        button.Flyout = flyout;
+        return button;
+    }
+
+    internal async Task PinScreenshotAsync(string path)
+    {
+        try
+        {
+            ShowScreenshotPin(await ScreenshotPinWindow.CreateFromFileAsync(path));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException
+                                   or System.ComponentModel.Win32Exception or ArgumentException)
+        {
+            CrashDiagnostics.Log("Pin screenshot from file", ex, handled: true);
+            ShowMessageNotification("Couldn't pin the screenshot. It may have moved, or Windows couldn't exclude the pin from capture.");
+        }
+    }
+
+    internal async Task<bool> PinScreenshotAsync(Windows.Graphics.Imaging.SoftwareBitmap bitmap, string title,
+        Func<bool>? canPublish = null, CancellationToken cancellationToken = default)
+        => ShowScreenshotPin(await ScreenshotPinWindow.CreateAsync(bitmap, title, cancellationToken),
+            () => !cancellationToken.IsCancellationRequested && canPublish?.Invoke() != false);
+
+    private bool ShowScreenshotPin(ScreenshotPinWindow pin, Func<bool>? canPublish = null)
+    {
+        if (_isExiting || canPublish?.Invoke() == false)
+        {
+            pin.Close();
+            return false;
+        }
+        _screenshotPins.Add(pin);
+        pin.Closed += OnPinClosed;
+        if (_pinnedScreenshotsButton is { } button)
+            button.Visibility = Visibility.Visible;
+        pin.RestoreInteraction();
+        return true;
+
+        void OnPinClosed(object sender, WindowEventArgs args)
+        {
+            pin.Closed -= OnPinClosed;
+            _screenshotPins.Remove(pin);
+            if (_pinnedScreenshotsButton is { } trayButton && _screenshotPins.Count == 0)
+                trayButton.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    internal async Task OpenPinnedScreenshotAsync(byte[] png)
+    {
+        try
+        {
+            using var source = Services.GetRequiredService<ScreenshotTemporaryFileStore>().Reserve("png");
+            await using (var file = new FileStream(source.Path, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true))
+                await file.WriteAsync(png);
+            var editorLease = source.Retain();
+            if (OpenScreenshotEditorCore(() => new ScreenshotEditorWindow(editorLease.Path, editorLease),
+                    fallbackPath: null, reopenPickerAfterClose: false, onClosed: _ => { }) is null)
+            {
+                editorLease.Dispose();
+                ShowMessageNotification("Couldn't open the pinned screenshot in the editor.");
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException)
+        {
+            CrashDiagnostics.Log("Open pinned screenshot", ex, handled: true);
+            ShowMessageNotification("Couldn't open the pinned screenshot in the editor.");
+        }
+    }
 
     private DropDownButton CreateRecentCapturesButton()
     {
@@ -1236,6 +1424,13 @@ public partial class App : Application
                 return;
             }
 
+            if (action == RecentCaptureCardAction.Pin && entry.Capture is { Type: CaptureType.Screenshot } screenshot)
+            {
+                _trayPopup?.Hide();
+                await PinScreenshotAsync(screenshot.Path);
+                return;
+            }
+
             if (action == RecentCaptureCardAction.Reveal)
             {
                 _trayPopup?.Hide();
@@ -1269,15 +1464,14 @@ public partial class App : Application
             ? Path.GetFileName(capture.Path)
             : entry.StudioDraft!.LibraryName;
         var isStudio = entry.StudioDraft is not null;
-        if (Services.GetRequiredService<IClipsLibrarySettings>().ConfirmDelete)
+        if (isStudio)
         {
+            // A Studio project's recording and edits are deleted for good, so this always asks.
             var dialog = new ContentDialog
             {
-                Title = isStudio ? "Delete Studio project?" : "Move capture to Recycle Bin?",
-                Content = isStudio
-                    ? $"\"{title}\" and its managed recordings and edits will be removed. Exported videos and external originals are kept."
-                    : $"\"{title}\" will be moved to the Recycle Bin.",
-                PrimaryButtonText = isStudio ? "Delete project" : "Move to Recycle Bin",
+                Title = "Delete Studio project?",
+                Content = $"\"{title}\" and its managed recordings and edits will be removed. Exported videos and external originals are kept.",
+                PrimaryButtonText = "Delete project",
                 CloseButtonText = "Cancel",
                 DefaultButton = ContentDialogButton.Close,
                 XamlRoot = _trayLayout?.XamlRoot,
@@ -1287,10 +1481,19 @@ public partial class App : Application
                 return;
             }
         }
+        else if (!await ClipDeleteConfirmation.ApproveAsync(
+                     Services.GetRequiredService<IClipsLibrarySettings>(),
+                     async () => _trayLayout?.XamlRoot is { } xamlRoot
+                         ? await ClipDeleteDialog.ShowAsync(
+                             xamlRoot, ClipDeleteConfirmation.Title(title), ClipDeleteConfirmation.Message(1), "RecentDeleteDialog")
+                         : default))
+        {
+            return;
+        }
 
         if (entry.Capture is { } saved)
         {
-            if (!File.Exists(saved.Path) || !ShellRecycleBin.MoveFile(saved.Path))
+            if (!File.Exists(saved.Path) || !ShellRecycleBin.MoveFile(saved.Path, warnBeforePermanentDelete: true))
             {
                 ShowMessageNotification("The capture couldn't be moved to the Recycle Bin. It may have moved or be open in another app.");
                 return;
@@ -1303,7 +1506,7 @@ public partial class App : Application
         {
             if (!await StudioWindows().TryDeleteLibraryProjectAsync(entry.StudioDraft!.Id))
             {
-                ShowMessageNotification("This project is in use. Finish recording or close its Studio editor before deleting it.");
+                ShowMessageNotification("This project is in use. Finish recording or exporting it, or close its Studio editor, before deleting it.");
                 return;
             }
         }
@@ -1419,8 +1622,8 @@ public partial class App : Application
         string glyph,
         string tooltip,
         string automationId,
-        ICommand command,
-        Action dismiss)
+        ICommand? command,
+        Action? dismiss)
     {
         var button = new Button
         {
@@ -1434,7 +1637,7 @@ public partial class App : Application
         ToolTipService.SetToolTip(button, tooltip);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(button, automationId);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, tooltip);
-        button.Click += (_, _) => dismiss();
+        if (dismiss is not null) button.Click += (_, _) => dismiss();
         return button;
     }
 
@@ -1450,6 +1653,86 @@ public partial class App : Application
     private Task CaptureScreenshotScreenAsync() => BeginCaptureAsync(CaptureType.Screenshot, CapturePickerMode.Screen);
 
     private Task RecognizeTextAsync() => BeginCaptureAsync(CaptureType.Screenshot, CapturePickerMode.RecognizeText);
+
+    private async Task RunPrecisionToolAsync(PrecisionTool tool)
+    {
+        _trayPopup?.Hide();
+        if (!CanStartEditorCapture())
+        {
+            ShowMessageNotification("Finish the current capture before using precision tools.");
+            return;
+        }
+
+        using var flow = new CancellationTokenSource();
+        _captureFlowCts = flow;
+        CancelUpdateChecks();
+        try
+        {
+            var monitorService = Services.GetRequiredService<IMonitorService>();
+            var monitors = monitorService.GetMonitors();
+            var frames = await RegionSelectController.CaptureFrozenMonitorFramesAsync(
+                monitors, RegionSelectWindow.ShowCaptureHelper, flow.Token);
+            var selection = await RegionSelectController.RunAsync(
+                monitors, flow.Token, requireFrozenBackdrop: true, frozenBackdrops: frames, precisionTool: tool);
+            flow.Token.ThrowIfCancellationRequested();
+            if (selection is not { } result)
+                return;
+            if (!monitors.All(monitorService.GetMonitors().Contains))
+                throw new FreezeCaptureException();
+
+            if (tool == PrecisionTool.Measure)
+            {
+                var scale = monitors.First(m => m.HMonitor == result.HMonitor).ScaleFactor;
+                ShowPrecisionResultWindow(new PrecisionResultWindow(PrecisionMeasurement.Create(result.Region, scale)));
+                return;
+            }
+
+            var frame = result.CropFrozen();
+            if (tool == PrecisionTool.Color)
+            {
+                var color = PrecisionCapture.Sample(frame);
+                var window = new PrecisionResultWindow(color);
+                ShowPrecisionResultWindow(window);
+                await window.CopyAsync("HEX", color.Hex);
+                return;
+            }
+
+            var values = await Task.Run(() => PrecisionCapture.ReadBarcodes(frame), flow.Token);
+            flow.Token.ThrowIfCancellationRequested();
+            if (values.Length == 0)
+                ShowMessageNotification("No readable QR code or barcode was found in the selected area.");
+            else
+                ShowPrecisionResultWindow(new PrecisionResultWindow(values));
+        }
+        catch (OperationCanceledException) when (flow.IsCancellationRequested)
+        {
+        }
+        catch (FreezeCaptureException ex)
+        {
+            ShowMessageNotification(ex.Message);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Precision tool {tool} failed: {ex.GetType().Name}");
+            ShowMessageNotification("The precision tool couldn't finish. Please try again.");
+        }
+        finally
+        {
+            _captureFlowCts = null;
+        }
+    }
+
+    private void ShowPrecisionResultWindow(PrecisionResultWindow window)
+    {
+        _precisionResultWindow?.Close();
+        _precisionResultWindow = window;
+        window.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_precisionResultWindow, window))
+                _precisionResultWindow = null;
+        };
+        ActivateWindowToForeground(window);
+    }
 
     /// <summary>
     /// Shows the capture picker bar (Region / Screen / Window + countdown), resolves the
@@ -1481,6 +1764,8 @@ public partial class App : Application
     /// when it is here, its devices are preselected for this recording only, and its cue and
     /// script are shown while it records.
     /// </param>
+    /// <param name="replacementSink">Private, single-shot editor request; never route to screenshot outputs.</param>
+    /// <param name="replacementToken">Canceled when the requesting editor goes away.</param>
     private async Task BeginCaptureAsync(
         CaptureType type,
         CapturePickerMode? forcedMode = null,
@@ -1491,7 +1776,9 @@ public partial class App : Application
         Func<string, Task>? studioDraftCompleted = null,
         Action? validateStudioStart = null,
         Action? studioTakeEnded = null,
-        StudioSegmentRecordingRequest? studioSegment = null)
+        StudioSegmentRecordingRequest? studioSegment = null,
+        Action<CapturedFrame>? replacementSink = null,
+        CancellationToken replacementToken = default)
     {
         var studioTake = type == CaptureType.Video
             && videoCommand == VideoRecordingCommand.StudioRecording
@@ -1499,7 +1786,7 @@ public partial class App : Application
                 ? new StudioTake(studioDraftCompleted, studioTakeEnded)
                 : null;
 
-        if (automationSelection is null && studioTake is null && studioSegment is null && !abortIfRecording)
+        if (replacementSink is null && automationSelection is null && studioTake is null && studioSegment is null && !abortIfRecording)
         {
             var requested = forcedMode is null
                 ? StudioRecording.GetRequestedPickerIntent(type, videoCommand)
@@ -1509,9 +1796,14 @@ public partial class App : Application
 
         // Another take, or its callback, still holds the recorder's result.
         if (_captureFlowCts is not null || _scrollingPanel is not null
+            || (type is CaptureType.Video or CaptureType.Gif && !_recording.CanApply(RecordingTrigger.Prepare))
             || (studioTake is not null && _studioTake is not null))
         {
             FinishStudioTake(studioTake);
+            if (automationSelection is not null)
+            {
+                throw new AutomationException(AutomationErrorCodes.Busy, "Another capture is in progress.");
+            }
             return;
         }
 
@@ -1522,7 +1814,8 @@ public partial class App : Application
             StudioRecording.Begin(command);
         }
 
-        var captureFlowCts = new CancellationTokenSource();
+        var captureFlowCts = replacementSink is null ? new CancellationTokenSource()
+            : CancellationTokenSource.CreateLinkedTokenSource(replacementToken);
         _captureFlowCts = captureFlowCts;
         CancelUpdateChecks();
         var captureFlowEnded = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1531,6 +1824,10 @@ public partial class App : Application
         var windowAreaDisplayChanged = false;
         var studioTakeStarted = false;
         var studioStartRejected = false;
+        // Set once a recorder's StartAsync returns; from then on the recording is live.
+        var recordingStarted = false;
+        // This flow began a video or GIF take, and ends it if its recorder never starts.
+        var ownsRecordingTake = false;
         try
         {
             CaptureFlowTrace.Begin(type.ToString().ToLowerInvariant() + (forcedMode is null ? string.Empty : $"/{forcedMode}"));
@@ -1554,7 +1851,7 @@ public partial class App : Application
             var wasPickerInitiated = automationSelection is null
                 && forcedMode is null
                 && segmentMode is null
-                && settings.ShouldShowCapturePicker(type);
+                && (replacementSink is not null || settings.ShouldShowCapturePicker(type));
 
             var pick = automationSelection is not null
                 ? new CapturePickerResult(CapturePickerMode.Screen, cdEnabled, cdDuration, settings.VideoRecordingTimeLimitMinutes)
@@ -1563,10 +1860,11 @@ public partial class App : Application
                     : wasPickerInitiated
                         ? await RunCapturePickerAsync(
                             StudioRecording.GetPickerIntent(type),
-                            isReplaceable: studioTake is null && studioSegment is null,
+                            isReplaceable: replacementSink is null && studioTake is null && studioSegment is null,
                             cdEnabled,
                             cdDuration,
-                            settings.VideoRecordingTimeLimitMinutes)
+                            settings.VideoRecordingTimeLimitMinutes,
+                            replacementSink is not null, captureFlowCts.Token)
                         : new CapturePickerResult(
                             forcedMode ?? CapturePickerMode.Region,
                             cdEnabled,
@@ -1577,6 +1875,10 @@ public partial class App : Application
             {
                 return;
             }
+
+            captureFlowCts.Token.ThrowIfCancellationRequested();
+            if (replacementSink is not null && !pick.Mode.IsSingleScreenshot())
+                throw new InvalidOperationException("Choose Region, Screen, Window only, or Window area.");
 
             var hasCountdown = pick.CountdownEnabled && pick.CountdownDuration > 0;
             var freezeBeforeSelecting = type == CaptureType.Screenshot
@@ -1631,12 +1933,21 @@ public partial class App : Application
                         return;
                     }
 
-                    ApplyRecordingSetup(type, recordingSetup, settings, segment?.Request.Segment.Recording);
+                    ApplyRecordingSetup(type, recordingSetup, settings, isStudioRecording, segment?.Request.Segment.Recording);
                 }
 
                 // The pre-warm below and the start after the countdown get this same value: the
                 // recorder only reuses a prepared pipeline for a start with matching options.
                 videoOptions = BuildVideoRecordingOptions(type);
+                if (videoOptions.RecordForStudio && recordingSetup?.RecordStudioShortcuts == true)
+                {
+                    videoOptions = videoOptions with
+                    {
+                        RecordStudioShortcuts = true,
+                        ReportShortcutCaptureUnavailable = () => ShowMessageNotification(
+                            "Shortcut capture is unavailable. The Studio recording will continue."),
+                    };
+                }
                 if (segment is not null && recordingSetup is not null)
                 {
                     videoOptions = WithStudioSegment(videoOptions, segment.Request, recordingSetup);
@@ -1656,14 +1967,17 @@ public partial class App : Application
                     EnsureAutomationDevicePermissions(videoOptions);
                 }
 
+                // A stopped GIF can still own the recorder while its frames are being encoded.
+                ownsRecordingTake = _recording.Begin(type);
+                if (!ownsRecordingTake)
+                {
+                    return;
+                }
+                _activeSegmentCue = segment?.Request.Cue;
+
                 // Pre-warm the whole recording pipeline (capture session, encoder, webcam, audio)
                 // while the countdown runs so the recording starts the instant it hits zero.
                 recorderPrepare = PrepareRecorderAsync(type, selection, videoOptions, captureFlowCts.Token);
-            }
-
-            if (type is CaptureType.Video or CaptureType.Gif)
-            {
-                _activeSegmentCue = segment?.Request.Cue;
             }
 
             var showDisabledStopDuringCountdown = type is CaptureType.Video or CaptureType.Gif
@@ -1679,6 +1993,11 @@ public partial class App : Application
             var countdownRan = hasCountdown && !isScrolling && !freezeBeforeSelecting;
             if (countdownRan)
             {
+                if (ownsRecordingTake)
+                {
+                    _recording.Apply(RecordingTrigger.BeginCountdown);
+                }
+
                 try
                 {
                     var recordingRegionAlreadyShown = type is CaptureType.Video or CaptureType.Gif
@@ -1689,7 +2008,9 @@ public partial class App : Application
                         regionIndicator.Show(ToVirtualDesktopRegion(selection.Target, region));
                     }
 
-                    await CountdownWindow.RunAsync(pick.CountdownDuration, selection.Monitor, captureFlowCts.Token);
+                    await CountdownWindow.RunAsync(
+                        pick.CountdownDuration, selection.Monitor, captureFlowCts.Token,
+                        cancelRecording: ownsRecordingTake && automationSelection is null ? captureFlowCts.Cancel : null);
                 }
                 finally
                 {
@@ -1697,7 +2018,7 @@ public partial class App : Application
                 }
             }
 
-            if (!EnsureWindowAreaDisplayAvailable(selection))
+            if (!EnsureWindowAreaDisplayAvailable(selection, replacementSink is not null))
             {
                 // Cancel rather than return so the handler below discards the pre-warmed
                 // recorder and closes the countdown indicators.
@@ -1740,7 +2061,7 @@ public partial class App : Application
                 case CaptureType.Screenshot:
                     captureFlowCts.Token.ThrowIfCancellationRequested();
                     await CaptureScreenshotAndPresentAsync(
-                        selection, settings, countdownRan, wasPickerInitiated, captureFlowCts.Token, freezeBeforeSelecting);
+                        selection, settings, countdownRan, wasPickerInitiated, captureFlowCts.Token, freezeBeforeSelecting, replacementSink);
                     break;
 
                 case CaptureType.Video:
@@ -1793,14 +2114,17 @@ public partial class App : Application
 
                     await Services.GetRequiredService<IVideoRecordingService>()
                         .StartAsync(selection.Target, selection.Region, pick.VideoTimeLimitMinutes, videoOptions, captureFlowCts.Token);
+                    recordingStarted = true;
+                    MarkRecordingTakeStarted(Services.GetRequiredService<IVideoRecordingService>().IsRecording);
                     studioTakeStarted = studioTake is not null && videoOptions.RecordForStudio;
                     CaptureFlowTrace.Mark("video: StartAsync returned");
                     ActivateRecordingIndicatorForStartedCapture(CaptureType.Video);
-                    UpdateRecordingState();
                     break;
 
                 case CaptureType.Gif:
                     captureFlowCts.Token.ThrowIfCancellationRequested();
+                    // An agent's start has no setup and records Manual, with the same safety stop.
+                    _activeGifDuration = recordingSetup?.GifDuration ?? GifTakeDuration.Manual;
                     _activeRecordingSelection = selection with { Backdrop = null };
                     _activeRecordingType = CaptureType.Gif;
                     _activeRecordingWasPickerInitiated = wasPickerInitiated;
@@ -1813,14 +2137,22 @@ public partial class App : Application
                     AcquireDisplaySleepAssertionIfEnabled();
                     await AwaitRecorderPrepareAsync(recorderPrepare);
                     await Services.GetRequiredService<IGifRecordingService>()
-                        .StartAsync(selection.Target, selection.Region, captureFlowCts.Token);
+                        .StartAsync(selection.Target, selection.Region, _activeGifDuration, captureFlowCts.Token);
+                    recordingStarted = true;
+                    MarkRecordingTakeStarted(Services.GetRequiredService<IGifRecordingService>().IsRecording);
                     CaptureFlowTrace.Mark("gif: StartAsync returned");
                     ActivateRecordingIndicatorForStartedCapture(CaptureType.Gif);
-                    UpdateRecordingState();
                     break;
             }
         }
-        catch (OperationCanceledException)
+        catch (Exception ex) when (recordingStarted)
+        {
+            // The recorder is running and Stop ends it as usual: this is not a failed capture, so
+            // nothing is reset or reported as unsaved.
+            Debug.WriteLine($"Capture flow failed after the recording started: {ex}");
+            CaptureFlowTrace.Mark($"flow failed after the recording started; keeping it: {RecordingActivation.Describe(ex)}");
+        }
+        catch (OperationCanceledException) when (replacementSink is null)
         {
             CaptureFlowTrace.Mark("flow cancelled");
             if (_scrollingPanel is not null)
@@ -1828,16 +2160,13 @@ public partial class App : Application
                 Services.GetRequiredService<IScrollingCaptureService>().Cancel();
                 FinishScrollingCapture(null);
             }
-            if (automationSelection is not null)
+            CloseRecordingRegionIndicator();
+            HideRecordingIndicatorIfNotRecording();
+            // Keep ownership until this countdown's pre-warm can no longer discard a retry.
+            if (ownsRecordingTake)
             {
                 await DiscardPreparedRecordersAsync(recorderPrepare);
             }
-            else
-            {
-                _ = DiscardPreparedRecordersAsync(recorderPrepare);
-            }
-            CloseRecordingRegionIndicator();
-            HideRecordingIndicatorIfNotRecording();
             _activeRecordingSelection = null;
             _activeRecordingType = null;
             _activeRecordingWasPickerInitiated = false;
@@ -1861,22 +2190,18 @@ public partial class App : Application
                 throw;
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (replacementSink is null)
         {
             Debug.WriteLine($"Capture failed: {ex}");
-            CaptureFlowTrace.Mark($"flow failed: {ex.GetType().Name}");
+            CaptureFlowTrace.Mark($"flow failed: {RecordingActivation.Describe(ex)}");
             if (_scrollingPanel is not null)
             {
                 Services.GetRequiredService<IScrollingCaptureService>().Cancel();
                 FinishScrollingCapture(null);
             }
-            if (automationSelection is not null)
+            if (ownsRecordingTake)
             {
                 await DiscardPreparedRecordersAsync(recorderPrepare);
-            }
-            else
-            {
-                _ = DiscardPreparedRecordersAsync(recorderPrepare);
             }
             // A start the caller refused is reported by that caller, not as a failure to save.
             if (!studioStartRejected)
@@ -1888,6 +2213,10 @@ public partial class App : Application
                 else if (ex is CaptureVisibilityException)
                 {
                     ShowMessageNotification($"{ex.Message} Capture was cancelled.");
+                }
+                else if (ex is GifCapacityException)
+                {
+                    ShowRecordingFailureNotification("GIF didn't start", ex.Message);
                 }
                 else if (ex is not RecordingDeviceStartException)
                 {
@@ -1926,6 +2255,12 @@ public partial class App : Application
         }
         finally
         {
+            if (ownsRecordingTake && !recordingStarted
+                && _recording.Phase is RecordingPhase.Starting or RecordingPhase.Countdown)
+            {
+                _recording.Apply(RecordingTrigger.Abandon);
+            }
+
             if (!studioTakeStarted)
             {
                 FinishStudioTake(studioTake);
@@ -1955,12 +2290,12 @@ public partial class App : Application
         bool isReplaceable,
         bool countdownEnabled,
         int countdownDuration,
-        double videoTimeLimitMinutes)
+        double videoTimeLimitMinutes, bool isReplacement, CancellationToken token)
     {
         _replaceablePickerIntent = isReplaceable ? intent : null;
         try
         {
-            return await CapturePickerWindow.RunAsync(intent, countdownEnabled, countdownDuration, videoTimeLimitMinutes);
+            return await CapturePickerWindow.RunAsync(intent, countdownEnabled, countdownDuration, videoTimeLimitMinutes, isReplacement, token);
         }
         finally
         {
@@ -2007,7 +2342,7 @@ public partial class App : Application
     /// with, and only while Studio is switched on. The recording setup panel has no say in it.
     /// </summary>
     private StudioRecordingIntent StudioRecording =>
-        _studioRecordingIntent ??= new StudioRecordingIntent(Services.GetRequiredService<ICaptureSettings>());
+        _studioRecordingIntent ??= new StudioRecordingIntent(Services.GetRequiredService<StudioStyleCatalog>());
 
     /// <summary>
     /// The per-recording options for a video. Anything other than a recording made for Studio gets
@@ -2080,15 +2415,37 @@ public partial class App : Application
         bool countdownRan,
         bool wasPickerInitiated,
         CancellationToken cancellationToken,
-        bool freezeBeforeSelecting)
+        bool freezeBeforeSelecting,
+        Action<CapturedFrame>? replacementSink)
     {
-        if (!ScreenshotOutputPolicy.Read(settings).HasAnyOutput)
+        if (replacementSink is null && !ScreenshotOutputPolicy.Read(settings).HasAnyOutput)
         {
             PresentScreenshotOutputProblem(NoScreenshotOutputMessage, offerSettings: true);
             ReopenPickerAfterCaptureIfNeeded(CaptureType.Screenshot, wasPickerInitiated);
             return;
         }
 
+        await SingleScreenshot.DeliverAsync(
+            () => AcquireScreenshotAsync(selection, countdownRan, freezeBeforeSelecting, cancellationToken),
+            PresentAsync, replacementSink, cancellationToken);
+
+        async Task PresentAsync(CapturedFrame frame)
+        {
+            if (settings.ShowBrandingOverlay)
+            {
+                // Brand once, up front, so the in-memory editor preview matches the saved file.
+                new BrandingOverlayCompositor().Draw(frame.BgraPixels, frame.Width, frame.Height);
+            }
+
+            await TrackScreenshotPresentationAsync(
+                PresentScreenshotFrameAsync(frame, settings, wasPickerInitiated, alreadyBranded: true,
+                    capturedHMonitor: ResolveMonitorForTarget(selection.Target)?.HMonitor));
+        }
+    }
+
+    private static async Task<CapturedFrame> AcquireScreenshotAsync(TargetSelection selection,
+        bool countdownRan, bool freezeBeforeSelecting, CancellationToken cancellationToken)
+    {
         CapturedFrame frame;
         var selectedBackdrop = freezeBeforeSelecting
             ? RegionSelectController.RequireFrozenFrame(selection.Monitor, selection.Backdrop)
@@ -2107,14 +2464,7 @@ public partial class App : Application
             CaptureFlowTrace.Mark("screenshot: live frame captured");
         }
 
-        if (settings.ShowBrandingOverlay)
-        {
-            // Brand once, up front, so the in-memory editor preview matches the saved file.
-            new BrandingOverlayCompositor().Draw(frame.BgraPixels, frame.Width, frame.Height);
-        }
-
-        await TrackScreenshotPresentationAsync(
-            PresentScreenshotFrameAsync(frame, settings, wasPickerInitiated, alreadyBranded: true));
+        return frame;
     }
 
     /// <summary>
@@ -2126,10 +2476,12 @@ public partial class App : Application
         ICaptureSettings settings,
         bool wasPickerInitiated,
         bool alreadyBranded,
-        bool allowEditor = true)
+        bool allowEditor = true,
+        nint? capturedHMonitor = null)
     {
         var selection = ScreenshotOutputPolicy.Read(settings);
-        var state = new ScreenshotPresentationState(frame, selection, allowEditor, alreadyBranded, wasPickerInitiated);
+        var state = new ScreenshotPresentationState(
+            frame, selection, allowEditor, alreadyBranded, wasPickerInitiated, capturedHMonitor);
         if (!selection.HasAnyOutput)
         {
             ShowScreenshotRecovery(state, NoScreenshotOutputMessage);
@@ -2142,13 +2494,14 @@ public partial class App : Application
 
     private sealed class ScreenshotPresentationState(
         CapturedFrame frame, ScreenshotOutputSelection selection, bool fitsEditor,
-        bool alreadyBranded, bool wasPickerInitiated)
+        bool alreadyBranded, bool wasPickerInitiated, nint? capturedHMonitor)
     {
         public CapturedFrame Frame => Progress.Frame ??
             throw new InvalidOperationException("The screenshot no longer needs recovery.");
         public bool FitsEditor { get; } = fitsEditor;
         public bool AlreadyBranded { get; } = alreadyBranded;
         public bool WasPickerInitiated { get; } = wasPickerInitiated;
+        public nint? CapturedHMonitor { get; } = capturedHMonitor;
         public ScreenshotRecoveryProgress Progress { get; } = new(selection, fitsEditor, frame);
         public ScreenshotRoutingResult? LastResult { get; set; }
         public ScreenshotEditorWindow? Editor { get; set; }
@@ -2156,6 +2509,7 @@ public partial class App : Application
         public bool IsRouting { get; set; }
         public bool IsRecoveryOpen { get; set; }
         public bool IsFinished { get; set; }
+        public bool PreviewPresented { get; set; }
     }
 
     private async Task TrackScreenshotPresentationAsync(Task presentation)
@@ -2171,7 +2525,13 @@ public partial class App : Application
         state.IsRouting = true;
         try
         {
-            var (result, editor) = await RouteScreenshotAsync(state, selection);
+            ScreenshotTemporaryFileLease? previewSource = null;
+            var settings = Services.GetRequiredService<ICaptureSettings>();
+            Action<ScreenshotTemporaryFileLease>? retainPreviewSource = settings.ScreenshotPreviewMode != ScreenshotPreviewMode.Never && !state.PreviewPresented
+                ? source => previewSource = source.Retain()
+                : null;
+            var (result, editor) = await RouteScreenshotAsync(state, selection, retainPreviewSource);
+            using var source = previewSource;
             if (result.Editor == ScreenshotEditorOutcome.Loaded && editor is { HasImageLoadFailure: true })
                 result = result with { Editor = ScreenshotEditorOutcome.Failed };
             else if (result.Editor == ScreenshotEditorOutcome.Loaded && editor is { IsClosed: true })
@@ -2182,6 +2542,7 @@ public partial class App : Application
             state.AnalyticsRecorded |= result.AnalyticsRecorded;
             state.Progress.RecordResult(selection, result);
             var editorIsOpen = result.Editor == ScreenshotEditorOutcome.Loaded && editor is { IsClosed: false };
+            ShowScreenshotPreview(state, result, editor, source);
             if (state.Progress.RequiresRecovery(result, editorIsOpen, editor?.HasPermanentSave == true))
             {
                 LogScreenshotRoutingFailures(result);
@@ -2197,7 +2558,8 @@ public partial class App : Application
     }
 
     private async Task<(ScreenshotRoutingResult Result, ScreenshotEditorWindow? Editor)> RouteScreenshotAsync(
-        ScreenshotPresentationState state, ScreenshotOutputSelection selection)
+        ScreenshotPresentationState state, ScreenshotOutputSelection selection,
+        Action<ScreenshotTemporaryFileLease>? retainPreviewSource)
     {
         var completion = new TaskCompletionSource<ScreenshotRoutingResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         var settings = Services.GetRequiredService<ICaptureSettings>();
@@ -2213,7 +2575,7 @@ public partial class App : Application
                     : ClipboardService.CopyTemporaryScreenshotAsync(path),
                 request => OpenRoutedScreenshotEditorAsync(request, state, completion.Task,
                     window => { editor = window; state.Editor = window; }),
-                recordCapture: !state.AnalyticsRecorded);
+                recordCapture: !state.AnalyticsRecorded, retainPreviewSource: retainPreviewSource);
         }
         catch (Exception ex)
         {
@@ -2370,6 +2732,8 @@ public partial class App : Application
         }
         void PresentRecoverySave(string path)
         {
+            if (state.LastResult is { } result)
+                ShowScreenshotPreview(state, result with { IsPermanent = true, Path = path }, state.Editor, null);
             if (Services.GetRequiredService<ICaptureSettings>().ShowInExplorer) RevealInExplorer(path);
             ShowSaveToast(path);
         }
@@ -2522,7 +2886,7 @@ public partial class App : Application
         });
         _scrollingFailedHandler = error => _dispatcher?.TryEnqueue(() =>
         {
-            if (!ReferenceEquals(_scrollingPanel, panel))
+            if (!ReferenceEquals(_scrollingPanel, panel) || (_scrollingWasAutomation && _scrollingStopping))
             {
                 return;
             }
@@ -2615,7 +2979,7 @@ public partial class App : Application
 
     private void CancelScrollingCapture()
     {
-        if (_scrollingPanel is null)
+        if (_scrollingPanel is null || (_scrollingWasAutomation && _scrollingStopping))
         {
             return;
         }
@@ -2714,6 +3078,56 @@ public partial class App : Application
         bool isStudioRecording,
         RecordingSetupSegment? segment = null)
     {
+        if (type != CaptureType.Gif)
+        {
+            return await ShowRecordingSetupOnceAsync(type, selection, settings, isStudioRecording, segment);
+        }
+
+        // A GIF duration is checked against the target again once chosen: a window can change
+        // size while setup is open. A choice that no longer fits comes back with the reason.
+        string? notice = null;
+        while (true)
+        {
+            var result = await ShowRecordingSetupOnceAsync(
+                type, selection, settings, isStudioRecording, segment, TryMeasureGifCapacity(selection), notice);
+            if (result is null)
+            {
+                return null;
+            }
+
+            var recheck = TryMeasureGifCapacity(selection);
+            if (recheck?.Fits(result.GifDuration) == true)
+            {
+                return result;
+            }
+
+            notice = recheck?.UnavailableReason(result.GifDuration)
+                ?? "The selected target changed and couldn't be measured.";
+        }
+    }
+
+    private static GifCapacity? TryMeasureGifCapacity(TargetSelection selection)
+    {
+        try
+        {
+            return Services.GetRequiredService<IGifRecordingService>().MeasureCapacity(selection.Target, selection.Region);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"GIF capacity measurement failed: {ex}");
+            return null;
+        }
+    }
+
+    private async Task<RecordingSetupResult?> ShowRecordingSetupOnceAsync(
+        CaptureType type,
+        TargetSelection selection,
+        ICaptureSettings settings,
+        bool isStudioRecording,
+        RecordingSetupSegment? segment = null,
+        GifCapacity? gifCapacity = null,
+        string? gifNotice = null)
+    {
         PixelRect? region = null;
         if (selection.Region is { } selectedRegion)
         {
@@ -2743,7 +3157,9 @@ public partial class App : Application
                     region,
                     isStudioRecording,
                     windowAreaSummary,
-                    segment);
+                    segment,
+                    gifCapacity,
+                    gifNotice);
             }
             finally
             {
@@ -2768,20 +3184,34 @@ public partial class App : Application
             region,
             isStudioRecording,
             targetSummary,
-            segment);
+            segment,
+            gifCapacity,
+            gifNotice);
     }
 
     /// <summary>
     /// Saves the choices made in recording setup as the next recording's defaults. What a plan
-    /// segment chose for itself is used for this recording only, so it is not saved.
+    /// segment chose for itself is used for this recording only, so it is not saved. A Studio
+    /// recording's click choice is Studio's own default, not the video one.
     /// </summary>
     private static void ApplyRecordingSetup(
         CaptureType type,
         RecordingSetupResult setup,
         ICaptureSettings settings,
+        bool isStudioRecording,
         StudioPlanRecording? sessionOnly = null)
     {
-        settings.SetShowMouseClickVisuals(setup.ShowMouseClicks, type);
+        if (setup.ShowMouseClicks is { } showMouseClicks)
+        {
+            if (isStudioRecording)
+            {
+                settings.StudioShowClickHighlights = showMouseClicks;
+            }
+            else
+            {
+                settings.SetShowMouseClickVisuals(showMouseClicks, type);
+            }
+        }
 
         if (type != CaptureType.Video)
         {
@@ -2877,7 +3307,7 @@ public partial class App : Application
                 {
                     chosen = all.Count <= 1
                         ? all.FirstOrDefault() ?? monitors.GetPrimaryMonitor()
-                        : await ScreenPickerWindow.RunAsync(all, frozenBackdrops);
+                        : await ScreenPickerWindow.RunAsync(all, frozenBackdrops, cancellationToken);
                 }
 
                 if (chosen is not { } monitor)
@@ -3003,7 +3433,7 @@ public partial class App : Application
         return monitors.FirstOrDefault(m => m.HMonitor == hMonitor) ?? monitorService.GetPrimaryMonitor();
     }
 
-    private bool EnsureWindowAreaDisplayAvailable(TargetSelection selection)
+    private bool EnsureWindowAreaDisplayAvailable(TargetSelection selection, bool privateRequest = false)
     {
         if (selection.WindowArea is not { } area || selection.Monitor is not { } selectedMonitor)
         {
@@ -3023,6 +3453,7 @@ public partial class App : Application
         }
 
         CaptureFlowTrace.Mark($"window area: display changed before capture ({area.MonitorIndex})");
+        if (privateRequest) throw new InvalidOperationException("The selected display changed. Select the window area again.");
         ShowMessageNotification("The selected display changed. Please select the window area again.");
         return false;
     }
@@ -3235,7 +3666,26 @@ public partial class App : Application
         video.StudioRecordingCompleted += OnStudioRecordingCompleted;
         gif.RecordingCompleted += OnRecordingCompleted;
         gif.RecordingStopped += OnGifRecordingStopped;
+        gif.LimitReached += OnGifLimitReached;
         video.WebcamCaptureFailed += OnWebcamCaptureFailed;
+    }
+
+    /// <summary>
+    /// A GIF take reached its duration or capacity. It finishes exactly as if Stop were pressed,
+    /// unless that take already ended or was replaced by a restart.
+    /// </summary>
+    private void OnGifLimitReached(object? sender, GifLimitReachedEventArgs args)
+    {
+        _dispatcher?.TryEnqueue(() =>
+        {
+            var gif = Services.GetRequiredService<IGifRecordingService>();
+            if (_isExiting || !gif.IsRecording || gif.CurrentTakeId != args.TakeId)
+            {
+                return;
+            }
+
+            _ = StopActiveRecordingAsync();
+        });
     }
 
     private void OnGifRecordingStopped(object? sender, EventArgs args)
@@ -3369,6 +3819,19 @@ public partial class App : Application
         _dispatcher?.TryEnqueue(async () =>
         {
             CaptureFlowTrace.Mark("recording: completed event on UI thread");
+            // A take still starting is settled where its recorder starts; a restarted take is one.
+            if (_recording.Phase is RecordingPhase.Recording or RecordingPhase.Paused or RecordingPhase.Finalizing)
+            {
+                if (failure is null)
+                {
+                    _recording.Complete();
+                }
+                else
+                {
+                    _recording.Apply(RecordingTrigger.Abandon);
+                }
+            }
+            double[] recordingMoments = sender is IGifRecordingService ? [] : TakeRecordingMoments();
             UpdateRecordingState();
             HideRecordingIndicator();
             HideProcessingIndicator();
@@ -3434,7 +3897,7 @@ public partial class App : Application
             var showTrimmer = type == CaptureType.Gif ? settings.ShowGifTrimmer : settings.ShowTrimmer;
             if (showTrimmer && !wasStartedByAutomation)
             {
-                OpenTrimmer(path, type, pickerInitiated: wasPickerInitiated);
+                OpenTrimmer(path, type, pickerInitiated: wasPickerInitiated, recordingMoments: recordingMoments);
             }
             else
             {
@@ -3643,7 +4106,7 @@ public partial class App : Application
     }
 
     /// <summary>The service that opens Studio editors, wired to the app the first time it is asked for.</summary>
-    private StudioWindowService StudioWindows()
+    internal StudioWindowService StudioWindows()
     {
         if (_studioWindows is null)
         {
@@ -3655,13 +4118,13 @@ public partial class App : Application
             _studioWindows.ErrorReported += (_, e) => ShowMessageNotification(e.Message);
             _studioWindows.CaptionNotificationRequested += (_, e) => ShowStudioProjectNotification(e);
             _studioWindows.ChooseLibraryVideo = ChooseStudioLibraryVideoAsync;
-            _studioWindows.CanRecordStudioSegment = CanRecordStudioSegment;
+            _studioWindows.CanRecordStudioSegment = CanStartEditorCapture;
             _studioWindows.RecordStudioSegment = RecordStudioSegmentAsync;
             _studioWindows.RecordStudioCameraTake = RecordStudioCameraTakeAsync;
             _studioWindows.Microphones = Services.GetRequiredService<IAudioDeviceService>();
             _studioWindows.RecordNarration = async (editor, device, token) =>
             {
-                if (!CanRecordStudioSegment()) throw new InvalidOperationException("Finish the current capture before recording narration.");
+                if (!CanStartEditorCapture()) throw new InvalidOperationException("Finish the current capture before recording narration.");
                 using var flow = CancellationTokenSource.CreateLinkedTokenSource(token);
                 _captureFlowCts = flow;
                 CancelUpdateChecks();
@@ -3673,6 +4136,7 @@ public partial class App : Application
                 finally { _captureFlowCts = null; }
             };
             _studioWindows.PlanTemplates = Services.GetRequiredService<StudioPlanTemplateStore>();
+            _studioWindows.StyleCatalog = Services.GetRequiredService<StudioStyleCatalog>();
 #if TINYCLIPS_STORE_BUILD
             _studioWindows.EditorClosed += OnStudioEditorClosed;
 #endif
@@ -3682,10 +4146,10 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// Whether the Studio editor can offer to record another segment: nothing is being captured
+    /// Whether an editor can start a private capture: nothing is being captured
     /// or recorded, and no earlier take is still being handled. Must be called on the UI thread.
     /// </summary>
-    private bool CanRecordStudioSegment() =>
+    private bool CanStartEditorCapture() =>
         !_isExiting
         && _captureFlowCts is null
         && _scrollingPanel is null
@@ -3701,7 +4165,7 @@ public partial class App : Application
     /// </summary>
     private async Task<string?> RecordStudioSegmentAsync(StudioSegmentRecordingRequest? segment, CancellationToken cancellationToken)
     {
-        if (!CanRecordStudioSegment())
+        if (!CanStartEditorCapture())
         {
             throw new InvalidOperationException("Finish the current capture before recording another segment.");
         }
@@ -3775,6 +4239,69 @@ public partial class App : Application
         await Task.Yield();
     }
 
+    private static RecordingLifecycle CreateRecordingLifecycle()
+    {
+        var lifecycle = new RecordingLifecycle();
+        lifecycle.Rejected += (phase, trigger) =>
+        {
+            Debug.WriteLine($"Recording take ignored {trigger} while {phase}.");
+            CaptureFlowTrace.Mark($"recording: ignored {trigger} while {phase}");
+        };
+        return lifecycle;
+    }
+
+    /// <summary>
+    /// After a recorder's StartAsync returns: the take records, unless it already ended or a
+    /// stop has taken it over.
+    /// </summary>
+    private void MarkRecordingTakeStarted(bool recorderRunning)
+    {
+        if (_recording.Phase is RecordingPhase.Starting or RecordingPhase.Countdown)
+        {
+            _recording.Apply(recorderRunning ? RecordingTrigger.Start : RecordingTrigger.Abandon);
+        }
+    }
+
+    /// <summary>
+    /// A running recorder of <paramref name="kind"/> is being stopped. A stop that lands while
+    /// StartAsync is still returning stops a take that already records.
+    /// </summary>
+    private void BeginFinalizingRecordingTake(CaptureType kind)
+    {
+        if (!_recording.CanApply(RecordingTrigger.Stop) && _recording.Phase != RecordingPhase.Finalizing)
+        {
+            if (_recording.Phase is not (RecordingPhase.Starting or RecordingPhase.Countdown))
+            {
+                Debug.WriteLine($"A {kind} recorder was stopped while its take was {_recording.Phase}.");
+                _recording.Apply(RecordingTrigger.Abandon);
+                _recording.Begin(kind);
+            }
+
+            _recording.Apply(RecordingTrigger.Start);
+        }
+
+        _recording.Apply(RecordingTrigger.Stop);
+    }
+
+    /// <summary>
+    /// Once a stop returns: a recorder that still runs failed to stop and keeps recording, and a
+    /// take still finalizing has no result on the way.
+    /// </summary>
+    private void SettleStoppedRecordingTake(CaptureType? stoppedType)
+    {
+        if (_recording.Phase != RecordingPhase.Finalizing || stoppedType is not { } kind)
+        {
+            return;
+        }
+
+        var video = Services.GetRequiredService<IVideoRecordingService>();
+        var gif = Services.GetRequiredService<IGifRecordingService>();
+        var (running, paused) = kind == CaptureType.Video
+            ? (video.IsRecording, video.IsPaused)
+            : (gif.IsRecording, gif.IsPaused);
+        _recording.SettleStop(running, paused);
+    }
+
     private async Task StopActiveRecordingAsync(bool throwOnFailure = false)
     {
         // A camera take cleans up after itself where it is recorded.
@@ -3794,6 +4321,7 @@ public partial class App : Application
             if (video.IsRecording)
             {
                 stoppedType = CaptureType.Video;
+                BeginFinalizingRecordingTake(CaptureType.Video);
                 CaptureFlowTrace.Begin("stop-video");
                 HideRecordingIndicator();
                 ShowProcessingIndicator(CaptureType.Video, _activeRecordingSelection);
@@ -3803,11 +4331,36 @@ public partial class App : Application
             }
             else if (gif.IsRecording)
             {
+                // Fix the end where Stop landed, before hiding windows or showing progress.
+                gif.FreezeStopBoundary();
                 stoppedType = CaptureType.Gif;
-                CaptureFlowTrace.Begin("stop-gif");
-                HideRecordingIndicator();
-                ShowProcessingIndicator(CaptureType.Gif, _activeRecordingSelection);
-                await gif.StopAsync();
+                // A second stop (the limit and Stop together) joins the first one's finish.
+                var alreadyFinishing = _recording.Phase == RecordingPhase.Finalizing;
+                if (!alreadyFinishing)
+                {
+                    BeginFinalizingRecordingTake(CaptureType.Gif);
+                    CaptureFlowTrace.Begin("stop-gif");
+                    HideRecordingIndicator();
+                    // The take may have ended by itself; that reason is shown until the GIF is done.
+                    var duration = gif.ActivePlan?.Duration ?? GifTakeDuration.Manual;
+                    var reason = gif.EndReason;
+                    var title = reason is null ? null : GifTakeText.FinishingTitle(reason, duration);
+                    if (reason is not null)
+                    {
+                        Announce(
+                            AutomationNotificationKind.ActionCompleted,
+                            AutomationNotificationProcessing.ImportantMostRecent,
+                            GifTakeText.FinishingAnnouncement(reason.Value, duration),
+                            "GifRecordingLimitReached");
+                    }
+                    ShowProcessingIndicator(CaptureType.Gif, _activeRecordingSelection, title);
+                }
+                var path = await gif.StopAsync();
+                if (path is null && _recording.Phase == RecordingPhase.Finalizing)
+                {
+                    // Nothing was saved, so no completion follows.
+                    _recording.Apply(RecordingTrigger.Abandon);
+                }
                 CaptureFlowTrace.Mark("gif: StopAsync returned");
             }
             else
@@ -3818,7 +4371,16 @@ public partial class App : Application
         catch (Exception ex)
         {
             Debug.WriteLine($"Failed to stop active recording: {ex}");
-            if (stoppedType is { } type)
+            if (stoppedType == CaptureType.Gif && _recording.Phase == RecordingPhase.Finalizing)
+            {
+                _recording.Apply(RecordingTrigger.Abandon);
+            }
+
+            if (ex is GifRecordingException)
+            {
+                ShowRecordingFailureNotification("GIF not saved", ex.Message);
+            }
+            else if (stoppedType is { } type)
             {
                 ShowSaveFailureNotification(CaptureOutputDescription(type));
             }
@@ -3836,6 +4398,7 @@ public partial class App : Application
         }
         finally
         {
+            SettleStoppedRecordingTake(stoppedType);
             if (stoppedType is { } type && !IsAnyRecordingActive())
             {
                 AnnounceRecordingStopped(type);
@@ -3889,9 +4452,10 @@ public partial class App : Application
             return;
         }
 
+        _recording.Apply(RecordingTrigger.Pause);
         _recordingElapsedBeforePause += DateTime.UtcNow - _recordingStartedUtc;
         StopRecordingTimer();
-        _recordingIndicator?.UpdateElapsed(_recordingElapsedBeforePause);
+        UpdateRecordingIndicatorTime();
         _recordingIndicator?.SetPaused(true);
         _teleprompter?.PauseScrolling();
     }
@@ -3930,6 +4494,7 @@ public partial class App : Application
             return;
         }
 
+        _recording.Apply(RecordingTrigger.Resume);
         _recordingStartedUtc = DateTime.UtcNow;
         _recordingIndicator?.SetPaused(false);
         _teleprompter?.ResumeScrolling();
@@ -3951,6 +4516,8 @@ public partial class App : Application
             {
                 restartOptions = restartOptions.ResolveDevices(Services.GetRequiredService<ICaptureSettings>()) with
                     {
+                        RecordStudioShortcuts = false,
+                        ReportShortcutCaptureUnavailable = null,
                         ValidateDeviceAccess = EnsureAutomationDevicePermissions,
                     };
                 EnsureAutomationDevicePermissions(restartOptions);
@@ -3968,9 +4535,13 @@ public partial class App : Application
             }
         }
 
+        if (!await DiscardActiveRecordingAsync(clearActiveSelection: false, throwOnFailure))
+        {
+            return;
+        }
+
         try
         {
-            await DiscardActiveRecordingAsync(clearActiveSelection: false);
             _activeRecordingSelection = selection;
             _activeRecordingType = type;
             _activeRecordingWasStartedByAutomation = wasStartedByAutomation;
@@ -3983,22 +4554,37 @@ public partial class App : Application
                 AcquireDisplaySleepAssertionIfEnabled();
                 // A restart records the same kind of video again.
                 _activeVideoRecordingOptions = restartOptions;
-                await Services.GetRequiredService<IVideoRecordingService>()
-                    .StartAsync(selection.Target, selection.Region, settings.VideoRecordingTimeLimitMinutes, _activeVideoRecordingOptions);
+                var video = Services.GetRequiredService<IVideoRecordingService>();
+                await video.StartAsync(selection.Target, selection.Region, settings.VideoRecordingTimeLimitMinutes, _activeVideoRecordingOptions);
+                MarkRecordingTakeStarted(video.IsRecording);
             }
             else
             {
                 AcquireDisplaySleepAssertionIfEnabled();
-                await Services.GetRequiredService<IGifRecordingService>().StartAsync(selection.Target, selection.Region);
+                // A restart keeps the take's GIF duration.
+                var gif = Services.GetRequiredService<IGifRecordingService>();
+                await gif.StartAsync(selection.Target, selection.Region, _activeGifDuration);
+                MarkRecordingTakeStarted(gif.IsRecording);
             }
 
+            // Never throws: once the recorder runs, a restart can't fail.
             ActivateRecordingIndicatorForStartedCapture(type);
-            UpdateRecordingState();
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"Failed to restart {type} recording: {ex}");
-            ShowSaveFailureNotification(CaptureOutputDescription(type));
+            if (_recording.Phase is RecordingPhase.Starting or RecordingPhase.Countdown)
+            {
+                _recording.Apply(RecordingTrigger.Abandon);
+            }
+            if (ex is GifCapacityException)
+            {
+                ShowRecordingFailureNotification("GIF didn't restart", ex.Message);
+            }
+            else
+            {
+                ShowSaveFailureNotification(CaptureOutputDescription(type));
+            }
             AbandonStudioTake();
             HideRecordingIndicator();
             CloseRecordingRegionIndicator();
@@ -4019,19 +4605,30 @@ public partial class App : Application
 
     private Task DiscardActiveRecordingAsync() => DiscardActiveRecordingAsync(clearActiveSelection: true);
 
-    private async Task DiscardActiveRecordingAsync(bool clearActiveSelection)
+    private async Task<bool> DiscardActiveRecordingAsync(bool clearActiveSelection, bool throwOnFailure = false)
     {
         if (_cameraTake is not null)
         {
             await FinishCameraTakeAsync(discard: true);
-            return;
+            return true;
         }
 
+        // A discard owns the recorder through cancellation and UI teardown, just like Stop.
+        var kind = _recording.Kind;
+        if (!_recording.Apply(clearActiveSelection ? RecordingTrigger.Stop : RecordingTrigger.Restart))
+        {
+            if (throwOnFailure)
+            {
+                throw new AutomationException(AutomationErrorCodes.Busy, "The recording is not running.");
+            }
+            return false;
+        }
+
+        var video = Services.GetRequiredService<IVideoRecordingService>();
+        var gif = Services.GetRequiredService<IGifRecordingService>();
+        var cancelled = false;
         try
         {
-            var video = Services.GetRequiredService<IVideoRecordingService>();
-            var gif = Services.GetRequiredService<IGifRecordingService>();
-
             if (video.IsRecording)
             {
                 await video.CancelAsync();
@@ -4044,33 +4641,61 @@ public partial class App : Application
             {
                 CancelCaptureFlow();
             }
+            if (video.IsRecording || gif.IsRecording)
+            {
+                throw new InvalidOperationException("The recorder is still running.");
+            }
+            cancelled = true;
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"Failed to discard active recording: {ex}");
+            if (throwOnFailure)
+            {
+                throw new AutomationException(AutomationErrorCodes.Internal, $"Could not discard the recording: {ex.Message}");
+            }
+            ShowMessageNotification("Could not discard the recording.");
+            return false;
         }
         finally
         {
-            HideProcessingIndicator();
-            HideRecordingIndicator();
-            CloseRecordingRegionIndicator();
-            UpdateRecordingState();
-            if (!IsAnyRecordingActive())
+            var running = video.IsRecording || gif.IsRecording;
+            if (!running)
             {
+                HideProcessingIndicator();
+                HideRecordingIndicator();
+                CloseRecordingRegionIndicator();
                 ReleaseDisplaySleepAssertion();
-            }
-            if (clearActiveSelection)
-            {
-                _activeRecordingSelection = null;
-                _activeRecordingType = null;
-
-                // A restart goes through here too and keeps its take: it records again.
-                if (!IsAnyRecordingActive())
+                if (clearActiveSelection || !cancelled)
                 {
+                    _activeRecordingSelection = null;
+                    _activeRecordingType = null;
                     AbandonStudioTake();
                 }
             }
+            UpdateRecordingState();
+            if (clearActiveSelection)
+            {
+                SettleStoppedRecordingTake(kind);
+            }
+            else if (!cancelled && !running)
+            {
+                _recording.Apply(RecordingTrigger.Abandon);
+            }
+            else if (running)
+            {
+                MarkRecordingTakeStarted(true);
+                if (kind == CaptureType.Video ? video.IsPaused : gif.IsPaused)
+                {
+                    _recording.Apply(RecordingTrigger.Pause);
+                }
+            }
+            if (running)
+            {
+                _recordingIndicator?.RestoreAfterFailedDiscard(_recording.Phase == RecordingPhase.Paused);
+            }
         }
+        return true;
     }
 
     private void ShowRecordingRegionIndicator(TargetSelection selection)
@@ -4138,6 +4763,7 @@ public partial class App : Application
         window.ResumeRequested = () => _ = ResumeActiveRecordingAsync();
         window.RestartRequested = () => _ = RestartActiveRecordingAsync();
         window.DiscardRequested = () => _ = DiscardActiveRecordingAsync();
+        window.MarkMomentRequested = MarkRecordingMoment;
         window.SystemAudioMuteChanged = muted =>
             Services.GetRequiredService<IVideoRecordingService>().SetSystemAudioMuted(muted);
         window.MicrophoneMuteChanged = muted =>
@@ -4172,37 +4798,120 @@ public partial class App : Application
         }
     }
 
+    /// <summary>
+    /// Brings up everything that follows a recorder's start. The recorder is already live, so this
+    /// never throws: Stop and the clock come first, and a failing step is traced and skipped
+    /// rather than failing a capture that is still recording.
+    /// </summary>
     private void ActivateRecordingIndicatorForStartedCapture(CaptureType type)
     {
         // A recording can already have ended while StartAsync was awaited.
         if (_activeRecordingType != type)
         {
+            RecordingActivation.Run([("recording state", UpdateRecordingState)], CaptureFlowTrace.Mark);
             return;
         }
 
         _timelineRecordingError = null;
         _timelineRecordingTake = null;
         _recordingStopAnnounced = false;
+        _gifLimitWarningAnnounced = false;
         _recordingStartedUtc = DateTime.UtcNow;
         _recordingElapsedBeforePause = TimeSpan.Zero;
-        _recordingIndicator?.SetStopEnabled(true);
-        var video = Services.GetRequiredService<IVideoRecordingService>();
-        _recordingIndicator?.ConfigureAudioControls(
-            video.CanMuteSystemAudio,
-            video.IsSystemAudioMuted,
-            video.CanMuteMicrophone,
-            video.IsMicrophoneMuted);
-        ShowWebcamPreviewForActiveRecording();
-        if (_activeRecordingSelection is { } selection)
+        RecordingActivation.Run(
+        [
+            ("stop", () => _recordingIndicator?.SetStopEnabled(true)),
+            ("moments", () => ConfigureRecordingMoments(type)),
+            ("clock", StartRecordingTimer),
+            // Registers the recording hotkeys, including Stop.
+            ("recording state", UpdateRecordingState),
+            ("audio controls", () =>
+            {
+                var video = Services.GetRequiredService<IVideoRecordingService>();
+                _recordingIndicator?.ConfigureAudioControls(
+                    video.CanMuteSystemAudio,
+                    video.IsSystemAudioMuted,
+                    video.CanMuteMicrophone,
+                    video.IsMicrophoneMuted);
+            }),
+            ("webcam preview", ShowWebcamPreviewForActiveRecording),
+            ("teleprompter", () =>
+            {
+                if (_activeRecordingSelection is { } selection)
+                {
+                    var monitor = selection.Monitor ?? ResolveMonitorForTarget(selection.Target);
+                    ShowTeleprompterIfNeeded(
+                        type,
+                        monitor,
+                        Services.GetRequiredService<ICaptureSettings>());
+                }
+            }),
+            ("announcement", () => AnnounceRecordingStarted(type)),
+        ], CaptureFlowTrace.Mark);
+    }
+
+    /// <summary>Interactive Studio recordings and ordinary videos that open in the trimmer.</summary>
+    private void ConfigureRecordingMoments(CaptureType type)
+    {
+        _recordingMoments.Clear();
+        var offered = type == CaptureType.Video &&
+            !_activeRecordingWasStartedByAutomation &&
+            (_activeVideoRecordingOptions.RecordForStudio || Services.GetRequiredService<ICaptureSettings>().ShowTrimmer);
+        // The panel is left out of the recording first; if that fails, no moment can be marked.
+        _canMarkRecordingMoments = _recordingIndicator?.SetMarkMomentVisible(offered) ?? false;
+        if (_canMarkRecordingMoments && _recordingIndicator is { } indicator)
         {
-            var monitor = selection.Monitor ?? ResolveMonitorForTarget(selection.Target);
-            ShowTeleprompterIfNeeded(
-                type,
-                monitor,
-                Services.GetRequiredService<ICaptureSettings>());
+            // It is not in the picture, so pressing its buttons adds no click ring.
+            Services.GetRequiredService<IVideoRecordingService>().IgnoreClicksOnWindow(indicator.Handle);
         }
-        StartRecordingTimer();
-        AnnounceRecordingStarted(type);
+    }
+
+    /// <summary>
+    /// Notes the playable recording time for the editor. Nothing is added to the picture or sound,
+    /// and a mark before the first frame or while paused is ignored.
+    /// </summary>
+    private void MarkRecordingMoment()
+    {
+        if (!_canMarkRecordingMoments || _activeRecordingType != CaptureType.Video)
+        {
+            return;
+        }
+
+        var video = Services.GetRequiredService<IVideoRecordingService>();
+        if (video.IsPaused)
+        {
+            Announce(AutomationNotificationKind.ActionAborted, AutomationNotificationProcessing.MostRecent,
+                "Recording is paused. Moment not marked.", "RecordingMoment");
+            return;
+        }
+
+        var result = video.MarkRecordingMoment();
+        if (result.Status != RecordingMomentMarkStatus.Marked || result.Time is not { } time)
+        {
+            var message = result.Status switch
+            {
+                RecordingMomentMarkStatus.Busy => "Recording is busy. Try marking the moment again.",
+                RecordingMomentMarkStatus.Paused => "Recording is paused. Moment not marked.",
+                RecordingMomentMarkStatus.AwaitingFrame => "Recording has not produced a frame yet. Moment not marked.",
+                _ => "Recording is not active. Moment not marked.",
+            };
+            Announce(AutomationNotificationKind.ActionAborted, AutomationNotificationProcessing.MostRecent,
+                message, "RecordingMoment");
+            return;
+        }
+
+        _recordingMoments.Add(time.TotalSeconds);
+        _recordingIndicator?.ShowMomentCount(_recordingMoments.Count);
+        Announce(AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.MostRecent,
+            $"Moment {_recordingMoments.Count} marked at {VideoTrimRange.FormatTime(time.TotalSeconds)}.", "RecordingMoment");
+    }
+
+    private double[] TakeRecordingMoments()
+    {
+        double[] moments = _canMarkRecordingMoments ? _recordingMoments.ToArray() : [];
+        _recordingMoments.Clear();
+        _canMarkRecordingMoments = false;
+        return moments;
     }
 
     private void ShowWebcamPreviewForActiveRecording()
@@ -4250,14 +4959,61 @@ public partial class App : Application
     private void StartRecordingTimer()
     {
         StopRecordingTimer();
-        _recordingTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _recordingTimer.Tick += OnRecordingTimerTick;
-        _recordingTimer.Start();
+        // A GIF limit counts down, so it is refreshed often enough to read the last seconds.
+        var interval = _activeRecordingType == CaptureType.Gif ? TimeSpan.FromMilliseconds(200) : TimeSpan.FromSeconds(1);
+        _recordingClockRunning = true;
+        _recordingClockTicked = false;
+        // The panel refreshes itself from its own dispatcher for as long as it is up.
+        _recordingClockOwner = _recordingIndicator;
+        _recordingClockOwner?.StartClock(interval, OnRecordingClockTick);
+        CaptureFlowTrace.Mark(_recordingClockOwner is null ? "recording clock started without a panel" : "recording clock started");
+        try
+        {
+            UpdateRecordingIndicatorTime();
+        }
+        catch (Exception ex)
+        {
+            // The clock is already running; its next tick tries again.
+            CaptureFlowTrace.Mark($"recording clock first update failed: {RecordingActivation.Describe(ex)}");
+        }
     }
 
-    private void OnRecordingTimerTick(object? sender, object e)
+    private void OnRecordingClockTick()
     {
-        _recordingIndicator?.UpdateElapsed(_recordingElapsedBeforePause + (DateTime.UtcNow - _recordingStartedUtc));
+        if (!_recordingClockTicked)
+        {
+            _recordingClockTicked = true;
+            CaptureFlowTrace.Mark("recording clock first tick");
+        }
+
+        UpdateRecordingIndicatorTime();
+    }
+
+    private void UpdateRecordingIndicatorTime()
+    {
+        var gif = Services.GetRequiredService<IGifRecordingService>();
+        if (_activeRecordingType != CaptureType.Gif || gif.ActivePlan is not { } plan)
+        {
+            var running = _recordingClockRunning ? DateTime.UtcNow - _recordingStartedUtc : TimeSpan.Zero;
+            _recordingIndicator?.UpdateElapsed(_recordingElapsedBeforePause + running);
+            _recordingIndicator?.UpdateLimit(null);
+            return;
+        }
+
+        // The GIF's own pause-aware clock, so the label matches when the take ends.
+        var elapsed = gif.Elapsed;
+        var remaining = plan.Limit - elapsed;
+        _recordingIndicator?.UpdateElapsed(elapsed);
+        _recordingIndicator?.UpdateLimit(GifTakeText.RemainingLabelForElapsed(elapsed, plan));
+        if (!_gifLimitWarningAnnounced && plan.LimitSeconds > 3 && remaining <= TimeSpan.FromSeconds(3) && remaining > TimeSpan.Zero)
+        {
+            _gifLimitWarningAnnounced = true;
+            Announce(
+                AutomationNotificationKind.Other,
+                AutomationNotificationProcessing.MostRecent,
+                plan.IsPreset ? "3 seconds left." : "3 seconds to GIF limit.",
+                "GifRecordingLimitWarning");
+        }
     }
 
     private void HideRecordingIndicatorIfNotRecording()
@@ -4377,14 +5133,14 @@ public partial class App : Application
         window?.ClosePanel();
     }
 
-    private void ShowProcessingIndicator(CaptureType type, TargetSelection? selection = null)
+    private void ShowProcessingIndicator(CaptureType type, TargetSelection? selection = null, string? title = null)
     {
         HideProcessingIndicator();
 
         ProcessingIndicatorWindow window;
         try
         {
-            window = new ProcessingIndicatorWindow(type);
+            window = new ProcessingIndicatorWindow(type, title);
         }
         catch (CaptureVisibilityException ex)
         {
@@ -4415,66 +5171,186 @@ public partial class App : Application
     {
         var window = _processingIndicator;
         _processingIndicator = null;
-        window?.ClosePanel();
-    }
-
-    private void StopRecordingTimer()
-    {
-        if (_recordingTimer is null)
+        if (window is null)
         {
             return;
         }
 
-        _recordingTimer.Stop();
-        _recordingTimer.Tick -= OnRecordingTimerTick;
-        _recordingTimer = null;
+        // A panel that says why a GIF ended stays readable even when finishing was quick.
+        var hold = window.RemainingHold;
+        if (hold <= TimeSpan.Zero || _dispatcher is not { } dispatcher || _isExiting)
+        {
+            window.ClosePanel();
+            return;
+        }
+
+        var timer = dispatcher.CreateTimer();
+        timer.Interval = hold;
+        timer.IsRepeating = false;
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            window.ClosePanel();
+        };
+        timer.Start();
     }
 
-    private async Task FinalizeClipAsync(string path, CaptureType type)
+    private void StopRecordingTimer()
     {
-        await CopyToClipboardAsync(path, type);
+        if (!_recordingClockRunning)
+        {
+            return;
+        }
+
+        _recordingClockRunning = false;
+        _recordingClockOwner?.StopClock();
+        _recordingClockOwner = null;
+    }
+
+    private async Task FinalizeClipAsync(string path, CaptureType type, string? detail = null, bool preserveClipboard = false)
+    {
+        if (!preserveClipboard) await CopyToClipboardAsync(path, type);
         var settings = Services.GetRequiredService<ICaptureSettings>();
         if (settings.ShowInExplorer)
         {
             RevealInExplorer(path);
         }
-        ShowSaveToast(path);
+        ShowSaveNotification(path, detail);
+    }
+
+    // A selection is an independent GIF document, not the video trimmer's terminal action.
+    // On false the caller still owns the source. On success the GIF editor releases it.
+    internal static bool OpenGifSelection(GifEditorSource source) => OpenGifSelection(source, out _);
+
+    internal static bool OpenGifSelection(GifEditorSource source,
+        [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out GifTrimmerWindow? editor)
+    {
+        editor = null;
+        if (!source.IsVideo || Current is not App app || app._isExiting) return false;
+        editor = new GifTrimmerWindow(source);
+        app.ShowGifEditor(editor, async result =>
+        {
+            if (result is null || app._isExiting) return;
+            await app.FinalizeClipAsync(result, CaptureType.Gif);
+            Services.GetRequiredService<IRecentCaptureService>().Record(result, CaptureType.Gif);
+        });
+        return true;
+    }
+
+    internal ScreenshotEditorWindow? OpenFrameAnnotation(ScreenshotTemporaryFileLease image, Action closed,
+        string frameName = "Video frame")
+    {
+        if (_isExiting) return null;
+        var lease = image.Retain();
+        var editor = OpenScreenshotEditorCore(
+            () => new ScreenshotEditorWindow(lease.Path, lease) { IsVideoFrame = true, FrameName = frameName },
+            fallbackPath: null, reopenPickerAfterClose: false, onClosed: _ => closed());
+        if (editor is null) lease.Dispose();
+        return editor;
+    }
+
+    /// <summary>
+    /// Opens a still from another editor in the screenshot editor, and ends when that editor
+    /// closes, with whether it could show the still.
+    /// </summary>
+    internal async Task<bool> AnnotateFrameAsync(ScreenshotTemporaryFileLease image, string frameName,
+        Action<ScreenshotEditorWindow> opened)
+    {
+        var dismissed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var editor = OpenFrameAnnotation(image, () => dismissed.TrySetResult(), frameName)
+            ?? throw new InvalidOperationException("The screenshot editor couldn't open.");
+        opened(editor);
+        await dismissed.Task;
+        await editor.DrainFrameReadsAsync();
+        return !editor.HasImageLoadFailure;
+    }
+
+    private void ShowGifEditor(GifTrimmerWindow window, Func<string?, Task> complete, Action? afterClose = null)
+    {
+        var finalization = Task.CompletedTask;
+        _gifEditors.Add(window);
+        window.Completed += (_, result) => finalization = complete(result);
+        window.Closed += async (_, _) =>
+        {
+            _gifEditors.Remove(window);
+            try
+            {
+                await finalization;
+            }
+            catch (Exception ex)
+            {
+                CrashDiagnostics.Log("GifEditorFinalization", ex, handled: true);
+                ShowMessageNotification("Could not finish the GIF save actions: " + ex.Message);
+            }
+            if (!window.IsVideoSelection) EditorWindowClosed(afterClose);
+        };
+        if (!window.IsVideoSelection)
+        {
+            ActivateWindowToForeground(window);
+            return;
+        }
+        try
+        {
+            window.Activate();
+            BringWindowToForeground(window);
+        }
+        catch
+        {
+            _gifEditors.Remove(window);
+            window.Close();
+            throw;
+        }
     }
 
     private void OpenTrimmer(
         string path,
         CaptureType type,
         bool isRecentCapture = false,
-        bool pickerInitiated = false)
+        bool pickerInitiated = false,
+        IReadOnlyList<double>? recordingMoments = null)
     {
-        if (_trimmerWindow is { } previous)
-        {
-            _replacedTrimmerWindows.Add(previous);
-            previous.Close();
-        }
-        _lastTrimmerSourcePath = path;
-        var finalizationTask = Task.CompletedTask;
-
         if (type == CaptureType.Gif)
         {
             var gifTrimmer = new GifTrimmerWindow(path);
-            gifTrimmer.Completed += (sender, result) =>
-                finalizationTask = OnTrimmerCompleted(sender, result, isRecentCapture);
-            gifTrimmer.Discarded += (_, _) => OnTrimmerDiscarded();
-            _trimmerWindow = gifTrimmer;
+            ShowGifEditor(gifTrimmer,
+                result => OnTrimmerCompleted(path, result, isRecentCapture,
+                    preserveClipboard: result is null && gifTrimmer.HasCopiedFrame),
+                isRecentCapture ? null : () => ReopenPickerAfterCaptureIfNeeded(type, pickerInitiated));
+            return;
         }
-        else
+
+        if (isRecentCapture && _videoTrimmers.FirstOrDefault(t => t.IsEditingVideo(path)) is { } owner)
         {
-            var videoTrimmer = new VideoTrimmerWindow(path);
-            videoTrimmer.Completed += (sender, result) =>
-                finalizationTask = OnTrimmerCompleted(sender, result, isRecentCapture);
-            videoTrimmer.Discarded += (_, _) => OnTrimmerDiscarded();
-            _trimmerWindow = videoTrimmer;
+            owner.Activate();
+            return;
         }
+
+        // A trimmer that is saving or owns another editor cannot close. Leave it open as its own
+        // window; it finalizes its own source when it closes.
+        if (_trimmerWindow is { IsCommitting: false } previous)
+        {
+            _replacedTrimmerWindows.Add(previous);
+            previous.CloseWithoutCompletion();
+        }
+        var finalizationTask = Task.CompletedTask;
+
+        var videoTrimmer = new VideoTrimmerWindow(path, recordingMoments);
+        _videoTrimmers.Add(videoTrimmer);
+        videoTrimmer.Completed += (sender, result) =>
+            finalizationTask = OnTrimmerCompleted(path, result, isRecentCapture);
+        videoTrimmer.ContinuedInStudio += (_, editor) =>
+        {
+            // No movie was saved. This editor, not the trimmer, now owns the picker return.
+            var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            editor.Closed += (_, _) => closed.TrySetResult();
+            finalizationTask = closed.Task;
+        };
+        _trimmerWindow = videoTrimmer;
 
         var openedWindow = _trimmerWindow;
         openedWindow.Closed += async (_, _) =>
         {
+            _videoTrimmers.Remove(videoTrimmer);
             var wasReplaced = _replacedTrimmerWindows.Remove(openedWindow);
             if (ReferenceEquals(_trimmerWindow, openedWindow))
             {
@@ -4509,18 +5385,14 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// The user deleted the clip from the trimmer, so there is nothing to finalize. Only the
-    /// post-capture picker is restored, matching the behavior after a normal trimmer close.
+    /// Finalizes one trimmer's result. <paramref name="sourcePath"/> is that trimmer's own source;
+    /// a deleted source raises Discarded instead, so nothing is finalized for it.
     /// </summary>
-    private void OnTrimmerDiscarded()
-    {
-        _lastTrimmerSourcePath = null;
-    }
-
     private Task OnTrimmerCompleted(
-        object? sender,
+        string sourcePath,
         string? trimmedPath,
-        bool isRecentCapture)
+        bool isRecentCapture,
+        bool preserveClipboard = false)
     {
         var completion = new TaskCompletionSource(
             TaskCreationOptions.RunContinuationsAsynchronously);
@@ -4528,15 +5400,17 @@ public partial class App : Application
         {
             try
             {
-                var path = trimmedPath ?? _lastTrimmerSourcePath;
-                if (!_isExiting &&
-                    !(isRecentCapture && string.IsNullOrEmpty(trimmedPath)) &&
-                    !string.IsNullOrEmpty(path))
+                var path = TrimmerFollowUp.PathToFinalize(sourcePath, trimmedPath, isRecentCapture);
+                if (!_isExiting && path is not null)
                 {
                     var type = Path.GetExtension(path).Equals(".gif", StringComparison.OrdinalIgnoreCase)
                         ? CaptureType.Gif
                         : CaptureType.Video;
-                    await FinalizeClipAsync(path, type);
+                    // A video trimmer result is always a new copy; its original is never changed.
+                    var detail = type == CaptureType.Video && !string.IsNullOrEmpty(trimmedPath)
+                        ? "New copy. Original kept unchanged."
+                        : null;
+                    await FinalizeClipAsync(path, type, detail, preserveClipboard);
                     if (!string.IsNullOrEmpty(trimmedPath))
                     {
                         Services.GetRequiredService<IRecentCaptureService>().Record(path, type);
@@ -4583,7 +5457,18 @@ public partial class App : Application
             string recording = video.IsRecording ? " — Recording video"
                 : gif.IsRecording ? " — Recording GIF"
                 : s_cameraTakeActive ? " — Recording camera take" : string.Empty;
-            icon.ToolTipText = TrayToolTipWithAgentState(BuildFlavor.DisplayName + recording);
+            try
+            {
+                icon.ToolTipText = TrayToolTipWithAgentState(BuildFlavor.DisplayName + recording);
+            }
+            catch (Exception ex)
+            {
+                // H.NotifyIcon throws InvalidOperationException when the shell refuses the change
+                // (Shell_NotifyIcon fails, as it can while Explorer is busy or the icon is gone).
+                // The tooltip is cosmetic; the tiles below must still update.
+                Debug.WriteLine($"Tray tooltip update failed: {ex}");
+                CaptureFlowTrace.Mark($"tray tooltip update failed: {RecordingActivation.Describe(ex)}");
+            }
         }
 
         if (_videoTile is not null)
@@ -4762,7 +5647,7 @@ public partial class App : Application
     /// Shows a "Saved to Tiny Clips" toast for a freshly written file (honoring the user's
     /// notification preference). Safe to call from any window (e.g. the trimmers' frame export).
     /// </summary>
-    internal static void ShowSaveNotification(string path)
+    internal static void ShowSaveNotification(string path, string? detail = null)
     {
         AnnounceCaptureSaved(path);
 
@@ -4776,7 +5661,7 @@ public partial class App : Application
             }
 
             EnsureNotificationsRegistered();
-            AppNotificationManager.Default.Show(SavedClips.Build(path));
+            AppNotificationManager.Default.Show(SavedClips.Build(path, detail));
         }
         catch (Exception ex)
         {
@@ -4863,12 +5748,19 @@ public partial class App : Application
         }
     }
 
-    private void AnnounceRecordingStarted(CaptureType type) =>
+    private void AnnounceRecordingStarted(CaptureType type)
+    {
+        var limit = type == CaptureType.Gif && Services.GetRequiredService<IGifRecordingService>().ActivePlan is { } plan
+            ? plan.IsPreset
+                ? $" Stops after {GifTakeText.SpokenSeconds(plan.LimitSeconds)}."
+                : $" Up to {GifTakeText.SpokenSeconds(plan.LimitSeconds)}."
+            : string.Empty;
         Announce(
             AutomationNotificationKind.Other,
             AutomationNotificationProcessing.MostRecent,
-            $"{CaptureTypeName(type)} recording started.",
+            $"{CaptureTypeName(type)} recording started.{limit}",
             $"{CaptureTypeName(type)}RecordingStarted");
+    }
 
     private void AnnounceRecordingStopped(CaptureType type)
     {
@@ -5015,6 +5907,7 @@ public partial class App : Application
                     HotKeyAction.StudioRecording => () => _ = StartStudioRecordingAsync(),
                     HotKeyAction.RecordGif => () => _ = ToggleGifAsync(),
                     HotKeyAction.RecognizeText => () => _ = RecognizeTextAsync(),
+                    HotKeyAction.PickScreenColor => () => _ = RunPrecisionToolAsync(PrecisionTool.Color),
                     HotKeyAction.StopRecording => () =>
                     {
                         if (IsAnyRecordingActive())
@@ -5171,13 +6064,18 @@ public partial class App : Application
 
     private void OpenSettingsWindow() => OpenSettingsWindow(section: null);
 
-    internal void OpenSettingsWindow(SettingsSectionKind? section)
+    internal void OpenSettingsWindow(SettingsSectionKind? section, bool focusStyles = false, Guid? styleId = null, bool studioStyles = false)
     {
         if (_settingsWindow is null)
         {
             _settingsWindow = new SettingsWindow();
             _settingsWindow.ViewModel.TeleprompterDisplayChanged += () => _teleprompter?.ApplyDisplaySettings();
             _settingsWindow.ViewModel.ClipsLibrarySettingsChanged += () => _clipsManagerWindow?.ReloadSettings();
+            _settingsWindow.ViewModel.ScreenshotPreviewChanged += () =>
+            {
+                if (Services.GetRequiredService<ICaptureSettings>().ScreenshotPreviewMode == ScreenshotPreviewMode.Never)
+                    DismissScreenshotPreviews();
+            };
             _settingsWindow.ViewModel.ThemeChanged += ApplyTrayTheme;
             _settingsWindow.Closed += (sender, _) =>
             {
@@ -5190,9 +6088,13 @@ public partial class App : Application
             };
         }
 
+        if (_settingsWindow.AppWindow.Presenter is Microsoft.UI.Windowing.OverlappedPresenter
+            { State: Microsoft.UI.Windowing.OverlappedPresenterState.Minimized } presenter)
+            presenter.Restore();
+
         if (section is { } kind)
         {
-            _settingsWindow.NavigateTo(kind);
+            _settingsWindow.NavigateTo(kind, focusStyles, styleId, studioStyles);
         }
 
         ActivateWindowToForeground(_settingsWindow);
@@ -5382,6 +6284,31 @@ public partial class App : Application
         else ReopenPickerAfterCaptureIfNeeded(CaptureType.Screenshot, state.WasPickerInitiated);
     }
 
+    private async Task<CapturedFrame?> CaptureReplacementAsync(ScreenshotEditorWindow editor, CancellationToken token)
+    {
+        token.ThrowIfCancellationRequested();
+        if (!CanStartEditorCapture())
+            throw new InvalidOperationException("Finish the current capture or recording before capturing a replacement.");
+
+        CapturedFrame? replacement = null;
+        try
+        {
+            editor.AppWindow.Hide();
+            await BeginCaptureAsync(CaptureType.Screenshot, replacementSink: frame => replacement = frame,
+                replacementToken: token);
+            token.ThrowIfCancellationRequested();
+            return replacement;
+        }
+        finally
+        {
+            if (!editor.IsClosed && !_isExiting)
+            {
+                editor.AppWindow.Show();
+                ActivateWindowToForeground(editor);
+            }
+        }
+    }
+
     private ScreenshotEditorWindow? OpenScreenshotEditorCore(
         Func<ScreenshotEditorWindow> create,
         string? fallbackPath,
@@ -5404,8 +6331,14 @@ public partial class App : Application
                 }
             }
             window.Closed += OnEditorClosed;
+            window.CaptureReplacement = CaptureReplacementAsync;
             _editorWindows.Add(window);
-            ActivateWindowToForeground(window);
+            if (window.IsVideoFrame)
+            {
+                window.Activate();
+                BringWindowToForeground(window);
+            }
+            else ActivateWindowToForeground(window);
             return window;
         }
         catch (Exception ex)
@@ -5505,7 +6438,7 @@ public partial class App : Application
             return;
         }
 
-        if (_editorWindows.FirstOrDefault(window => window.HasUnsavedUnbackedScreenshot) is { } unsavedEditor)
+        if (_editorWindows.FirstOrDefault(window => window.HasUnsavedUnbackedScreenshot || window.HasUnsavedVideoFrame) is { } unsavedEditor)
         {
             ReportScreenshotOutputProblem("Save or close the unsaved screenshot before quitting Tiny Clips.");
             ActivateWindowToForeground(unsavedEditor);
@@ -5525,6 +6458,8 @@ public partial class App : Application
         }
 
         _isExiting = true;
+        DismissScreenshotPreviews();
+        var editorOperations = _videoTrimmers.Select(trimmer => trimmer.BeginExit()).ToArray();
         if (_trayRefreshTimer is { } refreshTimer)
         {
             refreshTimer.Stop();
@@ -5597,6 +6532,7 @@ public partial class App : Application
             Debug.WriteLine($"Failed to stop recording on exit: {ex}");
         }
 
+        _recording.Apply(RecordingTrigger.Abandon);
         HideRecordingIndicator();
         CloseRecordingRegionIndicator();
         ReleaseDisplaySleepAssertion();
@@ -5615,12 +6551,19 @@ public partial class App : Application
         _clipsManagerWindow?.Close();
         _onboardingWindow?.Close();
         _whatsNewWindow?.Close();
+        foreach (var pin in _screenshotPins.ToArray())
+            pin.Close();
         foreach (var editor in _editorWindows.ToArray())
         {
             editor.Close();
         }
+        foreach (var gif in _gifEditors.ToArray())
+        {
+            gif.CloseForExit();
+        }
+        await Task.WhenAll(editorOperations);
         _editorWindows.Clear();
-        _trimmerWindow?.Close();
+        foreach (var trimmer in _videoTrimmers.ToArray()) trimmer.Close();
         if (_studioWindows is { } studioWindows)
         {
             try
@@ -5698,7 +6641,7 @@ public partial class App : Application
     private async Task ActivateWindowToForegroundDelayedAsync(Window window)
     {
         await Task.Delay(100);
-        if (_isExiting)
+        if (_isExiting || window is VideoTrimmerWindow { HasReturningAction: true })
         {
             return;
         }

@@ -8,7 +8,10 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using TinyClips.App.Controls;
+using TinyClips.App.Controls.ClipsLibrary;
 using TinyClips.App.Services.ClipsLibrary;
+using TinyClips.App.Services.Files;
 using TinyClips.App.Services.Studio;
 using TinyClips.App.ViewModels.ClipsLibrary;
 using TinyClips.Core.Models;
@@ -68,6 +71,7 @@ public sealed partial class ClipsLibraryWindow : Window, IClipsLibraryInteractio
             ViewModel = new ClipsLibraryViewModel(
                 services.GetRequiredService<IClipLibraryService>(),
                 services.GetRequiredService<IClipMetadataStore>(),
+                new WindowRecycleBin(() => WinRT.Interop.WindowNative.GetWindowHandle(this)),
                 services.GetRequiredService<IClipsLibrarySettings>(),
                 services.GetRequiredService<IClipArchiveService>(),
                 services.GetRequiredService<IClipLibraryWatcher>(),
@@ -502,21 +506,19 @@ public sealed partial class ClipsLibraryWindow : Window, IClipsLibraryInteractio
         if (sender is not Button { DataContext: StudioLibraryRow row }) return;
         try
         {
-            var settings = App.Services.GetRequiredService<IClipsLibrarySettings>();
-            if (!await ClipDeleteConfirmation.ApproveAsync(
-                    settings.ConfirmDelete,
-                    () => ConfirmAsync(
-                        StudioProjectFolderText.GetDeleteTitle(row.Name),
-                        row.DeleteNote is { } note ? $"{StudioProjectFolderText.DeleteMessage} {note}" : StudioProjectFolderText.DeleteMessage,
-                        "Delete",
-                        destructive: true)) ||
+            // A Studio project's recording and edits are deleted for good, so this always asks.
+            if (!await ConfirmAsync(
+                    StudioProjectFolderText.GetDeleteTitle(row.Name),
+                    row.DeleteNote is { } note ? $"{StudioProjectFolderText.DeleteMessage} {note}" : StudioProjectFolderText.DeleteMessage,
+                    "Delete",
+                    destructive: true) ||
                 _closed)
             {
                 return;
             }
 
             if (!await App.Services.GetRequiredService<StudioWindowService>().TryDeleteLibraryProjectAsync(row.ProjectId) && !_closed)
-                StudioStatus.Text = "This project is in use. Finish recording or close its Studio editor before deleting it.";
+                StudioStatus.Text = "This project is in use. Finish recording or exporting it, or close its Studio editor, before deleting it.";
         }
         catch (Exception ex)
         {
@@ -803,6 +805,16 @@ public sealed partial class ClipsLibraryWindow : Window, IClipsLibraryInteractio
 
         return await dialog.ShowAsync() == ContentDialogResult.Primary;
     }
+
+    public Task<ClipDeleteAnswer> ConfirmDeleteAsync(string title, string message) =>
+        ClipDeleteDialog.ShowAsync(RootGrid.XamlRoot, title, message, "LibraryConfirmDialog", RootGrid.RequestedTheme);
+
+    public void ShowCopied(string message)
+    {
+        if (!_closed) CopyFeedback.Confirm(RootGrid, CopyToast, message);
+    }
+
+    public void CopyFailed() => CopyFeedback.ForgetSource();
 
     public async Task<string?> PromptTextAsync(string title, string label, string? initialValue, string primaryButtonText, string? placeholder = null)
     {

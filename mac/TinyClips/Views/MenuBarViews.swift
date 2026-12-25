@@ -6,6 +6,23 @@ import AppKit
 
 class SettingsWindowManager: ObservableObject {
     static let shared = SettingsWindowManager()
+    struct StyleFocusRequest: Equatable {
+        enum Kind: Equatable {
+            case screenshot
+            case studio
+        }
+
+        let id = UUID()
+        let kind: Kind
+        let styleID: UUID?
+
+        init(kind: Kind = .screenshot, styleID: UUID? = nil) {
+            self.kind = kind
+            self.styleID = styleID
+        }
+    }
+
+    @Published var styleFocusRequest: StyleFocusRequest?
     @Published var selectedTab: SettingsTab? = nil
     @Published var showQuickBugReportForm = false
     
@@ -19,9 +36,11 @@ struct MenuBarContentView: View {
     @ObservedObject var sparkleController: SparkleController
     @ObservedObject private var settings = CaptureSettings.shared
     @ObservedObject private var recentCaptures = RecentCaptureStore.shared
+    @ObservedObject private var screenshotPins = ScreenshotPins.shared
     @ObservedObject private var studioDrafts = StudioRecentDrafts.shared
     @ObservedObject private var automation = AutomationController.shared
     @ObservedObject private var screenshotEditors = ScreenshotEditorRegistry.shared
+    @ObservedObject private var screenshotPreviews = ScreenshotPreviewStack.shared
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -86,7 +105,26 @@ struct MenuBarContentView: View {
             Divider()
         }
 
+        Button {
+            openWindow(id: "clips-manager")
+            bringClipsManagerWindowToFront()
+        } label: {
+            Label("Clips Library…", systemImage: "film.stack")
+        }
+
         folderActions
+
+        if settings.screenshotPreviewMode != .never, !screenshotPreviews.previewIDs.isEmpty {
+            Menu("Focus Screenshot Preview", systemImage: "photo") {
+                ForEach(Array(screenshotPreviews.previewIDs.enumerated()), id: \.element) { index, id in
+                    Button {
+                        DispatchQueue.main.async { screenshotPreviews.focus(id) }
+                    } label: {
+                        if index == 0 { Text("Newest Preview") } else { Text("Preview \(index + 1)") }
+                    }
+                }
+            }
+        }
 
         let recentEntries = RecentMenuEntry.merged(
             captures: Array(recentCaptures.items.prefix(RecentCaptureStore.menuDisplayLimit)),
@@ -104,6 +142,17 @@ struct MenuBarContentView: View {
             .accessibilityHint("Opens recent captures as a horizontally scrolling thumbnail popover.")
         }
 
+        if !screenshotPins.panels.isEmpty {
+            Menu("Pinned Screenshots", systemImage: "pin") {
+                ForEach(screenshotPins.panels, id: \.windowNumber) { panel in
+                    Menu(panel.title) {
+                        Button("Focus and Enable Interaction") { panel.restoreInteraction() }
+                        Button("Close Pin") { panel.close() }
+                    }
+                }
+            }
+        }
+
         Divider()
 #if !APPSTORE
         Button {
@@ -118,11 +167,14 @@ struct MenuBarContentView: View {
             Label("Check for Updates\u{2026}", systemImage: "arrow.trianglehead.clockwise")
         }
 #endif
-        Button {
-            openWindow(id: "clips-manager")
-            bringClipsManagerWindowToFront()
-        } label: {
-            Label("Clips Library…", systemImage: "film.stack")
+        if !captureManager.isRecording {
+            Menu("Precision Tools", systemImage: "eyedropper") {
+                Button("Pick Color…", systemImage: "eyedropper") { captureManager.runPrecisionTool(.color) }
+                    .keyboardShortcut(settings.hotKeyBinding(for: .pickScreenColor).swiftUIShortcut)
+                Button("Measure Area…", systemImage: "ruler") { captureManager.runPrecisionTool(.measure) }
+                Button("Read QR or Barcode…", systemImage: "qrcode.viewfinder") { captureManager.runPrecisionTool(.barcode) }
+            }
+            .disabled(captureManager.isCaptureActionBlocked(for: nil))
         }
 
         Button {
@@ -217,30 +269,50 @@ struct MenuBarContentView: View {
     private var folderActions: some View {
         let types: [CaptureType] = [.screenshot, .video, .gif]
         let directories = types.map { SaveService.shared.outputDirectoryURL(for: $0) }
-        if Set(directories.map { $0.standardizedFileURL.path }).count == 1,
-           let directory = directories.first {
-            Button {
-                openDirectory(directory)
-            } label: {
-                Label("Open Save Folder", systemImage: "folder")
-            }
-            .accessibilityHint("Opens the folder where captures are saved.")
-        } else {
-            Menu {
+        Menu {
+            if Set(directories.map { $0.standardizedFileURL.path }).count == 1,
+               let directory = directories.first {
+                Button("Open Save Folder") { openDirectory(directory) }
+            } else {
                 ForEach(types, id: \.rawValue) { type in
                     Button("Open \(type.label) Folder") {
                         openDirectory(SaveService.shared.outputDirectoryURL(for: type))
                     }
                 }
-            } label: {
-                Label("Open Capture Folder", systemImage: "folder")
             }
+            Button("Open Studio Folder") {
+                #if APPSTORE
+                let trustChosenFolder = true
+                #else
+                let trustChosenFolder = false
+                #endif
+                let folder = StudioProjectSaveLocation.prepare(
+                    configured: settings.studioProjectFolder,
+                    videoFolder: SaveService.shared.outputDirectoryURL(for: .video),
+                    useDefaults: settings.useDefaultSaveDirectories,
+                    trustChosenFolder: trustChosenFolder
+                )
+                revealDirectory(folder)
+            }
+        } label: {
+            Label("Open Capture Folder", systemImage: "folder")
         }
     }
 
     private func openDirectory(_ directory: URL) {
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        NSWorkspace.shared.open(directory)
+        do {
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        } catch {
+            SaveService.shared.showError("Could not prepare \(directory.lastPathComponent). Check your save folder in Settings.")
+            return
+        }
+        revealDirectory(directory)
+    }
+
+    private func revealDirectory(_ directory: URL) {
+        if !NSWorkspace.shared.open(directory) {
+            SaveService.shared.showError("Could not open \(directory.lastPathComponent). Check your save folder in Settings.")
+        }
     }
 
     private func checkForUpdatesAfterSettingsWindowAppears() {
@@ -449,8 +521,32 @@ private final class RecentCapturesPopoverPanel: NSPanel {
         contentView = hostingView
     }
 
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .scrollWheel, attachedSheet == nil,
+           let offset = RecentCaptureScrolling.horizontalOffset(
+               deltaX: event.scrollingDeltaX, deltaY: event.scrollingDeltaY,
+               precise: event.hasPreciseScrollingDeltas
+           ),
+           let scrollView = contentView?.hitTest(event.locationInWindow)?.enclosingScrollView {
+            let clip = scrollView.contentView
+            let target = clip.constrainBoundsRect(clip.bounds.offsetBy(dx: offset, dy: 0))
+            clip.scroll(to: target.origin)
+            scrollView.reflectScrolledClipView(clip)
+            return
+        }
+        super.sendEvent(event)
+    }
+
     override func cancelOperation(_ sender: Any?) {
         RecentCapturesPopoverController.shared.dismiss()
+    }
+}
+
+enum RecentCaptureScrolling {
+    static func horizontalOffset(deltaX: CGFloat, deltaY: CGFloat, precise: Bool) -> CGFloat? {
+        // Leave horizontal gestures to AppKit. Wheel deltas are in lines, precise deltas in points.
+        guard abs(deltaY) > abs(deltaX) else { return nil }
+        return -deltaY * (precise ? 1 : 32)
     }
 }
 
@@ -464,6 +560,8 @@ private struct RecentCapturesPopoverView: View {
 
     @State private var copiedEntryID: String?
     @State private var pendingDeleteEntry: RecentMenuEntry?
+    @State private var deletePromptSuppressed = false
+    @State private var deletePromptConfirmed = false
     @State private var hoveredEntryID: String?
     @FocusState private var focusedEntryID: String?
 
@@ -513,11 +611,28 @@ private struct RecentCapturesPopoverView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(.white.opacity(0.16))
         }
-        .alert(deleteTitle, isPresented: deleteAlertBinding) {
+        .alert("Move capture to Trash?", isPresented: captureDeleteAlertBinding) {
             Button("Cancel", role: .cancel) {
                 pendingDeleteEntry = nil
             }
-            Button(deleteActionTitle, role: .destructive) {
+            Button("Move to Trash", role: .destructive) {
+                deletePromptConfirmed = true
+                applyDeletePromptAnswer()
+                if let pendingDeleteEntry {
+                    performDelete(pendingDeleteEntry)
+                }
+                pendingDeleteEntry = nil
+            }
+        } message: {
+            Text(deleteMessage)
+        }
+        .dialogSuppressionToggle(Text("Don’t ask again"), isSuppressed: deletePromptSuppression)
+        // Applied outside the suppression toggle: deleting a Studio project always asks.
+        .alert("Delete Studio project?", isPresented: studioDeleteAlertBinding) {
+            Button("Cancel", role: .cancel) {
+                pendingDeleteEntry = nil
+            }
+            Button("Delete Project", role: .destructive) {
                 if let pendingDeleteEntry {
                     performDelete(pendingDeleteEntry)
                 }
@@ -638,6 +753,12 @@ private struct RecentCapturesPopoverView: View {
                 dismiss()
                 open(entry)
             }
+            if item.type == .screenshot {
+                quickAction("pin", "Pin \(item.url.lastPathComponent) to Screen", "Pin to Screen", entryID: entry.id) {
+                    dismiss()
+                    ScreenshotPins.shared.pin(url: item.url)
+                }
+            }
             quickAction("folder", "Show \(item.url.lastPathComponent) in Finder", "Reveal", entryID: entry.id) {
                 dismiss()
                 NSWorkspace.shared.activateFileViewerSelecting([item.url])
@@ -742,10 +863,32 @@ private struct RecentCapturesPopoverView: View {
     }
 
     private func requestDelete(_ entry: RecentMenuEntry) {
-        if CaptureSettings.shared.clipsManagerConfirmDelete {
+        let isStudioProject: Bool
+        switch entry {
+        case .capture: isStudioProject = false
+        case .studioDraft: isStudioProject = true
+        }
+        if ClipDeletePrompt.shouldAsk(
+            confirmDelete: settings.clipsManagerConfirmDelete,
+            isStudioProject: isStudioProject
+        ) {
+            deletePromptSuppressed = false
+            deletePromptConfirmed = false
             pendingDeleteEntry = entry
         } else {
             performDelete(entry)
+        }
+    }
+
+    /// "Don't ask again" turns off "Always confirm delete" only together with Move to Trash.
+    /// SwiftUI may write the box before or after the button runs, so both paths call this.
+    private func applyDeletePromptAnswer() {
+        let outcome = ClipDeletePrompt.resolve(
+            confirmed: deletePromptConfirmed,
+            suppress: deletePromptSuppressed
+        )
+        if !outcome.confirmDelete, settings.clipsManagerConfirmDelete {
+            settings.clipsManagerConfirmDelete = false
         }
     }
 
@@ -776,27 +919,35 @@ private struct RecentCapturesPopoverView: View {
         dismiss()
     }
 
-    private var deleteAlertBinding: Binding<Bool> {
+    private var captureDeleteAlertBinding: Binding<Bool> {
         Binding(
-            get: { pendingDeleteEntry != nil },
+            get: {
+                if case .some(.capture) = pendingDeleteEntry { return true }
+                return false
+            },
             set: { if !$0 { pendingDeleteEntry = nil } }
         )
     }
 
-    private var deleteTitle: String {
-        guard let pendingDeleteEntry else { return "Delete item?" }
-        return switch pendingDeleteEntry {
-        case .capture: "Move capture to Trash?"
-        case .studioDraft: "Delete Studio project?"
-        }
+    private var studioDeleteAlertBinding: Binding<Bool> {
+        Binding(
+            get: {
+                if case .some(.studioDraft) = pendingDeleteEntry { return true }
+                return false
+            },
+            set: { if !$0 { pendingDeleteEntry = nil } }
+        )
     }
 
-    private var deleteActionTitle: String {
-        guard let pendingDeleteEntry else { return "Delete" }
-        return switch pendingDeleteEntry {
-        case .capture: "Move to Trash"
-        case .studioDraft: "Delete Project"
-        }
+    private var deletePromptSuppression: Binding<Bool> {
+        Binding(
+            get: { deletePromptSuppressed },
+            set: { isOn in
+                guard isOn != deletePromptSuppressed else { return }
+                deletePromptSuppressed = isOn
+                applyDeletePromptAnswer()
+            }
+        )
     }
 
     private var deleteMessage: String {

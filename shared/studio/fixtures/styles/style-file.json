@@ -1,0 +1,773 @@
+{
+  "description": "Portable Studio style files (docs/studio-style-format.md). Each case reads `file` (a JSON object; `nameRepeat` and `descriptionRepeat` stand for a name or description of `count` copies of `text`). A valid file is read and written again with the portable writer; `written` maps a dotted path in the written JSON to its value, and `absent` lists paths that must not be there. An invalid file is rejected, and the message must contain `error` ignoring case.",
+  "cases": [
+    {
+      "name": "minimal",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Minimal"
+      },
+      "expected": {
+        "valid": true,
+        "written": {
+          "format": "tinyclips-studio-style",
+          "version": 1,
+          "name": "Minimal",
+          "canvas.aspect": "auto",
+          "canvas.padding": 0.06,
+          "canvas.background.style": "gradient",
+          "canvas.background.primary": "#2687E8",
+          "canvas.background.secondary": "#2EE0BF",
+          "canvas.background.gradientDirectionDegrees": 45,
+          "screen.cornerRadius": 0.02,
+          "screen.shadow": 0.5,
+          "camera.shape": "circle",
+          "camera.cornerRadius": 0.12,
+          "camera.mirror": true,
+          "camera.borderWidth": 0,
+          "camera.borderColor": "#FFFFFF",
+          "camera.shadow": 0.35,
+          "camera.cutout": "none",
+          "clicks.color": "#0A84FF",
+          "clicks.size": 40,
+          "clicks.strokeWidth": 3,
+          "clicks.opacity": 0.85,
+          "clicks.duration": 0.45,
+          "pointer.size": 1,
+          "pointer.smoothing": 0.5,
+          "pointer.hideWhenIdle": false,
+          "pointer.idleDelay": 2,
+          "pointer.clickBounce": false,
+          "pointer.clickBounceStyle": "pop",
+          "pointer.clickBounceAmount": 0.35,
+          "captions.size": "medium",
+          "captions.position": "bottom",
+          "captions.appearance": "classicOutline"
+        },
+        "absent": [
+          "description",
+          "canvas.markDefaults",
+          "canvas.size",
+          "canvas.background.image",
+          "canvas.background.preset",
+          "screen.crop",
+          "camera.crop",
+          "clicks.enabled",
+          "pointer.enabled",
+          "captions.enabled"
+        ]
+      }
+    },
+    {
+      "name": "full",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Product docs",
+        "description": "Navy gradient, orange marks.",
+        "canvas": {
+          "aspect": "landscape16x9",
+          "padding": 0.08,
+          "background": {
+            "style": "gradient",
+            "primary": "#0b1f3a",
+            "secondary": "#1D4ED8",
+            "gradientDirectionDegrees": 60
+          },
+          "markDefaults": {
+            "arrow": {
+              "fill": "#f97316"
+            },
+            "line": {
+              "fill": "#22c55e"
+            },
+            "pointer": {
+              "fill": "#ffd500",
+              "fillOpacity": 0.85
+            },
+            "shape": {
+              "fill": "#F97316",
+              "shapeFill": "#FFD500",
+              "shapeFillOpacity": 0.38
+            },
+            "callout": {
+              "fill": "#0B1F3A",
+              "textColor": "#FFFFFF",
+              "calloutShape": "oval"
+            },
+            "text": {
+              "fill": "#0B1F3A",
+              "textColor": "#FFFFFF",
+              "fillOpacity": 0.9
+            },
+            "fadeIn": 0.5,
+            "fadeOut": 1.25
+          }
+        },
+        "screen": {
+          "cornerRadius": 0.03,
+          "shadow": 0.4
+        },
+        "camera": {
+          "shape": "roundedRectangle",
+          "cornerRadius": 0.2,
+          "mirror": false,
+          "borderWidth": 0.004,
+          "borderColor": "#ffffff",
+          "shadow": 0.3,
+          "cutout": "blur"
+        },
+        "clicks": {
+          "color": "#F97316",
+          "size": 48,
+          "strokeWidth": 4,
+          "opacity": 0.9,
+          "duration": 0.5
+        },
+        "pointer": {
+          "size": 1.5,
+          "smoothing": 0.8,
+          "hideWhenIdle": true,
+          "idleDelay": 3.5,
+          "clickBounce": true,
+          "clickBounceStyle": "spring",
+          "clickBounceAmount": 0.6
+        },
+        "captions": {
+          "size": "large",
+          "position": "top",
+          "appearance": "contrastPanel"
+        }
+      },
+      "expected": {
+        "valid": true,
+        "written": {
+          "name": "Product docs",
+          "description": "Navy gradient, orange marks.",
+          "canvas.aspect": "landscape16x9",
+          "canvas.padding": 0.08,
+          "canvas.background.primary": "#0B1F3A",
+          "canvas.background.gradientDirectionDegrees": 60,
+          "canvas.markDefaults.arrow.fill": "#F97316",
+          "canvas.markDefaults.line.fill": "#22C55E",
+          "canvas.markDefaults.pointer.fill": "#FFD500",
+          "canvas.markDefaults.pointer.fillOpacity": 0.85,
+          "canvas.markDefaults.shape.shapeFill": "#FFD500",
+          "canvas.markDefaults.shape.shapeFillOpacity": 0.38,
+          "canvas.markDefaults.callout.textColor": "#FFFFFF",
+          "canvas.markDefaults.callout.calloutShape": "oval",
+          "canvas.markDefaults.text.fillOpacity": 0.9,
+          "canvas.markDefaults.fadeIn": 0.5,
+          "canvas.markDefaults.fadeOut": 1.25,
+          "screen.cornerRadius": 0.03,
+          "camera.shape": "roundedRectangle",
+          "camera.mirror": false,
+          "camera.borderColor": "#FFFFFF",
+          "camera.cutout": "blur",
+          "clicks.size": 48,
+          "pointer.size": 1.5,
+          "pointer.smoothing": 0.8,
+          "pointer.hideWhenIdle": true,
+          "pointer.idleDelay": 3.5,
+          "pointer.clickBounce": true,
+          "pointer.clickBounceStyle": "spring",
+          "pointer.clickBounceAmount": 0.6,
+          "captions.size": "large",
+          "captions.position": "top",
+          "captions.appearance": "contrastPanel"
+        },
+        "absent": []
+      }
+    },
+    {
+      "name": "image-background-becomes-solid",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Image",
+        "canvas": {
+          "background": {
+            "style": "image",
+            "preset": "ocean",
+            "primary": "#112233",
+            "secondary": null,
+            "image": "background-0123456789abcdef.jpg"
+          }
+        }
+      },
+      "expected": {
+        "valid": true,
+        "written": {
+          "canvas.background.style": "solid",
+          "canvas.background.primary": "#112233"
+        },
+        "absent": [
+          "canvas.background.image",
+          "canvas.background.preset"
+        ]
+      }
+    },
+    {
+      "name": "image-background-with-secondary-becomes-gradient",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Image gradient",
+        "canvas": {
+          "background": {
+            "style": "image",
+            "primary": "#112233",
+            "secondary": "#445566",
+            "image": "x.jpg"
+          }
+        }
+      },
+      "expected": {
+        "valid": true,
+        "written": {
+          "canvas.background.style": "gradient",
+          "canvas.background.primary": "#112233",
+          "canvas.background.secondary": "#445566"
+        },
+        "absent": [
+          "canvas.background.image"
+        ]
+      }
+    },
+    {
+      "name": "invalid-mark-colors-and-opacity",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Marks",
+        "canvas": {
+          "markDefaults": {
+            "arrow": {
+              "fill": "red"
+            },
+            "line": {
+              "fill": "#12345678"
+            },
+            "pointer": {
+              "fill": "#ffffff",
+              "fillOpacity": -1
+            },
+            "callout": {
+              "fill": "#101010",
+              "calloutShape": "hexagon"
+            },
+            "text": {
+              "fill": "#abcdef",
+              "textColor": "#12345678",
+              "fillOpacity": 2
+            },
+            "fadeIn": "slow",
+            "fadeOut": 9
+          }
+        }
+      },
+      "expected": {
+        "valid": true,
+        "written": {
+          "canvas.markDefaults.pointer.fill": "#FFFFFF",
+          "canvas.markDefaults.pointer.fillOpacity": 0,
+          "canvas.markDefaults.callout.fill": "#101010",
+          "canvas.markDefaults.text.fill": "#ABCDEF",
+          "canvas.markDefaults.text.fillOpacity": 1,
+          "canvas.markDefaults.fadeOut": 3
+        },
+        "absent": [
+          "canvas.markDefaults.arrow",
+          "canvas.markDefaults.line",
+          "canvas.markDefaults.callout.calloutShape",
+          "canvas.markDefaults.text.textColor",
+          "canvas.markDefaults.fadeIn"
+        ]
+      }
+    },
+    {
+      "name": "crops-size-and-unknown-properties-are-dropped",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Dropped",
+        "extra": 1,
+        "canvas": {
+          "size": {
+            "width": 1280,
+            "height": 720
+          },
+          "newThing": true
+        },
+        "screen": {
+          "crop": {
+            "x": 0.1,
+            "y": 0.1,
+            "width": 0.5,
+            "height": 0.5
+          }
+        },
+        "camera": {
+          "crop": {
+            "x": 0.1,
+            "y": 0.1,
+            "width": 0.5,
+            "height": 0.5
+          }
+        },
+        "clicks": {
+          "enabled": false
+        },
+        "pointer": {
+          "enabled": false,
+          "newThing": 1
+        },
+        "captions": {
+          "enabled": true
+        }
+      },
+      "expected": {
+        "valid": true,
+        "written": {
+          "name": "Dropped"
+        },
+        "absent": [
+          "extra",
+          "canvas.size",
+          "canvas.newThing",
+          "screen.crop",
+          "camera.crop",
+          "clicks.enabled",
+          "pointer.enabled",
+          "pointer.newThing",
+          "captions.enabled"
+        ]
+      }
+    },
+    {
+      "name": "unknown-enumerations-read-as-defaults",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Enums",
+        "canvas": {
+          "aspect": "wide"
+        },
+        "camera": {
+          "shape": "star",
+          "cutout": "melt"
+        },
+        "captions": {
+          "size": "huge",
+          "position": "middle",
+          "appearance": "fancy"
+        },
+        "pointer": {
+          "clickBounceStyle": "wobble"
+        }
+      },
+      "expected": {
+        "valid": true,
+        "written": {
+          "canvas.aspect": "auto",
+          "camera.shape": "circle",
+          "camera.cutout": "none",
+          "captions.size": "medium",
+          "captions.position": "bottom",
+          "captions.appearance": "classicOutline",
+          "pointer.clickBounceStyle": "pop"
+        },
+        "absent": []
+      }
+    },
+    {
+      "name": "name-is-trimmed",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "  Trimmed  "
+      },
+      "expected": {
+        "valid": true,
+        "written": {
+          "name": "Trimmed"
+        },
+        "absent": []
+      }
+    },
+    {
+      "name": "wrong-format",
+      "file": {
+        "format": "tinyclips-plan-template",
+        "version": 1,
+        "name": "Not a style"
+      },
+      "expected": {
+        "valid": false,
+        "error": "format"
+      }
+    },
+    {
+      "name": "missing-format",
+      "file": {
+        "version": 1,
+        "name": "No format"
+      },
+      "expected": {
+        "valid": false,
+        "error": "format"
+      }
+    },
+    {
+      "name": "newer-version",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 2,
+        "name": "Newer"
+      },
+      "expected": {
+        "valid": false,
+        "error": "newer version"
+      }
+    },
+    {
+      "name": "blank-name",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "   "
+      },
+      "expected": {
+        "valid": false,
+        "error": "name"
+      }
+    },
+    {
+      "name": "name-too-long",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "nameRepeat": {
+          "text": "a",
+          "count": 101
+        }
+      },
+      "expected": {
+        "valid": false,
+        "error": "name"
+      }
+    },
+    {
+      "name": "name-at-the-limit",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "nameRepeat": {
+          "text": "a",
+          "count": 100
+        }
+      },
+      "expected": {
+        "valid": true,
+        "written": {},
+        "absent": []
+      }
+    },
+    {
+      "name": "name-with-a-line-break",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "one\ntwo"
+      },
+      "expected": {
+        "valid": false,
+        "error": "name"
+      }
+    },
+    {
+      "name": "description-too-long",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Long",
+        "descriptionRepeat": {
+          "text": "d",
+          "count": 501
+        }
+      },
+      "expected": {
+        "valid": false,
+        "error": "description"
+      }
+    },
+    {
+      "name": "wrong-type",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Typed",
+        "canvas": {
+          "padding": "wide"
+        }
+      },
+      "expected": {
+        "valid": false,
+        "error": "padding"
+      }
+    },
+    {
+      "name": "values-above-their-range-are-clamped",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Ranges",
+        "canvas": {
+          "padding": 5,
+          "background": {
+            "style": "gradient",
+            "primary": "#112233",
+            "secondary": "#445566",
+            "gradientDirectionDegrees": 720
+          }
+        },
+        "screen": {
+          "cornerRadius": 1,
+          "shadow": 10
+        },
+        "camera": {
+          "cornerRadius": 2,
+          "borderWidth": 1,
+          "shadow": 4
+        },
+        "clicks": {
+          "size": 900,
+          "strokeWidth": 50,
+          "opacity": 3,
+          "duration": 9
+        },
+        "pointer": {
+          "size": 50,
+          "smoothing": 3,
+          "idleDelay": 60,
+          "clickBounceAmount": 2
+        }
+      },
+      "expected": {
+        "valid": true,
+        "written": {
+          "canvas.padding": 0.4,
+          "canvas.background.gradientDirectionDegrees": 360,
+          "screen.cornerRadius": 0.2,
+          "screen.shadow": 1,
+          "camera.cornerRadius": 0.5,
+          "camera.borderWidth": 0.02,
+          "camera.shadow": 1,
+          "clicks.size": 200,
+          "clicks.strokeWidth": 12,
+          "clicks.opacity": 1,
+          "clicks.duration": 2,
+          "pointer.size": 10,
+          "pointer.smoothing": 1,
+          "pointer.idleDelay": 10,
+          "pointer.clickBounceAmount": 0.8
+        }
+      }
+    },
+    {
+      "name": "values-below-their-range-are-clamped",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Ranges",
+        "canvas": {
+          "padding": -1,
+          "background": {
+            "style": "gradient",
+            "primary": "#112233",
+            "secondary": "#445566",
+            "gradientDirectionDegrees": -30
+          }
+        },
+        "screen": {
+          "cornerRadius": -1,
+          "shadow": -10
+        },
+        "camera": {
+          "cornerRadius": -2,
+          "borderWidth": -1,
+          "shadow": -4
+        },
+        "clicks": {
+          "size": 1,
+          "strokeWidth": 0,
+          "opacity": 0,
+          "duration": 0
+        },
+        "pointer": {
+          "size": 0,
+          "smoothing": -1,
+          "idleDelay": 0,
+          "clickBounceAmount": 0
+        }
+      },
+      "expected": {
+        "valid": true,
+        "written": {
+          "canvas.padding": 0,
+          "canvas.background.gradientDirectionDegrees": 0,
+          "screen.cornerRadius": 0,
+          "screen.shadow": 0,
+          "camera.cornerRadius": 0,
+          "camera.borderWidth": 0,
+          "camera.shadow": 0,
+          "clicks.size": 10,
+          "clicks.strokeWidth": 1,
+          "clicks.opacity": 0.1,
+          "clicks.duration": 0.1,
+          "pointer.size": 0.25,
+          "pointer.smoothing": 0,
+          "pointer.idleDelay": 0.5,
+          "pointer.clickBounceAmount": 0.1
+        }
+      }
+    },
+    {
+      "name": "click-style-is-written-unless-it-is-ring",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Click styles",
+        "clicks": { "style": "confetti", "size": 50 }
+      },
+      "expected": {
+        "valid": true,
+        "written": { "clicks.style": "confetti", "clicks.size": 50 },
+        "absent": []
+      }
+    },
+    {
+      "name": "click-style-ring-is-the-default-and-is-left-out",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Ring",
+        "clicks": { "style": "ring", "size": 50 }
+      },
+      "expected": {
+        "valid": true,
+        "written": { "clicks.size": 50 },
+        "absent": ["clicks.style"]
+      }
+    },
+    {
+      "name": "unknown-click-style-reads-as-ring",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Odd click styles",
+        "clicks": { "style": "sparkle", "size": 50 }
+      },
+      "expected": {
+        "valid": true,
+        "written": { "clicks.size": 50 },
+        "absent": ["clicks.style"]
+      }
+    },
+    {
+      "name": "click-style-wrong-type",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Typed",
+        "clicks": { "style": 3 }
+      },
+      "expected": {
+        "valid": false,
+        "error": "clicks.style"
+      }
+    },
+    {
+      "name": "null-pointer-reads-as-the-built-in-pointer",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "No pointer",
+        "pointer": null
+      },
+      "expected": {
+        "valid": true,
+        "written": {
+          "pointer.size": 1,
+          "pointer.smoothing": 0.5,
+          "pointer.hideWhenIdle": false,
+          "pointer.idleDelay": 2,
+          "pointer.clickBounce": false,
+          "pointer.clickBounceStyle": "pop",
+          "pointer.clickBounceAmount": 0.35
+        },
+        "absent": []
+      }
+    },
+    {
+      "name": "missing-pointer-properties-take-defaults",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Some pointer",
+        "pointer": { "clickBounce": true, "size": null }
+      },
+      "expected": {
+        "valid": true,
+        "written": {
+          "pointer.size": 1,
+          "pointer.smoothing": 0.5,
+          "pointer.clickBounce": true,
+          "pointer.clickBounceStyle": "pop",
+          "pointer.clickBounceAmount": 0.35
+        },
+        "absent": []
+      }
+    },
+    {
+      "name": "pointer-wrong-type",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Typed",
+        "pointer": { "hideWhenIdle": "yes" }
+      },
+      "expected": {
+        "valid": false,
+        "error": "pointer.hideWhenIdle"
+      }
+    },
+    {
+      "name": "pointer-bounce-style-wrong-type",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Typed",
+        "pointer": { "clickBounceStyle": 2 }
+      },
+      "expected": {
+        "valid": false,
+        "error": "pointer.clickBounceStyle"
+      }
+    },
+    {
+      "name": "pointer-not-an-object",
+      "file": {
+        "format": "tinyclips-studio-style",
+        "version": 1,
+        "name": "Typed",
+        "pointer": 1
+      },
+      "expected": {
+        "valid": false,
+        "error": "pointer"
+      }
+    }
+  ]
+}

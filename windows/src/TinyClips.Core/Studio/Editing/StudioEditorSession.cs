@@ -93,7 +93,7 @@ public sealed partial class StudioEditorSession
     // edit cannot start before the image is taken in.
     private bool _isImportingBackground;
     private int? _selectedZoomIndex;
-    private bool _zoomFocusDragChanged;
+    private bool _geometryDragChanged;
     private double _playhead;
 
     // Read on the threads the preview raises its events on.
@@ -145,6 +145,12 @@ public sealed partial class StudioEditorSession
 
     /// <summary>Raised once an export has finished and its link is recorded in the project.</summary>
     public event EventHandler<StudioExportedEventArgs>? Exported;
+
+    /// <summary>
+    /// Raised once an audio-only export has written its file. The project is not changed: an
+    /// audio file is not one of its exports.
+    /// </summary>
+    public event EventHandler<StudioExportedEventArgs>? AudioExported;
 
     /// <summary>
     /// Raised with a sentence for the user when saving, exporting or deleting failed, or when
@@ -287,6 +293,12 @@ public sealed partial class StudioEditorSession
     /// <summary>Whether the recording has pointer positions for a zoom to follow. One of a window has none.</summary>
     public bool HasPointerPositions => _events.Cursor is { Length: > 0 };
 
+    /// <summary>
+    /// Whether the selected clip was recorded without the pointer in its video, so Studio draws
+    /// it and its pointer settings apply (section 6.11).
+    /// </summary>
+    public bool HasStudioPointer => StudioPointer.IsDrawnByStudio(_events);
+
     // Text
 
     /// <summary>The project name, or "Untitled recording".</summary>
@@ -315,9 +327,12 @@ public sealed partial class StudioEditorSession
     /// Opens the project and its preview. The returned task finishes when the session is ready or
     /// unavailable. It never fails. Calling it again returns the same task.
     /// </summary>
-    public Task LoadAsync() => _loadTask ??= LoadCoreAsync();
+    public Task LoadAsync() => _loadTask ??= LoadCoreAsync(null, null);
 
-    private async Task LoadCoreAsync()
+    public Task LoadFromTrimmerAsync(StudioTrimmerDraft draft, double initialSourceTime) =>
+        _loadTask ??= LoadCoreAsync(draft, initialSourceTime);
+
+    private async Task LoadCoreAsync(StudioTrimmerDraft? draft, double? initialSourceTime)
     {
         if (_isClosed)
         {
@@ -330,6 +345,8 @@ public sealed partial class StudioEditorSession
         try
         {
             var opened = _store.MarkOpened(ProjectId);
+            if (draft is not null && !draft.Matches(opened))
+                throw new StudioProjectStaleException();
             paths = _store.GetPaths(opened);
             // A v1 editor sorts scenes and clamps ranges for display. Those are not disk edits.
             _persisted = StudioEditableState.From(opened);
@@ -364,15 +381,22 @@ public sealed partial class StudioEditorSession
             return;
         }
 
-        IStudioPreview preview;
+        IStudioPreview? preview = null;
         try
         {
             _previewIsTimeline = model.IsTimeline;
             preview = await _previewFactory.OpenAsync(model.Manifest, _events, paths, _lifetime.Token).ConfigureAwait(false);
+            if (initialSourceTime is { } time)
+            {
+                if (preview is not IStudioInitialSeek seek)
+                    throw new InvalidOperationException("This preview can't confirm the selected frame.");
+                await seek.SeekAndConfirmAsync(time, _lifetime.Token).ConfigureAwait(false);
+            }
             global::TinyClips.Core.Capture.CaptureFlowTrace.Mark("studio load: preview opened");
         }
         catch (Exception ex)
         {
+            if (preview is not null) await DisposeQuietlyAsync(preview).ConfigureAwait(false);
             global::TinyClips.Core.Capture.CaptureFlowTrace.Mark($"studio load: preview failed to open ({ex.GetType().Name})");
             await PostAsync(() =>
             {
@@ -384,7 +408,7 @@ public sealed partial class StudioEditorSession
             return;
         }
 
-        await PostAsync(() => AttachPreview(preview, model)).ConfigureAwait(false);
+        await PostAsync(() => AttachPreview(preview, model, initialSourceTime)).ConfigureAwait(false);
     }
 
     // A single recording has one file to find. A timeline has one for every clip, wherever its
@@ -439,6 +463,7 @@ public sealed partial class StudioEditorSession
     private void HookPreview(IStudioPreview preview)
     {
         _preview = preview;
+        _shownUnfaded = null;
         _positionHandler = (_, _) => OnPreviewPositionRaised(preview);
         _isPlayingHandler = (_, _) => OnPreviewIsPlayingRaised(preview);
         _failedHandler = (_, e) => OnPreviewFailedRaised(preview, e.Message);
@@ -447,7 +472,7 @@ public sealed partial class StudioEditorSession
         preview.Failed += _failedHandler;
     }
 
-    private void AttachPreview(IStudioPreview preview, StudioEditorModel model)
+    private void AttachPreview(IStudioPreview preview, StudioEditorModel model, double? initialSourceTime)
     {
         if (_isClosed)
         {
@@ -461,7 +486,11 @@ public sealed partial class StudioEditorSession
         preview.UpdateProject(model.Manifest);
         _inspectorPanel = StudioInspectorPanels.GetInitial(model.HasCamera);
         State = StudioEditorLoadState.Ready;
-        if (model.IsTimeline)
+        if (initialSourceTime is { } time)
+        {
+            Playhead = time;
+        }
+        else if (model.IsTimeline)
         {
             SeekProject(0, null);
         }
@@ -520,6 +549,12 @@ public sealed partial class StudioEditorSession
             return;
         }
 
+        if (TrimDraft is { } draft)
+        {
+            ShowTrimDraft(model, draft);
+            return;
+        }
+
         if (model.IsPlanOnly)
         {
             ReleasePreviewForPlan();
@@ -539,6 +574,8 @@ public sealed partial class StudioEditorSession
 
         if (model.IsTimeline == _previewIsTimeline)
         {
+            // Before the project, so a selected annotation that has just been given a fade is never drawn faded.
+            SyncUnfadedAnnotation(IsPlaying);
             preview.UpdateProject(model.Manifest);
 
             // The timeline keeps the project clock where it was, but an edit that moves the
@@ -642,6 +679,7 @@ public sealed partial class StudioEditorSession
         }
 
         // Edits made while there was no preview are in the manifest, and the playhead is where it was.
+        SyncUnfadedAnnotation(IsPlaying);
         preview.UpdateProject(model.Manifest);
         if (model.IsTimeline)
         {
@@ -708,12 +746,31 @@ public sealed partial class StudioEditorSession
         var couldUndo = model.CanUndo;
         var couldRedo = model.CanRedo;
         model.CommitEditingGroup();
+        if (TrimDraft is { } draft)
+        {
+            // The group was empty. One ordinary edit now owns history, preview and autosave.
+            _annotationPreviewPending = false;
+            FinishAnnotationPreview();
+            TrimDraft = null;
+            if (model.SelectedClipId == draft.ClipId)
+            {
+                if (draft.IsStart) SetTrimStart(draft.Edge);
+                else SetTrimEnd(draft.Edge);
+            }
+            if (_hasUnsavedEdits && _saveTimer is null) ScheduleSave();
+            RaiseChanged(StudioEditorChanges.TrimDraft);
+            return;
+        }
         FinishAnnotationPreview();
-        var geometryDragChanged = _annotationDragChanged || _zoomFocusDragChanged;
+        if (_voiceCleanupPreviewPending)
+        {
+            _voiceCleanupPreviewPending = false;
+            if (!_isClosed) SyncPreview();
+        }
+        var geometryDragChanged = _geometryDragChanged;
         if (geometryDragChanged)
         {
-            _annotationDragChanged = false;
-            _zoomFocusDragChanged = false;
+            _geometryDragChanged = false;
             if (!_isClosed && _hasUnsavedEdits)
             {
                 ScheduleSave();
@@ -734,7 +791,15 @@ public sealed partial class StudioEditorSession
     public void SetCanvasAspect(StudioCanvasAspect aspect) => Edit(model => model.SetCanvasAspect(aspect));
     public void SetCanvasSize(StudioCanvasDimensions? size) => Edit(model => model.SetCanvasSize(size));
 
-    public void SetCanvasPadding(double value) => Edit(model => model.SetCanvasPadding(value));
+    public void SetCanvasPadding(double value) =>
+        EditCanvasGesture(StudioEditorChanges.CanvasPadding, model => model.SetCanvasPadding(value));
+
+    public void SetGradientDirection(double degrees) => EditCanvasGesture(StudioEditorChanges.GradientDirection, model =>
+    {
+        var background = model.Project.Canvas.Background;
+        model.SetBackground(StudioBackgroundStyle.Gradient, null, background.Primary, background.Secondary,
+            gradientDirectionDegrees: degrees);
+    });
 
     /// <summary>
     /// Fills the canvas with a solid or gradient preset. The preset's id is stored next to the
@@ -890,7 +955,8 @@ public sealed partial class StudioEditorSession
             ShowInspectorPanel(StudioInspectorPanel.Camera);
         }
 
-        EditCurrentScene(model => model.MoveBubbleTopLeft(x, y, canvasWidth, canvasHeight));
+        HoldSceneForDrag();
+        EditCanvasGesture(StudioEditorChanges.CameraPlacement, model => model.MoveBubbleTopLeft(x, y, canvasWidth, canvasHeight));
     }
 
     public void SetCameraMirror(bool isMirrored) => Edit(model => model.SetCameraMirror(isMirrored));
@@ -940,7 +1006,31 @@ public sealed partial class StudioEditorSession
 
     public void SetClickRingsEnabled(bool isEnabled) => Edit(model => model.SetClickRingsEnabled(isEnabled));
 
+    public void SetClickRingColor(string value) => Edit(model => model.SetClickRingColor(value));
+    public void SetClickRingSize(double value) => Edit(model => model.SetClickRingSize(value));
+    public void SetClickRingStroke(double value) => Edit(model => model.SetClickRingStroke(value));
+    public void SetClickRingOpacity(double value) => Edit(model => model.SetClickRingOpacity(value));
+    public void SetClickRingDuration(double value) => Edit(model => model.SetClickRingDuration(value));
+    public void SetClickStyle(StudioClickStyle style) => Edit(model => model.SetClickStyle(style));
+    public void SetCursorClickBounce(bool enabled) => Edit(model => model.SetCursorClickBounce(enabled));
+    public void SetCursorClickBounceStyle(StudioClickBounceStyle style) => Edit(model => model.SetCursorClickBounceStyle(style));
+
+    /// <summary>The amount of the click bounce. Dragging its slider samples the preview and saves once on release.</summary>
+    public void SetCursorClickBounceAmount(double amount) =>
+        EditCanvasGesture(StudioEditorChanges.PointerBounceAmount, model => model.SetCursorClickBounceAmount(amount));
+
     public void SetBrandingEnabled(bool isEnabled) => Edit(model => model.SetBrandingEnabled(isEnabled));
+
+    public void SetCursorEnabled(bool isEnabled) => Edit(model => model.SetCursorEnabled(isEnabled));
+
+    public void SetCursorSize(double size) =>
+        EditCanvasGesture(StudioEditorChanges.PointerSize, model => model.SetCursorSize(size));
+
+    public void SetCursorSmoothing(double smoothing) => Edit(model => model.SetCursorSmoothing(smoothing));
+
+    public void SetCursorHideWhenIdle(bool hide) => Edit(model => model.SetCursorHideWhenIdle(hide));
+
+    public void SetCursorIdleDelay(double seconds) => Edit(model => model.SetCursorIdleDelay(seconds));
 
     // Zooms. An index is a zoom's place in Project.Zooms, which is kept in time order. Every edit
     // answers with the place the zoom has afterwards, or none when it is gone. An edit that is
@@ -1081,14 +1171,7 @@ public sealed partial class StudioEditorSession
             return result;
         }
 
-        if (!_zoomFocusDragChanged)
-        {
-            CancelScheduledSave();
-            _zoomFocusDragChanged = true;
-        }
-        _hasUnsavedEdits = true;
-        SyncPreview();
-        RaiseChanged(StudioEditorChanges.ZoomFocus);
+        PublishGestureSample(StudioEditorChanges.ZoomFocus);
         return result;
     }
 
@@ -1118,9 +1201,69 @@ public sealed partial class StudioEditorSession
     public bool RemoveZoomSuggestions() =>
         Edit(static model => model.ApplyZoomSuggestions([]), false);
 
+    public StudioTrimDraft? TrimDraft { get; private set; }
+
+    private bool DraftTrim(bool isStart, double sourceTime)
+    {
+        if (!IsEditable || Model is not { IsGroupingEdits: true } model) return false;
+        if (TrimDraft is null)
+        {
+            Pause();
+            CancelScheduledSave();
+        }
+        var edits = model.TrimTiming(isStart, sourceTime);
+        if (edits is null && TrimDraft is not null) return true;
+        edits ??= model.Project.Edits;
+        var start = edits.TrimStart;
+        var end = edits.TrimEnd ?? model.TrimBounds.End;
+        if (TrimDraft is { } current && current.IsStart == isStart && current.Start == start && current.End == end)
+        {
+            return true;
+        }
+
+        TrimDraft = new(model.SelectedClipId, isStart, start, end, new StudioTimeMap(model.SourceDuration, edits with { TrimEnd = end }));
+        RequestAnnotationPreview();
+        RaiseChanged(StudioEditorChanges.TrimDraft);
+        return true;
+    }
+
+    // The picture follows the dragged handle: the first frame the video would keep for the start,
+    // the last one for the end, through the draft's time map so that cuts and speed are honoured.
+    // A timeline preview owns its composition, which does not hold the frames a handle uncovers,
+    // so it is asked for the clip's picture at that time of the recording. Rebuilding the
+    // composition for each new edge would stall the drag. The release makes one ordinary edit
+    // and seeks the project's clock, so the picture that stays is exact.
+    private void ShowTrimDraft(StudioEditorModel model, StudioTrimDraft draft)
+    {
+        if (_preview is not { } preview)
+        {
+            return;
+        }
+
+        if (!model.IsTimeline)
+        {
+            preview.Seek(draft.Edge);
+            return;
+        }
+
+        if (preview is IStudioSourceSeek source && draft.ClipId is { } clipId)
+        {
+            var half = model.ProjectFrameDuration / 2;
+            var duration = draft.Map.OutputDuration;
+            var output = draft.IsStart ? Math.Min(half, duration) : Math.Max(0, duration - half);
+            if (source.SeekSource(clipId, draft.Map.OutputToSource(output)))
+            {
+                return;
+            }
+        }
+
+        preview.Seek(model.GetProjectTime(draft.Edge));
+    }
+
     /// <summary>Moves the trim start, from a handle, and shows the frame the video now starts on.</summary>
     public void SetTrimStart(double sourceTime)
     {
+        if (DraftTrim(true, sourceTime)) return;
         Edit(model => model.SetTrimStart(sourceTime));
         if (IsEditable && Model is { } model)
         {
@@ -1134,11 +1277,30 @@ public sealed partial class StudioEditorSession
     /// </summary>
     public void SetTrimEnd(double sourceTime)
     {
+        if (DraftTrim(false, sourceTime)) return;
         Edit(model => model.SetTrimEnd(sourceTime));
         if (IsEditable && Model is { } model)
         {
-            Scrub(model.TrimEnd);
+            ScrubTrimEnd(model);
         }
+    }
+
+    // On a timeline a clip ends where the next one begins, so the project's clock at the new end
+    // shows the next clip. The picture that belongs to the handle is the last one this clip keeps.
+    private void ScrubTrimEnd(StudioEditorModel model)
+    {
+        if (model.TimelineMap is { } map
+            && map.Clips.FirstOrDefault(entry => string.Equals(entry.ClipId, model.SelectedClipId, StringComparison.Ordinal)) is { } clip
+            && clip.ProjectEnd < map.Duration)
+        {
+            PausePreview();
+            Playhead = model.ClampPlayhead(model.TrimEnd);
+            _preview?.Seek(Math.Max(clip.ProjectStart, clip.ProjectEnd - model.ProjectFrameDuration / 2 - 1e-9));
+            RaiseChanged(StudioEditorChanges.Playback);
+            return;
+        }
+
+        Scrub(model.TrimEnd);
     }
 
     /// <summary>Starts the video at the playhead. The playhead stays where it is.</summary>
@@ -1155,13 +1317,20 @@ public sealed partial class StudioEditorSession
         Edit(model => model.SetTrimEnd(time));
     }
 
-    /// <summary>Makes the project's canvas, screen and camera styling the look new recordings start with.</summary>
-    public void SaveDefaultLook()
+    /// <summary>The look of the project as a style, for Save current as style. Null while no project is open.</summary>
+    public StudioStyle? CurrentStyle => Model?.CurrentStyle;
+
+    /// <summary>
+    /// Applies a style as one undoable edit that is saved with the project (see
+    /// <see cref="StudioEditorModel.ApplyStyle"/>). Null, with nothing changed, while the project
+    /// cannot be edited.
+    /// </summary>
+    public StudioStyleApplyResult? ApplyStyle(StudioStyle style, IEnumerable<StudioStyleSection>? sections = null)
     {
-        if (Model is { } model)
-        {
-            _settings.StudioDefaultLook = model.CurrentLook;
-        }
+        ArgumentNullException.ThrowIfNull(style);
+        StudioStyleApplyResult? result = null;
+        Edit(model => result = model.ApplyStyle(style, sections));
+        return result;
     }
 
     /// <summary>
@@ -1201,6 +1370,34 @@ public sealed partial class StudioEditorSession
             change(model);
             return null;
         });
+
+    // These gestures affect the picture, not the time map or selection. Do not rebuild the
+    // timeline or move the panes for each sample. Keys and automation still edit once.
+    private void EditCanvasGesture(StudioEditorChanges changes, Action<StudioEditorModel> change)
+    {
+        if (!IsEditable || Model is not { IsGroupingEdits: true } model)
+        {
+            Edit(change);
+            return;
+        }
+
+        var before = model.Manifest;
+        change(model);
+        if (!ReferenceEquals(before, model.Manifest)) PublishGestureSample(changes);
+    }
+
+    private void PublishGestureSample(StudioEditorChanges changes, StudioAnnotation? previous = null)
+    {
+        if (!_geometryDragChanged)
+        {
+            CancelScheduledSave();
+            _geometryDragChanged = true;
+        }
+        _hasUnsavedEdits = true;
+        if (changes is StudioEditorChanges.AnnotationGeometry or StudioEditorChanges.ZoomFocus) SyncPreview();
+        else RequestAnnotationPreview();
+        RaiseChanged(changes, previous);
+    }
 
     // An edit to the scene the playhead is in: its layout, its bubble, its split, or how long the
     // move into it takes.
@@ -1438,6 +1635,7 @@ public sealed partial class StudioEditorSession
             }
 
             Interlocked.Increment(ref _playGeneration);
+            SyncUnfadedAnnotation(playing: true);
             preview.Play();
             IsPlaying = true;
             RaiseChanged(StudioEditorChanges.Playback);
@@ -1453,6 +1651,7 @@ public sealed partial class StudioEditorSession
         _cutSkipTarget = null;
         ApplyPlaybackRate(preview, model, start);
         Interlocked.Increment(ref _playGeneration);
+        SyncUnfadedAnnotation(playing: true);
         preview.Play();
         IsPlaying = true;
         RaiseChanged(StudioEditorChanges.Playback);
@@ -1575,8 +1774,14 @@ public sealed partial class StudioEditorSession
     /// </summary>
     public void ScrubProject(double projectTime)
     {
-        if (!IsEditable || Model is not { IsTimeline: true } model)
+        if (!IsEditable || Model is not { } model)
         {
+            return;
+        }
+
+        if (!model.IsTimeline)
+        {
+            Scrub(model.GetSourceTime(projectTime));
             return;
         }
 
@@ -1614,6 +1819,8 @@ public sealed partial class StudioEditorSession
 
     private void PausePreview()
     {
+        _captionReplay = null;
+        _rangePlayback = null;
         var wasPlaying = IsPlaying;
         _preview?.Pause();
         IsPlaying = false;
@@ -1705,8 +1912,13 @@ public sealed partial class StudioEditorSession
         _selectedCutIndex = null;
         _selectedSpeedIndex = null;
         _selectedAnnotationIndex = null;
-        _selectedCaptionIndex = null;
-        _selectedCaptionList = null;
+        // A finished cue can span a cut or a join. Following the picture into another
+        // recording must not close its editor or discard text being typed for it.
+        if (Model?.UsesFinishedCaptions != true)
+        {
+            _selectedCaptionIndex = null;
+            _selectedCaptionList = null;
+        }
     }
 
     // Preview events. These three arrive on a worker thread.
@@ -1745,6 +1957,18 @@ public sealed partial class StudioEditorSession
         var position = preview.Position;
         if (!double.IsFinite(position))
         {
+            return;
+        }
+
+        if (_captionReplay is { } replay && (model.IsTimeline ? position : model.GetOutputTime(position)) >= replay.End)
+        {
+            ScrubProject(replay.Start);
+            return;
+        }
+
+        if (model.IsTimeline && HandleRangePlayback(model, position))
+        {
+            RaiseChanged(StudioEditorChanges.Playback);
             return;
         }
 
@@ -1809,6 +2033,13 @@ public sealed partial class StudioEditorSession
 
         // The preview stopped by itself: the end of the recording, or an interruption.
         IsPlaying = false;
+        _rangePlayback = null;
+        if (_captionReplay is { } replay)
+        {
+            ScrubProject(replay.Start);
+            return;
+        }
+
         var position = preview.Position;
         if (model.IsTimeline)
         {
@@ -1939,9 +2170,14 @@ public sealed partial class StudioEditorSession
 
     // Export
 
+    public Task<StudioExportOutcome> ExportAsync(
+        Func<string> createOutputPath, VideoCodec codec, StudioExportTarget? selectedTarget = null, StudioExportChoice? choice = null) =>
+        ExportAsync(createOutputPath, codec, selectedTarget, choice, omitCaptions: false);
+
     /// <summary>
     /// Renders the project to a video. Does nothing unless <see cref="CanExport"/>. The edits are
-    /// saved first, because the export link is written into the saved project.
+    /// saved first, because the export link is written into the saved project. An explicit
+    /// captionless copy is not an export of that saved composition and never updates the link.
     /// </summary>
     /// <param name="createOutputPath">
     /// Returns the full path to write, in the folder and with the name the app gives a saved video.
@@ -1951,8 +2187,11 @@ public sealed partial class StudioEditorSession
     /// <param name="codec">The video codec chosen in settings.</param>
     /// <param name="selectedTarget">The file the user chose, when one was.</param>
     /// <param name="choice">The size and quality to export at; <see cref="StudioExportChoice.Default"/> when not given.</param>
+    /// <param name="omitCaptions">An explicit choice to leave the finished captions out of this movie only.</param>
     /// <returns>How the export ended. The task itself never fails.</returns>
-    public Task<StudioExportOutcome> ExportAsync(Func<string> createOutputPath, VideoCodec codec, StudioExportTarget? selectedTarget = null, StudioExportChoice? choice = null)
+    public Task<StudioExportOutcome> ExportAsync(
+        Func<string> createOutputPath, VideoCodec codec, StudioExportTarget? selectedTarget,
+        StudioExportChoice? choice, bool omitCaptions)
     {
         ArgumentNullException.ThrowIfNull(createOutputPath);
         if (!CanExport || Model is not { } model || _paths is not { } paths)
@@ -1961,26 +2200,145 @@ public sealed partial class StudioEditorSession
         }
 
         Pause();
-        if (!SaveNow())
+        // Check the live mix after any dialogs. In particular, a change of output must
+        // never turn "without captions" into an export of the original clip transcripts.
+        if ((omitCaptions && !model.UsesFinishedCaptions)
+            || (!omitCaptions && model.UsesFinishedCaptions && StudioFinishedCaptionTrack.IsStale(model.Manifest)))
+        {
+            ReportError(StudioEditorErrorKind.Export, omitCaptions
+                ? "The caption output changed. Choose the export options again."
+                : StudioFinishedCaptionTrack.ReviewMessage);
+            return Task.FromResult(StudioExportOutcome.NotStarted);
+        }
+
+        if (!omitCaptions && !SaveNow())
         {
             return Task.FromResult(StudioExportOutcome.NotStarted);
         }
 
-        var task = ExportCoreAsync(model, paths, createOutputPath, codec, selectedTarget, choice ?? StudioExportChoice.Default);
+        var project = omitCaptions ? StudioFinishedCaptionTrack.OmitForMovie(model.Manifest) : model.Manifest;
+        var rendered = omitCaptions ? null : model.EditableState;
+        var task = ExportCoreAsync(model, paths, project, rendered, createOutputPath, codec, selectedTarget, choice ?? StudioExportChoice.Default);
         _exportTask = task;
         return task;
+    }
+
+    /// <summary>
+    /// Renders one planned step to a new movie (studio-project-format.md section 17.7). The project,
+    /// its timeline, its exports and its poster are left as they are, and the project is not saved.
+    /// </summary>
+    /// <param name="segmentId">An included, recorded segment.</param>
+    /// <param name="narrationIds">The overlapping narration clips the user chose to include.</param>
+    /// <param name="reviewedMix">The step mix the user marked reviewed, when finished captions would be drawn.</param>
+    /// <param name="omitCaptions">An explicit choice to leave the finished captions out of this movie.</param>
+    public Task<StudioExportOutcome> ExportSegmentAsync(
+        string segmentId, IEnumerable<string> narrationIds, string? reviewedMix, bool omitCaptions,
+        Func<string> createOutputPath, VideoCodec codec, StudioExportTarget? selectedTarget, StudioExportChoice? choice,
+        StudioStepHighlight? highlight = null)
+    {
+        ArgumentNullException.ThrowIfNull(createOutputPath);
+        if (!CanExport || Model is not { } model || _paths is not { } paths)
+        {
+            return Task.FromResult(StudioExportOutcome.NotStarted);
+        }
+
+        Pause();
+        StudioProject movie;
+        StudioHighlightRange? excerpt = null;
+        try
+        {
+            if (highlight is not null)
+            {
+                var current = GetSegment(segmentId)?.Highlights?.FirstOrDefault(item => item.Id == highlight.Id);
+                if (current != highlight || StudioStepHighlights.Resolve(model.Manifest, segmentId, highlight) is not { } range)
+                    throw new StudioProjectInvalidException("This highlight needs review. Mark new bounds on the current take.");
+                excerpt = range;
+            }
+            movie = SegmentMovie(StudioSegmentExport.Build(model.Manifest, segmentId, narrationIds).Project, reviewedMix, omitCaptions);
+        }
+        catch (StudioProjectInvalidException ex)
+        {
+            ReportError(StudioEditorErrorKind.Export, ex.Message);
+            return Task.FromResult(StudioExportOutcome.NotStarted);
+        }
+
+        var task = ExportCoreAsync(model, paths, movie, null, createOutputPath, codec, selectedTarget, choice ?? StudioExportChoice.Default, excerpt);
+        _exportTask = task;
+        return task;
+    }
+
+    /// <summary>Captions drawn in a step movie must have been reviewed against that step's own mix.</summary>
+    public static StudioProject SegmentMovie(StudioProject step, string? reviewedMix, bool omitCaptions)
+    {
+        if (omitCaptions) return StudioFinishedCaptionTrack.OmitForMovie(step);
+        if (!StudioFinishedCaptionTrack.WouldDrawStale(step)) return step;
+        return reviewedMix is null
+            ? throw new StudioProjectInvalidException("Review the captions for this step, or export it without captions.")
+            : StudioSegmentExport.MarkReviewed(step, reviewedMix);
+    }
+
+    /// <summary>
+    /// Opens a preview of its own for a step project, so the editor's preview and playhead stay
+    /// where they are. The caller disposes it. Null when no project is open.
+    /// </summary>
+    public async Task<IStudioPreview?> OpenStepPreviewAsync(StudioProject step, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        if (_paths is not { } paths) return null;
+        return await _previewFactory.OpenAsync(step, _events, paths, cancellationToken).ConfigureAwait(false);
     }
 
     /// <summary>Stops the running export. The session goes back to idle without a message.</summary>
     public void CancelExport() => _exportCancellation?.Cancel();
 
-    private async Task<StudioExportOutcome> ExportCoreAsync(
-        StudioEditorModel model,
-        StudioProjectPaths paths,
-        Func<string> createOutputPath,
-        VideoCodec codec,
-        StudioExportTarget? selectedTarget,
-        StudioExportChoice choice)
+    /// <summary>
+    /// Writes only the sound of the project, as the MP4 export would mix it, to a new .m4a, .mp3
+    /// or .wav file (<see cref="StudioAudioExporter"/>). Does nothing unless <see cref="CanExport"/>.
+    /// The project is not saved or changed: an audio file is not recorded among its exports, and
+    /// finished captions, which are not heard, never stop it.
+    /// </summary>
+    /// <param name="outputPath">A file that does not exist yet; its extension chooses the format.</param>
+    /// <param name="quality">The bitrate preset for M4A and MP3. WAV ignores it.</param>
+    /// <returns>How the export ended. The task itself never fails.</returns>
+    public Task<StudioExportOutcome> ExportAudioAsync(string outputPath, StudioExportQuality quality)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
+        if (!CanExport || Model is not { } model || _paths is not { } paths)
+        {
+            return Task.FromResult(StudioExportOutcome.NotStarted);
+        }
+
+        Pause();
+        var project = model.Manifest;
+        try
+        {
+            if (!StudioAudioExportPresets.TryGetFormat(outputPath, out var format))
+            {
+                throw new StudioProjectInvalidException("Choose an .m4a, .mp3 or .wav file for the audio.");
+            }
+
+            StudioAudioExporter.RequireExportable(project, format);
+            var target = StudioExportTarget.Capture(outputPath);
+            if (target.Length.HasValue)
+            {
+                throw new IOException("Choose a new filename: an audio export never replaces a file.");
+            }
+
+            target.Validate(project, paths, StudioProjectDestination.Read(_store, ProjectId));
+        }
+        catch (Exception ex) when (ex is StudioProjectInvalidException or IOException or UnauthorizedAccessException)
+        {
+            ReportError(StudioEditorErrorKind.Export, ex.Message);
+            return Task.FromResult(StudioExportOutcome.NotStarted);
+        }
+
+        var task = ExportAudioCoreAsync(paths, project, Path.GetFullPath(outputPath), quality);
+        _exportTask = task;
+        return task;
+    }
+
+    private async Task<StudioExportOutcome> ExportAudioCoreAsync(
+        StudioProjectPaths paths, StudioProject project, string outputPath, StudioExportQuality quality)
     {
         var generation = ++_exportGeneration;
         var cancellation = new CancellationTokenSource();
@@ -1989,8 +2347,72 @@ public sealed partial class StudioEditorSession
         ExportProgress = 0;
         RaiseChanged(StudioEditorChanges.All);
 
-        var project = model.Manifest;
-        var rendered = model.EditableState;
+        string? failure = null;
+        var isWritten = false;
+        try
+        {
+            await _exporter.ExportAudioAsync(project, paths, outputPath, quality, new ExportProgressRelay(this, generation), cancellation.Token)
+                .ConfigureAwait(false);
+            isWritten = true;
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            failure = ex.Message;
+        }
+
+        var outcome = StudioExportOutcome.Cancelled;
+        await PostAsync(() =>
+        {
+            if (ReferenceEquals(_exportCancellation, cancellation))
+            {
+                _exportCancellation = null;
+            }
+
+            cancellation.Dispose();
+            IsExporting = false;
+            ExportProgress = isWritten ? 1 : 0;
+            RaiseChanged(StudioEditorChanges.All);
+            if (isWritten)
+            {
+                // The exporter gave the file its name; a cancel that came after that is too late to undo it.
+                AudioExported?.Invoke(this, new StudioExportedEventArgs(ProjectId, outputPath));
+                outcome = StudioExportOutcome.Exported;
+            }
+            else if (failure is not null)
+            {
+                if (!_isClosed)
+                {
+                    ReportError(StudioEditorErrorKind.Export, $"Audio export failed: {failure}");
+                }
+
+                outcome = StudioExportOutcome.Failed;
+            }
+        }).ConfigureAwait(false);
+        return outcome;
+    }
+
+    // A null rendered state renders a movie that is not an export of the saved edit: no poster and no export link.
+    private async Task<StudioExportOutcome> ExportCoreAsync(
+        StudioEditorModel model,
+        StudioProjectPaths paths,
+        StudioProject project,
+        StudioEditableState? rendered,
+        Func<string> createOutputPath,
+        VideoCodec codec,
+        StudioExportTarget? selectedTarget,
+        StudioExportChoice choice,
+        StudioHighlightRange? excerpt = null)
+    {
+        var generation = ++_exportGeneration;
+        var cancellation = new CancellationTokenSource();
+        _exportCancellation = cancellation;
+        IsExporting = true;
+        ExportProgress = 0;
+        RaiseChanged(StudioEditorChanges.All);
+
         var events = _events;
         string? outputPath = null;
         string? stagedPath = null;
@@ -1999,7 +2421,7 @@ public sealed partial class StudioEditorSession
         try
         {
             outputPath = createOutputPath();
-            selectedTarget?.Validate(project, paths, StudioProjectDestination.Read(_store, ProjectId));
+            selectedTarget?.Validate(model.Manifest, paths, StudioProjectDestination.Read(_store, ProjectId));
 
             // The video is written under a name of its own, and gets the one that was made for
             // it only once it is complete, in FinishExport. Making it takes minutes. Whatever
@@ -2007,9 +2429,13 @@ public sealed partial class StudioEditorSession
             // and would lose its file to this video if the video simply took the name at the end.
             stagedPath = StudioRenderingMath.StagedOutputPath(outputPath);
             var progress = new ExportProgressRelay(this, generation);
-            await _exporter
-                .ExportAsync(project, events, paths, stagedPath, codec, choice, progress, cancellation.Token)
-                .ConfigureAwait(false);
+            if (excerpt is { } range)
+                await new StudioExporter().ExportAsync(project, events, paths, stagedPath,
+                    new StudioExportOptions(Codec: codec, Resolution: choice.Resolution, Quality: choice.Quality, Excerpt: range),
+                    progress, cancellation.Token).ConfigureAwait(false);
+            else
+                await _exporter.ExportAsync(project, events, paths, stagedPath, codec, choice, progress, cancellation.Token)
+                    .ConfigureAwait(false);
             isWritten = true;
         }
         catch (OperationCanceledException)
@@ -2024,7 +2450,7 @@ public sealed partial class StudioEditorSession
                 : ex.Message.Replace(stagedPath, outputPath, StringComparison.OrdinalIgnoreCase);
         }
 
-        if (isWritten)
+        if (isWritten && rendered is not null)
         {
             // The Clips Library thumbnail. The video is what matters, so a failure here is ignored.
             await WritePosterQuietlyAsync(project, events, paths, cancellation.Token).ConfigureAwait(false);
@@ -2048,7 +2474,7 @@ public sealed partial class StudioEditorSession
         string? stagedPath,
         string? outputPath,
         Func<string> createOutputPath,
-        StudioEditableState rendered,
+        StudioEditableState? rendered,
         string? failure,
         StudioExportTarget? selectedTarget)
     {
@@ -2076,9 +2502,12 @@ public sealed partial class StudioEditorSession
                 {
                     placedPath = StudioFilePlacement.Place(stagedPath, outputPath, createOutputPath, "the video was being made");
                 }
-                var saved = _store.RecordExport(ProjectId, placedPath);
-                Model?.RefreshBookkeeping(saved);
-                Model?.MarkExported(rendered);
+                if (rendered is not null)
+                {
+                    var saved = _store.RecordExport(ProjectId, placedPath);
+                    Model?.RefreshBookkeeping(saved);
+                    Model?.MarkExported(rendered);
+                }
                 exportedPath = placedPath;
             }
             catch (Exception ex)
@@ -2263,7 +2692,17 @@ public sealed partial class StudioEditorSession
     {
         var wasReady = IsReady;
         _isClosed = true;
+        FinishedCaptionDraft = null;
+        _captionReplay = null;
         FinishAnnotationPreview();
+        if (TrimDraft is { } draft && Model is { } model && model.SelectedClipId == draft.ClipId && !deleteProject)
+        {
+            var before = model.Manifest;
+            if (draft.IsStart) model.SetTrimStart(draft.Edge);
+            else model.SetTrimEnd(draft.Edge);
+            _hasUnsavedEdits |= !ReferenceEquals(before, model.Manifest);
+        }
+        TrimDraft = null;
         _lifetime.Cancel();
         _exportCancellation?.Cancel();
         _projectFolderCancellation?.Cancel();
@@ -2294,6 +2733,7 @@ public sealed partial class StudioEditorSession
         }
 
         await WaitQuietlyAsync(_audioTask).ConfigureAwait(false);
+        await WaitQuietlyAsync(_captionApplication).ConfigureAwait(false);
         await WaitQuietlyAsync(Task.WhenAll(_sourcePeaksTasks)).ConfigureAwait(false);
 
         // A screen recording that is being saved as a video is waited for; that never fails.
@@ -2329,6 +2769,7 @@ public sealed partial class StudioEditorSession
         }
 
         _preview = null;
+        _shownUnfaded = null;
         preview.PositionChanged -= _positionHandler;
         preview.IsPlayingChanged -= _isPlayingHandler;
         preview.Failed -= _failedHandler;
@@ -2433,6 +2874,7 @@ public sealed partial class StudioEditorSession
 
     private void RaiseChanged(StudioEditorChanges changes, StudioAnnotation? previousAnnotation = null)
     {
+        SyncUnfadedAnnotation(IsPlaying);
         if ((changes & (StudioEditorChanges.Project | StudioEditorChanges.Playback | StudioEditorChanges.State
             | StudioEditorChanges.Export | StudioEditorChanges.ProjectFolder | StudioEditorChanges.Captions)) != 0)
         {

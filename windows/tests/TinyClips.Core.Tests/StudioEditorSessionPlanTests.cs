@@ -45,6 +45,7 @@ public sealed class StudioEditorSessionPlanTests : StudioEditorSessionTestBase
         var named = Projects.CreatePlannedProject(" Launch video ", Walkthrough, "1.9.0");
 
         Assert.Equal((StudioProjectStore.UntitledPlanName, 1), (blank.Name, blank.Plan!.Segments.Length));
+        Assert.All([blank, templated, named], plan => Assert.Equal(4, plan.SchemaVersion));
         Assert.Equal("Walkthrough", templated.Name);
         Assert.Equal(["Hello", "Demo", "Wrap"], templated.Plan!.Segments.Select(segment => segment.Title));
         Assert.Equal("Say hello.", templated.Plan.Segments[0].Script);
@@ -199,13 +200,17 @@ public sealed class StudioEditorSessionPlanTests : StudioEditorSessionTestBase
     {
         var (session, id) = await OpenPlanAsync();
         var segment = session.Plan!.Segments[0].Id;
-        var recording = Projects.Load(CreateProject());
-        Projects.SaveEvents(recording.Id, new StudioEvents());
-        var original = Projects.GetPaths(recording);
+        var original = Projects.BeginRecording();
+        File.WriteAllBytes(original.ScreenPath, [1, 2, 3]);
+        Projects.SaveEvents(original.ProjectId, new StudioEvents());
+        var recording = Projects.CompleteRecording(original.ProjectId, new StudioProjectCreationRequest(
+            "Native take", new(1920, 1080, 10), null, StudioAnchor.BottomRight, new(), false, "test"));
         var landed = await session.LandTakeAsync(segment,
             [new(original.ScreenPath, recording, IsRecordedTake: true)], StudioTakeOrigin.Recorded, Token);
         Pump();
         Assert.True(landed.Succeeded, landed.Message);
+        Assert.Equal(4, Projects.Load(recording.Id).SchemaVersion);
+        Assert.Equal(4, Projects.Load(id).SchemaVersion);
         var first = session.GetSegment(segment)!.ActiveTakeId!;
         var firstFile = ScreenFileOfTake(session, id, segment, first);
         var firstEvents = Projects.GetPaths(session.Manifest!).EventsPath;

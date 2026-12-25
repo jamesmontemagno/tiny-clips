@@ -7,16 +7,60 @@ class GifWriter: NSObject, @unchecked Sendable {
     private let writerID = UUID().uuidString
     private var stream: SCStream?
     private var frames: [CGImage] = []
-    private var frameDelay: Double = 0.1
+    private var frameStarts: [TimeInterval] = []
     private var maxWidth: CGFloat = 640
-    private var isPaused = false
     private var didReportStreamFailure = false
     private let processingQueue = DispatchQueue(label: "com.tinyclips.gif-processing")
     private let ciContext = CIContext()
     var onStreamFailure: ((Error) -> Void)?
+    /// Called once on the main queue when the take reaches its preset or its capacity. Treat it
+    /// like the person pressing Stop.
+    var onLimitReached: ((GifLimitReason) -> Void)?
     private(set) var resolvedRegion: CaptureRegion?
 
-    func start(target: CaptureTarget) async throws {
+    // Take clock and limits. Guarded by `stateLock` so the stop panel can read them while frames
+    // are being converted on `processingQueue`.
+    private let stateLock = NSLock()
+    private var plan: GifTakePlan?
+    private var gate: GifFrameGate?
+    private var clockStart: TimeInterval?
+    private var pausedTotal: TimeInterval = 0
+    private var pauseStartedAt: TimeInterval?
+    private var boundary: TimeInterval?
+    private var limitReason: GifLimitReason?
+    private var deadlineTimer: DispatchSourceTimer?
+
+    /// The duration and capacity the current take runs with.
+    var activePlan: GifTakePlan? { locked { plan } }
+
+    /// Active recorded time: excludes pauses and freezes where the take ends.
+    var elapsed: TimeInterval { locked { activeTimeLocked(now: Self.hostNow()) } }
+
+    /// Why the take ended on its own, or nil when it was stopped.
+    var endReason: GifLimitReason? { locked { limitReason } }
+
+    /// Active recorded time for a mouse click, or nil while paused or after the take ended.
+    func timelineTime(forHostTime hostTime: TimeInterval = GifWriter.hostNow()) -> TimeInterval? {
+        locked {
+            guard clockStart != nil, pauseStartedAt == nil, boundary == nil else { return nil }
+            return activeTimeLocked(now: hostTime)
+        }
+    }
+
+    static func hostNow() -> TimeInterval {
+        CMClockGetTime(CMClockGetHostTimeClock()).seconds
+    }
+
+    /// Measures what the target allows at the current GIF frame rate, before recording.
+    static func capacity(pixelWidth: Int, pixelHeight: Int) -> GifCapacity {
+        GifCapacity.calculate(
+            pixelWidth: pixelWidth,
+            pixelHeight: pixelHeight,
+            framesPerSecond: GifCapacity.captureFramesPerSecond(for: CaptureSettings.shared.gifFrameRate)
+        )
+    }
+
+    func start(target: CaptureTarget, duration: GifTakeDuration = .manual) async throws {
         debugLifecycle("start requested")
         let preparedTarget = try await target.prepare()
         let filter = preparedTarget.filter
@@ -24,16 +68,35 @@ class GifWriter: NSObject, @unchecked Sendable {
         resolvedRegion = preparedTarget.region
 
         let settings = CaptureSettings.shared
-        let fps = settings.gifFrameRate
-        self.frameDelay = 1.0 / fps
         self.maxWidth = CGFloat(settings.gifMaxWidth)
 
-        config.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(fps))
+        // Recheck against the geometry the stream will actually deliver.
+        let capacity = Self.capacity(pixelWidth: preparedTarget.pixelWidth, pixelHeight: preparedTarget.pixelHeight)
+        guard let plan = capacity.plan(for: duration) else {
+            throw GifTakeError.capacity(
+                capacity.unavailableReason(for: duration)
+                    ?? "This GIF no longer fits. Select a smaller region or lower the GIF frame rate."
+            )
+        }
+
+        config.minimumFrameInterval = CMTime(value: 1, timescale: CMTimeScale(plan.framesPerSecond))
         config.showsCursor = true
         config.queueDepth = 5
 
-        frames = []
-        didReportStreamFailure = false
+        processingQueue.sync {
+            frames = []
+            frameStarts = []
+            didReportStreamFailure = false
+        }
+        locked {
+            self.plan = plan
+            gate = GifFrameGate(plan: plan)
+            clockStart = nil
+            pausedTotal = 0
+            pauseStartedAt = nil
+            boundary = nil
+            limitReason = nil
+        }
 
         let stream = SCStream(filter: filter, configuration: config, delegate: self)
         try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: processingQueue)
@@ -44,69 +107,159 @@ class GifWriter: NSObject, @unchecked Sendable {
             self.stream = nil
             throw error
         }
+        locked {
+            if clockStart == nil { clockStart = Self.hostNow() }
+            armDeadlineLocked()
+        }
         debugLifecycle("stream started")
     }
 
     func stop(outputURL: URL) async throws {
         debugLifecycle("stop requested (write to file)")
+        freezeBoundary()
         try await stream?.stopCapture()
         stream = nil
         debugLifecycle("stream stopped")
 
-        let capturedFrames = processingQueue.sync { self.frames }
-        guard !capturedFrames.isEmpty else {
-            throw CaptureError.noFrames
-        }
-
-        try GifWriter.writeGIF(GifCaptureData(frames: capturedFrames, frameDelay: frameDelay, maxWidth: maxWidth), to: outputURL)
+        try GifWriter.writeGIF(capturedData(), to: outputURL)
     }
 
     func stopAndReturnData() async throws -> GifCaptureData {
         debugLifecycle("stop requested (return data)")
+        freezeBoundary()
         try await stream?.stopCapture()
         stream = nil
         debugLifecycle("stream stopped")
 
-        let capturedFrames = processingQueue.sync { self.frames }
-        guard !capturedFrames.isEmpty else {
-            throw CaptureError.noFrames
-        }
-
-        return try GifCaptureData(frames: capturedFrames, frameDelay: frameDelay, maxWidth: maxWidth)
+        return try capturedData()
     }
 
     func finishAfterStreamFailure() throws -> GifCaptureData {
         debugLifecycle("finalizing after stream failure")
+        freezeBoundary()
         stream = nil
 
-        let capturedFrames = processingQueue.sync { self.frames }
-        guard !capturedFrames.isEmpty else {
-            throw CaptureError.noFrames
-        }
-
-        return try GifCaptureData(frames: capturedFrames, frameDelay: frameDelay, maxWidth: maxWidth)
+        return try capturedData()
     }
 
     func pause() {
-        processingQueue.async {
-            self.isPaused = true
+        locked {
+            guard boundary == nil, pauseStartedAt == nil else { return }
+            pauseStartedAt = Self.hostNow()
+            cancelDeadlineLocked()
         }
     }
 
     func resume() {
-        processingQueue.async {
-            self.isPaused = false
+        locked {
+            guard let pausedAt = pauseStartedAt else { return }
+            pausedTotal += max(0, Self.hostNow() - pausedAt)
+            pauseStartedAt = nil
+            if boundary == nil { armDeadlineLocked() }
         }
     }
 
     func cancel() async {
+        locked {
+            cancelDeadlineLocked()
+            boundary = boundary ?? 0
+        }
         try? await stream?.stopCapture()
         stream = nil
         processingQueue.sync {
             frames.removeAll()
-            isPaused = false
+            frameStarts.removeAll()
             didReportStreamFailure = false
         }
+    }
+
+    // MARK: - Take clock
+
+    private func locked<T>(_ body: () -> T) -> T {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return body()
+    }
+
+    private func activeTimeLocked(now: TimeInterval) -> TimeInterval {
+        if let boundary { return boundary }
+        guard let clockStart else { return 0 }
+        let pausedNow = pauseStartedAt.map { max(0, now - $0) } ?? 0
+        return max(0, now - clockStart - pausedTotal - pausedNow)
+    }
+
+    /// Ends the take where Stop landed, or at its planned end if Stop came late. Call it as Stop
+    /// is pressed so finishing work afterwards doesn't lengthen the GIF.
+    func markStopped() {
+        freezeBoundary()
+    }
+
+    private func freezeBoundary() {
+        locked {
+            cancelDeadlineLocked()
+            guard boundary == nil else { return }
+            let active = activeTimeLocked(now: Self.hostNow())
+            boundary = min(active, plan?.limitSeconds ?? active)
+        }
+    }
+
+    private func armDeadlineLocked() {
+        cancelDeadlineLocked()
+        guard let plan, boundary == nil, pauseStartedAt == nil, clockStart != nil else { return }
+        let remaining = max(0, plan.limitSeconds - activeTimeLocked(now: Self.hostNow()))
+        let timer = DispatchSource.makeTimerSource(flags: .strict, queue: processingQueue)
+        timer.schedule(deadline: .now() + remaining, leeway: .milliseconds(1))
+        timer.setEventHandler { [weak self] in self?.deadlineFired() }
+        deadlineTimer = timer
+        timer.resume()
+    }
+
+    private func cancelDeadlineLocked() {
+        deadlineTimer?.cancel()
+        deadlineTimer = nil
+    }
+
+    private func deadlineFired() {
+        let reached: GifLimitReason? = locked {
+            guard let plan, boundary == nil, pauseStartedAt == nil else { return nil }
+            if activeTimeLocked(now: Self.hostNow()) + 0.0005 < plan.limitSeconds {
+                // Fired early; wait for the rest.
+                armDeadlineLocked()
+                return nil
+            }
+            return finishLocked(plan.isPreset ? .duration : .capacity, boundary: plan.limitSeconds)
+        }
+        if let reached { notifyLimit(reached) }
+    }
+
+    /// The first terminal event wins: it fixes the boundary and the reason.
+    private func finishLocked(_ reason: GifLimitReason, boundary newBoundary: TimeInterval) -> GifLimitReason? {
+        guard boundary == nil else { return nil }
+        cancelDeadlineLocked()
+        boundary = newBoundary
+        limitReason = reason
+        return reason
+    }
+
+    private func notifyLimit(_ reason: GifLimitReason) {
+        debugLifecycle("limit reached: \(reason)")
+        DispatchQueue.main.async { [weak self] in
+            self?.onLimitReached?(reason)
+        }
+    }
+
+    private func capturedData() throws -> GifCaptureData {
+        let (capturedFrames, starts) = processingQueue.sync { (self.frames, self.frameStarts) }
+        guard !capturedFrames.isEmpty else {
+            throw CaptureError.noFrames
+        }
+        let end = locked { boundary ?? activeTimeLocked(now: Self.hostNow()) }
+        let timed = GifFrameTiming.delays(starts: starts, boundary: end)
+        return try GifCaptureData(
+            frames: timed.map { capturedFrames[$0.sourceIndex] },
+            frameDelays: timed.map { Double($0.delayCentiseconds) / 100 },
+            maxWidth: maxWidth
+        )
     }
 
     static func writeGIF(_ gifData: GifCaptureData, to url: URL) throws {
@@ -178,7 +331,7 @@ class GifWriter: NSObject, @unchecked Sendable {
         }
     }
 
-    private static func downscale(_ image: CGImage, to size: CGSize) -> CGImage? {
+    static func downscale(_ image: CGImage, to size: CGSize) -> CGImage? {
         guard let context = CGContext(
             data: nil,
             width: Int(size.width),
@@ -206,11 +359,58 @@ extension GifWriter: SCStreamOutput, SCStreamDelegate {
         guard type == .screen, sampleBuffer.isValid else { return }
         guard let pixelBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
 
+        // Arrival time on the host clock; the same clock pauses, Stop and the deadline use.
+        let hostTime = Self.hostNow()
+
+        // Decide before converting so frames that won't be kept cost nothing.
+        var reached: GifLimitReason?
+        let proposal: (stamp: TimeInterval, activeTime: TimeInterval)? = locked {
+            guard boundary == nil, pauseStartedAt == nil, plan != nil else { return nil }
+            if clockStart == nil {
+                // A frame that beats startCapture() returning starts the take.
+                clockStart = hostTime
+            }
+            guard var gate else { return nil }
+            let activeTime = activeTimeLocked(now: hostTime)
+            let decision = gate.propose(activeTime: activeTime)
+            self.gate = gate
+            switch decision {
+            case .reject:
+                return nil
+            case .accept(let stamp):
+                return (stamp, activeTime)
+            case .limitReached(let reason, let boundary):
+                reached = finishLocked(reason, boundary: boundary)
+                return nil
+            }
+        }
+        if let reached { notifyLimit(reached) }
+        guard let proposal else { return }
+
+        // A failed conversion takes no slot and no bytes.
         let ciImage = CIImage(cvPixelBuffer: pixelBuffer)
         guard let cgImage = ciContext.createCGImage(ciImage, from: ciImage.extent) else { return }
 
-        guard !isPaused else { return }
+        // Charge what the kept image actually holds, row padding included.
+        let retainedBytes = Int64(cgImage.bytesPerRow) * Int64(cgImage.height)
+        let kept: Bool = locked {
+            guard var gate else { return false }
+            let decision = gate.commit(stamp: proposal.stamp, activeTime: proposal.activeTime, frameBytes: retainedBytes)
+            self.gate = gate
+            switch decision {
+            case .accept:
+                return true
+            case .limitReached(let reason, let boundary):
+                reached = finishLocked(reason, boundary: boundary)
+                return false
+            case .reject:
+                return false
+            }
+        }
+        if let reached { notifyLimit(reached) }
+        guard kept else { return }
         frames.append(cgImage)
+        frameStarts.append(proposal.stamp)
     }
 
     func stream(_ stream: SCStream, didStopWithError error: Error) {

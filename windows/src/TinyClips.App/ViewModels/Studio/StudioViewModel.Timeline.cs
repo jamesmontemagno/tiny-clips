@@ -1,3 +1,4 @@
+using TinyClips.Core.Editing;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
 
@@ -24,8 +25,8 @@ public sealed partial class StudioViewModel
     internal StudioProject? SnapshotForTimelineImport()
     {
         var source = Manifest;
-        if (source is not { SchemaVersion: 1 } || _pendingCaptionText is not { } text
-            || _session.SelectedCaptionIndex is not { } index)
+        if (source is null || _pendingCaptionText is not { } text || _session.SelectedCaptionIndex is not { } index
+            || StudioTimelineProjection.SingleRecording(source) is null)
             return source;
 
         var snapshot = new StudioEditorModel(source);
@@ -34,6 +35,39 @@ public sealed partial class StudioViewModel
     }
 
     public StudioTimelineMap? TimelineMap => _session.TimelineMap;
+
+    internal IReadOnlyList<StudioMoment> MarkedMoments => _session.Model?.MarkedMoments ?? [];
+
+    internal void JumpToMoment(int index, StudioMoment moment)
+    {
+        if (!IsEditable || IsInGesture || index < 0 || index >= MarkedMoments.Count || MarkedMoments[index] != moment) return;
+        CommitCaptionText();
+        // A single recording plays in its own source time, as one clip without an ID.
+        if (IsTimeline)
+        {
+            if (!_session.SelectClip(moment.ClipId, moment.SourceTime)) return;
+        }
+        else
+        {
+            _session.Scrub(moment.SourceTime);
+        }
+        Announce(RecordingMoments.Announcement(index, MarkedMoments.Count, moment.ProjectTime),
+            "StudioMarkedMoment", StudioAnnouncementKind.Information);
+    }
+
+    /// <summary>
+    /// Takes every mark out of the project, from every recording on the timeline, as one undo
+    /// step, and says how many there were. Zero, with nothing changed, when there were none.
+    /// </summary>
+    internal int ClearMarkedMoments()
+    {
+        if (!IsEditable || IsInGesture) return 0;
+        CommitCaptionText();
+        var cleared = _session.ClearMarks();
+        if (cleared > 0)
+            Announce(RecordingMoments.ClearedAnnouncement(cleared), "StudioMarkedMoment", StudioAnnouncementKind.Information);
+        return cleared;
+    }
 
     public string? SelectedClipId => _session.SelectedClipId;
 

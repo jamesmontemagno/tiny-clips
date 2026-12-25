@@ -8,6 +8,15 @@ import Vision
 
 // MARK: - Video Composition Instruction
 
+/// Where a video annotation's picture plays in the composition, in project time (section 6.10).
+struct StudioOverlayVideoTrack: Sendable {
+    /// Drawn only for the annotation it was placed for, so a stale build never shows it in another.
+    let annotationID: String
+    let trackID: CMPersistentTrackID
+    let transform: CGAffineTransform
+    let range: CMTimeRange
+}
+
 /// One independently styled source piece. Its clock does not restart when a join
 /// or a piece boundary in the other clip divides the AVFoundation instruction.
 struct StudioVideoLayer: Sendable {
@@ -19,8 +28,12 @@ struct StudioVideoLayer: Sendable {
     var piece: StudioTimePiece?
     var clipOutputStart: Double = 0
     var clipIndex: Int = 0
+    /// The video annotations playing in this piece, by their index in the clip's annotations.
+    var overlayTracks: [Int: StudioOverlayVideoTrack] = [:]
 
-    var trackIDs: [CMPersistentTrackID] { [screenTrackID, cameraTrackID].compactMap { $0 } }
+    var trackIDs: [CMPersistentTrackID] {
+        [screenTrackID, cameraTrackID].compactMap { $0 } + Set(overlayTracks.values.map(\.trackID)).sorted()
+    }
 
     func position(at time: CMTime, map: StudioTimeMap) -> (source: Double, clipOutput: Double) {
         let elapsed = (time - timeRange.start).seconds
@@ -63,14 +76,16 @@ final class StudioVideoCompositionInstruction: NSObject, AVVideoCompositionInstr
     let effect: Effect
     let renderSize: CGSize
     let projectDirectory: URL
+    let timelineState: StudioRenderState?
 
     init(timeRange: CMTimeRange, primary: StudioVideoLayer, effect: Effect = .none,
-         renderSize: CGSize, projectDirectory: URL) {
+         renderSize: CGSize, projectDirectory: URL, timelineState: StudioRenderState? = nil) {
         self.timeRange = timeRange
         self.primary = primary
         self.effect = effect
         self.renderSize = renderSize
         self.projectDirectory = projectDirectory
+        self.timelineState = timelineState
         var ids = primary.trackIDs
         if case let .dissolve(incoming, _) = effect { ids += incoming.trackIDs }
         requiredSourceTrackIDs = ids.map { NSNumber(value: $0) }
@@ -93,7 +108,9 @@ private final class StudioCompositorImageCache: @unchecked Sendable {
         case background
         case branding
         case annotation
+        case overlay
         case caption
+        case pointer
     }
 
     static let shared = StudioCompositorImageCache()
@@ -115,7 +132,9 @@ private final class StudioCompositorImageCache: @unchecked Sendable {
         .background: Bucket(capacity: 2),
         .branding: Bucket(capacity: 2),
         .annotation: Bucket(capacity: 16),
+        .overlay: Bucket(capacity: 6),
         .caption: Bucket(capacity: 3),
+        .pointer: Bucket(capacity: 16),
     ]
 
     /// The measured size of an annotation's text. Shaping text is far slower than drawing it, and
@@ -274,7 +293,10 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
                         to outputBuffer: CVPixelBuffer) throws {
         let extent = CGRect(origin: .zero, size: instruction.renderSize)
         var usesLens = false
-        var output = try clipImage(for: instruction.primary, instruction: instruction, request: request, usesLens: &usesLens)
+        // Take the track choice once, even if a preview edit arrives between the two layers.
+        let finished = instruction.timelineState?.finishedCaptions
+        var output = try clipImage(for: instruction.primary, instruction: instruction, request: request,
+                                   drawClipCaptions: finished == nil, usesLens: &usesLens)
         func progress(in range: CMTimeRange) -> Double {
             min(1, max(0, (request.compositionTime - range.start).seconds / range.duration.seconds))
         }
@@ -286,8 +308,15 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             let color = CIColor(red: shade, green: shade, blue: shade, alpha: opacity)
             output = CIImage(color: color).cropped(to: extent).composited(over: output)
         case let .dissolve(incoming, range):
-            let image = try clipImage(for: incoming, instruction: instruction, request: request, usesLens: &usesLens)
+            let image = try clipImage(for: incoming, instruction: instruction, request: request,
+                                      drawClipCaptions: finished == nil, usesLens: &usesLens)
             output = faded(image, opacity: progress(in: range)).composited(over: output)
+        }
+        if let finished,
+           let index = StudioCaptionResolver.index(in: finished.cues, at: request.compositionTime.seconds),
+           let caption = captionLayer(finished.cues[index].text, overlay: finished.overlay,
+                                      language: finished.language, renderSize: instruction.renderSize) {
+            output = caption.composited(over: output)
         }
         if usesLens {
             // Core Image evaluates processors lazily. Propagate a GPU failure to preview/export.
@@ -301,7 +330,7 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
 
     /// Compose each clip, including its redactions and captions, before blending pictures.
     private func clipImage(for video: StudioVideoLayer, instruction: StudioVideoCompositionInstruction,
-                           request: AVAsynchronousVideoCompositionRequest, usesLens: inout Bool) throws -> CIImage {
+                           request: AVAsynchronousVideoCompositionRequest, drawClipCaptions: Bool, usesLens: inout Bool) throws -> CIImage {
         let renderSize = instruction.renderSize
         let snapshot = video.renderState.read()
         let (sourceTime, localTime) = video.position(at: request.compositionTime, map: snapshot.timeMap)
@@ -366,8 +395,8 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             )
 
             if snapshot.project.overlays.clicks.enabled {
-                layer = drawClickRings(
-                    StudioRenderGeometry.activeClickRings(
+                layer = drawClickEffects(
+                    StudioRenderGeometry.activeClickEffects(
                         at: sourceTime,
                         events: snapshot.events,
                         frame: frame,
@@ -375,6 +404,21 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
                         screenSourceWidth: snapshot.project.sources.screen.width
                     ),
                     color: snapshot.project.overlays.clicks.color,
+                    clippedTo: alignedScreen,
+                    shape: screenShape,
+                    over: layer,
+                    renderSize: renderSize
+                )
+            }
+            // Section 6.7: the pointer goes over the click rings, inside the screen card.
+            if let pointer = StudioPointer.drawing(
+                at: sourceTime,
+                project: snapshot.project,
+                events: snapshot.events,
+                frame: frame
+            ) {
+                layer = drawPointer(
+                    pointer,
                     clippedTo: alignedScreen,
                     shape: screenShape,
                     over: layer,
@@ -455,13 +499,38 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             frame: frame,
             time: video.annotationTime(at: request.compositionTime, map: snapshot.timeMap),
             canvasWidth: Double(renderSize.width),
-            canvasHeight: Double(renderSize.height)
+            canvasHeight: Double(renderSize.height),
+            unfadedIndex: unfadedAnnotationIndex(in: snapshot.project, video: video, instruction: instruction)
         )
-        if annotations.contains(where: { $0.kind == StudioAnnotationKind.magnify }) {
+        if annotations.contains(where: { $0.kind == StudioAnnotationKind.magnify && $0.opacity > 0 }) {
             usesLens = true
             output = try drawLenses(annotations, over: output, renderSize: renderSize)
         }
-        output = drawAnnotations(annotations, over: output, renderSize: renderSize)
+        var videoFrames: [Int: CIImage] = [:]
+        for annotation in annotations where annotation.kind == StudioAnnotationKind.video {
+            guard let overlay = video.overlayTracks[annotation.index],
+                  snapshot.project.overlays.annotations.indices.contains(annotation.index),
+                  snapshot.project.overlays.annotations[annotation.index].id == overlay.annotationID,
+                  let buffer = request.sourceFrame(byTrackID: overlay.trackID) else { continue }
+            let raw = CIImage(cvPixelBuffer: buffer)
+            let preferred = overlay.transform
+            let orientation = StudioRenderGeometry.sourceOrientationTransform(
+                preferred: StudioRenderAffineTransform(
+                    a: preferred.a, b: preferred.b, c: preferred.c,
+                    d: preferred.d, tx: preferred.tx, ty: preferred.ty
+                ),
+                sourceSize: raw.extent.size
+            )
+            videoFrames[annotation.index] = raw.transformed(by: orientation.cgAffineTransform)
+        }
+        output = drawAnnotations(
+            annotations,
+            project: snapshot.project,
+            projectDirectory: instruction.projectDirectory,
+            videoFrames: videoFrames,
+            over: output,
+            renderSize: renderSize
+        )
 
         if snapshot.project.overlays.branding {
             output = brandingLayer(renderSize: renderSize)
@@ -469,12 +538,29 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
         }
 
         // On the canvas, over everything, and in no layer that fades (section 15.4).
-        if let index = StudioCaptionResolver.index(in: snapshot.captions, at: localTime),
-           let caption = captionLayer(snapshot.captions[index].text, project: snapshot.project, renderSize: renderSize) {
+        if drawClipCaptions, let index = StudioCaptionResolver.index(in: snapshot.captions, at: localTime),
+           let caption = captionLayer(snapshot.captions[index].text, overlay: snapshot.project.overlays.captions,
+                                      language: snapshot.project.captions.language, renderSize: renderSize) {
             output = caption.composited(over: output)
         }
 
         return output.cropped(to: outputExtent)
+    }
+
+    /// The annotation the paused editor has selected, which its preview draws without its fades
+    /// so that it can be seen at any playhead. Only the editor's own player sets one: playback
+    /// and export always fade (section 6.10).
+    private func unfadedAnnotationIndex(in project: StudioProject, video: StudioVideoLayer,
+                                        instruction: StudioVideoCompositionInstruction) -> Int? {
+        guard let marker = (instruction.timelineState ?? video.renderState).unfadedAnnotation else { return nil }
+        if let timeline = instruction.timelineState {
+            // A timeline's clips each have their own annotations; only the selected clip's is meant.
+            let clips = timeline.read().project.timeline?.clips ?? []
+            guard clips.indices.contains(video.clipIndex), clips[video.clipIndex].id == marker.clipID else { return nil }
+        }
+        let annotations = project.overlays.annotations
+        if annotations.indices.contains(marker.index), annotations[marker.index].id == marker.id { return marker.index }
+        return annotations.firstIndex { $0.id == marker.id }
     }
 
     func cancelAllPendingVideoCompositionRequests() {}
@@ -650,15 +736,15 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
         return shadowImage.composited(over: image)
     }
 
-    private func drawClickRings(
-        _ rings: [StudioRenderClickRing],
+    private func drawClickEffects(
+        _ effects: [StudioRenderClickEffect],
         color: String,
         clippedTo screen: StudioResolvedScreen,
         shape: StudioCameraShape,
         over image: CIImage,
         renderSize: CGSize
     ) -> CIImage {
-        guard !rings.isEmpty else { return image }
+        guard !effects.isEmpty else { return image }
         var output = image
         let clipRect = StudioRenderGeometry.ciRect(forTopLeftRect: screen.rect, renderSize: renderSize)
         let clipMask = translatedMask(
@@ -667,14 +753,13 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             shape: shape,
             renderSize: renderSize
         )
-        let ringColor = cgColor(color, alpha: 1)
         let clear = CIImage(color: CIColor(red: 0, green: 0, blue: 0, alpha: 0))
             .cropped(to: CGRect(origin: .zero, size: renderSize))
-        for ring in rings {
-            guard let ringImage = clickRingImage(ring, color: ringColor, renderSize: renderSize) else { continue }
-            let clippedRing: CIImage
+        for effect in effects {
+            guard let effectImage = clickEffectImage(effect, color: color, renderSize: renderSize) else { continue }
+            let clippedEffect: CIImage
             if let clipMask {
-                clippedRing = ringImage.applyingFilter(
+                clippedEffect = effectImage.applyingFilter(
                     "CIBlendWithAlphaMask",
                     parameters: [
                         kCIInputBackgroundImageKey: clear,
@@ -682,11 +767,95 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
                     ]
                 )
             } else {
-                clippedRing = ringImage.cropped(to: clipRect)
+                clippedEffect = effectImage.cropped(to: clipRect)
             }
-            output = clippedRing.composited(over: output)
+            output = clippedEffect.composited(over: output)
         }
         return output
+    }
+
+    /// Draws the pointer image into its rect (section 6.11), scaled with Lanczos so a small
+    /// image enlarged by zoom stays smooth, and clipped to the screen card like the click rings.
+    private func drawPointer(
+        _ pointer: StudioPointerDrawing,
+        clippedTo screen: StudioResolvedScreen,
+        shape: StudioCameraShape,
+        over image: CIImage,
+        renderSize: CGSize
+    ) -> CIImage {
+        let opacity = StudioCanvasMath.clamped(pointer.state.opacity, 0, 1)
+        let target = StudioRenderGeometry.ciRect(forTopLeftRect: pointer.rect, renderSize: renderSize)
+        guard opacity > 0,
+              target.width.isFinite, target.height.isFinite,
+              target.width > 0, target.height > 0,
+              target.width <= 8192, target.height <= 8192,
+              let source = pointerImage(for: pointer.state.shape)
+        else { return image }
+        let extent = source.extent
+        guard extent.width > 0, extent.height > 0 else { return image }
+
+        let scaleY = target.height / extent.height
+        let scaleX = target.width / extent.width
+        var scaled = source.applyingFilter(
+            "CILanczosScaleTransform",
+            parameters: [
+                kCIInputScaleKey: scaleY,
+                kCIInputAspectRatioKey: scaleX / scaleY,
+            ]
+        )
+        let scaledExtent = scaled.extent
+        scaled = scaled.transformed(by: CGAffineTransform(
+            translationX: target.minX - scaledExtent.minX,
+            y: target.minY - scaledExtent.minY
+        ))
+        if opacity < 1 {
+            scaled = faded(scaled, opacity: opacity)
+        }
+
+        let clipped: CIImage
+        if let clipMask = translatedMask(
+            for: screen.rect,
+            radius: screen.cornerRadius,
+            shape: shape,
+            renderSize: renderSize
+        ) {
+            clipped = scaled.applyingFilter(
+                "CIBlendWithAlphaMask",
+                parameters: [
+                    kCIInputBackgroundImageKey: clearImage(extent: CGRect(origin: .zero, size: renderSize)),
+                    kCIInputMaskImageKey: clipMask,
+                ]
+            )
+        } else {
+            clipped = scaled.cropped(to: StudioRenderGeometry.ciRect(forTopLeftRect: screen.rect, renderSize: renderSize))
+        }
+        return clipped.composited(over: image)
+    }
+
+    /// The pointer image decoded once from its PNG and redrawn premultiplied in device RGB, like
+    /// every other image the compositor draws.
+    private func pointerImage(for shape: StudioCursorShape) -> CIImage? {
+        let key = "\(shape.id)#\(shape.image.utf8.count)#\(shape.image.hashValue)"
+        return StudioCompositorImageCache.shared.image(for: key, in: .pointer) {
+            guard let data = Data(base64Encoded: shape.image, options: .ignoreUnknownCharacters),
+                  let imageSource = CGImageSourceCreateWithData(data as CFData, nil),
+                  let decoded = CGImageSourceCreateImageAtIndex(imageSource, 0, nil),
+                  decoded.width > 0, decoded.height > 0,
+                  decoded.width <= 1024, decoded.height <= 1024,
+                  let context = CGContext(
+                      data: nil,
+                      width: decoded.width,
+                      height: decoded.height,
+                      bitsPerComponent: 8,
+                      bytesPerRow: 0,
+                      space: CGColorSpaceCreateDeviceRGB(),
+                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                  )
+            else { return nil }
+            context.interpolationQuality = .high
+            context.draw(decoded, in: CGRect(x: 0, y: 0, width: decoded.width, height: decoded.height))
+            return context.makeImage().map { CIImage(cgImage: $0) }
+        }
     }
 
     private func drawBorder(
@@ -729,7 +898,8 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
         }
         source = source.cropped(to: canvas).clampedToExtent()
         var output = image
-        for lens in annotations where lens.kind == StudioAnnotationKind.magnify {
+        // The shader multiplies the whole lens, its rim and shadow too, by its opacity, faded or not.
+        for lens in annotations where lens.kind == StudioAnnotationKind.magnify && lens.opacity > 0 {
             output = try StudioMagnifyKernel.layer(lens, from: source, canvas: canvas).composited(over: output)
         }
         return output
@@ -738,6 +908,9 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
     /// Section 6.10 of the project format: above the lenses and under the badge, last on top.
     func drawAnnotations(
         _ annotations: [StudioResolvedAnnotation],
+        project: StudioProject? = nil,
+        projectDirectory: URL? = nil,
+        videoFrames: [Int: CIImage] = [:],
         over image: CIImage,
         renderSize: CGSize
     ) -> CIImage {
@@ -749,10 +922,27 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
                 continue
             }
             let drawn: CIImage?
-            if annotation.isArea {
+            // A pointer or a line fades as a whole by its own opacity, on top of how opaque the screen is.
+            let fade = annotation.isPointer || annotation.isLine ? annotation.fillOpacity : 1
+            // What has faded out to nothing, by its fades or its own opacity, draws nothing.
+            let opacity = annotation.opacity * fade
+            if fade <= 0 || opacity <= 0 { continue }
+            if annotation.kind == StudioAnnotationKind.image {
+                drawn = project.flatMap { project in
+                    projectDirectory.flatMap { directory in
+                        imageOverlayImage(annotation, project: project, projectDirectory: directory, renderSize: renderSize)
+                    }
+                }
+            } else if annotation.kind == StudioAnnotationKind.video {
+                drawn = videoFrames[annotation.index].flatMap { videoOverlayImage(annotation, frame: $0, renderSize: renderSize) }
+            } else if annotation.isArea {
                 drawn = areaImage(annotation, renderSize: renderSize)
             } else if annotation.isArrow {
                 drawn = arrowImage(annotation, renderSize: renderSize)
+            } else if annotation.isLine {
+                drawn = lineImage(annotation, renderSize: renderSize)
+            } else if annotation.isPointer {
+                drawn = pointerImage(annotation, renderSize: renderSize)
             } else if annotation.kind == StudioAnnotationKind.emoji {
                 drawn = emojiImage(annotation, renderSize: renderSize)
             } else {
@@ -762,9 +952,103 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             let rotated = drawn.transformed(by: Self.annotationRotation(annotation, renderSize: renderSize))
 
             // Put together whole first, so that its parts do not show through one another.
-            output = (annotation.opacity < 1 ? faded(rotated, opacity: annotation.opacity) : rotated).composited(over: output)
+            output = (opacity < 1 ? faded(rotated, opacity: opacity) : rotated).composited(over: output)
         }
         return output
+    }
+
+    private func imageOverlayImage(
+        _ annotation: StudioResolvedAnnotation,
+        project: StudioProject,
+        projectDirectory: URL,
+        renderSize: CGSize
+    ) -> CIImage? {
+        guard let sourceID = annotation.mediaSourceId,
+              let source = project.overlaySources?.first(where: { $0.id == sourceID }),
+              StudioJSON.isPlainFileName(source.file) else { return nil }
+        let url = projectDirectory.appendingPathComponent(source.file)
+        guard let directoryValues = try? projectDirectory.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]),
+              directoryValues.isDirectory == true, directoryValues.isSymbolicLink != true,
+              let fileValues = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+              fileValues.isRegularFile == true, fileValues.isSymbolicLink != true else { return nil }
+        let sourceImage = StudioCompositorImageCache.shared.image(for: url.path, in: .overlay) {
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: 4096,
+            ]
+            guard let imageSource = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  CGImageSourceGetCount(imageSource) == 1,
+                  let cgImage = CGImageSourceCreateThumbnailAtIndex(imageSource, 0, options as CFDictionary) else { return nil }
+            return CIImage(cgImage: cgImage)
+        }
+        guard let sourceImage, annotation.rect.width > 0, annotation.rect.height > 0 else { return nil }
+        let shadowExtent = annotation.shadow ? max(4, min(annotation.rect.width, annotation.rect.height) * 0.035) : 0
+        guard let bitmap = AnnotationBitmap(
+            minX: annotation.rect.x - shadowExtent,
+            minY: annotation.rect.y - shadowExtent,
+            maxX: annotation.rect.maxX + shadowExtent,
+            maxY: annotation.rect.maxY + shadowExtent,
+            renderSize: renderSize,
+            annotation: annotation
+        ) else { return nil }
+        let rect = bitmap.rect(annotation.rect)
+        let radius = min(CGFloat(annotation.radius), min(rect.width, rect.height) / 2)
+        let key = [
+            "image-overlay", url.path, "\(Int(bitmap.width))x\(Int(bitmap.height))",
+            bitmap.key(bitmap.originX), bitmap.key(bitmap.originY),
+            bitmap.key(Double(rect.minX)), bitmap.key(Double(rect.minY)),
+            bitmap.key(Double(rect.width)), bitmap.key(Double(rect.height)),
+            bitmap.key(Double(radius)), "\(annotation.shadow)",
+        ].joined(separator: "|")
+        guard let image = StudioCompositorImageCache.shared.image(for: key, in: .annotation, make: {
+            guard let context = bitmap.makeContext(),
+                  let cgImage = Self.sharedContext.createCGImage(sourceImage, from: sourceImage.extent) else { return nil }
+            let path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
+            if annotation.shadow {
+                // Only the shadow is wanted, not a card under a transparent image: the shape is
+                // filled one bitmap width off to the left and its shadow is cast back under the image.
+                let away = CGFloat(bitmap.width)
+                context.saveGState()
+                context.setShadow(
+                    offset: CGSize(width: away, height: -max(2, shadowExtent * 0.35)),
+                    blur: shadowExtent * 0.65,
+                    color: CGColor(gray: 0, alpha: 0.48)
+                )
+                context.translateBy(x: -away, y: 0)
+                context.addPath(path)
+                context.setFillColor(CGColor(gray: 0, alpha: 1))
+                context.fillPath()
+                context.restoreGState()
+            }
+            context.saveGState()
+            context.addPath(path)
+            context.clip()
+            context.draw(cgImage, in: rect)
+            context.restoreGState()
+            return context.makeImage().map(CIImage.init(cgImage:))
+        }) else { return nil }
+        return bitmap.placed(image, renderSize: renderSize)
+    }
+
+    /// A video annotation's current frame, drawn like an image (section 6.10): filling its area, with
+    /// its corners rounded and an optional soft shadow. Core Image only, as it changes every frame.
+    private func videoOverlayImage(_ annotation: StudioResolvedAnnotation, frame: CIImage, renderSize: CGSize) -> CIImage? {
+        guard annotation.rect.width > 0, annotation.rect.height > 0,
+              frame.extent.width > 0, frame.extent.height > 0 else { return nil }
+        let rect = pixelAligned(annotation.rect)
+        let radius = min(annotation.radius, min(rect.width, rect.height) / 2)
+        let shape: StudioCameraShape = radius > 0 ? .roundedRectangle : .rectangle
+        var layer = clearImage(extent: CGRect(origin: .zero, size: renderSize))
+        if annotation.shadow {
+            let side = min(rect.width, rect.height)
+            layer = drawShadow(for: rect, radius: radius,
+                               shadow: StudioResolvedShadow(blur: side * 0.04, offsetY: side * 0.012, opacity: 0.5),
+                               over: layer, renderSize: renderSize, shape: shape)
+        }
+        let picture = layerImage(sourceImage: frame, source: StudioRect(x: 0, y: 0, width: 1, height: 1),
+                                 destination: rect, renderSize: renderSize, mirrored: false)
+        return composite(picture, over: layer, in: rect, radius: radius, shape: shape, renderSize: renderSize)
     }
 
     private static func annotationRotation(_ annotation: StudioResolvedAnnotation, renderSize: CGSize) -> CGAffineTransform {
@@ -847,7 +1131,8 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
 
         let rect = bitmap.rect(area.rect)
         let key = [
-            "area", area.kind, area.fill, area.shapeFill, bitmap.key(area.shapeFillOpacity),
+            "area", area.kind, area.fill, area.effect?.rawValue ?? "", area.strokeGradient?.cacheKey ?? "",
+            area.shapeFill, area.fillGradient?.cacheKey ?? "", bitmap.key(area.shapeFillOpacity),
             "\(Int(bitmap.width))x\(Int(bitmap.height))",
             bitmap.key(Double(rect.minX)), bitmap.key(Double(rect.minY)), bitmap.key(Double(rect.width)), bitmap.key(Double(rect.height)),
             bitmap.key(area.stroke), bitmap.key(area.radius),
@@ -878,11 +1163,14 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             }
             if !isOpenShape, !area.shapeFill.isEmpty, area.shapeFillOpacity > 0,
                let inside = Self.annotationColor(area.shapeFill).copy(alpha: CGFloat(area.shapeFillOpacity)) {
-                context.setFillColor(inside)
                 context.addPath(path)
-                context.fillPath()
+                Self.paintPath(in: context, color: inside, gradient: area.fillGradient,
+                               from: CGPoint(x: rect.minX, y: rect.maxY), to: CGPoint(x: rect.maxX, y: rect.minY))
             }
-            if area.stroke > 0 {
+            if area.stroke > 0, area.hasEffect {
+                Self.drawInk(area, in: context, path: path, stroke: CGFloat(area.stroke),
+                             from: CGPoint(x: rect.minX, y: rect.maxY), to: CGPoint(x: rect.maxX, y: rect.minY))
+            } else if area.stroke > 0 {
                 context.setStrokeColor(color)
                 context.setLineWidth(CGFloat(area.stroke))
                 if isOpenShape {
@@ -906,6 +1194,8 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
         let height: Double
 
         init?(minX: Double, minY: Double, maxX: Double, maxY: Double, renderSize: CGSize, annotation: StudioResolvedAnnotation) {
+            let minX = minX - annotation.rim, minY = minY - annotation.rim
+            let maxX = maxX + annotation.rim, maxY = maxY + annotation.rim
             let bounds: StudioRect
             if annotation.rotation == 0 {
                 guard let clipped = StudioAnnotationGeometry.bitmapBounds(
@@ -974,13 +1264,47 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
         }
     }
 
+    private static func drawInk(_ annotation: StudioResolvedAnnotation, in context: CGContext, path: CGPath,
+                                stroke: CGFloat = 0, from start: CGPoint, to end: CGPoint) {
+        context.saveGState()
+        defer { context.restoreGState() }
+        if let rim = annotation.effect?.outline {
+            context.setStrokeColor(annotationColor(rim))
+            context.setLineWidth(stroke + CGFloat(annotation.rim) * 2)
+            context.setLineCap(.round)
+            context.setLineJoin(.round)
+            context.addPath(path)
+            context.strokePath()
+        }
+        context.addPath(stroke == 0 ? path : path.copy(strokingWithWidth: stroke, lineCap: .round, lineJoin: .round, miterLimit: 10))
+        paintPath(in: context, color: annotationColor(annotation.fill), gradient: annotation.inkGradient,
+                  from: start, to: end, thickness: StudioAnnotationKind.isStroke(annotation.kind) ? annotation.stroke : 0)
+    }
+
+    private static func paintPath(in context: CGContext, color: CGColor, gradient: MarkGradient?,
+                                  from start: CGPoint, to end: CGPoint, thickness: CGFloat = 0) {
+        if let gradient, start != end, let last = annotationColor(gradient.end).copy(alpha: color.alpha),
+           let ramp = CGGradient(colorsSpace: color.colorSpace, colors: [color, last] as CFArray, locations: nil) {
+            let (a, b) = gradient.endpoints(from: start, to: end, thickness: thickness, flipped: true)
+            context.saveGState()
+            context.clip()
+            context.drawLinearGradient(ramp, start: a, end: b, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+            context.restoreGState()
+        } else {
+            context.setFillColor(color)
+            context.fillPath()
+        }
+    }
+
     private func arrowImage(_ arrow: StudioResolvedAnnotation, renderSize: CGSize) -> CIImage? {
-        let reach = arrow.stroke + arrow.halfWidth
+        let hasOutlinePath = arrow.arrowBend != 0 || arrow.hasEffect
+        let bounds = StudioAnnotationGeometry.arrowBounds(tail: arrow.tail, tip: arrow.anchor, bend: arrow.arrowBend)
+        let reach = hasOutlinePath ? arrow.stroke * 3.5 : arrow.stroke + arrow.halfWidth
         guard let bitmap = AnnotationBitmap(
-            minX: min(arrow.anchor.x, arrow.tail.x) - reach,
-            minY: min(arrow.anchor.y, arrow.tail.y) - reach,
-            maxX: max(arrow.anchor.x, arrow.tail.x) + reach,
-            maxY: max(arrow.anchor.y, arrow.tail.y) + reach,
+            minX: Double(bounds.minX) - reach,
+            minY: Double(bounds.minY) - reach,
+            maxX: Double(bounds.maxX) + reach,
+            maxY: Double(bounds.maxY) + reach,
             renderSize: renderSize,
             annotation: arrow
         ) else {
@@ -994,10 +1318,20 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             "arrow", arrow.fill, "\(Int(bitmap.width))x\(Int(bitmap.height))",
             bitmap.key(Double(tip.x)), bitmap.key(Double(tip.y)), bitmap.key(Double(tail.x)), bitmap.key(Double(tail.y)),
             bitmap.key(arrow.stroke), bitmap.key(arrow.halfWidth), bitmap.key(Double(headBase.x)), bitmap.key(Double(headBase.y)),
-            "\(arrow.hasShaft)",
+            "\(arrow.hasShaft)", "\(arrow.arrowBend)", arrow.effect?.rawValue ?? "", arrow.strokeGradient?.cacheKey ?? "",
         ].joined(separator: "|")
         let image = StudioCompositorImageCache.shared.image(for: key, in: .annotation) {
             guard let context = bitmap.makeContext() else { return nil }
+            if hasOutlinePath {
+                // Bitmap Y is up; reverse the bend. Studio heads scale with the frame, without a pixel minimum.
+                let width = CGFloat(arrow.stroke)
+                var options = ArrowShapeOptions.classic
+                options.bend = CGFloat(-arrow.arrowBend)
+                options.headScale = width * ArrowGeometry.headLengthPerWidth / ArrowGeometry.headLength(width: width)
+                let outline = ArrowGeometry.build(start: tail, end: tip, width: width, options: options, startCap: .round, join: .round)
+                Self.drawInk(arrow, in: context, path: outline.path, from: tail, to: tip)
+                return context.makeImage().map { CIImage(cgImage: $0) }
+            }
             let color = Self.annotationColor(arrow.fill)
             let alongX = Double(headBase.x - tip.x)
             let alongY = Double(headBase.y - tip.y)
@@ -1022,6 +1356,107 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             context.addLine(to: CGPoint(x: headBase.x - acrossX, y: headBase.y - acrossY))
             context.closePath()
             context.fillPath()
+            return context.makeImage().map { CIImage(cgImage: $0) }
+        }
+        return image.map { bitmap.placed($0, renderSize: renderSize) }
+    }
+
+    /// A line: a straight stroke from its anchor to its tail, round at both ends.
+    private func lineImage(_ line: StudioResolvedAnnotation, renderSize: CGSize) -> CIImage? {
+        let reach = line.stroke
+        guard let bitmap = AnnotationBitmap(
+            minX: min(line.anchor.x, line.tail.x) - reach,
+            minY: min(line.anchor.y, line.tail.y) - reach,
+            maxX: max(line.anchor.x, line.tail.x) + reach,
+            maxY: max(line.anchor.y, line.tail.y) + reach,
+            renderSize: renderSize,
+            annotation: line
+        ) else {
+            return nil
+        }
+
+        let start = bitmap.point(line.anchor)
+        let end = bitmap.point(line.tail)
+        let key = [
+            "line", line.fill, "\(Int(bitmap.width))x\(Int(bitmap.height))",
+            bitmap.key(Double(start.x)), bitmap.key(Double(start.y)), bitmap.key(Double(end.x)), bitmap.key(Double(end.y)),
+            bitmap.key(line.stroke), line.effect?.rawValue ?? "", line.strokeGradient?.cacheKey ?? "",
+        ].joined(separator: "|")
+        let image = StudioCompositorImageCache.shared.image(for: key, in: .annotation) {
+            guard let context = bitmap.makeContext() else { return nil }
+            if line.hasEffect {
+                let path = CGMutablePath()
+                path.move(to: start)
+                path.addLine(to: end)
+                Self.drawInk(line, in: context, path: path, stroke: CGFloat(line.stroke), from: end, to: start)
+                return context.makeImage().map { CIImage(cgImage: $0) }
+            }
+            context.setStrokeColor(Self.annotationColor(line.fill))
+            context.setLineWidth(CGFloat(line.stroke))
+            context.setLineCap(.round)
+            context.move(to: start)
+            context.addLine(to: end)
+            context.strokePath()
+            return context.makeImage().map { CIImage(cgImage: $0) }
+        }
+        return image.map { bitmap.placed($0, renderSize: renderSize) }
+    }
+
+    /// A mouse pointer: its outline filled and then stroked, with its shadow under both as one.
+    /// The shadow keeps its direction on the picture whichever way the pointer is turned.
+    private func pointerImage(_ pointer: StudioResolvedAnnotation, renderSize: CGSize) -> CIImage? {
+        let bounds = StudioAnnotationGeometry.pointerBounds(anchor: pointer.anchor, style: pointer.pointerStyle, side: pointer.pointerSide)
+        let width = pointer.stroke
+        let reach = pointer.shadow ? width * 6 : width
+        guard pointer.pointerSide > 0, let bitmap = AnnotationBitmap(
+            minX: bounds.x - reach,
+            minY: bounds.y - reach,
+            maxX: bounds.maxX + reach,
+            maxY: bounds.maxY + reach,
+            renderSize: renderSize,
+            annotation: pointer
+        ) else {
+            return nil
+        }
+
+        let corners = StudioAnnotationGeometry.pointerOutline(anchor: pointer.anchor, style: pointer.pointerStyle, side: pointer.pointerSide)
+            .map { bitmap.point($0) }
+        guard let first = corners.first else { return nil }
+        let key = [
+            "pointer", pointer.fill, pointer.textColor, "\(pointer.shadow)", bitmap.key(pointer.rotation),
+            "\(Int(bitmap.width))x\(Int(bitmap.height))", bitmap.key(width),
+            corners.map { "\(bitmap.key(Double($0.x))),\(bitmap.key(Double($0.y)))" }.joined(separator: ";"),
+        ].joined(separator: "|")
+        let image = StudioCompositorImageCache.shared.image(for: key, in: .annotation) {
+            guard let context = bitmap.makeContext() else { return nil }
+            let path = CGMutablePath()
+            path.move(to: first)
+            for corner in corners.dropFirst() { path.addLine(to: corner) }
+            path.closeSubpath()
+
+            if pointer.shadow {
+                // Moved down and right on the picture: the pointer is drawn unturned and turned after.
+                let local = StudioAnnotationGeometry.rotate(
+                    StudioAnnotationPoint(x: width, y: width),
+                    around: StudioAnnotationPoint(x: 0, y: 0),
+                    degrees: -pointer.rotation
+                )
+                context.setShadow(
+                    offset: CGSize(width: CGFloat(local.x), height: -CGFloat(local.y)),
+                    blur: CGFloat(width * 2),
+                    color: CGColor(srgbRed: 0, green: 0, blue: 0, alpha: CGFloat(StudioAnnotationGeometry.pointerShadowOpacity))
+                )
+                context.beginTransparencyLayer(auxiliaryInfo: nil)
+            }
+            context.setFillColor(Self.annotationColor(pointer.fill))
+            context.addPath(path)
+            context.fillPath()
+            context.setStrokeColor(Self.annotationColor(pointer.textColor))
+            context.setLineWidth(CGFloat(width))
+            context.setLineJoin(.round)
+            context.addPath(path)
+            context.strokePath()
+            if pointer.shadow { context.endTransparencyLayer() }
             return context.makeImage().map { CIImage(cgImage: $0) }
         }
         return image.map { bitmap.placed($0, renderSize: renderSize) }
@@ -1055,7 +1490,8 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
     private func annotationBoxImage(_ annotation: StudioResolvedAnnotation, renderSize: CGSize) -> CIImage? {
         let placed = Self.annotationBoxLayout(annotation, canvasWidth: Double(renderSize.width), canvasHeight: Double(renderSize.height))
         let box = placed.box
-        let hasPointer = placed.pointer != nil
+        let outline = StudioAnnotationGeometry.calloutOutline(annotation, box: box)
+        let hasPointer = placed.pointer != nil || outline != nil
         guard let bitmap = AnnotationBitmap(
             minX: hasPointer ? min(box.x, annotation.anchor.x) : box.x,
             minY: hasPointer ? min(box.y, annotation.anchor.y) : box.y,
@@ -1071,13 +1507,13 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
         let textRect = bitmap.rect(placed.textRect)
         var key = [
             "box", annotation.fill, annotation.textColor, annotation.text, bitmap.key(annotation.font), bitmap.key(annotation.radius),
-            bitmap.key(annotation.fillOpacity),
+            bitmap.key(annotation.fillOpacity), annotation.effect?.rawValue ?? "",
             "\(Int(bitmap.width))x\(Int(bitmap.height))",
             bitmap.key(Double(boxRect.minX)), bitmap.key(Double(boxRect.minY)),
             bitmap.key(Double(boxRect.width)), bitmap.key(Double(boxRect.height)),
         ]
         var triangle: [CGPoint]?
-        if let pointer = placed.pointer {
+        if let pointer = placed.pointer, outline == nil {
             let tip = bitmap.point(annotation.anchor)
             let a = bitmap.point(pointer.a)
             let b = bitmap.point(pointer.b)
@@ -1092,6 +1528,16 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
             key += [tip, a, b].flatMap { [bitmap.key(Double($0.x)), bitmap.key(Double($0.y))] }
         }
 
+        // The outline of an oval or a thought callout is made on the canvas, y down, as the screenshot
+        // editor makes it, and turned over to the bitmap's y up.
+        var turnedOutline: CGPath?
+        if let outline {
+            var turnOver = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: CGFloat(-bitmap.originX), ty: CGFloat(bitmap.height + bitmap.originY))
+            turnedOutline = outline.copy(using: &turnOver)
+            let tip = bitmap.point(annotation.anchor)
+            key += [annotation.calloutShape.rawValue, bitmap.key(Double(tip.x)), bitmap.key(Double(tip.y))]
+        }
+
         let image = StudioCompositorImageCache.shared.image(for: key.joined(separator: "|"), in: .annotation) {
             guard let context = bitmap.makeContext() else { return nil }
             context.setFillColor(Self.annotationColor(annotation.fill))
@@ -1102,12 +1548,20 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
                 context.fillPath()
             }
             // Only a text box can be see-through, and it has no pointer to show through it.
-            if annotation.fillOpacity > 0 {
+            if annotation.fillOpacity > 0, annotation.effect != nil {
+                context.saveGState()
+                context.setAlpha(CGFloat(annotation.fillOpacity))
+                context.beginTransparencyLayer(auxiliaryInfo: nil)
+                Self.drawInk(annotation, in: context, path: turnedOutline ?? cgPath(for: boxRect, radius: annotation.radius, shape: .roundedRectangle),
+                             from: CGPoint(x: boxRect.minX, y: boxRect.maxY), to: CGPoint(x: boxRect.maxX, y: boxRect.minY))
+                context.endTransparencyLayer()
+                context.restoreGState()
+            } else if annotation.fillOpacity > 0 {
                 let fill = Self.annotationColor(annotation.fill)
                 context.setFillColor(annotation.fillOpacity < 1
                     ? fill.copy(alpha: fill.alpha * CGFloat(annotation.fillOpacity)) ?? fill
                     : fill)
-                context.addPath(cgPath(for: boxRect, radius: annotation.radius, shape: .roundedRectangle))
+                context.addPath(turnedOutline ?? cgPath(for: boxRect, radius: annotation.radius, shape: .roundedRectangle))
                 context.fillPath()
             }
 
@@ -1303,9 +1757,7 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
     }
 
     /// A caption's picture, in its place. A caption shows for many frames, and is drawn once.
-    private func captionLayer(_ text: String, project: StudioProject, renderSize: CGSize) -> CIImage? {
-        let overlay = project.overlays.captions
-        let language = project.captions.language
+    private func captionLayer(_ text: String, overlay: StudioCaptionOverlay, language: String?, renderSize: CGSize) -> CIImage? {
         let key = [
             cacheSizeKey(renderSize),
             overlay.size.rawValue,
@@ -1350,18 +1802,24 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
 
     // MARK: - Image Drawing Helpers
 
-    private func clickRingImage(_ ring: StudioRenderClickRing, color: CGColor, renderSize: CGSize) -> CIImage? {
-        let lineWidth = max(0, ring.strokeWidth)
-        let radius = max(0, ring.radius)
-        guard lineWidth > 0, ring.opacity > 0 else { return nil }
-        // One spare pixel on every side keeps the antialiased edge inside the bitmap.
-        let extent = ((radius + lineWidth / 2 + 1) * 2).rounded(.up)
-        guard extent.isFinite, extent >= 1, extent <= 8192 else { return nil }
-        let side = Int(extent)
+    /// The shapes of one click highlight drawn in `color`, in canvas pixels with y down, as an image
+    /// in place on the canvas. Each shape has its own opacity; the color's own alpha is not used.
+    private func clickEffectImage(_ effect: StudioRenderClickEffect, color: String, renderSize: CGSize) -> CIImage? {
+        guard let reach = effect.reach else { return nil }
+        let visible = reach.intersection(CGRect(origin: .zero, size: renderSize))
+        guard !visible.isNull, visible.width > 0, visible.height > 0 else { return nil }
+        let minX = visible.minX.rounded(.down)
+        let minY = visible.minY.rounded(.down)
+        let maxX = visible.maxX.rounded(.up)
+        let maxY = visible.maxY.rounded(.up)
+        let pixelWidth = maxX - minX
+        let pixelHeight = maxY - minY
+        guard pixelWidth.isFinite, pixelHeight.isFinite, pixelWidth >= 1, pixelHeight >= 1,
+              pixelWidth <= 8192, pixelHeight <= 8192 else { return nil }
         guard let context = CGContext(
             data: nil,
-            width: side,
-            height: side,
+            width: Int(pixelWidth),
+            height: Int(pixelHeight),
             bitsPerComponent: 8,
             bytesPerRow: 0,
             space: CGColorSpaceCreateDeviceRGB(),
@@ -1369,15 +1827,59 @@ final class StudioCompositor: NSObject, AVVideoCompositing {
         ) else {
             return nil
         }
-        let center = extent / 2
-        context.setStrokeColor(color.copy(alpha: CGFloat(ring.opacity)) ?? color)
-        context.setLineWidth(CGFloat(lineWidth))
-        context.strokeEllipse(in: CGRect(x: center - radius, y: center - radius, width: radius * 2, height: radius * 2))
+        // Turn the context so shapes are placed in canvas pixels with y down. A positive rotation
+        // then turns clockwise on screen.
+        context.translateBy(x: 0, y: pixelHeight)
+        context.scaleBy(x: 1, y: -1)
+        context.translateBy(x: -minX, y: -minY)
+
+        let base = Self.colorComponents(color)
+        let red = Double(base?.r ?? 1)
+        let green = Double(base?.g ?? 1)
+        let blue = Double(base?.b ?? 1)
+        func tint(opacity: Double, hue: Double = 0) -> CGColor {
+            let shade = StudioRenderGeometry.hueRotated(red: red, green: green, blue: blue, byDegrees: hue)
+            return CGColor(red: CGFloat(shade.red), green: CGFloat(shade.green), blue: CGFloat(shade.blue), alpha: CGFloat(opacity))
+        }
+        func circle(_ center: CGPoint, _ radius: Double) -> CGRect {
+            let extent = CGFloat(radius)
+            return CGRect(x: center.x - extent, y: center.y - extent, width: extent * 2, height: extent * 2)
+        }
+        for primitive in effect.primitives {
+            switch primitive {
+            case .ring(let center, let radius, let strokeWidth, let opacity):
+                guard strokeWidth > 0, radius >= 0 else { continue }
+                context.setStrokeColor(tint(opacity: opacity))
+                context.setLineWidth(CGFloat(strokeWidth))
+                context.strokeEllipse(in: circle(center, radius))
+            case .disc(let center, let radius, let opacity):
+                guard radius > 0 else { continue }
+                context.setFillColor(tint(opacity: opacity))
+                context.fillEllipse(in: circle(center, radius))
+            case .line(let from, let to, let strokeWidth, let opacity):
+                guard strokeWidth > 0 else { continue }
+                context.setStrokeColor(tint(opacity: opacity))
+                context.setLineWidth(CGFloat(strokeWidth))
+                context.setLineCap(.round)
+                context.move(to: from)
+                context.addLine(to: to)
+                context.strokePath()
+            case .chip(let center, let width, let height, let rotation, let opacity, let hue):
+                guard width > 0, height > 0 else { continue }
+                let halfWidth = CGFloat(width) / 2
+                let halfHeight = CGFloat(height) / 2
+                context.saveGState()
+                context.translateBy(x: center.x, y: center.y)
+                context.rotate(by: CGFloat(rotation))
+                context.setFillColor(tint(opacity: opacity, hue: hue))
+                context.fill(CGRect(x: -halfWidth, y: -halfHeight, width: halfWidth * 2, height: halfHeight * 2))
+                context.restoreGState()
+            }
+        }
         guard let cgImage = context.makeImage() else { return nil }
-        let ciCenter = StudioRenderGeometry.ciPoint(forTopLeftPoint: ring.center, renderSize: renderSize)
         return CIImage(cgImage: cgImage).transformed(by: CGAffineTransform(
-            translationX: ciCenter.x - CGFloat(center),
-            y: ciCenter.y - CGFloat(center)
+            translationX: CGFloat(minX),
+            y: renderSize.height - CGFloat(maxY)
         ))
     }
 

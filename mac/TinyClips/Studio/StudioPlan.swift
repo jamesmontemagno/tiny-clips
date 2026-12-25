@@ -1,5 +1,94 @@
 import Foundation
 
+struct StudioPlanChapter: Equatable, Identifiable {
+    let id: String
+    let takeID: String
+    let clipID: String
+    let start: Double
+    var end: Double
+    let workingTitle: String
+
+    var timeText: String { StudioPlanChapters.formatTime(start) }
+    var suggestedTitle: String { StudioPlanChapters.publicTitle(workingTitle) ?? "" }
+}
+
+struct StudioPlanChapters: Equatable {
+    let rows: [StudioPlanChapter]
+    private let map: StudioTimelineMap?
+
+    // Nil means the lane and its time map disagree, not an empty plan.
+    init?(manifest: StudioProject, map: StudioTimelineMap?) {
+        self.map = map
+        let lane = manifest.timeline?.clips ?? []
+        if lane.isEmpty {
+            guard map == nil else { return nil }
+            rows = []
+            return
+        }
+        guard let plan = manifest.plan, let map, lane.count == map.clips.count else { return nil }
+        var segments: [String: StudioPlanSegment] = [:]
+        for segment in plan.segments {
+            guard segments.updateValue(segment, forKey: segment.id) == nil else { return nil }
+        }
+
+        var chapters: [StudioPlanChapter] = []
+        var seen = Set<String>()
+        var activeRun: String?
+        for (clip, time) in zip(lane, map.clips) {
+            guard clip.id == time.id, clip.sourceId == time.sourceId, time.projectStart < 9e12 else { return nil }
+            guard let id = clip.segmentId, let segment = segments[id], segment.status == .recorded,
+                  let take = segment.activeTakeId, take == clip.takeId else {
+                activeRun = nil
+                continue
+            }
+            if id == activeRun { continue }
+            guard seen.insert(id).inserted, segment.takes.contains(where: { $0.id == take }) else { return nil }
+            activeRun = id
+            if !chapters.isEmpty { chapters[chapters.count - 1].end = time.projectStart }
+            chapters.append(.init(id: id, takeID: take, clipID: clip.id, start: time.projectStart,
+                                  end: map.duration, workingTitle: segment.title))
+        }
+        rows = chapters
+    }
+
+    static func preview(_ rows: [(chapter: StudioPlanChapter, title: String, included: Bool)]) -> (text: String, message: String?) {
+        var lines: [String] = []
+        var times = Set<String>()
+        for (chapter, input, included) in rows where included {
+            guard let title = publicTitle(input) else {
+                return ("", "Replace blank or file-like titles, or leave them out.")
+            }
+            let time = chapter.timeText
+            guard times.insert(time).inserted else {
+                return ("", "Some times display the same. Combine the titles and leave out one of those labels.")
+            }
+            lines.append("\(time) \(title)")
+        }
+        return lines.isEmpty ? ("", "Include at least one label to copy.") : (lines.joined(separator: "\n"), nil)
+    }
+
+    static func publicTitle(_ value: String) -> String? {
+        let title = value.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        // A numeric suffix after a digit is usually a decimal or version, not a file extension.
+        let fileLike = #"[/\\]|^[A-Za-z]:\S|(?:^|[^ .])\.(?:\p{L}[\p{L}\p{N}]{0,15}|7z|3g[2p])$|[^ .\p{N}]\.[0-9]{1,16}$"#
+        guard !title.isEmpty, !title.unicodeScalars.contains(where: { $0.properties.generalCategory == .control }),
+              title.range(of: fileLike, options: [.regularExpression, .caseInsensitive]) == nil else { return nil }
+        return title
+    }
+
+    static func formatTime(_ seconds: Double) -> String {
+        let ms = Int64((seconds * 1000).rounded())
+        func padded(_ n: Int64, _ digits: Int) -> String {
+            let text = String(n)
+            return String(repeating: "0", count: max(0, digits - text.count)) + text
+        }
+        let hours = ms / 3_600_000
+        let prefix = hours > 0 ? padded(hours, 2) + ":" : ""
+        let time = prefix + padded(ms / 60_000 % 60, 2) + ":" + padded(ms / 1000 % 60, 2)
+        return ms % 1000 == 0 ? time : time + "." + padded(ms % 1000, 3)
+    }
+}
+
 // MARK: - Plan
 
 /// The segments written before a Studio video is recorded (studio-project-format.md section 17).
@@ -53,6 +142,83 @@ enum StudioTakeOrigin: String, StudioStringEnum {
     static let defaultValue: StudioTakeOrigin = .imported
 }
 
+struct StudioPlanHighlight: Codable, Equatable, Sendable, Identifiable {
+    struct Anchor: Codable, Equatable, Sendable {
+        var clipId: String
+        var sourceTime: Double
+        var extra: [String: StudioJSONValue]
+
+        init(clipId: String, sourceTime: Double, extra: [String: StudioJSONValue] = [:]) {
+            self.clipId = clipId
+            self.sourceTime = sourceTime
+            self.extra = extra
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: StudioJSONKey.self)
+            clipId = try container.decode(String.self, forKey: StudioJSONKey("clipId"))
+            sourceTime = try container.decode(Double.self, forKey: StudioJSONKey("sourceTime"))
+            extra = try StudioJSON.decodeExtra(from: container, excluding: ["clipId", "sourceTime"])
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: StudioJSONKey.self)
+            try StudioJSON.encodeExtra(extra, to: &container)
+            try container.encode(clipId, forKey: StudioJSONKey("clipId"))
+            try container.encode(sourceTime, forKey: StudioJSONKey("sourceTime"))
+        }
+    }
+
+    var id: String
+    var name: String
+    var takeId: String
+    var start: Anchor
+    var end: Anchor
+    var extra: [String: StudioJSONValue]
+
+    init(
+        id: String,
+        name: String,
+        takeId: String,
+        start: Anchor,
+        end: Anchor,
+        extra: [String: StudioJSONValue] = [:]
+    ) {
+        self.id = id
+        self.name = name
+        self.takeId = takeId
+        self.start = start
+        self.end = end
+        self.extra = extra
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: StudioJSONKey.self)
+        id = try container.decode(String.self, forKey: StudioJSONKey("id"))
+        name = try container.decode(String.self, forKey: StudioJSONKey("name"))
+        takeId = try container.decode(String.self, forKey: StudioJSONKey("takeId"))
+        start = try container.decode(Anchor.self, forKey: StudioJSONKey("in"))
+        end = try container.decode(Anchor.self, forKey: StudioJSONKey("out"))
+        extra = try StudioJSON.decodeExtra(from: container, excluding: ["id", "name", "takeId", "in", "out"])
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: StudioJSONKey.self)
+        try StudioJSON.encodeExtra(extra, to: &container)
+        try container.encode(id, forKey: StudioJSONKey("id"))
+        try container.encode(name, forKey: StudioJSONKey("name"))
+        try container.encode(takeId, forKey: StudioJSONKey("takeId"))
+        try container.encode(start, forKey: StudioJSONKey("in"))
+        try container.encode(end, forKey: StudioJSONKey("out"))
+    }
+
+    var isValid: Bool {
+        [id, name, takeId, start.clipId, end.clipId].allSatisfy {
+            !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        } && [start.sourceTime, end.sourceTime].allSatisfy { $0.isFinite && $0 >= 0 }
+    }
+}
+
 struct StudioPlanSegment: Codable, Equatable, Sendable, Identifiable {
     var id: String
     var title: String
@@ -64,6 +230,7 @@ struct StudioPlanSegment: Codable, Equatable, Sendable, Identifiable {
     var layout: StudioLayout?
     var takes: [StudioPlanTake]
     var activeTakeId: String?
+    var highlights: [StudioPlanHighlight]
     var extra: [String: StudioJSONValue]
 
     init(
@@ -77,6 +244,7 @@ struct StudioPlanSegment: Codable, Equatable, Sendable, Identifiable {
         layout: StudioLayout? = nil,
         takes: [StudioPlanTake] = [],
         activeTakeId: String? = nil,
+        highlights: [StudioPlanHighlight] = [],
         extra: [String: StudioJSONValue] = [:]
     ) {
         self.id = id
@@ -89,6 +257,7 @@ struct StudioPlanSegment: Codable, Equatable, Sendable, Identifiable {
         self.layout = layout
         self.takes = takes
         self.activeTakeId = activeTakeId
+        self.highlights = highlights
         self.extra = extra
     }
 
@@ -112,8 +281,11 @@ struct StudioPlanSegment: Codable, Equatable, Sendable, Identifiable {
         takes = try container.decodeCompactArray("takes", default: [])
         let active = try container.decodeIfPresent(String.self, forKey: StudioJSONKey("activeTakeId"))
         activeTakeId = active?.isEmpty == false ? active : nil
+        try container.requireArrayOfObjects("highlights", path: "plan.segments[].highlights")
+        highlights = try container.decodeIfPresent([StudioPlanHighlight?].self, forKey: StudioJSONKey("highlights"))?
+            .compactMap { $0 } ?? []
         extra = try StudioJSON.decodeExtra(from: container, excluding: [
-            "id", "title", "notes", "script", "status", "capture", "recording", "layout", "takes", "activeTakeId"
+            "id", "title", "notes", "script", "status", "capture", "recording", "layout", "takes", "activeTakeId", "highlights"
         ])
     }
 
@@ -130,6 +302,9 @@ struct StudioPlanSegment: Codable, Equatable, Sendable, Identifiable {
         try container.encodeIfPresent(layout, forKey: StudioJSONKey("layout"))
         try container.encode(takes, forKey: StudioJSONKey("takes"))
         try container.encodeIfPresent(activeTakeId, forKey: StudioJSONKey("activeTakeId"))
+        if !highlights.isEmpty {
+            try container.encode(highlights, forKey: StudioJSONKey("highlights"))
+        }
     }
 }
 

@@ -58,7 +58,6 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         Assert.Contains(nameof(StudioViewModel.LayoutIndex), names);
         Assert.Contains(nameof(StudioViewModel.IsMuted), names);
         Assert.Contains(nameof(StudioViewModel.Volume), names);
-        Assert.Contains(nameof(StudioViewModel.CanvasAspectIndex), names);
         Assert.Contains(nameof(StudioViewModel.HasError), names);
         Assert.Equal("ComboBox", _controls.Find(nameof(StudioViewModel.BackgroundStyleIndex)).Control);
 
@@ -98,6 +97,39 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
     }
 
     [Fact]
+    public async Task TrimHandles_KeepTheLastValidEdgeWithoutRefreshingTheWindow()
+    {
+        var vm = await OpenAsync(CreateProject(project => project with
+        {
+            Edits = new() { Cuts = [new() { Start = 0.05, End = 3 }] },
+        }), _controls);
+        var changes = new List<string?>();
+        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        vm.BeginGesture();
+        vm.SetTrimEnd(5);
+        vm.SetTrimEnd(4);
+        vm.SetTrimEnd(2);
+        Pump();
+
+        Assert.DoesNotContain(string.Empty, changes);
+        Assert.Contains(nameof(vm.TrimEndText), changes);
+        Assert.Contains(nameof(vm.KeptSegments), changes);
+        Assert.Equal(4, vm.TrimEnd, Precision);
+        Assert.Equal("4.0 seconds", vm.TrimEndText);
+        Assert.Equal(4, vm.KeptSegments[^1].End, Precision);
+        Assert.Null(vm.Project!.Edits.TrimEnd);
+        vm.EndGesture();
+        Pump();
+
+        Assert.Single(changes, string.IsNullOrEmpty);
+        Assert.Equal(4, vm.Playhead, Precision);
+        Assert.Equal(4, vm.Project.Edits.TrimEnd);
+        vm.Undo();
+        Assert.False(vm.CanUndo);
+        Assert.Equal(10, vm.TrimEnd, Precision);
+    }
+
+    [Fact]
     public async Task ZoomFocusDrag_RefreshesOnlyFocusAndAnnotationGeometry_WithTwoWayControlsInStep()
     {
         var vm = await OpenAsync(CreateProject(project => project with
@@ -133,11 +165,80 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
     }
 
     [Fact]
+    public async Task CanvasGestures_UpdateControlsAndHandlesWithoutRefreshingTheWindow()
+    {
+        var vm = await OpenAsync(CreateProject(StudioTimelineEditing.ToTimelineProject), _controls);
+        var before = vm.Project!;
+        var changes = new List<string?>();
+        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        vm.BeginGesture();
+        vm.CanvasPadding = 0.2;
+        vm.GradientDirectionDegrees = 130;
+        vm.MoveBubbleTopLeft(25, 45);
+        Pump();
+
+        Assert.DoesNotContain(string.Empty, changes);
+        Assert.Contains(nameof(vm.CanvasPaddingText), changes);
+        Assert.Contains(nameof(vm.GradientDirectionText), changes);
+        Assert.Contains(nameof(vm.CameraOffsetXText), changes);
+        Assert.Contains(nameof(vm.BubbleRect), changes);
+        Assert.Equal(25, vm.BubbleRect!.Value.X, Precision);
+        Assert.Equal(45, vm.BubbleRect.Value.Y, Precision);
+        Assert.Null(vm.BackgroundPresetId);
+        Assert.Empty(_controls.OutOfStep());
+
+        vm.EndGesture();
+        Assert.Contains(string.Empty, changes);
+        vm.Undo();
+        Pump();
+        Assert.Equal(before.Canvas, vm.Project!.Canvas);
+        Assert.Equal(before.Scenes[0].Bubble, vm.Project.Scenes[0].Bubble);
+        Assert.False(vm.CanUndo);
+        Assert.Empty(_controls.OutOfStep());
+        await CloseAsync(vm);
+    }
+
+    [Fact]
+    public async Task VoiceCleanupStrengthRefreshesOnlySoundAndUndoesOneDrag()
+    {
+        var vm = await OpenAsync(CreateEditedProject(), _controls);
+        Assert.False(vm.ShowVoiceCleanup);
+        Assert.True(vm.ShowComputerCleanup);
+        vm.ComputerReduceNoise = true;
+        Pump();
+        var changes = new List<string?>();
+        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        var previewUpdates = Preview.Updates.Count;
+        vm.BeginGesture();
+        vm.ComputerNoiseStrength = 0.65;
+        vm.ComputerNoiseStrength = 0.85;
+        Pump();
+        Assert.Equal(0.85, vm.ComputerNoiseStrength);
+        Assert.Contains(nameof(vm.ComputerNoiseStrengthText), changes);
+        Assert.DoesNotContain(string.Empty, changes);
+        Assert.Equal(previewUpdates, Preview.Updates.Count);
+        vm.EndGesture();
+        Assert.Equal(previewUpdates + 1, Preview.Updates.Count);
+        Assert.Equal(0.85, Preview.Updates[^1].Audio.Cleanup?.System?.NoiseStrength);
+        Assert.Single(changes, name => name == string.Empty);
+        vm.Undo();
+        Assert.Equal(0.5, vm.ComputerNoiseStrength);
+        Assert.True(vm.ComputerReduceNoise);
+        vm.Undo();
+        Assert.False(vm.ComputerReduceNoise);
+        await CloseAsync(vm);
+    }
+
+    [Fact]
     public async Task AnnotationSliders_KeepLabelsAndHandlesInStepWithoutRefreshingTheWindow()
     {
         var vm = await OpenAsync(CreateEditedProject(), _controls);
         vm.SelectAnnotation(2);
+        vm.SetAnnotationStrokeGradient(new("#FFFF00", "#123456", 180));
+        vm.SetAnnotationFillGradient(new("#0000FF", "#00FF00"));
         Pump();
+        Assert.True(vm.AnnotationShapeFilled);
+        Assert.True(vm.HasCustomAnnotationColors);
         var changes = new List<string?>();
         vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
         vm.BeginGesture();
@@ -158,6 +259,286 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         vm.Undo();
         Pump();
         Assert.Empty(_controls.OutOfStep());
+        await CloseAsync(vm);
+    }
+
+    [Fact]
+    public async Task ArrowCurveUpdatesLiveAndUndoesAsOneGesture()
+    {
+        var vm = await OpenAsync(CreateEditedProject(), _controls);
+        Select(vm, nameof(vm.AnnotationArrowBend));
+        vm.AnnotationRotation = 45;
+        Pump();
+        Assert.Equal("45°", vm.AnnotationRotationText);
+        var changes = new List<string?>();
+        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        vm.BeginGesture();
+        vm.AnnotationArrowBend = 0.3;
+        vm.AnnotationArrowBend = -0.25;
+        Pump();
+        Assert.Contains(nameof(vm.AnnotationArrowBendText), changes);
+        Assert.Contains(nameof(vm.AnnotationHandles), changes);
+        Assert.DoesNotContain(string.Empty, changes);
+        Assert.Equal("-25%", vm.AnnotationArrowBendText);
+        Assert.Empty(_controls.OutOfStep());
+        vm.EndGesture();
+        Assert.Single(changes, name => name == string.Empty);
+        vm.Undo();
+        Pump();
+        Assert.Equal(0, vm.AnnotationArrowBend);
+        Assert.Equal(45, vm.AnnotationRotation);
+        await CloseAsync(vm);
+    }
+
+    [Fact]
+    public async Task AMousePointerAndALine_ShowTheirOwnControls_AndTheirSlidersTakeTheGestureFastPath()
+    {
+        var vm = await OpenAsync(CreateEditedProject(), _controls);
+        vm.SelectAnnotation(5);
+        Pump();
+        Assert.Equal((true, true, false, true, 1, "Size", "Outline", "Opacity"),
+            (vm.HasAnnotationPointer, vm.HasAnnotationShadow, vm.HasAnnotationStyleChips, vm.HasAnnotationFillOpacity,
+                vm.AnnotationPointerStyleIndex, vm.AnnotationScaleTitle, vm.AnnotationTextColorTitle, vm.AnnotationFillOpacityTitle));
+        var changes = new List<string?>();
+        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        vm.BeginGesture();
+        vm.AnnotationFillOpacity = 0.5;
+        vm.AnnotationScale = 2;
+        Pump();
+        Assert.Contains(nameof(vm.AnnotationFillOpacityText), changes);
+        Assert.Contains(nameof(vm.AnnotationHandles), changes);
+        Assert.Contains(nameof(vm.AnnotationScaleText), changes);
+        Assert.DoesNotContain(string.Empty, changes);
+        Assert.Empty(_controls.OutOfStep());
+        vm.EndGesture();
+        Assert.Single(changes, name => name == string.Empty);
+        var pointer = LastProject().Overlays.Annotations[5];
+        Assert.Equal((0.5, 2d), (pointer.FillOpacity, pointer.Scale));
+
+        vm.AnnotationPointerStyleIndex = 2;
+        Assert.Equal(StudioPointerStyle.Text, LastProject().Overlays.Annotations[5].PointerStyle);
+        vm.AnnotationPointerStyleIndex = 7;
+        Assert.Equal(2, vm.AnnotationPointerStyleIndex);
+
+        vm.SelectAnnotation(6);
+        Pump();
+        Assert.Equal((false, false, true, true, -1, "Thickness"),
+            (vm.HasAnnotationPointer, vm.HasAnnotationShadow, vm.HasAnnotationStyleChips, vm.HasAnnotationFillOpacity,
+                vm.AnnotationPointerStyleIndex, vm.AnnotationScaleTitle));
+        Assert.Empty(_controls.OutOfStep());
+        await CloseAsync(vm);
+    }
+
+    [Fact]
+    public async Task AFade_IsSwitchedOnAtHalfASecond_AndItsSliderTakesTheGestureFastPath()
+    {
+        var vm = await OpenAsync(CreateEditedProject(), _controls);
+        vm.SelectAnnotation(0);
+        Pump();
+        Assert.Equal((true, false, "0.0 s"), (vm.HasAnnotationFade, vm.AnnotationFadeInEnabled, vm.AnnotationFadeInText));
+
+        vm.AnnotationFadeInEnabled = true;
+        Pump();
+        Assert.Equal((0.5, "0.5 s"), (LastProject().Overlays.Annotations[0].FadeIn, vm.AnnotationFadeInText));
+        var changes = new List<string?>();
+        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        vm.BeginGesture();
+        vm.AnnotationFadeIn = 1;
+        vm.AnnotationFadeIn = 1.5;
+        Pump();
+        Assert.Contains(nameof(vm.AnnotationFadeInText), changes);
+        Assert.DoesNotContain(string.Empty, changes);
+        vm.EndGesture();
+        Assert.Single(changes, name => name == string.Empty);
+        Assert.Equal((1.5, 0d), (LastProject().Overlays.Annotations[0].FadeIn, LastProject().Overlays.Annotations[0].FadeOut));
+
+        vm.Undo();
+        Pump();
+        Assert.Equal(0.5, vm.AnnotationFadeIn);
+        Assert.Empty(_controls.OutOfStep());
+        await CloseAsync(vm);
+    }
+
+    [Fact]
+    public async Task ARedaction_HasNoFadeControls_AndCannotBeGivenAFade()
+    {
+        var vm = await OpenAsync(CreateProject(project => project with
+        {
+            Overlays = project.Overlays with { Annotations = [new StudioAnnotation { Id = "r", Kind = StudioAnnotationKinds.Redact, Start = 1, End = 3, FadeIn = 1 }] },
+        }), _controls);
+        vm.SelectAnnotation(0);
+        Pump();
+        Assert.Equal((false, false), (vm.HasAnnotationFade, vm.AnnotationFadeInEnabled));
+        vm.AnnotationFadeOutEnabled = true;
+        Pump();
+        AssertNothingWasEdited(vm, "switching a redaction's fade on");
+        await CloseAsync(vm);
+    }
+
+    [Fact]
+    public async Task AVideo_ShowsItsPlaybackControls_TheStartSliderTakesTheGestureFastPath_AndEachChoiceIsOneUndo()
+    {
+        var vm = await OpenAsync(CreateProject(project =>
+        {
+            var editor = new StudioEditorModel(StudioTimelineEditing.ToTimelineProject(project));
+            editor.AddAnnotation(StudioAnnotationKinds.Video, 1, null, mediaSource: new StudioOverlaySource
+            {
+                Id = "intro", Kind = StudioOverlaySourceKind.Video, File = "intro.mp4", Width = 640, Height = 360, Duration = 5,
+            });
+            return editor.Manifest;
+        }), _controls);
+        vm.SelectAnnotation(0);
+        Pump();
+        Assert.Equal((true, true, false, true, 0d, 0, "0.0 seconds"),
+            (vm.HasAnnotationVideo, vm.HasAnnotationMedia, vm.HasNonMediaAnnotationArea, vm.HasAnnotationCornerRadius,
+                vm.AnnotationMediaStartPosition, vm.AnnotationMediaLoopIndex, vm.AnnotationMediaStartText));
+        var changes = new List<string?>();
+        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        vm.BeginGesture();
+        vm.AnnotationMediaStartPosition = 0.25;
+        vm.AnnotationMediaStartPosition = 0.5;
+        Pump();
+        Assert.Contains(nameof(vm.AnnotationMediaStartText), changes);
+        Assert.DoesNotContain(string.Empty, changes);
+        Assert.Empty(_controls.OutOfStep());
+        vm.EndGesture();
+        Assert.Single(changes, name => name == string.Empty);
+        Assert.Equal(0.5 * (5 - StudioEditorModel.MinimumAnnotationDuration), vm.Project!.Overlays.Annotations[0].MediaStart!.Value, Precision);
+        Assert.Equal(0.5, vm.AnnotationMediaStartPosition, Precision);
+
+        vm.AnnotationMediaLoopIndex = 1;
+        Pump();
+        Assert.True(vm.Project!.Overlays.Annotations[0].MediaLoop);
+        vm.AnnotationMediaLoopIndex = 7;
+        Assert.Equal(1, vm.AnnotationMediaLoopIndex);
+
+        vm.Undo();
+        Pump();
+        Assert.Equal(0, vm.AnnotationMediaLoopIndex);
+        vm.Undo();
+        Pump();
+        Assert.Null(vm.Project!.Overlays.Annotations[0].MediaStart);
+        Assert.Empty(_controls.OutOfStep());
+        await CloseAsync(vm);
+    }
+
+    [Fact]
+    public async Task TheCalloutStyleChoice_TurnsATextIntoACalloutAndBack_AsOneUndoStepEach()
+    {
+        var vm = await OpenAsync(CreateEditedProject(), _controls);
+        vm.SelectAnnotation(4);
+        Pump();
+        Assert.Equal((0, "Fill opacity"), (vm.AnnotationCalloutStyleIndex, vm.AnnotationFillOpacityTitle));
+
+        vm.AnnotationCalloutStyleIndex = 1;
+        Pump();
+        Assert.Equal((StudioAnnotationKinds.Callout, "Title"), (LastProject().Overlays.Annotations[4].Kind, LastProject().Overlays.Annotations[4].Text));
+        Assert.Equal(1, vm.AnnotationCalloutStyleIndex);
+        Assert.Empty(_controls.OutOfStep());
+
+        vm.Undo();
+        Pump();
+        Assert.Equal(StudioAnnotationKinds.Text, LastProject().Overlays.Annotations[4].Kind);
+        Assert.Equal(0, vm.AnnotationCalloutStyleIndex);
+
+        vm.AnnotationCalloutStyleIndex = 3;
+        Pump();
+        var thought = LastProject().Overlays.Annotations[4];
+        Assert.Equal((StudioAnnotationKinds.Callout, StudioCalloutShape.Thought, "Title", 3),
+            (thought.Kind, thought.CalloutShape, thought.Text, vm.AnnotationCalloutStyleIndex));
+        vm.AnnotationCalloutStyleIndex = 2;
+        Pump();
+        Assert.Equal((StudioCalloutShape.Oval, "Title", 2),
+            (LastProject().Overlays.Annotations[4].CalloutShape, LastProject().Overlays.Annotations[4].Text, vm.AnnotationCalloutStyleIndex));
+        vm.Undo();
+        Pump();
+        Assert.Equal((StudioCalloutShape.Thought, 3), (LastProject().Overlays.Annotations[4].CalloutShape, vm.AnnotationCalloutStyleIndex));
+        vm.AnnotationCalloutStyleIndex = 4;
+        Assert.Equal(3, vm.AnnotationCalloutStyleIndex);
+        vm.AnnotationCalloutStyleIndex = 0;
+        Pump();
+        Assert.Equal((StudioAnnotationKinds.Text, StudioCalloutShape.Rectangle),
+            (LastProject().Overlays.Annotations[4].Kind, LastProject().Overlays.Annotations[4].CalloutShape));
+
+        vm.SelectAnnotation(5);
+        Assert.Equal(-1, vm.AnnotationCalloutStyleIndex);
+        vm.AnnotationCalloutStyleIndex = 1;
+        Assert.Equal(StudioAnnotationKinds.Pointer, LastProject().Overlays.Annotations[5].Kind);
+        await CloseAsync(vm);
+    }
+
+    [Fact]
+    public async Task PointerSizeSlider_UpdatesItsReadoutWithoutRefreshingTheWindow_AndResetsAsOneStep()
+    {
+        var id = CreateProject();
+        Projects.SaveEvents(id, new StudioEvents
+        {
+            Capture = new StudioCaptureInfo { Width = 1920, Height = 1080, CursorInVideo = false },
+            Cursor = [new StudioCursorSample { T = 0, X = 0.5, Y = 0.5, Shape = "1" }],
+            CursorShapes = [new StudioCursorShape { Id = "1", Width = 16, Height = 24 }],
+        });
+        var vm = await OpenAsync(id, _controls);
+        var slider = _controls.Find(nameof(StudioViewModel.PointerSizePosition));
+        Assert.Equal(0, slider.Minimum);
+        Assert.Equal(StudioPointerSizeScale.LastPosition, slider.Maximum);
+        Assert.Equal(StudioPointerSizeScale.DefaultPosition, vm.PointerSizePosition);
+        Assert.Equal("100%", vm.PointerSizeText);
+        Assert.False(vm.CanResetPointerSize);
+        var changes = new List<string?>();
+        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+
+        vm.BeginGesture();
+        _controls.Move(slider, 20);
+        _controls.Move(slider, StudioPointerSizeScale.LastPosition);
+        Pump();
+        Assert.DoesNotContain(string.Empty, changes);
+        Assert.Contains(nameof(vm.PointerSizeText), changes);
+        Assert.Equal("1000%", vm.PointerSizeText);
+        Assert.Equal(10, vm.Project!.Overlays.Cursor.Size);
+        Assert.True(vm.CanResetPointerSize);
+        Assert.Empty(_controls.OutOfStep());
+        vm.EndGesture();
+        Assert.Single(changes, name => name == string.Empty);
+
+        vm.ResetPointerSize();
+        Pump();
+        Assert.Equal(1, vm.Project.Overlays.Cursor.Size);
+        Assert.Equal("100%", vm.PointerSizeText);
+        Assert.False(vm.CanResetPointerSize);
+        Assert.Empty(_controls.OutOfStep());
+        vm.Undo();
+        Pump();
+        Assert.Equal(10, vm.Project.Overlays.Cursor.Size);
+        vm.Undo();
+        Pump();
+        Assert.Equal(1, vm.Project.Overlays.Cursor.Size);
+        Assert.Empty(_controls.OutOfStep());
+        await CloseAsync(vm);
+    }
+
+    [Fact]
+    public async Task PointerSizeSlider_KeepsASizeBetweenItsStopsUntilItIsMoved()
+    {
+        var id = CreateProject(project => project with
+        {
+            Overlays = project.Overlays with { Cursor = project.Overlays.Cursor with { Size = 1.375 } },
+        });
+        Projects.SaveEvents(id, new StudioEvents
+        {
+            Capture = new StudioCaptureInfo { Width = 1920, Height = 1080, CursorInVideo = false },
+            Cursor = [new StudioCursorSample { T = 0, X = 0.5, Y = 0.5, Shape = "1" }],
+            CursorShapes = [new StudioCursorShape { Id = "1", Width = 16, Height = 24 }],
+        });
+        var vm = await OpenAsync(id, _controls);
+        var slider = _controls.Find(nameof(StudioViewModel.PointerSizePosition));
+        Assert.Equal("137.5%", vm.PointerSizeText);
+
+        _controls.Move(slider, vm.PointerSizePosition);
+        Pump();
+        Assert.Equal(1.375, vm.Project!.Overlays.Cursor.Size);
+        _controls.Move(slider, vm.PointerSizePosition + 1);
+        Pump();
+        Assert.Equal(1.45, vm.Project.Overlays.Cursor.Size, Precision);
         await CloseAsync(vm);
     }
 
@@ -1083,15 +1464,22 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
     [Fact]
     public async Task WhatTheUserAsksOfAControl_ReachesTheProject_AsOneEdit()
     {
-        var viewModel = await OpenAsync(CreateEditedProject(), _controls);
+        var viewModel = await OpenAsync(CreateEditedProject(withLabeledAudio: true), _controls);
         foreach (var binding in _controls.Bindings)
         {
-            if (binding.Property is nameof(StudioViewModel.HasError) or nameof(StudioViewModel.NarrationMuted) or nameof(StudioViewModel.NarrationVolume))
+            if (binding.Property is nameof(StudioViewModel.HasError) or nameof(StudioViewModel.IsAudioExportedOpen)
+                or nameof(StudioViewModel.NarrationMuted) or nameof(StudioViewModel.NarrationVolume)
+                or nameof(StudioViewModel.IsPlanExpanded) or nameof(StudioViewModel.ShowBothPanes)
+                || IsMediaOverlayControl(binding.Property)
+                || binding.Property.StartsWith("SelectedHighlight", StringComparison.Ordinal))
             {
-                // The message bar and controls that require a selected narration have separate tests.
+                // The message bars, the highlight bar and controls that require a plan or selected narration have separate tests.
                 continue;
             }
 
+            if ((binding.Property.StartsWith("Voice", StringComparison.Ordinal) ||
+                 binding.Property.StartsWith("Computer", StringComparison.Ordinal)) && viewModel.IsMuted)
+                viewModel.IsMuted = false;
             Select(viewModel, binding.Property);
             Pump();
             var before = Preview.Updates.Count;
@@ -1101,6 +1489,11 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
                     // A tenth of the slider's way, upwards while there is room.
                     var tenth = (binding.Maximum!.Value - binding.Minimum!.Value) / 10;
                     var asked = Math.Round(shown + tenth <= binding.Maximum.Value ? shown + tenth : shown - tenth, 6);
+                    if (binding.Property is nameof(StudioViewModel.PointerSizePosition))
+                    {
+                        // The pointer size slider stops at whole positions, as the real one does.
+                        asked = Math.Round(asked);
+                    }
                     _controls.Move(binding, asked);
                     Pump();
                     Assert.True(
@@ -1132,9 +1525,10 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
                     break;
             }
 
-            // Keeping a project is written at once and the speech model is a setting, so neither
-            // is an edit. Everything else is one.
-            var edits = binding.Property is nameof(StudioViewModel.KeepsProject) or nameof(StudioViewModel.SelectedCaptionModelIndex) ? 0 : 1;
+            // Keeping a project is written at once. Neither choosing a speech model nor
+            // choosing what to listen to edits the composition.
+            var edits = binding.Property is nameof(StudioViewModel.KeepsProject)
+                or nameof(StudioViewModel.SelectedCaptionModelIndex) or nameof(StudioViewModel.CaptionInputIndex) ? 0 : 1;
             Assert.True(
                 Preview.Updates.Count == before + edits,
                 $"{binding}: {Preview.Updates.Count - before} edits, where {edits} was asked for");
@@ -1143,13 +1537,50 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
     }
 
     [Fact]
+    public async Task TheHighlightBar_ShowsTheSelectedHighlight_AndEachChangeToItIsOneEdit()
+    {
+        var viewModel = await OpenAsync(CreateEditedProject(), _controls);
+        Assert.True(await viewModel.AddHighlightAsync(new StudioHighlightRange(1, 3), "Intro"));
+        Pump();
+
+        // The bar was shown the new highlight and handed it back, which edits nothing.
+        Assert.Equal("Intro", viewModel.SelectedHighlightName);
+        Assert.Empty(_controls.OutOfStep());
+        var before = Preview.Updates.Count;
+
+        _controls.Move(nameof(StudioViewModel.SelectedHighlightName), "Opening");
+        Pump();
+        _controls.Move(nameof(StudioViewModel.SelectedHighlightIn), 1.5);
+        Pump();
+        _controls.Move(nameof(StudioViewModel.SelectedHighlightOut), 2.5);
+        Pump();
+        Assert.Equal(before + 3, Preview.Updates.Count);
+        Assert.Equal("Opening", viewModel.SelectedHighlightName);
+        Assert.Equal(1.5, viewModel.SelectedHighlightIn, 6);
+        Assert.Equal(2.5, viewModel.SelectedHighlightOut, 6);
+
+        // A blank name is refused, and the box is shown the name again.
+        _controls.Move(nameof(StudioViewModel.SelectedHighlightName), "   ");
+        Pump();
+        Assert.Equal(before + 3, Preview.Updates.Count);
+        Assert.Equal("Opening", _controls.Held(_controls.Find(nameof(StudioViewModel.SelectedHighlightName))));
+        Assert.Empty(_controls.OutOfStep());
+
+        viewModel.Undo();
+        Pump();
+        Assert.Equal(3, viewModel.SelectedHighlightOut, 6);
+        Assert.Equal("Opening", viewModel.SelectedHighlightName);
+        Assert.Empty(_controls.OutOfStep());
+    }
+
+    [Fact]
     public async Task AClickedInspectorChoice_HandsBackNoChoiceAndThenTheChoice_WhichIsOneEdit()
     {
         var viewModel = await OpenAsync(CreateEditedProject(), _controls);
         var groups = _controls.Bindings.Where(binding => binding.Control == "StudioSegmented"
             || binding.Property is nameof(StudioViewModel.LayoutIndex) or nameof(StudioViewModel.CameraShapeIndex)
-                or nameof(StudioViewModel.BackgroundStyleIndex)).ToArray();
-        Assert.Equal(12, groups.Length);
+                or nameof(StudioViewModel.BackgroundStyleIndex) or nameof(StudioViewModel.ClickStyleIndex)).ToArray();
+        Assert.Equal(16, groups.Length);
 
         foreach (var group in groups)
         {
@@ -1222,6 +1653,30 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
     }
 
     [Fact]
+    public async Task TheAudioExportedBarsCloseButton_TakesItAway_AndEditsNothing()
+    {
+        var viewModel = await OpenAsync(CreateProject(), _controls);
+        Directory.CreateDirectory(VideosFolder);
+        viewModel.ChooseAudioExportFile = (folder, name, _) => Task.FromResult<string?>(Path.Combine(folder, name));
+        var export = viewModel.ExportAudioAsync();
+        for (var turns = 0; turns < 200 && !export.IsCompleted; turns++)
+        {
+            Pump();
+            await Task.Delay(5, TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal(StudioExportOutcome.Exported, await export);
+        Pump();
+        Assert.Equal(true, _controls.Held(_controls.Find(nameof(StudioViewModel.IsAudioExportedOpen))));
+
+        _controls.Move(nameof(StudioViewModel.IsAudioExportedOpen), false);
+
+        Assert.False(viewModel.IsAudioExportedOpen);
+        Assert.Equal(string.Empty, viewModel.AudioExportedMessage);
+        AssertNothingWasEdited(viewModel, "closing the audio exported bar");
+    }
+
+    [Fact]
     public async Task AListThatHoldsNoChoiceWhileItIsBuilt_ChangesNothing_AndIsToldItsChoiceAgain()
     {
         var viewModel = await OpenAsync(CreateEditedProject(), _controls);
@@ -1230,7 +1685,7 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         var lists = _controls.Bindings.Where(binding => _controls.Shown(binding) is int).ToArray();
         Assert.NotEmpty(lists);
 
-        foreach (var list in lists)
+        foreach (var list in lists.Where(binding => !IsMediaOverlayControl(binding.Property)))
         {
             // What is selected decides what a list has to show, and one thing is selected at a time.
             if (list.Property.StartsWith("Annotation", StringComparison.Ordinal))
@@ -1271,6 +1726,14 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
     private static bool SameContent(StudioProject one, StudioProject other) =>
         StudioEditableState.From(one).ContentEquals(StudioEditableState.From(other));
 
+    /// <summary>
+    /// A control of an image or a video overlay only. Those are in timeline projects, and this
+    /// recording is a legacy one: the editor's own tests hold what these controls ask of it.
+    /// </summary>
+    private static bool IsMediaOverlayControl(string property) =>
+        property is nameof(StudioViewModel.AnnotationMediaOpacity) or nameof(StudioViewModel.AnnotationMediaStartPosition)
+            or nameof(StudioViewModel.AnnotationMediaLoopIndex);
+
     /// <summary>Selects what a control edits: the first zoom or the speed change, and for a scene's controls the second scene.</summary>
     private static void Select(StudioViewModel viewModel, string property)
     {
@@ -1290,6 +1753,8 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
                 nameof(StudioViewModel.AnnotationStarPoints) or nameof(StudioViewModel.AnnotationStarInnerRatio) => 2,
                 nameof(StudioViewModel.AnnotationPolygonSides) => 3,
                 nameof(StudioViewModel.AnnotationFillOpacity) => 4,
+                nameof(StudioViewModel.AnnotationPointerStyleIndex) => 5,
+                nameof(StudioViewModel.AnnotationArrowBend) => 7,
                 _ => 0,
             });
         }
@@ -1308,8 +1773,15 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
     /// one of them a suggestion that looks below the crop, a cut, a speed change, and three
     /// scenes of which the second differs from the first in all a scene holds.
     /// </summary>
-    private string CreateEditedProject() => CreateProject(project => project with
+    private string CreateEditedProject(bool withLabeledAudio = false) => CreateProject(project => project with
     {
+        Sources = withLabeledAudio ? project.Sources with
+        {
+            Screen = project.Sources.Screen with
+            {
+                ExtensionData = new() { ["audioTracks"] = System.Text.Json.JsonSerializer.SerializeToElement(new[] { "microphone", "system" }) },
+            },
+        } : project.Sources,
         Screen = project.Screen with
         {
             Crop = new StudioRect(CropLeft, CropTop, CropWidth, CropHeight),
@@ -1346,6 +1818,9 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
                 new StudioAnnotation { Id = "star", Kind = StudioAnnotationKinds.Star, Start = 2, End = 4 },
                 new StudioAnnotation { Id = "polygon", Kind = StudioAnnotationKinds.Polygon, Start = 2, End = 4 },
                 new StudioAnnotation { Id = "title", Kind = StudioAnnotationKinds.Text, Start = 2, End = 4, Text = "Title" },
+                new StudioAnnotation { Id = "pointer", Kind = StudioAnnotationKinds.Pointer, Start = 2, End = 4, PointerStyle = StudioPointerStyle.Hand },
+                new StudioAnnotation { Id = "line", Kind = StudioAnnotationKinds.Line, Start = 2, End = 4 },
+                new StudioAnnotation { Id = "arrow", Kind = StudioAnnotationKinds.Arrow, Start = 2, End = 4 },
             ],
         },
     });

@@ -32,9 +32,9 @@ public sealed class StudioButtonIconTests
     // The file, the button's automation id, its glyph, the words it shows, and the name it says.
     private static readonly (string File, string Id, string Glyph, string Words, string Name)[] Table =
     [
-        // The timeline row. Three of its buttons are short for what their names say.
-        ("StudioTimeline.xaml", "StudioSplitSceneButton", nameof(StudioGlyphs.SplitScene), "Split", "Split scene"),
-        ("StudioTimeline.xaml", "StudioAddZoomButton", nameof(StudioGlyphs.AddZoom), "Add zoom", "Add zoom"),
+        // The timeline row. Cut and Speed are short for what their names say.
+        ("StudioTimeline.xaml", "StudioSplitSceneButton", nameof(StudioGlyphs.SplitScene), "Split scene", "Split scene"),
+        ("StudioTimeline.xaml", "StudioAddZoomButton", nameof(StudioGlyphs.AddZoom), "Zoom", "Add zoom effect"),
         ("StudioTimeline.xaml", "StudioAddCutButton", nameof(StudioGlyphs.AddCut), "Cut", "Add cut"),
         ("StudioTimeline.xaml", "StudioAddSpeedButton", nameof(StudioGlyphs.AddSpeed), "Speed", "Add speed change"),
         ("StudioTimeline.xaml", "StudioStartHereButton", nameof(StudioGlyphs.TrimStart), "Start here", "Start here"),
@@ -49,6 +49,8 @@ public sealed class StudioButtonIconTests
         ("StudioInspector.xaml", "StudioScreenCropResetButton", nameof(StudioGlyphs.ResetCrop), "Reset crop", "Reset crop"),
         ("StudioInspector.xaml", "StudioShowSceneButton", nameof(StudioGlyphs.ShowScene), "Show scene", "Show scene"),
         ("StudioInspector.xaml", "StudioCameraCropResetButton", nameof(StudioGlyphs.ResetCrop), "Reset crop", "Reset crop"),
+        ("StudioInspector.xaml", "StudioPointerSizeResetButton", nameof(StudioGlyphs.ResetCrop), "Reset to 100%", "Reset pointer size to 100%"),
+        ("StudioInspector.xaml", "StudioPointerBounceAmountResetButton", nameof(StudioGlyphs.ResetCrop), "Reset to 35%", "Reset bounce amount to 35%"),
         ("StudioInspector.xaml", "StudioZoomSectionAddButton", nameof(StudioGlyphs.AddZoom), "Add zoom", "Add zoom"),
         ("StudioInspector.xaml", "StudioSuggestZoomsButton", nameof(StudioGlyphs.SuggestZooms), "Suggest zooms", "Suggest zooms"),
         ("StudioInspector.xaml", "StudioRemoveSuggestionsButton", nameof(StudioGlyphs.RemoveSuggestions), "Remove suggestions", "Remove suggestions"),
@@ -61,7 +63,6 @@ public sealed class StudioButtonIconTests
         ("StudioInspector.xaml", "StudioCaptionSplitButton", nameof(StudioGlyphs.SplitScene), "Split", "Split caption"),
         ("StudioInspector.xaml", "StudioCaptionMergeButton", nameof(StudioGlyphs.MergeCaptions), "Merge", "Merge with next caption"),
         ("StudioInspector.xaml", "StudioCaptionDeleteButton", nameof(StudioGlyphs.Delete), "Delete", "Delete caption"),
-        ("StudioInspector.xaml", "StudioSaveDefaultLookButton", nameof(StudioGlyphs.SaveDefaultLook), "Save as default look", "Save as default look"),
 
         // The project as a whole (#429): at the end of the Project panel, and under the message
         // of a project that cannot be shown. The menu of the Project button has the same four
@@ -172,6 +173,28 @@ public sealed class StudioButtonIconTests
         Assert.Contains("StudioZoomBlock.xaml", MarkupFiles);
         Assert.Contains("StudioCutBlock.xaml", MarkupFiles);
         Assert.Contains("StudioClosePromptDialog.xaml", MarkupFiles);
+    }
+
+    [Fact]
+    public void TheAnnotationToolRow_HasOneTextTool_AndMenusForTheToolsWithKinds_InTheOrderTheyAreTabbedTo()
+    {
+        string[] tools =
+        [
+            "StudioAddArrowButton", "StudioAddLineButton", "StudioAddTextButton", "StudioAddPointerButton",
+            "StudioAddShapeButton", "StudioAddRedactionButton", "StudioAddEmojiButton", "StudioAddMagnifyButton",
+        ];
+        var buttons = Elements("StudioInspector.xaml")
+            .Where(element => element.Name.LocalName == "Button" && tools.Contains(Attr(element, "AutomationProperties.AutomationId")))
+            .ToArray();
+
+        Assert.Equal(tools, buttons.Select(button => Attr(button, "AutomationProperties.AutomationId")));
+        Assert.All(buttons, button => Assert.False(string.IsNullOrEmpty(Attr(button, "AutomationProperties.Name"))));
+        var menus = buttons.Where(button => button.Descendants().Any(element => element.Name.LocalName == "MenuFlyout"))
+            .Select(button => Attr(button, "AutomationProperties.AutomationId"));
+        Assert.Equal(["StudioAddTextButton", "StudioAddPointerButton", "StudioAddShapeButton"], menus);
+
+        // The Callout tool is the second choice of the Text tool, not a tool of its own.
+        Assert.DoesNotContain(Elements("StudioInspector.xaml"), element => Attr(element, "AutomationProperties.AutomationId") == "StudioAddCalloutButton");
     }
 
     private static IReadOnlyList<XElement> Elements(string file)

@@ -11,10 +11,16 @@ internal sealed class StudioTimelineAudio : IStudioPcmSource, IDisposable
     private readonly double[] _mix = new double[BlockSamples * 2];
     private readonly short[] _output = new short[BlockSamples * 2];
     private readonly CancellationToken _cancellationToken;
+    private readonly StudioProject _project;
+    private StudioProject? _liveCleanup;
     private long _cursor;
 
-    public StudioTimelineAudio(StudioProject project, StudioProjectPaths paths, CancellationToken cancellationToken)
+    public StudioTimelineAudio(StudioProject project, StudioProjectPaths paths, CancellationToken cancellationToken, bool sourceClock = false)
     {
+        // A v1 review has permission to read just the open recording. Its media is not copied until Apply.
+        var single = project.SchemaVersion < 2;
+        if (single) project = StudioTimelineEditing.ToTimelineProject(project);
+        _project = project;
         var map = StudioTimelineProjection.Map(project);
         _cancellationToken = cancellationToken;
         var entries = new List<Entry>();
@@ -23,16 +29,16 @@ internal sealed class StudioTimelineAudio : IStudioPcmSource, IDisposable
             cancellationToken.ThrowIfCancellationRequested();
             var local = StudioTimelineProjection.ProjectForClip(project, clip.ClipId);
             if (local.Audio.Muted) continue;
-            var path = StudioTimelineProjection.PathsForClip(project, paths, clip.ClipId).ScreenPath;
+            var path = single ? paths.ScreenPath : StudioTimelineProjection.PathsForClip(project, paths, clip.ClipId).ScreenPath;
             using var probe = StudioAudioMixSource.TryOpen(path, "screen recording", local.Sources.Screen.Duration, Format);
             if (probe is null) continue;
             var offset = StudioRenderingMath.SecondsToSamples(clip.ProjectStart, Format.SampleRate);
             var ranges = StudioRenderingMath.BuildAudioPlan(local, Format.SampleRate).Ranges
-                .Select(range => range with { OutputStartSample = range.OutputStartSample + offset }).ToArray();
+                .Select(range => range with { OutputStartSample = sourceClock ? range.SourceStartSample : range.OutputStartSample + offset }).ToArray();
             if (ranges.Length > 0 || project.SchemaVersion < 3)
                 entries.Add(new(clip.ClipId, path, local.Sources.Screen.Duration, StudioSound.Volume(local.Audio), ranges, clip, local));
         }
-        TotalSamples = StudioRenderingMath.SecondsToSamples(map.Duration, Format.SampleRate);
+        TotalSamples = StudioRenderingMath.SecondsToSamples(sourceClock ? project.Sources.Screen.Duration : map.Duration, Format.SampleRate);
         StudioTimelineSound.Validate(project);
         var sources = (project.Timeline!.AudioSources ?? []).ToDictionary(source => source.Id, StringComparer.Ordinal);
         foreach (var clip in project.Timeline.AudioClips ?? [])
@@ -55,6 +61,8 @@ internal sealed class StudioTimelineAudio : IStudioPcmSource, IDisposable
     public bool HasAudio => _entries.Length > 0;
     public long TotalSamples { get; }
 
+    internal void UpdateCleanup(StudioProject project) => Volatile.Write(ref _liveCleanup, StudioTimelineEditing.ToTimelineProject(project));
+
     public void Seek(long sample)
     {
         _cursor = Math.Clamp(sample, 0, TotalSamples);
@@ -70,9 +78,14 @@ internal sealed class StudioTimelineAudio : IStudioPcmSource, IDisposable
         if (count <= 0) return false;
         Array.Clear(_mix);
         var end = _cursor + count;
+        var current = Volatile.Read(ref _liveCleanup) ?? _project;
+        var settings = current.Timeline!;
         var active = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in _entries)
         {
+            var cleanup = entry.Clip is null ? null
+                : (settings.Clips.FirstOrDefault(clip => clip.Id == entry.Id)?.Audio ?? current.Audio).Cleanup;
+            var narration = entry.Clip is null ? settings.AudioClips?.FirstOrDefault(clip => clip.Id == entry.Id)?.Cleanup : null;
             foreach (var range in entry.Ranges)
             {
                 var from = Math.Max(_cursor, range.OutputStartSample);
@@ -99,7 +112,7 @@ internal sealed class StudioTimelineAudio : IStudioPcmSource, IDisposable
                         _mix[destination] += samples[i * 2] * gain;
                         _mix[destination + 1] += samples[i * 2 + 1] * gain;
                     }
-                }, _cancellationToken);
+                }, _cancellationToken, cleanup, narration);
             }
         }
         foreach (var id in _readers.Keys.Where(id => !active.Contains(id)).ToArray())
@@ -128,42 +141,17 @@ internal sealed class StudioTimelineAudio : IStudioPcmSource, IDisposable
 
     private sealed class Reader(StudioAudioMixSource source) : IDisposable
     {
-        private int[] _samples = [];
-        private long _start;
         private long _next = -1;
-        private bool _ended;
 
-        public void Mix(long start, int count, MixSamples mix, CancellationToken cancellationToken)
+        public void Mix(long start, int count, MixSamples mix, CancellationToken cancellationToken,
+            StudioAudioCleanup? cleanup, StudioVoiceCleanup? narration)
         {
             if (_next != start)
-            {
                 source.Seek(start);
-                _samples = [];
-                _ended = false;
-            }
-            var cursor = start;
-            var end = start + count;
-            while (cursor < end && !_ended)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var blockEnd = _start + _samples.Length / 2;
-                if (_samples.Length == 0 || blockEnd <= cursor)
-                {
-                    if (!source.TryReadWide(out _start, out var block))
-                    {
-                        _ended = true;
-                        break;
-                    }
-                    _samples = block.ToArray();
-                    continue;
-                }
-                if (_start >= end) break;
-                cursor = Math.Max(cursor, _start);
-                var to = Math.Min(end, blockEnd);
-                mix(_samples.AsSpan(checked((int)((cursor - _start) * 2)), checked((int)((to - cursor) * 2))), cursor - start);
-                cursor = to;
-            }
-            _next = end;
+            cancellationToken.ThrowIfCancellationRequested();
+            if (source.TryReadWide(out var position, out var block, count, cleanup, narration))
+                mix(block, position - start);
+            _next = start + count;
         }
 
         public void Dispose() => source.Dispose();

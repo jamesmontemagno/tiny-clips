@@ -3,6 +3,67 @@ import SwiftUI
 
 let textSystemFontFamily = "System"
 
+extension MarkGradient {
+    func colors(opacity: Double = 1) -> [Color] {
+        [Color(studioHex: start).opacity(opacity), Color(studioHex: end).opacity(opacity)]
+    }
+
+    func endpoints(from first: CGPoint, to last: CGPoint, thickness: CGFloat = 0, flipped: Bool = false) -> (CGPoint, CGPoint) {
+        guard let angle else { return (first, last) }
+        let width = max(thickness, abs(last.x - first.x))
+        let height = max(thickness, abs(last.y - first.y))
+        let axis = ScreenshotGradientMath.endpoints(degrees: angle, width: width, height: height)
+        func point(_ p: UnitPoint) -> CGPoint {
+            CGPoint(x: (first.x + last.x) / 2 + (p.x - 0.5) * width,
+                    y: (first.y + last.y) / 2 + (flipped ? 0.5 - p.y : p.y - 0.5) * height)
+        }
+        return (point(axis.start), point(axis.end))
+    }
+
+    func shading(from first: CGPoint, to last: CGPoint, opacity: Double, thickness: CGFloat = 0) -> GraphicsContext.Shading {
+        let (a, b) = endpoints(from: first, to: last, thickness: thickness)
+        return .linearGradient(Gradient(colors: colors(opacity: opacity)), startPoint: a, endPoint: b)
+    }
+
+    func preview(size: CGSize, opacity: Double = 1, from first: UnitPoint = .topLeading, to last: UnitPoint = .bottomTrailing) -> LinearGradient {
+        let (a, b) = angle.map { ScreenshotGradientMath.endpoints(degrees: $0, width: size.width, height: size.height) } ?? (first, last)
+        return LinearGradient(colors: colors(opacity: opacity), startPoint: a, endPoint: b)
+    }
+}
+
+struct ScreenshotGradientPaint {
+    let colors: CGGradient
+    let start: CGPoint
+    let end: CGPoint
+}
+
+extension ScreenshotAnnotation {
+    func shading(start: CGPoint, end: CGPoint, thickness: CGFloat) -> GraphicsContext.Shading {
+        gradient?.shading(from: start, to: end, opacity: NSColor(color).alphaComponent, thickness: thickness) ?? .color(color)
+    }
+
+    func shading(in rect: CGRect, inside: Bool = false) -> GraphicsContext.Shading {
+        let paint = inside ? fillGradient : gradient
+        let ink = inside ? fillColor : color
+        return paint?.shading(from: CGPoint(x: rect.minX, y: rect.minY), to: CGPoint(x: rect.maxX, y: rect.maxY),
+                              opacity: NSColor(ink).alphaComponent) ?? .color(ink)
+    }
+
+    func gradientPaint(start: CGPoint, end: CGPoint, inside: Bool = false) -> ScreenshotGradientPaint? {
+        guard let paint = inside ? fillGradient : gradient else { return nil }
+        let opacity = NSColor(inside ? fillColor : color).alphaComponent
+        let colors = paint.colors(opacity: opacity).map { NSColor($0).cgColor }
+        let ramp = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB), colors: colors as CFArray, locations: nil)!
+        let (a, b) = paint.endpoints(from: start, to: end, thickness: tool.usesOutline ? lineWidth : 0, flipped: true)
+        return ScreenshotGradientPaint(colors: ramp, start: a, end: b)
+    }
+
+    // The export context is y-up, unlike the preview.
+    func gradientPaint(in rect: CGRect, inside: Bool = false) -> ScreenshotGradientPaint? {
+        gradientPaint(start: CGPoint(x: rect.minX, y: rect.maxY), end: CGPoint(x: rect.maxX, y: rect.minY), inside: inside)
+    }
+}
+
 enum ScreenshotGradientMath {
     /// Returns frame-relative endpoints whose axis matches the requested angle in the frame's
     /// pixel space and whose projection spans every frame corner.
@@ -24,7 +85,7 @@ enum ScreenshotGradientMath {
     }
 }
 
-enum TextBoxPreset: String, CaseIterable, Identifiable {
+enum TextBoxPreset: String, Codable, CaseIterable, Identifiable {
     case plain
     case solid
     case outline
@@ -303,6 +364,8 @@ enum EditTool: String, CaseIterable {
     /// Arrows and lines are filled bodies (in the annotation's color, at its line width) that can
     /// carry a separate outline.
     var usesOutline: Bool { self == .arrow || self == .line }
+
+    var usesGradient: Bool { keepsSidesEqualWithShift || usesOutline }
 }
 
 /// The outlines drawn by the rectangle, circle, and shape tools. Raw values are shared with
@@ -356,7 +419,7 @@ enum ShapeKind: String, CaseIterable, Identifiable {
     }
 }
 
-struct ShapeParameters: Equatable {
+struct ShapeParameters: Codable, Equatable {
     var starPoints = ShapeGeometry.defaultStarPoints
     var starInnerRatio = ShapeGeometry.defaultStarInnerRatio
     var polygonSides = ShapeGeometry.defaultPolygonSides
@@ -583,7 +646,7 @@ enum ShapeGeometry {
 }
 
 /// Where a closed shape's stroke sits relative to its outline. Raw values match the Windows names.
-enum StrokeAlignment: String, CaseIterable, Identifiable {
+enum StrokeAlignment: String, Codable, CaseIterable, Identifiable {
     case center
     case inside
     case outside
@@ -660,7 +723,7 @@ struct RectStrokeRing: Equatable {
 }
 
 /// How an open stroke ends. Raw values match the Windows `StrokeCap` names and the shared contract.
-enum StrokeCap: String, CaseIterable, Identifiable {
+enum StrokeCap: String, Codable, CaseIterable, Identifiable {
     case butt
     case round
     case square
@@ -685,7 +748,7 @@ enum StrokeCap: String, CaseIterable, Identifiable {
 }
 
 /// How a stroke turns a corner. Raw values match the Windows `StrokeJoin` names.
-enum StrokeJoin: String, CaseIterable, Identifiable {
+enum StrokeJoin: String, Codable, CaseIterable, Identifiable {
     case miter
     case round
     case bevel
@@ -709,7 +772,7 @@ enum StrokeJoin: String, CaseIterable, Identifiable {
     }
 }
 
-enum PointerAnnotationStyle: String, CaseIterable, Identifiable {
+enum PointerAnnotationStyle: String, Codable, CaseIterable, Identifiable {
     case arrow
     case hand
     case text
@@ -1078,6 +1141,8 @@ struct ScreenshotAnnotation: Identifiable {
     var tool: EditTool
     var rect: CGRect
     var color: Color
+    var gradient: MarkGradient?
+    var fillGradient: MarkGradient?
     var textColor: Color = .white
     var fillColor: Color = .clear
     var lineWidth: CGFloat
@@ -1103,6 +1168,7 @@ struct ScreenshotAnnotation: Identifiable {
     var isOpaqueRedaction = false
     var isPixelatedRedaction = false
     var arrow: ArrowShapeOptions = .classic
+    var arrowSizeScale: CGFloat = 1
     var startCap: StrokeCap = .round
     var endCap: StrokeCap = .round
     var lineJoin: StrokeJoin = .round
@@ -1139,6 +1205,12 @@ struct ScreenshotAnnotation: Identifiable {
     var usesJoin: Bool { drawnShapeKind?.usesJoin ?? tool.usesJoin }
     var usesAlignment: Bool { drawnShapeKind?.isClosed ?? tool.usesAlignment }
     var isFillableShape: Bool { drawnShapeKind?.isClosed ?? false }
+
+    func arrowOutline(start: CGPoint, end: CGPoint, scale: CGFloat = 1) -> ArrowOutline {
+        // Build in the arrow's original units so even a thin arrow's minimum head size scales.
+        ArrowGeometry.build(start: start, end: end, width: lineWidth / arrowSizeScale, options: arrow,
+                            startCap: startCap, join: lineJoin, scale: scale * arrowSizeScale)
+    }
 
     var redactionStrength: RedactionStrength {
         get { isOpaqueRedaction ? .solid : RedactionStrength(blurPreset: redactionBlurPreset) }
@@ -1526,12 +1598,17 @@ enum EmojiAnnotationMath {
 }
 
 enum EmojiPalette {
-    /// Curated quick picks shown in the inspector; the system picker covers everything else.
+    /// Curated quick picks shown in the inspector, in rows of six grouped by use; the system
+    /// picker covers everything else. Keep in step with `EmojiAnnotationMath.Common` on Windows.
     static let common: [String] = [
-        "👍", "👎", "👏", "🙌", "👉", "👀",
-        "😀", "😂", "😍", "😎", "🤔", "😱",
+        "👍", "👎", "👏", "🙌", "🙏", "👀",
+        "👉", "👈", "👆", "👇", "👋", "👌",
+        "😀", "😊", "😂", "😅", "😍", "😎",
+        "🤔", "😬", "😱", "🤯", "😢", "🥳",
         "❤️", "🔥", "⭐", "✨", "💯", "🎉",
-        "✅", "❌", "⚠️", "❓", "💡", "🚀",
+        "✅", "❌", "⚠️", "❓", "❗", "🛑",
+        "💡", "🚀", "🎯", "📌", "🔍", "💬",
+        "📝", "🐛", "🔒", "⏰", "🆕", "🏆",
     ]
 
     static let defaultEmoji = "😀"
@@ -1577,7 +1654,7 @@ enum RedactionBlurPreset: String, CaseIterable, Identifiable {
 }
 
 /// The levels offered by the Redact tool: three blur levels plus a solid black cover.
-enum RedactionStrength: String, CaseIterable, Identifiable {
+enum RedactionStrength: String, Codable, CaseIterable, Identifiable {
     case light
     case medium
     case heavy
@@ -1639,7 +1716,7 @@ enum ExportBackgroundStyle: String, CaseIterable, Identifiable {
     }
 }
 
-enum ExportFramePreset: String, CaseIterable, Identifiable {
+enum ExportFramePreset: String, Codable, CaseIterable, Identifiable {
     case original
     case square
     case landscapeFourByThree
@@ -1672,7 +1749,7 @@ enum ExportFramePreset: String, CaseIterable, Identifiable {
     }
 }
 
-enum ExportHorizontalAlignment: String, CaseIterable, Identifiable {
+enum ExportHorizontalAlignment: String, Codable, CaseIterable, Identifiable {
     case leading
     case center
     case trailing
@@ -1696,7 +1773,7 @@ enum ExportHorizontalAlignment: String, CaseIterable, Identifiable {
     }
 }
 
-enum ExportVerticalAlignment: String, CaseIterable, Identifiable {
+enum ExportVerticalAlignment: String, Codable, CaseIterable, Identifiable {
     case top
     case center
     case bottom
@@ -2308,6 +2385,9 @@ let annotationColorPresets: [AnnotationColorPreset] = [
 
 /// Whether two colors are the same in 8 bits of sRGB, which is what a saved color keeps of them.
 func annotationColorsEqual(_ lhs: Color, _ rhs: Color) -> Bool {
+    // Screenshot styles resolve SwiftUI colors independently of the current appearance.
+    // Studio's AppKit hex conversion can round a component to a different byte.
+    if ScreenshotLookColor(lhs) == ScreenshotLookColor(rhs) { return true }
     guard let left = NSColor(lhs).usingColorSpace(.sRGB),
           let right = NSColor(rhs).usingColorSpace(.sRGB) else {
         return false
@@ -2340,7 +2420,7 @@ enum ArrowPreset: String, CaseIterable, Identifiable {
 /// How an arrow is shaped. `bend` is how far the curve's midpoint sits from the chord's midpoint,
 /// as a fraction of the chord length; positive bows to the left of travel. The width scales
 /// multiply the stroke width at the tail and where the shaft meets the head.
-struct ArrowShapeOptions: Equatable {
+struct ArrowShapeOptions: Codable, Equatable {
     var bend: CGFloat
     var startWidthScale: CGFloat
     var endWidthScale: CGFloat

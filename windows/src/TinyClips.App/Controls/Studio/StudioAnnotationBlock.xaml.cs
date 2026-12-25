@@ -22,6 +22,8 @@ public sealed partial class StudioAnnotationBlock : StudioRangeBlock
     // What the mark and the space around the words take up.
     private const double LabelInset = 40;
 
+    private const double MinimumRampWidth = 3;
+
     internal StudioAnnotationBlock(StudioLane lane)
         : base(lane, "StudioAnnotation_", "annotation", "when")
     {
@@ -39,6 +41,8 @@ public sealed partial class StudioAnnotationBlock : StudioRangeBlock
         KindIcon.Glyph = annotation.Kind switch
         {
             StudioAnnotationKinds.Arrow => StudioGlyphs.AddArrow,
+            StudioAnnotationKinds.Line => StudioGlyphs.AddLine,
+            StudioAnnotationKinds.Pointer => StudioGlyphs.AddPointer,
             StudioAnnotationKinds.Callout => StudioGlyphs.AddCallout,
             StudioAnnotationKinds.Text => StudioGlyphs.AddText,
             StudioAnnotationKinds.Rectangle => StudioGlyphs.AddRectangle,
@@ -46,6 +50,8 @@ public sealed partial class StudioAnnotationBlock : StudioRangeBlock
             StudioAnnotationKinds.Redact => StudioGlyphs.AddRedaction,
             StudioAnnotationKinds.Emoji => StudioGlyphs.AddEmoji,
             StudioAnnotationKinds.Magnify => StudioGlyphs.AddMagnify,
+            StudioAnnotationKinds.Image => "\uE91B",
+            StudioAnnotationKinds.Video => StudioGlyphs.AddVideo,
             { } kind when StudioAnnotationKinds.IsShape(kind) => StudioGlyphs.AddShape,
             _ => StudioInspectorPanels.GetGlyph(StudioInspectorPanel.Annotate),
         };
@@ -56,6 +62,27 @@ public sealed partial class StudioAnnotationBlock : StudioRangeBlock
         _baseDescription = StudioEditorText.GetAnnotationDescription(annotation);
         ShowOverlapParts();
         Show(index, DescriptionWithOverlap(), isSelected);
+    }
+
+    /// <summary>
+    /// Shows the fade in and fade out as slopes at the two ends of the block, each as wide as the
+    /// part of the lane its fade takes; 0 shows none.
+    /// </summary>
+    internal void ShowFades(double fadeInWidth, double fadeOutWidth)
+    {
+        ShowRamp(FadeInRamp, fadeInWidth);
+        ShowRamp(FadeOutRamp, fadeOutWidth);
+    }
+
+    // A slope narrower than a few pixels can't be seen as one, and would only blur the block's edge.
+    private static void ShowRamp(FrameworkElement ramp, double width)
+    {
+        var inner = width - 1;
+        ramp.Visibility = inner >= MinimumRampWidth ? Visibility.Visible : Visibility.Collapsed;
+        if (inner >= MinimumRampWidth)
+        {
+            ramp.Width = inner;
+        }
     }
 
     /// <summary>

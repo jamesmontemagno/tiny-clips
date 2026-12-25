@@ -56,7 +56,7 @@ public partial class App
         StudioSegmentRecordingRequest request,
         CancellationToken cancellationToken)
     {
-        if (!CanRecordStudioSegment())
+        if (!CanStartEditorCapture())
         {
             throw new InvalidOperationException("Finish the current capture before recording another segment.");
         }

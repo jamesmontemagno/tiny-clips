@@ -105,6 +105,7 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     /// <summary>Raised when the selected theme changes so the window can re-apply it live.</summary>
     public event Action? ThemeChanged;
+    public event Action? ScreenshotPreviewChanged;
 
     /// <summary>Raised when any Clips Library preference changes so an open Library window can re-read them.</summary>
     public event Action? ClipsLibrarySettingsChanged;
@@ -564,6 +565,15 @@ public sealed partial class SettingsViewModel : ObservableObject
 
     [ObservableProperty]
     private double _screenshotScale;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ScreenshotPreviewTimeoutEnabled))]
+    private int _screenshotPreviewModeIndex;
+
+    public bool ScreenshotPreviewTimeoutEnabled => ScreenshotPreviewModeIndex != (int)ScreenshotPreviewMode.Never;
+
+    [ObservableProperty]
+    private double _screenshotPreviewTimeout;
 
     [ObservableProperty]
     private double _jpegQuality;
@@ -1047,6 +1057,7 @@ public sealed partial class SettingsViewModel : ObservableObject
     public string GifHotKeyDisplay => _hotKeys.GetBinding(HotKeyAction.RecordGif).DisplayString;
 
     public string OcrHotKeyDisplay => _hotKeys.GetBinding(HotKeyAction.RecognizeText).DisplayString;
+    public string PickScreenColorHotKeyDisplay => _hotKeys.GetBinding(HotKeyAction.PickScreenColor).DisplayString;
 
     public string ScreenshotRegionHotKeyDisplay => _hotKeys.GetBinding(HotKeyAction.ScreenshotRegion).DisplayString;
 
@@ -1094,6 +1105,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         OnPropertyChanged(nameof(StudioRecordingHotKeyDisplay));
         OnPropertyChanged(nameof(GifHotKeyDisplay));
         OnPropertyChanged(nameof(OcrHotKeyDisplay));
+        OnPropertyChanged(nameof(PickScreenColorHotKeyDisplay));
         OnPropertyChanged(nameof(ScreenshotRegionHotKeyDisplay));
         OnPropertyChanged(nameof(ScreenshotWindowHotKeyDisplay));
         OnPropertyChanged(nameof(ScreenshotScreenHotKeyDisplay));
@@ -1120,7 +1132,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         catch (Exception ex)
         {
             Debug.WriteLine($"Unable to load capture analytics: {ex}");
-            AnalyticsLoadError = "Couldn't load capture analytics. Reopen Settings to try again.";
+            AnalyticsLoadError = "Couldn't load capture stats. Reopen Settings to try again.";
         }
 
         return Task.CompletedTask;
@@ -1499,6 +1511,8 @@ public sealed partial class SettingsViewModel : ObservableObject
                     _ => 1,
                 };
                 ScreenshotScale = _settings.ScreenshotScale;
+                ScreenshotPreviewModeIndex = (int)_settings.ScreenshotPreviewMode;
+                ScreenshotPreviewTimeout = _settings.ScreenshotPreviewTimeout;
                 JpegQuality = _settings.JpegQuality;
                 ScreenshotCountdownEnabled = _settings.ScreenshotCountdownEnabled;
                 ScreenshotCountdownDuration = _settings.ScreenshotCountdownDuration;
@@ -1958,6 +1972,27 @@ public sealed partial class SettingsViewModel : ObservableObject
         });
 
     partial void OnScreenshotScaleChanged(double value) => Persist(SettingsSectionKind.Screenshot, () => _settings.ScreenshotScale = (int)Math.Round(value));
+
+    partial void OnScreenshotPreviewModeIndexChanged(int value) => Persist(SettingsSectionKind.Screenshot, () =>
+    {
+        if (!Enum.IsDefined((ScreenshotPreviewMode)value))
+        {
+            ScreenshotPreviewModeIndex = (int)_settings.ScreenshotPreviewMode;
+            return;
+        }
+        _settings.ScreenshotPreviewMode = (ScreenshotPreviewMode)value;
+        ScreenshotPreviewChanged?.Invoke();
+    });
+
+    partial void OnScreenshotPreviewTimeoutChanged(double value)
+    {
+        if (double.IsNaN(value))
+        {
+            ScreenshotPreviewTimeout = _settings.ScreenshotPreviewTimeout;
+            return;
+        }
+        Persist(SettingsSectionKind.Screenshot, () => _settings.ScreenshotPreviewTimeout = (int)Math.Round(value));
+    }
 
     partial void OnJpegQualityChanged(double value) => Persist(SettingsSectionKind.Screenshot, () => _settings.JpegQuality = value);
 

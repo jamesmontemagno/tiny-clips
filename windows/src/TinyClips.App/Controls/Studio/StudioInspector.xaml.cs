@@ -16,6 +16,7 @@ using TinyClips.Core.Studio.Editing;
 using Windows.Foundation;
 using Windows.System;
 using Windows.UI;
+using static TinyClips.Core.Editing.StrokeGradients;
 using ShapeIcon = TinyClips.App.ScreenshotEditor.ShapeIcon;
 using ShapeKind = TinyClips.Core.Editing.ShapeKind;
 using ShapeOptions = TinyClips.Core.Editing.ShapeOptions;
@@ -37,7 +38,7 @@ namespace TinyClips.App.Controls.Studio;
 public sealed partial class StudioInspector : UserControl
 {
     // Two groups of the rail are this far apart, and the line between them is in the middle of it.
-    private const double RailGroupGap = 9;
+    private const double RailGroupGap = 7;
     private const double RailLineInset = 12;
 
     private readonly List<StudioInspectorPanel> _railPanels = [];
@@ -100,7 +101,14 @@ public sealed partial class StudioInspector : UserControl
         AddSwatches(SolidSwatches, StudioSwatch.Solid);
         AddSwatches(GradientSwatches, StudioSwatch.Gradient);
         AddCaptionLooks();
+        AddClickStyles();
+        AnnotationFillColorPicker.GradientChanged += (_, preset) => ViewModel.SetAnnotationStyle(preset.StudioStyle());
+        AnnotationFillColorPicker.CustomGradientChanged += (_, gradient) => ViewModel.SetAnnotationStrokeGradient(gradient);
+        AnnotationShapeFillColorPicker.GradientChanged += (_, preset) => ViewModel.SetAnnotationFillGradient(preset.Expand());
+        AnnotationShapeFillColorPicker.CustomGradientChanged += (_, gradient) => ViewModel.SetAnnotationFillGradient(gradient);
         AddShapeChoices();
+        AddTextChoices();
+        AddPointerChoices();
         CaptionsHeaderIcon.Glyph = StudioInspectorPanels.GetGlyph(StudioInspectorPanel.Captions);
         CaptionRetryButton.Content = StudioCaptionPanelText.TryAnotherModel;
         StudioGlyphRow.Attach(CaptionEditRow);
@@ -137,6 +145,61 @@ public sealed partial class StudioInspector : UserControl
         }
     }
 
+    // Text and a callout are one tool. The menu offers the two kinds, as the shapes offer theirs.
+    private void AddTextChoices()
+    {
+        AddTextChoice("Text", "Add text", "StudioAddPlainTextButton", StudioGlyphs.AddText, "T", () => ViewModel.AddTextAtPlayhead());
+        AddTextChoice("Callout", "Add callout", "StudioAddCalloutButton", StudioGlyphs.AddCallout, "C", () => ViewModel.AddCalloutAtPlayhead());
+    }
+
+    private void AddTextChoice(string text, string name, string id, string glyph, string key, Action add)
+    {
+        var item = new MenuFlyoutItem
+        {
+            Text = text,
+            Icon = new FontIcon { Glyph = glyph },
+            KeyboardAcceleratorTextOverride = key,
+        };
+        AutomationProperties.SetAutomationId(item, id);
+        AutomationProperties.SetName(item, name);
+        item.Click += (_, _) => add();
+        AddTextMenu.Items.Add(item);
+    }
+
+    // The mouse pointer is offered in the cursors the screenshot editor has, each drawn from the same outline.
+    private void AddPointerChoices()
+    {
+        foreach (var style in Enum.GetValues<StudioPointerStyle>())
+        {
+            var name = StudioEditorText.GetPointerStyleName(style);
+            var item = new MenuFlyoutItem { Text = name, Icon = CreatePointerIcon(style) };
+            AutomationProperties.SetAutomationId(item, $"StudioAddPointer{style}Button");
+            AutomationProperties.SetName(item, style == StudioPointerStyle.Text ? "Add text cursor" : $"Add {name.ToLowerInvariant()} pointer");
+            item.Click += (_, _) => ViewModel.AddPointerAtPlayhead(style);
+            AddPointerMenu.Items.Add(item);
+        }
+    }
+
+    private static PathIcon CreatePointerIcon(StudioPointerStyle style)
+    {
+        const double side = 16;
+        var origin = StudioAnnotationGeometry.GetPointerSquare(new StudioPoint(0, 0), style, side);
+        var outline = StudioAnnotationGeometry.GetPointerOutline(new StudioPoint(0, 0), style, side);
+        var figure = new PathFigure
+        {
+            StartPoint = new Point(outline[0].X - origin.X, outline[0].Y - origin.Y),
+            IsClosed = true,
+        };
+        for (var i = 1; i < outline.Length; i++)
+        {
+            figure.Segments.Add(new LineSegment { Point = new Point(outline[i].X - origin.X, outline[i].Y - origin.Y) });
+        }
+
+        var geometry = new PathGeometry();
+        geometry.Figures.Add(figure);
+        return new PathIcon { Data = geometry };
+    }
+
     private static bool s_isAnnotationAdvancedExpanded;
     private bool _isSyncingAnnotationChips;
     private readonly List<ToggleButton> _annotationStyleChips = [];
@@ -169,6 +232,7 @@ public sealed partial class StudioInspector : UserControl
     private void OnLoaded(object sender, RoutedEventArgs e)
     {
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
+        ViewModel.AnnotationCopied += OnAnnotationCopied;
         SyncSwatches();
         SyncBackgroundImagePreview();
         SyncGallerySelection();
@@ -190,8 +254,18 @@ public sealed partial class StudioInspector : UserControl
         AnnotationAdvancedGroup.IsExpanded = s_isAnnotationAdvancedExpanded;
     }
 
-    private void OnUnloaded(object sender, RoutedEventArgs e) =>
+    // Native segmented choices can outlive the window. Their x:Bind callbacks cache the model.
+    internal void Detach() => Bindings.StopTracking();
+
+    private void OnUnloaded(object sender, RoutedEventArgs e)
+    {
         ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
+        ViewModel.AnnotationCopied -= OnAnnotationCopied;
+    }
+
+    // Ctrl+C copies through the model too, so both show it on the Copy button. Its status is announced.
+    private void OnAnnotationCopied(object? sender, EventArgs e) =>
+        CopyFeedback.Show(CopyAnnotationButton, announce: false);
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
@@ -220,6 +294,11 @@ public sealed partial class StudioInspector : UserControl
             || e.PropertyName is nameof(StudioViewModel.AnnotationStyleIndex) or nameof(StudioViewModel.HasCustomAnnotationColors) or nameof(StudioViewModel.HasAnnotationTextColor) or nameof(StudioViewModel.AnnotationChipGlyph))
         {
             SyncAnnotationStyleChips();
+        }
+
+        if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(StudioViewModel.ClickRingColor))
+        {
+            SyncClickStyleColors();
         }
 
         if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName is nameof(StudioViewModel.SelectedCaptionRow) or nameof(StudioViewModel.CaptionRows))
@@ -364,6 +443,55 @@ public sealed partial class StudioInspector : UserControl
         }
     }
 
+    // Each style of click highlight is drawn as the video draws it, three to a row.
+    private void AddClickStyles()
+    {
+        var itemStyle = (Style)Resources["StudioCaptionLookItemStyle"];
+        foreach (var style in Enum.GetValues<StudioClickStyle>())
+        {
+            var name = StudioClickStyleTile.GetName(style);
+            var item = new GridViewItem
+            {
+                Style = itemStyle,
+                Content = new StudioClickStyleTile(style) { ClickColor = ViewModel.ClickRingColor },
+            };
+            AutomationProperties.SetName(item, name);
+            AutomationProperties.SetHelpText(item, StudioClickStyleTile.GetDescription(style));
+            AutomationProperties.SetAutomationId(item, $"StudioClickStyle_{style}");
+            ToolTipService.SetToolTip(item, StudioClickStyleTile.GetDescription(style));
+            ClickStyles.Items.Add(item);
+        }
+
+        ClickStyles.SizeChanged += (_, e) => FitClickStyles(e.NewSize.Width);
+    }
+
+    private void FitClickStyles(double width)
+    {
+        const double ItemMargin = 2;
+        var itemWidth = Math.Floor((width / 3) - (ItemMargin * 2));
+        if (itemWidth <= 0)
+        {
+            return;
+        }
+
+        foreach (var item in ClickStyles.Items.OfType<GridViewItem>())
+        {
+            item.Width = itemWidth;
+        }
+    }
+
+    private void SyncClickStyleColors()
+    {
+        var color = ViewModel.ClickRingColor;
+        foreach (var item in ClickStyles.Items.OfType<GridViewItem>())
+        {
+            if (item.Content is StudioClickStyleTile tile)
+            {
+                tile.ClickColor = color;
+            }
+        }
+    }
+
     private void OnTryAnotherCaptionModel(object sender, RoutedEventArgs e) =>
         CaptionGenerateFlyout.ShowAt(CaptionGenerateButton);
 
@@ -401,7 +529,37 @@ public sealed partial class StudioInspector : UserControl
     private void OnCaptionTextChanged(object sender, TextChangedEventArgs e) =>
         ViewModel.SetPendingCaptionText(CaptionTextBox.Text);
 
+    private void OnCaptionDraftTextChanged(object sender, TextChangedEventArgs e) =>
+        ViewModel.SetPendingDraftCaptionText(CaptionDraftTextBox.Text);
+
     private void OnCaptionTextLostFocus(object sender, RoutedEventArgs e) => ViewModel.CommitCaptionText();
+
+    private void OnUseClipCaptions(object sender, RoutedEventArgs e)
+    {
+        UseClipCaptionsFlyout.Hide();
+        ViewModel.UseClipCaptions();
+    }
+
+    private async void OnApplyFinishedCaptions(object sender, RoutedEventArgs e)
+    {
+        await ViewModel.ApplyFinishedCaptionsAsync();
+        if (IsLoaded && !ViewModel.HasFinishedCaptionDraft) FocusAfterCaptionReview();
+    }
+
+    private void OnKeepCurrentCaptions(object sender, RoutedEventArgs e)
+    {
+        ViewModel.KeepCurrentCaptions();
+        FocusAfterCaptionReview();
+    }
+
+    private void FocusAfterCaptionReview()
+    {
+        if (ViewModel.CanGenerateCaptions) CaptionGenerateButton.Focus(FocusState.Programmatic);
+        else SubtitlesButton.Focus(FocusState.Programmatic);
+    }
+
+    private void OnImportFinishedSubtitles(object sender, RoutedEventArgs e) =>
+        _ = ViewModel.ImportCaptionsAsync(StudioCaptionTiming.EditedVideo, StudioCaptionInput.FinishedVideo);
 
     private void OnImportCaptionsTimedToRecording(object sender, RoutedEventArgs e) =>
         _ = ViewModel.ImportCaptionsAsync(StudioCaptionTiming.Recording);
@@ -442,7 +600,7 @@ public sealed partial class StudioInspector : UserControl
 
     private void OnRailPreviewKeyDown(object sender, KeyRoutedEventArgs e)
     {
-        if (!ViewModel.IsInspectorExpanded && e.Key is VirtualKey.Enter or VirtualKey.Space)
+        if (!ViewModel.IsInspectorExpanded && e.Key == VirtualKey.Enter && IsChosenRailItem(e.OriginalSource))
         {
             ViewModel.ShowInspectorPanel(ViewModel.InspectorPanel);
             e.Handled = true;
@@ -507,6 +665,29 @@ public sealed partial class StudioInspector : UserControl
         {
             _isSyncingRail = false;
         }
+        FitRail();
+    }
+
+    private void OnRailViewportSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.PreviousSize.Height != e.NewSize.Height) FitRail();
+    }
+
+    private void FitRail()
+    {
+        if (_railItems.Count == 0 || RailScroll.ActualHeight == 0) return;
+        var room = RailScroll.ActualHeight - 4 - RailGroupGap * _railGroupStarts.Count;
+        var height = Math.Clamp(Math.Floor(room / _railItems.Count), 24, 42);
+        foreach (var item in _railItems)
+        {
+            var content = (StackPanel)item.Content;
+            var glyph = (FontIcon)content.Children[0];
+            glyph.Visibility = height >= 34 ? Visibility.Visible : Visibility.Collapsed;
+            glyph.FontSize = height >= 40 ? 16 : 14;
+            content.Spacing = height >= 40 ? 2 : 0;
+            item.MinHeight = height;
+        }
+        if (RailList.SelectedItem is ListViewItem selected) selected.StartBringIntoView();
     }
 
     /// <summary>
@@ -562,6 +743,7 @@ public sealed partial class StudioInspector : UserControl
         SetVisible(ScenePanel, panel == StudioInspectorPanel.Scene);
         SetVisible(BackgroundPanel, panel == StudioInspectorPanel.Background);
         SetVisible(ScreenPanel, panel == StudioInspectorPanel.Screen);
+        SetVisible(PointerPanel, panel == StudioInspectorPanel.Pointer);
         SetVisible(CameraPanel, panel == StudioInspectorPanel.Camera);
         SetVisible(ZoomPanel, panel == StudioInspectorPanel.Zoom);
         SetVisible(CutPanel, panel == StudioInspectorPanel.Cut);
@@ -1155,9 +1337,11 @@ public sealed partial class StudioInspector : UserControl
             return;
         }
 
+        const int columns = 5;
         foreach (var style in Enum.GetValues<StudioAnnotationStyle>())
         {
             var (fill, text) = StudioAnnotationGeometry.GetStyleColors(style);
+            var (gradient, outline) = StudioAnnotationGeometry.GetStyleEffect(style);
             var chip = new ToggleButton
             {
                 Style = (Style)Resources["StudioAnnotationStyleChipStyle"],
@@ -1165,14 +1349,31 @@ public sealed partial class StudioInspector : UserControl
                 Foreground = new SolidColorBrush(ParseHex(text)),
                 Tag = style,
             };
-            var name = $"{style} style";
+            if (gradient is not null)
+            {
+                chip.Background = new LinearGradientBrush
+                {
+                    StartPoint = new Point(0, 0), EndPoint = new Point(1, 1),
+                    GradientStops = { new GradientStop { Color = ParseHex(fill), Offset = 0 }, new GradientStop { Color = ParseHex(gradient), Offset = 1 } },
+                };
+            }
+            if (outline is not null)
+            {
+                chip.BorderBrush = new SolidColorBrush(ParseHex(outline));
+                chip.BorderThickness = new Thickness(4);
+            }
+            var finish = gradient is not null ? " gradient" : outline is not null ? " outline" : string.Empty;
+            var name = $"{style}{finish} style";
             AutomationProperties.SetAutomationId(chip, $"StudioAnnotationStyle_{style}");
             AutomationProperties.SetName(chip, name);
             ToolTipService.SetToolTip(chip, name);
             chip.Checked += OnAnnotationStyleChipToggled;
             chip.Unchecked += OnAnnotationStyleChipToggled;
-            Grid.SetColumn(chip, _annotationStyleChips.Count);
-            AnnotationStyleChips.ColumnDefinitions.Add(new ColumnDefinition());
+            var index = _annotationStyleChips.Count;
+            if (index < columns) AnnotationStyleChips.ColumnDefinitions.Add(new ColumnDefinition());
+            if (index % columns == 0) AnnotationStyleChips.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            Grid.SetColumn(chip, index % columns);
+            Grid.SetRow(chip, index / columns);
             AnnotationStyleChips.Children.Add(chip);
             _annotationStyleChips.Add(chip);
         }
@@ -1197,12 +1398,16 @@ public sealed partial class StudioInspector : UserControl
 
     private void SyncAnnotationStyleChips()
     {
+        AnnotationFillColorPicker.ShowGradients(ViewModel.CanEditStrokeGradient, ViewModel.AnnotationStrokePreset, ViewModel.AnnotationStrokeGradient);
+        AnnotationShapeFillColorPicker.ShowFillGradients(ViewModel.HasAnnotationShapeFill, ViewModel.AnnotationFillGradient);
         var chosen = ViewModel.HasCustomAnnotationColors ? -1 : ViewModel.AnnotationStyleIndex;
         // A box shows its letters on its fill, and the other kinds the glyph of their tool.
         var glyph = ViewModel.HasAnnotationTextColor ? null : ViewModel.AnnotationChipGlyph ?? StudioGlyphs.AddArrow;
         _isSyncingAnnotationChips = true;
+        AnnotationStyleChips.RowSpacing = ViewModel.HasAnnotationRedaction ? 0 : 6;
         foreach (var chip in _annotationStyleChips)
         {
+            chip.Visibility = Grid.GetRow(chip) > 0 && ViewModel.HasAnnotationRedaction ? Visibility.Collapsed : Visibility.Visible;
             chip.IsChecked = chip.Tag is StudioAnnotationStyle style && (int)style == chosen;
             var shown = chip.Content switch
             {
@@ -1549,6 +1754,14 @@ public sealed partial class StudioInspector : UserControl
 
         // The two lists share one choice, and taking the selection off a swatch chooses nothing.
         SyncSwatches();
+    }
+
+    private void OnRingColorOpening(object sender, object args) => RingColorPicker.Color = ViewModel.ClickRingColor;
+
+    private void OnApplyRingColor(object sender, RoutedEventArgs e)
+    {
+        ViewModel.SetClickRingColor(RingColorPicker.Color);
+        RingColorFlyout.Hide();
     }
 
     private void OnBackgroundPrimaryColorChanged(object? sender, Color color) =>

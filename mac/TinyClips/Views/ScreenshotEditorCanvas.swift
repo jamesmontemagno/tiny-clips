@@ -23,7 +23,7 @@ private struct CropSelectionKeyboardTarget: View {
             .accessibilityLabel("Crop selection")
             .accessibilityValue(selectionDescription)
             .accessibilityHint(viewModel.hasCropSelection
-                ? "Arrow keys move the selection one pixel, or ten with Shift. Hold Option to resize it. Press Return to apply the crop."
+                ? "Arrow keys move the selection one pixel, or ten with Shift. Hold Option to resize it. Press Return to apply the crop; annotations stay editable."
                 : "Use Option–Left Arrow to trim the right edge or Option–Up Arrow to trim the bottom edge. VoiceOver actions can also make the crop narrower or shorter.")
             .focusable()
             .focused($isFocused)
@@ -201,19 +201,31 @@ struct ScreenshotEditorCanvasView: View {
             zoomScale: zoomScale,
             backingScale: backingScale
         )
-        let imageSize = exportLayout.imageRect.size
+        let frameImageSize = exportLayout.imageRect.size
         let frameSize = exportLayout.frameSize
         let frameOrigin = CGPoint(
             x: (containerSize.width - frameSize.width) / 2 + panOffset.width,
             y: (containerSize.height - frameSize.height) / 2 + panOffset.height
         )
-        let origin = CGPoint(
+        let frameImageOrigin = CGPoint(
             x: frameOrigin.x + exportLayout.imageRect.minX,
             y: frameOrigin.y + exportLayout.imageRect.minY
         )
+        // Markup and input stay in full-source coordinates: `imageSize` and `origin` describe the
+        // whole source as if it were drawn, so the shown (applied crop) part lands on the frame.
+        let shown = viewModel.displayedNormalizedRect
+        let imageSize = CGSize(
+            width: frameImageSize.width / max(shown.width, .ulpOfOne),
+            height: frameImageSize.height / max(shown.height, .ulpOfOne)
+        )
+        let origin = CGPoint(
+            x: frameImageOrigin.x - shown.minX * imageSize.width,
+            y: frameImageOrigin.y - shown.minY * imageSize.height
+        )
+        let localOrigin = CGPoint(x: origin.x - frameImageOrigin.x, y: origin.y - frameImageOrigin.y)
         let imageCornerRadius = min(
             viewModel.canvasCornerRadius,
-            min(imageSize.width, imageSize.height) / 2
+            min(frameImageSize.width, frameImageSize.height) / 2
         )
 
         ZStack(alignment: .topLeading) {
@@ -261,28 +273,32 @@ struct ScreenshotEditorCanvasView: View {
                 }
 
                 ZStack(alignment: .topLeading) {
-                    Image(nsImage: image)
-                        .resizable()
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: imageSize.width, height: imageSize.height)
+                    Color.clear
+                        .frame(width: frameImageSize.width, height: frameImageSize.height)
+                        .overlay(alignment: .topLeading) {
+                            Image(nsImage: image)
+                                .resizable()
+                                .frame(width: imageSize.width, height: imageSize.height)
+                                .offset(x: localOrigin.x, y: localOrigin.y)
+                        }
 
-                    if !viewModel.expandsCanvasForAnnotations {
-                        annotationLayers(imageSize: imageSize, origin: .zero, imageClip: nil)
-                        sensitiveTextOverlays(imageSize: imageSize, origin: .zero)
+                    if !viewModel.effectiveExpandsCanvasForAnnotations {
+                        annotationLayers(imageSize: imageSize, origin: localOrigin, imageClip: nil)
+                        sensitiveTextOverlays(imageSize: imageSize, origin: localOrigin)
                     }
                 }
-                .frame(width: imageSize.width, height: imageSize.height, alignment: .topLeading)
+                .frame(width: frameImageSize.width, height: frameImageSize.height, alignment: .topLeading)
                 .clipShape(RoundedRectangle(cornerRadius: imageCornerRadius))
                 .shadow(color: .black.opacity(0.25), radius: viewModel.canvasShadowRadius)
-                .position(x: origin.x + imageSize.width / 2, y: origin.y + imageSize.height / 2)
+                .position(x: frameImageOrigin.x + frameImageSize.width / 2, y: frameImageOrigin.y + frameImageSize.height / 2)
 
                 // Annotations may reach past the image into the canvas, which grows to fit them.
-                if viewModel.expandsCanvasForAnnotations {
+                if viewModel.effectiveExpandsCanvasForAnnotations {
                     ZStack(alignment: .topLeading) {
                         annotationLayers(
                             imageSize: imageSize,
                             origin: origin,
-                            imageClip: Path(roundedRect: CGRect(origin: origin, size: imageSize), cornerRadius: imageCornerRadius)
+                            imageClip: Path(roundedRect: CGRect(origin: frameImageOrigin, size: frameImageSize), cornerRadius: imageCornerRadius)
                         )
                         sensitiveTextOverlays(imageSize: imageSize, origin: origin)
                     }
@@ -290,7 +306,7 @@ struct ScreenshotEditorCanvasView: View {
                 }
 
                 if viewModel.selectedTool == .crop {
-                    let cropRect = viewModel.cropRect ?? ScreenshotEditorCropMath.fullImage
+                    let cropRect = viewModel.cropRect ?? viewModel.visibleNormalizedRect
                     let scaled = viewModel.scaledRect(cropRect, imageSize: imageSize, origin: origin)
                     Canvas { context, size in
                         // Dim outside crop
@@ -353,7 +369,7 @@ struct ScreenshotEditorCanvasView: View {
                 let lens = selected.flatMap { $0.tool == .magnify ? $0 : nil }
                 if viewModel.selectedTool == .magnify || lens != nil {
                     let rect = lens.map { viewModel.scaledRect($0.rect, imageSize: imageSize, origin: origin) }
-                        ?? CGRect(origin: origin, size: imageSize)
+                        ?? CGRect(origin: frameImageOrigin, size: frameImageSize)
                     LensKeyboardTarget(viewModel: viewModel, annotation: lens)
                         .frame(width: rect.width, height: rect.height)
                         .position(x: rect.midX, y: rect.midY)
@@ -473,12 +489,12 @@ struct ScreenshotEditorCanvasView: View {
                 }
 
                 // Crop drags and annotation handles can start outside the image.
-                let usesFullViewport = viewModel.selectedTool == .crop || selected != nil || viewModel.expandsCanvasForAnnotations
+                let usesFullViewport = viewModel.selectedTool == .crop || selected != nil || viewModel.effectiveExpandsCanvasForAnnotations
                 Color.clear
                     .frame(width: containerSize.width, height: containerSize.height)
                     .contentShape(Path(usesFullViewport
                         ? CGRect(origin: .zero, size: containerSize)
-                        : CGRect(origin: origin, size: imageSize)))
+                        : CGRect(origin: frameImageOrigin, size: frameImageSize)))
                     .allowsHitTesting(viewModel.textEditPosition == nil && imageSize.width > 0 && imageSize.height > 0)
                     .gesture(
                         DragGesture(minimumDistance: 0)
@@ -638,7 +654,7 @@ struct ScreenshotEditorCanvasView: View {
         case .background:
             return "Use the Background section in the sidebar to add padding, a background, and a frame."
         case .crop:
-            return "Drag an edge or corner to trim the image, or draw a selection. Use the Crop selection element for keyboard and VoiceOver adjustments. Press Return to apply the crop."
+            return "Drag an edge or corner to reframe the image, or draw a selection. Use the Crop selection element for keyboard and VoiceOver adjustments. Press Return to apply the crop. Annotations stay editable, and Undo restores the previous crop."
         default:
             let placement = [.emoji, .number, .text, .callout, .pointer].contains(viewModel.selectedTool) ? "Click" : "Drag"
             if viewModel.editableSelectionIndex != nil {
@@ -696,27 +712,27 @@ struct ScreenshotEditorCanvasView: View {
 
     /// Strokes a closed `shape` at its alignment. Inside and outside strokes are drawn at double
     /// width and clipped to the shape (or to everything outside it), as the export does.
-    private func strokeAligned(_ shape: Path, alignment: StrokeAlignment, color: Color, style: StrokeStyle, in context: GraphicsContext) {
+    private func strokeAligned(_ shape: Path, alignment: StrokeAlignment, ink: GraphicsContext.Shading, style: StrokeStyle, in context: GraphicsContext) {
         guard alignment != .center else {
-            context.stroke(shape, with: .color(color), style: style)
+            context.stroke(shape, with: ink, style: style)
             return
         }
         var doubled = style
         doubled.lineWidth *= 2
         var clipped = context
         clipped.clip(to: shape, options: alignment == .outside ? .inverse : [])
-        clipped.stroke(shape, with: .color(color), style: doubled)
+        clipped.stroke(shape, with: ink, style: doubled)
     }
 
     /// Fills an arrow's or line's body and draws its outline, if it has one.
-    private func drawBody(_ points: [CGPoint], annotation: ScreenshotAnnotation, pixelScale: CGFloat, in context: GraphicsContext) {
+    private func drawBody(_ points: [CGPoint], annotation: ScreenshotAnnotation, ink: GraphicsContext.Shading, pixelScale: CGFloat, in context: GraphicsContext) {
         let body = Path(LineGeometry.path(points))
-        context.fill(body, with: .color(annotation.color))
+        context.fill(body, with: ink)
         guard annotation.outlineWidth > 0 else { return }
         strokeAligned(
             body,
             alignment: annotation.strokeAlignment,
-            color: annotation.outlineColor,
+            ink: .color(annotation.outlineColor),
             style: StrokeStyle(lineWidth: annotation.outlineWidth * pixelScale, lineJoin: annotation.lineJoin.cgLineJoin),
             in: context
         )
@@ -775,25 +791,25 @@ struct ScreenshotEditorCanvasView: View {
             parameters.cornerRadius *= pixelScale
             let path = Path(ShapeGeometry.path(for: .rectangle, in: rect.standardized, parameters: parameters))
             if annotation.fillColor != .clear {
-                ctx.fill(path, with: .color(annotation.fillColor))
+                ctx.fill(path, with: annotation.shading(in: rect, inside: true))
             }
-            strokeAligned(path, alignment: annotation.strokeAlignment, color: color,
+            strokeAligned(path, alignment: annotation.strokeAlignment, ink: annotation.shading(in: rect),
                           style: StrokeStyle(lineWidth: lineWidth, lineJoin: annotation.lineJoin.cgLineJoin), in: ctx)
 
         case .rectangle:
             let (ctx, rect) = rotatedDrawing(context, annotation: annotation, scaledRect: scaledRect)
             if annotation.fillColor != .clear {
-                ctx.fill(Path(rect), with: .color(annotation.fillColor))
+                ctx.fill(Path(rect), with: annotation.shading(in: rect, inside: true))
             }
             let ring = RectStrokeRing(bounds: rect.standardized, width: lineWidth, alignment: annotation.strokeAlignment, join: annotation.lineJoin)
-            ctx.fill(Path(ring.path), with: .color(color), style: FillStyle(eoFill: true))
+            ctx.fill(Path(ring.path), with: annotation.shading(in: rect), style: FillStyle(eoFill: true))
 
         case .circle:
             let (ctx, rect) = rotatedDrawing(context, annotation: annotation, scaledRect: scaledRect)
             if annotation.fillColor != .clear {
-                ctx.fill(Path(ellipseIn: rect), with: .color(annotation.fillColor))
+                ctx.fill(Path(ellipseIn: rect), with: annotation.shading(in: rect, inside: true))
             }
-            strokeAligned(Path(ellipseIn: rect), alignment: annotation.strokeAlignment, color: color, style: StrokeStyle(lineWidth: lineWidth), in: ctx)
+            strokeAligned(Path(ellipseIn: rect), alignment: annotation.strokeAlignment, ink: annotation.shading(in: rect), style: StrokeStyle(lineWidth: lineWidth), in: ctx)
 
         case .shape:
             let (ctx, rect) = rotatedDrawing(context, annotation: annotation, scaledRect: scaledRect)
@@ -801,29 +817,22 @@ struct ScreenshotEditorCanvasView: View {
             let path = Path(ShapeGeometry.path(for: kind, in: rect.standardized, parameters: annotation.shapeParameters))
             if kind.isClosed {
                 if annotation.fillColor != .clear {
-                    ctx.fill(path, with: .color(annotation.fillColor))
+                    ctx.fill(path, with: annotation.shading(in: rect, inside: true))
                 }
-                strokeAligned(path, alignment: annotation.strokeAlignment, color: color,
+                strokeAligned(path, alignment: annotation.strokeAlignment, ink: annotation.shading(in: rect),
                               style: StrokeStyle(lineWidth: lineWidth, lineJoin: annotation.lineJoin.cgLineJoin), in: ctx)
             } else {
-                ctx.stroke(path, with: .color(color),
+                ctx.stroke(path, with: annotation.shading(in: rect),
                            style: StrokeStyle(lineWidth: lineWidth, lineCap: annotation.startCap.cgLineCap,
                                               lineJoin: annotation.lineJoin.cgLineJoin))
             }
 
         case .arrow:
             let linePoints = viewModel.scaledLinePoints(for: annotation, imageSize: imageSize, origin: origin)
-            let outline = ArrowGeometry.build(
-                start: linePoints.start,
-                end: linePoints.end,
-                width: annotation.lineWidth,
-                options: annotation.arrow,
-                startCap: annotation.startCap,
-                join: annotation.lineJoin,
-                scale: pixelScale
-            )
+            let outline = annotation.arrowOutline(start: linePoints.start, end: linePoints.end, scale: pixelScale)
             // One body, so a translucent color fills evenly without a layer.
-            drawBody(outline.points, annotation: annotation, pixelScale: pixelScale, in: context)
+            drawBody(outline.points, annotation: annotation, ink: annotation.shading(start: linePoints.start, end: linePoints.end, thickness: lineWidth),
+                     pixelScale: pixelScale, in: context)
 
         case .line:
             let linePoints = viewModel.scaledLinePoints(for: annotation, imageSize: imageSize, origin: origin)
@@ -835,7 +844,8 @@ struct ScreenshotEditorCanvasView: View {
                 endCap: annotation.endCap,
                 scale: pixelScale
             )
-            drawBody(outline, annotation: annotation, pixelScale: pixelScale, in: context)
+            drawBody(outline, annotation: annotation, ink: annotation.shading(start: linePoints.start, end: linePoints.end, thickness: lineWidth),
+                     pixelScale: pixelScale, in: context)
 
         case .pencil:
             if annotation.points.count > 1 {
@@ -858,6 +868,10 @@ struct ScreenshotEditorCanvasView: View {
 
         case .blur:
             if !annotation.isOpaqueRedaction, let patch = viewModel.redactionPatch(for: annotation) {
+                // A patch reads only the applied crop; any part outside it (visible while reframing) stays covered.
+                if viewModel.appliedCropPixelRect != nil {
+                    context.fill(Path(scaledRect.standardized), with: .color(.black))
+                }
                 let rect = viewModel.scaledRect(patch.normalizedRect, imageSize: imageSize, origin: origin)
                 context.draw(Image(decorative: patch.image, scale: 1), in: rect)
             } else {

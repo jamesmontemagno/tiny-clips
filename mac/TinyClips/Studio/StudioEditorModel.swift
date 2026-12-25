@@ -79,7 +79,11 @@ enum StudioClosePrompt: Equatable {
 struct StudioEditableState: Equatable, Sendable {
     var schemaVersion: Int
     var timelineSources: StudioSources?
+    /// A single recording's marks, which Clear all marks takes out. A timeline keeps its marks in
+    /// `timelineSources` and `mediaSources`, so this is nil for one.
+    var recordingMoments: [Double]?
     var mediaSources: [StudioMediaSource]?
+    var overlaySources: [StudioOverlaySource]?
     var timeline: StudioTimeline?
     var plan: StudioPlan?
     var canvas: StudioCanvas
@@ -91,11 +95,14 @@ struct StudioEditableState: Equatable, Sendable {
     var audio: StudioAudio
     var overlays: StudioOverlays
     var captions: StudioCaptions
+    var highlights: [StudioProjectHighlight]
 
     init(project: StudioProject) {
         schemaVersion = project.schemaVersion
         timelineSources = project.schemaVersion >= 2 ? project.sources : nil
+        recordingMoments = project.schemaVersion >= 2 ? nil : project.sources.screen.moments
         mediaSources = project.mediaSources
+        overlaySources = project.overlaySources
         timeline = project.timeline
         plan = project.plan
         canvas = project.canvas
@@ -107,13 +114,19 @@ struct StudioEditableState: Equatable, Sendable {
         audio = project.audio
         overlays = project.overlays
         captions = project.captions
+        highlights = project.highlights
     }
 
     func applied(to project: StudioProject) -> StudioProject {
         var copy = project
         copy.schemaVersion = schemaVersion
-        if let timelineSources { copy.sources = timelineSources }
+        if let timelineSources {
+            copy.sources = timelineSources
+        } else {
+            copy.sources.screen.moments = recordingMoments
+        }
         copy.mediaSources = mediaSources
+        copy.overlaySources = overlaySources
         copy.timeline = timeline
         copy.plan = plan
         copy.canvas = canvas
@@ -125,6 +138,7 @@ struct StudioEditableState: Equatable, Sendable {
         copy.audio = audio
         copy.overlays = overlays
         copy.captions = captions
+        copy.highlights = highlights
         return copy
     }
 }
@@ -421,6 +435,7 @@ struct StudioEditorModel: Equatable, Sendable {
             else { manifest = newValue; return }
             let before = project
             manifest.canvas = newValue.canvas
+            manifest.overlaySources = newValue.overlaySources
             if newValue.screen != before.screen { clip.screen = newValue.screen }
             if newValue.camera != before.camera { clip.camera = newValue.camera }
             if newValue.scenes != before.scenes { clip.scenes = newValue.scenes }
@@ -458,6 +473,7 @@ struct StudioEditorModel: Equatable, Sendable {
             normalizeTrim()
             sortStoredZooms()
         }
+        refreshFinishedMix()
         exportedState = project.exports.isEmpty ? nil : editableState
     }
 
@@ -501,21 +517,10 @@ struct StudioEditorModel: Equatable, Sendable {
     /// camera always shows the screen alone.
     var effectiveLayout: StudioLayout { hasCamera ? currentScene.layout : .screen }
 
-    var currentLook: StudioLook {
-        var look = StudioLook(canvas: project.canvas, screen: project.screen, camera: project.camera).stylingOnly
-        look.canvas.background = Self.withoutImage(look.canvas.background)
-        return look
-    }
-
-    /// A default look can't carry a file from this project folder, so an image background falls back to its colors.
-    private static func withoutImage(_ background: StudioBackground) -> StudioBackground {
-        var copy = background
-        if copy.style == .image {
-            copy.style = copy.secondary == nil ? .solid : .gradient
-            copy.preset = nil
-        }
-        copy.image = nil
-        return copy
+    /// The look of this project, for saving it as a style. Captions are the ones that are drawn,
+    /// which are the finished track's when it is active.
+    var currentStyle: StudioStyle {
+        StudioStyle.snapshot(of: project, captions: editingCaptionOverlay)
     }
 
     // MARK: - Time
@@ -641,6 +646,7 @@ struct StudioEditorModel: Equatable, Sendable {
         if let previous = undoStack.popLast() {
             redoStack.append(editableState)
             manifest = previous.applied(to: manifest)
+            refreshFinishedMix()
         }
         if wasGrouping {
             beginEditingGroup()
@@ -657,6 +663,7 @@ struct StudioEditorModel: Equatable, Sendable {
         if let next = redoStack.popLast() {
             undoStack.append(editableState)
             manifest = next.applied(to: manifest)
+            refreshFinishedMix()
         }
         if wasGrouping {
             beginEditingGroup()
@@ -1306,6 +1313,38 @@ struct StudioEditorModel: Equatable, Sendable {
         restore(StudioEditableState(project: updated))
     }
 
+    // MARK: - Marks
+
+    /// How many marks the project's recordings carry: the moments a person marked while
+    /// recording, counted once for each recording even where several clips play it. A single
+    /// recording carries its own, such as those a trimmer passed on to its draft.
+    var markCount: Int {
+        if let sources = manifest.mediaSources, !sources.isEmpty {
+            return sources.reduce(0) { $0 + ($1.sources.screen.moments?.count ?? 0) }
+        }
+        return manifest.sources.screen.moments?.count ?? 0
+    }
+
+    /// Takes every mark out of every recording of the project as one undo step that leaves every
+    /// other edit alone. Both places the marks are written in go: the project's own sources and
+    /// the registry of recordings the clips play. Returns how many marks there were; zero, with
+    /// nothing changed, when there were none.
+    @discardableResult
+    mutating func clearMarks() -> Int {
+        let cleared = markCount
+        guard cleared > 0 else { return 0 }
+        var state = editableState
+        state.timelineSources?.screen.moments = nil
+        state.recordingMoments = nil
+        state.mediaSources = state.mediaSources?.map { source in
+            var copy = source
+            copy.sources.screen.moments = nil
+            return copy
+        }
+        applyManifestEdit(state)
+        return cleared
+    }
+
     // MARK: - Cuts
     //
     // Stretches of the recording the video leaves out. They are stored in source time, so a cut
@@ -1692,23 +1731,41 @@ struct StudioEditorModel: Equatable, Sendable {
     /// least `minimumDuration` long (or the whole recording when it is shorter). A trim that would
     /// leave less video than that, between the cuts and at the speed of what is left, is not made.
     mutating func setTrim(start: Double, end: Double?) {
-        let edits = clampedEdits(project.edits, trimStart: start, trimEnd: end)
-        guard (edits.cuts.isEmpty && edits.speed.isEmpty) || leavesEnoughVideo(edits) else { return }
+        guard let edits = validatedTrim(start: start, end: end) else { return }
         mutate { $0.edits = edits }
+    }
+
+    private func validatedTrim(start: Double, end: Double?) -> StudioEdits? {
+        let edits = clampedEdits(project.edits, trimStart: start, trimEnd: end)
+        guard (edits.cuts.isEmpty && edits.speed.isEmpty) || leavesEnoughVideo(edits) else { return nil }
+        return edits
+    }
+
+    /// A refused move leaves the handle at its last valid position, even if the pointer goes on.
+    func trimTiming(isStart: Bool, to value: Double) -> StudioEdits? {
+        let minimum = min(Self.minimumDuration, sourceDuration)
+        let current = project.edits
+        let clip = selectedClip
+        if isStart {
+            let lower = clip?.sourceStart ?? 0
+            let latest = max(lower, (current.trimEnd ?? sourceDuration) - minimum)
+            return validatedTrim(start: min(max(value, lower), latest), end: current.trimEnd)
+        }
+        let upper = clip?.sourceEnd ?? sourceDuration
+        let earliest = min(upper, current.trimStart + minimum)
+        return validatedTrim(start: current.trimStart, end: max(min(value, upper), earliest))
     }
 
     /// Moves the trim start, leaving the end where it is.
     mutating func setTrimStart(_ value: Double) {
-        let end = trimEnd
-        let latest = max(0, end - min(Self.minimumDuration, sourceDuration))
-        setTrim(start: min(value, latest), end: project.edits.trimEnd)
+        guard let edits = trimTiming(isStart: true, to: value) else { return }
+        mutate { $0.edits = edits }
     }
 
     /// Moves the trim end, leaving the start where it is.
     mutating func setTrimEnd(_ value: Double) {
-        let start = trimStart
-        let earliest = min(sourceDuration, start + min(Self.minimumDuration, sourceDuration))
-        setTrim(start: start, end: max(value, earliest))
+        guard let edits = trimTiming(isStart: false, to: value) else { return }
+        mutate { $0.edits = edits }
     }
 
     mutating func setMuted(_ isMuted: Bool) {
@@ -1757,25 +1814,185 @@ struct StudioEditorModel: Equatable, Sendable {
         project.sources.screen.audioTracks?.contains(kind.rawValue) ?? false
     }
 
+    /// What voice cleanup can apply to in this clip: the microphone when it has a track of its
+    /// own, and the computer's sound, or one track that may hold it, which is never cleaned
+    /// unless chosen (section 18.1).
+    var voiceCleanupTargets: [StudioAudioCleanupTarget] {
+        let kinds = project.sources.screen.audioTracks.map { $0.map { StudioAudioTrackKind(rawValue: $0) ?? .mixed } } ?? [.mixed]
+        return StudioAudioCleanupTarget.allCases.filter { target in
+            kinds.contains { target == .microphone ? $0 == .microphone : $0 != .microphone }
+        }
+    }
+
+    func voiceCleanup(_ target: StudioAudioCleanupTarget) -> StudioVoiceCleanup {
+        project.audio.cleanup?[target] ?? StudioVoiceCleanup()
+    }
+
+    /// Changes the cleanup of one kind of this clip's sound. Strengths outside 0...1 are not taken.
+    mutating func setVoiceCleanup(_ target: StudioAudioCleanupTarget, _ change: (inout StudioVoiceCleanup) -> Void) {
+        var cleanup = project.audio.cleanup ?? StudioAudioCleanup()
+        var value = cleanup[target] ?? StudioVoiceCleanup()
+        change(&value)
+        guard StudioVoiceCleanup.isValidStrength(value.noiseStrength), StudioVoiceCleanup.isValidStrength(value.levelStrength),
+              value != (cleanup[target] ?? StudioVoiceCleanup()) else { return }
+        cleanup[target] = value
+        mutate { $0.audio.cleanup = cleanup }
+    }
+
+    /// Applies a narration slider sample without building or comparing another undo snapshot.
+    @discardableResult
+    mutating func applyNarrationCleanupSample(_ id: String, noise: Double?, level: Double?) throws -> Bool {
+        guard isGroupingEdits, let index = manifest.timeline?.audioClips.firstIndex(where: { $0.id == id }) else { return false }
+        let current = manifest.timeline?.audioClips[index].cleanup ?? StudioVoiceCleanup()
+        var value = current
+        if let noise { value.noiseStrength = noise }
+        if let level { value.levelStrength = level }
+        guard StudioVoiceCleanup.isValidStrength(value.noiseStrength), StudioVoiceCleanup.isValidStrength(value.levelStrength) else {
+            throw StudioProjectError.invalidProject("Voice cleanup strengths must be between 0 and 1.")
+        }
+        guard value != current else { return false }
+        manifest.timeline?.audioClips[index].cleanup = value
+        return true
+    }
+
+    private var finishedMix: String?
+    private var finishedDuration = 0.0
+    var usesFinishedCaptions: Bool { manifest.timeline?.finishedCaptions?.active == true }
+    var finishedCaptionsStale: Bool {
+        guard let track = manifest.timeline?.finishedCaptions else { return false }
+        return track.reviewedMix != finishedMix
+    }
+    var captionDuration: Double { usesFinishedCaptions ? finishedDuration : sourceDuration }
+    var editingCaptions: StudioCaptions {
+        guard let track = manifest.timeline?.finishedCaptions, track.active else { return project.captions }
+        return StudioCaptions(language: track.language, cues: track.cues)
+    }
+    var editingCaptionOverlay: StudioCaptionOverlay {
+        guard let track = manifest.timeline?.finishedCaptions, track.active else { return project.overlays.captions }
+        return track.overlay
+    }
+
+    // Update on a committed edit, not during a gesture or as the playhead advances.
+    private mutating func refreshFinishedMix() {
+        guard manifest.timeline?.finishedCaptions != nil, let map = try? StudioTimelineMap(project: manifest) else {
+            finishedMix = nil
+            finishedDuration = 0
+            return
+        }
+        finishedMix = try? StudioFinishedCaptionTrack.fingerprint(manifest)
+        finishedDuration = map.duration
+    }
+
+    private mutating func editFinishedTrack(_ change: (inout StudioFinishedCaptions) -> Void) {
+        guard var track = manifest.timeline?.finishedCaptions else { return }
+        change(&track)
+        var state = editableState
+        state.timeline?.finishedCaptions = track
+        applyManifestEdit(state)
+    }
+
+    mutating func setFinishedCaptionsActive(_ active: Bool) {
+        editFinishedTrack { $0.active = active }
+    }
+
+    mutating func markFinishedCaptionsReviewed() {
+        guard usesFinishedCaptions, let finishedMix else { return }
+        editFinishedTrack { $0.reviewedMix = finishedMix }
+    }
+
+    private mutating func editCaptionOverlay(_ change: (inout StudioCaptionOverlay) -> Void) {
+        if usesFinishedCaptions { editFinishedTrack { change(&$0.overlay) } }
+        else { mutate { change(&$0.overlays.captions) } }
+    }
+
+    private mutating func editCues(_ change: (inout [StudioCaptionCue]) -> Void) {
+        if usesFinishedCaptions { editFinishedTrack { change(&$0.cues) } }
+        else { mutate { change(&$0.captions.cues) } }
+    }
+
     /// Whether the captions are drawn into the picture (section 15.4 of the project format).
     mutating func setCaptionsDrawn(_ isDrawn: Bool) {
-        mutate { $0.overlays.captions.enabled = isDrawn }
+        editCaptionOverlay { $0.enabled = isDrawn }
     }
 
     mutating func setCaptionSize(_ size: StudioCaptionSize) {
-        mutate { $0.overlays.captions.size = size }
+        editCaptionOverlay { $0.size = size }
     }
 
     mutating func setCaptionPosition(_ position: StudioCaptionPosition) {
-        mutate { $0.overlays.captions.position = position }
+        editCaptionOverlay { $0.position = position }
     }
 
     mutating func setCaptionAppearance(_ appearance: StudioCaptionAppearance) {
-        mutate { $0.overlays.captions.appearance = appearance }
+        editCaptionOverlay { $0.appearance = appearance }
     }
 
     mutating func setClickRingsEnabled(_ isEnabled: Bool) {
         mutate { $0.overlays.clicks.enabled = isEnabled }
+    }
+
+    mutating func setClickRingColor(_ color: String) {
+        guard let hex = StudioStyle.normalizedColor(color) else { return }
+        mutate { $0.overlays.clicks.color = hex }
+    }
+
+    mutating func setClickRing(_ key: WritableKeyPath<StudioClickOverlay, Double>, to value: Double) {
+        guard value.isFinite else { return }
+        let range: ClosedRange<Double>
+        switch key {
+        case \StudioClickOverlay.size: range = StudioStyle.clickSizeRange
+        case \StudioClickOverlay.strokeWidth: range = StudioStyle.clickStrokeWidthRange
+        case \StudioClickOverlay.opacity: range = StudioStyle.clickOpacityRange
+        case \StudioClickOverlay.duration: range = StudioStyle.clickDurationRange
+        default: return
+        }
+        mutate { $0.overlays.clicks[keyPath: key] = StudioCanvasMath.clamped(value, range.lowerBound, range.upperBound) }
+    }
+
+    mutating func setClickStyle(_ style: StudioClickStyle) {
+        mutate { $0.overlays.clicks.style = style }
+    }
+
+    mutating func setCursorClickBounce(_ enabled: Bool) {
+        mutate { $0.overlays.cursor.clickBounce = enabled }
+    }
+
+    mutating func setCursorClickBounceStyle(_ style: StudioClickBounceStyle) {
+        mutate { $0.overlays.cursor.clickBounceStyle = style }
+    }
+
+    mutating func setCursorClickBounceAmount(_ amount: Double) {
+        guard amount.isFinite else { return }
+        mutate {
+            $0.overlays.cursor.clickBounceAmount = StudioCanvasMath.clamped(
+                amount,
+                StudioPointer.smallestBounceAmount,
+                StudioPointer.largestBounceAmount
+            )
+        }
+    }
+
+    mutating func setCursorOverlayEnabled(_ isEnabled: Bool) {
+        mutate { $0.overlays.cursor.enabled = isEnabled }
+    }
+
+    mutating func setCursorOverlaySize(_ size: Double) {
+        guard size.isFinite else { return }
+        mutate { $0.overlays.cursor.size = StudioCanvasMath.clamped(size, StudioPointer.smallestSize, StudioPointer.largestSize) }
+    }
+
+    mutating func setCursorOverlaySmoothing(_ smoothing: Double) {
+        guard smoothing.isFinite else { return }
+        mutate { $0.overlays.cursor.smoothing = StudioCanvasMath.clamped(smoothing, 0, 1) }
+    }
+
+    mutating func setCursorOverlayHideWhenIdle(_ hides: Bool) {
+        mutate { $0.overlays.cursor.hideWhenIdle = hides }
+    }
+
+    mutating func setCursorOverlayIdleDelay(_ delay: Double) {
+        guard delay.isFinite else { return }
+        mutate { $0.overlays.cursor.idleDelay = StudioCanvasMath.clamped(delay, StudioPointer.shortestIdleDelay, StudioPointer.longestIdleDelay) }
     }
 
     mutating func setBrandingEnabled(_ isEnabled: Bool) {
@@ -1784,7 +2001,7 @@ struct StudioEditorModel: Equatable, Sendable {
 
     // MARK: - Captions
     //
-    // An index is a cue's place in `project.captions.cues`. What this app writes there is in time
+    // An index is a cue's place in `editingCaptions.cues`. What this app writes there is in time
     // order, and what an agent or another app wrote need not be. Each edit is one undo step.
 
     /// Puts `cues` in place of the captions: section 15.5 of the project format.
@@ -1810,12 +2027,12 @@ struct StudioEditorModel: Equatable, Sendable {
     /// the cue already says changes nothing.
     @discardableResult
     mutating func setCaptionText(at index: Int, to text: String) -> Bool {
-        guard project.captions.cues.indices.contains(index) else { return false }
+        guard editingCaptions.cues.indices.contains(index) else { return false }
         let cleaned = StudioCaptionResolver.cleanText(text)
-        guard cleaned != StudioCaptionResolver.cleanText(project.captions.cues[index].text) else { return false }
-        mutate {
-            $0.captions.cues[index].text = cleaned
-            $0.captions.cues[index].words = []
+        guard cleaned != StudioCaptionResolver.cleanText(editingCaptions.cues[index].text) else { return false }
+        editCues {
+            $0[index].text = cleaned
+            $0[index].words = []
         }
         return true
     }
@@ -1823,8 +2040,8 @@ struct StudioEditorModel: Equatable, Sendable {
     /// Takes a cue out. False when there is no such cue.
     @discardableResult
     mutating func removeCaption(at index: Int) -> Bool {
-        guard project.captions.cues.indices.contains(index) else { return false }
-        mutate { $0.captions.cues.remove(at: index) }
+        guard editingCaptions.cues.indices.contains(index) else { return false }
+        editCues { $0.remove(at: index) }
         return true
     }
 
@@ -1833,13 +2050,13 @@ struct StudioEditorModel: Equatable, Sendable {
     @discardableResult
     mutating func retimeCaption(at index: Int, edge: StudioCaptionEdge, to sourceTime: Double) -> Int? {
         guard let result = StudioCaptionEditing.retime(
-            project.captions.cues,
+            editingCaptions.cues,
             at: index,
             edge: edge,
             to: sourceTime,
-            sourceDuration: sourceDuration
+            sourceDuration: captionDuration
         ) else { return nil }
-        mutate { $0.captions.cues = result.cues }
+        editCues { $0 = result.cues }
         return result.index
     }
 
@@ -1847,8 +2064,8 @@ struct StudioEditorModel: Equatable, Sendable {
     /// cannot be split there.
     @discardableResult
     mutating func splitCaption(at index: Int, sourceTime: Double) -> Int? {
-        guard let result = StudioCaptionEditing.split(project.captions.cues, at: index, time: sourceTime) else { return nil }
-        mutate { $0.captions.cues = result.cues }
+        guard let result = StudioCaptionEditing.split(editingCaptions.cues, at: index, time: sourceTime) else { return nil }
+        editCues { $0 = result.cues }
         return result.index
     }
 
@@ -1856,36 +2073,48 @@ struct StudioEditorModel: Equatable, Sendable {
     /// there is no cue after it.
     @discardableResult
     mutating func mergeCaptionWithNext(at index: Int) -> Int? {
-        guard let result = StudioCaptionEditing.mergeWithNext(project.captions.cues, at: index) else { return nil }
-        mutate { $0.captions.cues = result.cues }
+        guard let result = StudioCaptionEditing.mergeWithNext(editingCaptions.cues, at: index) else { return nil }
+        editCues { $0 = result.cues }
         return result.index
     }
 
     /// Makes the safe fixes of section 15.6, and says how many things changed.
     @discardableResult
     mutating func fixCaptions() -> Int {
-        let result = StudioCaptionQuality.fix(project.captions.cues, sourceDuration: sourceDuration)
+        let result = StudioCaptionQuality.fix(editingCaptions.cues, sourceDuration: captionDuration)
         if result.applied > 0 {
-            mutate { $0.captions.cues = result.cues }
+            editCues { $0 = result.cues }
         }
         return result.applied
     }
 
-    // MARK: - Looks
+    // MARK: - Styles
 
-    /// Applying a look changes styling, not the project resolution or source crops.
-    mutating func applyLook(_ look: StudioLook) {
+    /// Copies the chosen sections of a style into the project as one undo step, and says what was
+    /// applied and what was skipped. Nothing is recorded when nothing changes. The sections go
+    /// through the same paths as the inspector's controls: the canvas is project-wide, the others
+    /// belong to the selected clip, and captions to the finished track while it is active.
+    @discardableResult
+    mutating func applyStyle(
+        _ style: StudioStyle,
+        sections: Set<StudioStyleSection> = StudioStyleSection.defaultSections
+    ) -> StudioStyleApplyReport {
+        let style = style.normalized()
+        let ownsGroup = !isGroupingEdits
+        beginEditingGroup()
+        let appliesFinishedCaptions = usesFinishedCaptions && sections.contains(.captions)
+        var report = StudioStyleApplyReport()
         mutate {
-            let size = $0.canvas.size
-            let screenCrop = $0.screen.crop
-            let cameraCrop = $0.camera.crop
-            $0.canvas = look.canvas
-            $0.canvas.size = size
-            $0.screen = look.screen
-            $0.camera = look.camera
-            $0.screen.crop = screenCrop
-            $0.camera.crop = cameraCrop
+            report = style.apply(to: &$0, sections: appliesFinishedCaptions ? sections.subtracting([.captions]) : sections)
         }
+        if appliesFinishedCaptions {
+            editFinishedTrack { style.applyCaptions(to: &$0.overlay) }
+            report.applied = StudioStyleSection.allCases.filter { section in
+                section == .captions || report.applied.contains(section)
+            }
+        }
+        if ownsGroup { commitEditingGroup() }
+        return report
     }
 
     // MARK: - Bookkeeping
@@ -1897,7 +2126,10 @@ struct StudioEditorModel: Equatable, Sendable {
 
     mutating func adoptOwnedScreen(from saved: StudioProject) {
         guard saved.id == project.id, project.sources.screen.external, !saved.sources.screen.external else { return }
+        // Only where the footage is changes. The marks are an edit, which may not be saved yet.
+        let moments = manifest.sources.screen.moments
         manifest.sources.screen = saved.sources.screen
+        manifest.sources.screen.moments = moments
     }
 
     /// Takes the fields the store or other windows own from the saved project, leaving edits alone.
@@ -2144,6 +2376,25 @@ struct StudioEditorModel: Equatable, Sendable {
         }
     }
 
+    static func clickStyleName(_ style: StudioClickStyle) -> String {
+        switch style {
+        case .ring: return "Ring"
+        case .ripple: return "Ripple"
+        case .pulse: return "Pulse"
+        case .target: return "Target"
+        case .burst: return "Burst"
+        case .confetti: return "Confetti"
+        }
+    }
+
+    static func clickBounceStyleName(_ style: StudioClickBounceStyle) -> String {
+        switch style {
+        case .pop: return "Pop"
+        case .press: return "Press"
+        case .spring: return "Spring"
+        }
+    }
+
     static func aspectName(_ aspect: StudioCanvasAspect) -> String {
         switch aspect {
         case .auto: return "Auto"
@@ -2297,8 +2548,20 @@ struct StudioEditorModel: Equatable, Sendable {
         pushUndo(before)
     }
 
+    /// Like `mutate`, then changes the manifest itself in the same undo step, for what the selected
+    /// clip's projection does not carry back, such as the project's version.
+    mutating func mutate(_ body: (inout StudioProject) -> Void, manifest change: (inout StudioProject) -> Void) {
+        typingInAnnotation = nil
+        choosingColorInAnnotation = nil
+        let before = groupedSnapshot == nil ? editableState : nil
+        body(&project)
+        change(&manifest)
+        if let before { pushUndo(before) }
+    }
+
     private mutating func pushUndo(_ snapshot: StudioEditableState) {
         guard snapshot != editableState else { return }
+        refreshFinishedMix()
         undoStack.append(snapshot)
         if undoStack.count > Self.maximumUndoDepth {
             undoStack.removeFirst(undoStack.count - Self.maximumUndoDepth)

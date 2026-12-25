@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 
 // MARK: - Model
@@ -9,12 +10,81 @@ enum StudioAnnotationAttach: String, StudioStringEnum {
     static let defaultValue: StudioAnnotationAttach = .screen
 }
 
-enum StudioAnnotationStyle: String, StudioStringEnum {
+enum StrokeGradient: String, Codable, CaseIterable, Sendable {
+    case lagoon, berry, sunrise
+
+    var stops: (start: String, end: String) {
+        switch self {
+        case .lagoon: return ("#3547D4", "#007968")
+        case .berry: return ("#6027B9", "#C51D63")
+        case .sunrise: return ("#FF896E", "#FFDF54")
+        }
+    }
+
+    var paint: MarkGradient { MarkGradient(start: stops.start, end: stops.end) }
+
+    var studioStyle: StudioAnnotationStyle {
+        switch self {
+        case .lagoon: return .lagoon
+        case .berry: return .berry
+        case .sunrise: return .sunrise
+        }
+    }
+}
+
+/// No angle follows the mark's geometry (diagonal, or tail to tip).
+struct MarkGradient: Codable, Equatable, Sendable {
+    var start: String
+    var end: String
+    var angle: Double?
+
+    static let lagoon = StrokeGradient.lagoon.paint
+    static let berry = StrokeGradient.berry.paint
+    static let sunrise = StrokeGradient.sunrise.paint
+
+    var preset: StrokeGradient? { StrokeGradient.allCases.first { $0.paint == self } }
+    var custom: Self? { preset == nil ? self : nil }
+    var cacheKey: String { "\(start):\(end):\(angle.map { String($0) } ?? "auto")" }
+}
+
+extension MarkGradient {
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        let first = try fields.decode(String.self, forKey: .start)
+        let last = try fields.decode(String.self, forKey: .end)
+        angle = try fields.decodeIfPresent(Double.self, forKey: .angle)
+        guard let a = StudioAnnotationGeometry.customColor(first), let b = StudioAnnotationGeometry.customColor(last),
+              angle.map({ (0...360).contains($0) }) ?? true else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Invalid mark gradient."))
+        }
+        start = a
+        end = b
+    }
+}
+
+enum StudioAnnotationStyle: String, StudioStringEnum, CaseIterable {
     case red
     case blue
     case yellow
     case white
     case dark
+    case lagoon
+    case berry
+    case sunrise
+    case sticker
+    case neon
+
+    var gradientEnd: String? {
+        StrokeGradient(rawValue: rawValue)?.stops.end
+    }
+
+    var outline: String? {
+        switch self {
+        case .sticker: return "#FFFFFF"
+        case .neon: return "#192441"
+        default: return nil
+        }
+    }
 
     static let defaultValue: StudioAnnotationStyle = .red
 }
@@ -54,6 +124,13 @@ enum StudioAnnotationKind {
     static let ellipse = "ellipse"
     static let redact = "redact"
     static let emoji = "emoji"
+    static let image = "image"
+    /// A muted video file, played on the edited clock of its clip (section 6.10).
+    static let video = "video"
+    /// An arrow without a head.
+    static let line = "line"
+    /// A mouse cursor, held by its hotspot.
+    static let pointer = "pointer"
 
     static let magnify = "magnify"
     static let star = "star"
@@ -65,13 +142,22 @@ enum StudioAnnotationKind {
     static let xmark = "xmark"
     /// Every outline kind, in the order the add menu lists them.
     static let shapes: [String] = [rectangle, ellipse, star, triangle, diamond, polygon, heart, checkmark, xmark]
-    static let known: [String] = [arrow, callout, text, rectangle, ellipse, redact, emoji, magnify,
-                                  star, triangle, diamond, polygon, heart, checkmark, xmark]
+    static let known: [String] = [arrow, callout, text, rectangle, ellipse, redact, emoji, magnify, image,
+                                  star, triangle, diamond, polygon, heart, checkmark, xmark, line, pointer, video]
 
     static func isKnown(_ kind: String) -> Bool { known.contains(kind) }
 
+    /// A kind whose far end is `offsetX` and `offsetY` from where it is held: an arrow, a line or a callout.
+    static func hasOffset(_ kind: String) -> Bool { kind == arrow || kind == line || kind == callout }
+
+    /// An arrow or a line: a stroke from one end to the other.
+    static func isStroke(_ kind: String) -> Bool { kind == arrow || kind == line }
+
     /// A shape or a redaction: a kind that covers an area instead of pointing at a place.
-    static func isArea(_ kind: String) -> Bool { isShape(kind) || kind == redact }
+    static func isArea(_ kind: String) -> Bool { isShape(kind) || kind == redact || isMedia(kind) }
+
+    /// An image or a video: a project-owned file drawn in its area (section 6.10).
+    static func isMedia(_ kind: String) -> Bool { kind == image || kind == video }
 
     /// A rectangle, an ellipse, or another outline such as a star: an area drawn as an outline.
     static func isShape(_ kind: String) -> Bool { shapes.contains(kind) }
@@ -81,6 +167,49 @@ enum StudioAnnotationKind {
 
     /// Checkmarks and X marks are open strokes and are never filled.
     static func isFillable(_ kind: String) -> Bool { shapeKind(kind)?.isClosed ?? false }
+}
+
+/// The choices of the inspector's "Callout style", as the screenshot editor lists them: a text box
+/// with no pointer, or a callout of one of its shapes.
+enum StudioCalloutStyle: CaseIterable, Identifiable, Equatable, Sendable {
+    case plain
+    case rectangle
+    case oval
+    case thought
+
+    var id: Self { self }
+
+    init(kind: String, shape: CalloutShape) {
+        guard kind == StudioAnnotationKind.callout else {
+            self = .plain
+            return
+        }
+        switch shape {
+        case .rectangle: self = .rectangle
+        case .oval: self = .oval
+        case .thought: self = .thought
+        }
+    }
+
+    /// The kind of annotation the choice makes: a text box for none, and a callout for the others.
+    var kind: String { self == .plain ? StudioAnnotationKind.text : StudioAnnotationKind.callout }
+
+    var shape: CalloutShape {
+        switch self {
+        case .plain, .rectangle: return .rectangle
+        case .oval: return .oval
+        case .thought: return .thought
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .plain: return "None"
+        case .rectangle: return "Rectangle"
+        case .oval: return "Oval"
+        case .thought: return "Thought"
+        }
+    }
 }
 
 /// Timed markup or a magnifying lens over a clip's picture.
@@ -99,6 +228,8 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
     var text: String
     var style: StudioAnnotationStyle
     var size: StudioAnnotationSize
+    var strokeGradient: MarkGradient?
+    var fillGradient: MarkGradient?
     /// `#RRGGBB` in place of the style's colors. Anything else leaves the style's.
     var fill: String
     var textColor: String
@@ -107,6 +238,20 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
     /// What `size` is multiplied by.
     var scale: Double
     var rotation: Double
+    var arrowBend: Double = 0
+
+    var hasGradientStroke: Bool { StudioAnnotationKind.isStroke(kind) || StudioAnnotationKind.isShape(kind) }
+
+    var inkGradient: MarkGradient? {
+        guard hasGradientStroke else { return nil }
+        if let strokeGradient { return strokeGradient }
+        guard StudioAnnotationGeometry.customColor(fill) == nil else { return nil }
+        return StrokeGradient(rawValue: style.rawValue)?.paint
+    }
+
+    var resolvedArrowBend: Double {
+        kind == StudioAnnotationKind.arrow ? StudioCanvasMath.clamped(arrowBend, -1, 1) : 0
+    }
     /// The size of an area, normalized like `x` and `y`.
     var width: Double
     var height: Double
@@ -122,10 +267,26 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
     var zoom: Double?
     var diameter: Double?
     var glassOptics: Bool?
+    var mediaSourceId: String?
+    var mediaOpacity: Double
+    /// A video's first second to play. Zero is not written.
+    var mediaStart: Double
+    /// Whether a video plays again from `mediaStart` when it ends, rather than holding its last frame.
+    var mediaLoop: Bool
     /// A star's points and the depth of its notches, and a polygon's sides. Nil uses the defaults.
     var starPoints: Double?
     var starInnerRatio: Double?
     var polygonSides: Double?
+    /// How a pointer looks. Anything but hand or text reads as an arrow, which is not written.
+    var pointerStyle: PointerAnnotationStyle
+    /// A callout's outline. Anything but oval or thought reads as a rectangle, which is not written,
+    /// and only a callout has one.
+    var calloutShape: CalloutShape
+    /// Seconds it fades in over from its start and out over to its end (section 6.10). Drawn
+    /// clamped to 0...3; 0, a negative number, or anything but a number is no fade and is not
+    /// written. A redaction keeps them but never fades.
+    var fadeIn: Double
+    var fadeOut: Double
     var extra: [String: StudioJSONValue]
 
     var lens: MagnifyLens {
@@ -144,9 +305,57 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
     static let defaultHeight = 0.15
     static let defaultShapeFillOpacity = 0.35
 
-    /// `fillOpacity` as it is drawn: clamped, and 1 for every kind but text.
+    /// Gives a new annotation the colors `canvas.markDefaults` sets for its kind, and a callout its
+    /// shape. Redactions, emoji and lenses have none, and what is not set stays as the annotation
+    /// was made. A line with no color of its own takes the arrow's. Every kind but a redaction,
+    /// which never fades, takes the default fades.
+    mutating func applyMarkDefaults(_ defaults: StudioMarkDefaults) {
+        if kind != StudioAnnotationKind.redact {
+            if let seconds = StudioMarkDefaults.clampedFade(defaults.fadeIn) { fadeIn = seconds }
+            if let seconds = StudioMarkDefaults.clampedFade(defaults.fadeOut) { fadeOut = seconds }
+        }
+        switch kind {
+        case StudioAnnotationKind.arrow, StudioAnnotationKind.line:
+            let ink = kind == StudioAnnotationKind.line && (defaults.line.fill != nil || defaults.line.style != nil || defaults.line.strokeGradient != nil)
+                ? defaults.line : defaults.arrow
+            applyInk(fill: ink.fill, style: ink.style, gradient: ink.strokeGradient)
+        case StudioAnnotationKind.pointer:
+            if let color = defaults.pointer.fill { fill = color }
+            if let opacity = defaults.pointer.fillOpacity { fillOpacity = opacity }
+        case StudioAnnotationKind.callout:
+            if let color = defaults.callout.fill { fill = color }
+            if let color = defaults.callout.textColor { textColor = color }
+            if let shape = defaults.callout.calloutShape { calloutShape = shape }
+        case StudioAnnotationKind.text:
+            if let color = defaults.text.fill { fill = color }
+            if let color = defaults.text.textColor { textColor = color }
+            if let opacity = defaults.text.fillOpacity { fillOpacity = opacity }
+        case StudioAnnotationKind.checkmark, StudioAnnotationKind.xmark:
+            applyInk(fill: defaults.shape.fill, style: defaults.shape.style, gradient: defaults.shape.strokeGradient)
+        case _ where StudioAnnotationKind.isShape(kind):
+            applyInk(fill: defaults.shape.fill, style: defaults.shape.style, gradient: defaults.shape.strokeGradient)
+            if let color = defaults.shape.shapeFill { shapeFill = color }
+            fillGradient = defaults.shape.fillGradient
+            if let opacity = defaults.shape.shapeFillOpacity { shapeFillOpacity = opacity }
+        default:
+            break
+        }
+    }
+
+    private mutating func applyInk(fill: String?, style: StrokeGradient?, gradient: MarkGradient?) {
+        strokeGradient = gradient
+        if let fill {
+            self.fill = fill
+        } else if let style {
+            self.fill = ""
+            self.style = style.studioStyle
+        }
+    }
+
+    /// `fillOpacity` as it is drawn: clamped, and 1 for every kind but text, a pointer and a line.
     var resolvedFillOpacity: Double {
-        guard kind == StudioAnnotationKind.text, let fillOpacity, fillOpacity.isFinite else { return 1 }
+        guard kind == StudioAnnotationKind.text || kind == StudioAnnotationKind.pointer || kind == StudioAnnotationKind.line,
+              let fillOpacity, fillOpacity.isFinite else { return 1 }
         return StudioCanvasMath.clamped(fillOpacity, 0, 1)
     }
 
@@ -179,9 +388,17 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         zoom: Double? = nil,
         diameter: Double? = nil,
         glassOptics: Bool? = nil,
+        mediaSourceId: String? = nil,
+        mediaOpacity: Double = 1,
+        mediaStart: Double = 0,
+        mediaLoop: Bool = false,
         starPoints: Double? = nil,
         starInnerRatio: Double? = nil,
         polygonSides: Double? = nil,
+        pointerStyle: PointerAnnotationStyle = .arrow,
+        calloutShape: CalloutShape = .rectangle,
+        fadeIn: Double = 0,
+        fadeOut: Double = 0,
         extra: [String: StudioJSONValue] = [:]
     ) {
         self.id = id
@@ -212,9 +429,17 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         self.zoom = zoom
         self.diameter = diameter
         self.glassOptics = glassOptics
+        self.mediaSourceId = mediaSourceId
+        self.mediaOpacity = mediaOpacity
+        self.mediaStart = mediaStart
+        self.mediaLoop = mediaLoop
         self.starPoints = starPoints
         self.starInnerRatio = starInnerRatio
         self.polygonSides = polygonSides
+        self.pointerStyle = pointerStyle
+        self.calloutShape = calloutShape
+        self.fadeIn = fadeIn
+        self.fadeOut = fadeOut
         self.extra = extra
     }
 
@@ -237,10 +462,13 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         fillOpacity = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("fillOpacity"))
         scale = try container.decodeDouble("scale", default: 1)
         rotation = try container.decodeDouble("rotation", default: 0)
+        arrowBend = try container.decodeDouble("arrowBend", default: 0)
         width = try container.decodeDouble("width", default: Self.defaultWidth)
         height = try container.decodeDouble("height", default: Self.defaultHeight)
         cornerRadius = try container.decodeDouble("cornerRadius", default: 0)
         shapeFill = try container.decodeString("shapeFill", default: "")
+        fillGradient = try? container.decodeIfPresent(MarkGradient.self, forKey: StudioJSONKey("fillGradient"))
+        strokeGradient = try? container.decodeIfPresent(MarkGradient.self, forKey: StudioJSONKey("strokeGradient"))
         shapeFillOpacity = try container.decodeDouble("shapeFillOpacity", default: Self.defaultShapeFillOpacity)
         redactStyle = try container.decodeEnum("redactStyle", default: .blur)
         redactLevel = try container.decodeEnum("redactLevel", default: .medium)
@@ -250,13 +478,25 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         zoom = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("zoom"))
         diameter = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("diameter"))
         glassOptics = try container.decodeIfPresent(Bool.self, forKey: StudioJSONKey("glassOptics"))
+        mediaSourceId = try container.decodeIfPresent(String.self, forKey: StudioJSONKey("mediaSourceId"))
+        mediaOpacity = try container.decodeDouble("mediaOpacity", default: 1)
+        mediaStart = try container.decodeDouble("mediaStart", default: 0)
+        mediaLoop = (try? container.decodeIfPresent(Bool.self, forKey: StudioJSONKey("mediaLoop"))) == true
         starPoints = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("starPoints"))
         starInnerRatio = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("starInnerRatio"))
         polygonSides = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("polygonSides"))
+        let styleName = try? container.decodeIfPresent(String.self, forKey: StudioJSONKey("pointerStyle"))
+        pointerStyle = kind == StudioAnnotationKind.pointer ? (styleName.flatMap { PointerAnnotationStyle(rawValue: $0) } ?? .arrow) : .arrow
+        let shapeName = try? container.decodeIfPresent(String.self, forKey: StudioJSONKey("calloutShape"))
+        calloutShape = kind == StudioAnnotationKind.callout ? (shapeName.flatMap { CalloutShape(rawValue: $0) } ?? .rectangle) : .rectangle
+        // A fade that is not a number is no fade; it must not fail the whole project.
+        fadeIn = (try? container.decodeIfPresent(Double.self, forKey: StudioJSONKey("fadeIn"))) ?? 0
+        fadeOut = (try? container.decodeIfPresent(Double.self, forKey: StudioJSONKey("fadeOut"))) ?? 0
         extra = try StudioJSON.decodeExtra(from: container, excluding: [
-            "zoom", "diameter", "glassOptics", "starPoints", "starInnerRatio", "polygonSides", "fillOpacity",
+            "zoom", "diameter", "glassOptics", "mediaSourceId", "mediaOpacity", "mediaStart", "mediaLoop", "starPoints", "starInnerRatio", "polygonSides", "fillOpacity",
+            "pointerStyle", "calloutShape", "fadeIn", "fadeOut", "arrowBend",
             "id", "kind", "attach", "start", "end", "x", "y", "offsetX", "offsetY", "text", "style", "size", "fill", "textColor", "scale",
-            "width", "height", "cornerRadius", "shapeFill", "shapeFillOpacity", "redactStyle", "redactLevel", "shadow", "rotation",
+            "width", "height", "cornerRadius", "shapeFill", "strokeGradient", "fillGradient", "shapeFillOpacity", "redactStyle", "redactLevel", "shadow", "rotation",
         ])
     }
 
@@ -279,10 +519,13 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         try container.encode(textColor, forKey: StudioJSONKey("textColor"))
         try container.encode(scale, forKey: StudioJSONKey("scale"))
         try container.encode(rotation, forKey: StudioJSONKey("rotation"))
+        if arrowBend != 0 { try container.encode(arrowBend, forKey: StudioJSONKey("arrowBend")) }
         try container.encode(width, forKey: StudioJSONKey("width"))
         try container.encode(height, forKey: StudioJSONKey("height"))
         try container.encode(cornerRadius, forKey: StudioJSONKey("cornerRadius"))
         try container.encode(shapeFill, forKey: StudioJSONKey("shapeFill"))
+        try container.encodeIfPresent(fillGradient, forKey: StudioJSONKey("fillGradient"))
+        try container.encodeIfPresent(strokeGradient, forKey: StudioJSONKey("strokeGradient"))
         try container.encode(shapeFillOpacity, forKey: StudioJSONKey("shapeFillOpacity"))
         try container.encode(redactStyle, forKey: StudioJSONKey("redactStyle"))
         try container.encode(redactLevel, forKey: StudioJSONKey("redactLevel"))
@@ -290,10 +533,21 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
         try container.encodeIfPresent(zoom, forKey: StudioJSONKey("zoom"))
         try container.encodeIfPresent(diameter, forKey: StudioJSONKey("diameter"))
         try container.encodeIfPresent(glassOptics, forKey: StudioJSONKey("glassOptics"))
+        try container.encodeIfPresent(mediaSourceId, forKey: StudioJSONKey("mediaSourceId"))
+        // Fully opaque is the default and is not written, as Windows does not, so other kinds and older readers are unchanged.
+        if mediaOpacity != 1 { try container.encode(mediaOpacity, forKey: StudioJSONKey("mediaOpacity")) }
+        if mediaStart != 0 { try container.encode(mediaStart, forKey: StudioJSONKey("mediaStart")) }
+        if mediaLoop { try container.encode(true, forKey: StudioJSONKey("mediaLoop")) }
         try container.encodeIfPresent(starPoints, forKey: StudioJSONKey("starPoints"))
         try container.encodeIfPresent(starInnerRatio, forKey: StudioJSONKey("starInnerRatio"))
         try container.encodeIfPresent(polygonSides, forKey: StudioJSONKey("polygonSides"))
         try container.encodeIfPresent(fillOpacity, forKey: StudioJSONKey("fillOpacity"))
+        if pointerStyle != .arrow { try container.encode(pointerStyle.rawValue, forKey: StudioJSONKey("pointerStyle")) }
+        if kind == StudioAnnotationKind.callout, calloutShape != .rectangle {
+            try container.encode(calloutShape.rawValue, forKey: StudioJSONKey("calloutShape"))
+        }
+        if fadeIn.isFinite, fadeIn > 0 { try container.encode(fadeIn, forKey: StudioJSONKey("fadeIn")) }
+        if fadeOut.isFinite, fadeOut > 0 { try container.encode(fadeOut, forKey: StudioJSONKey("fadeOut")) }
     }
 }
 
@@ -302,6 +556,7 @@ struct StudioAnnotation: Codable, Equatable, Sendable {
 struct StudioAnnotationPoint: Codable, Equatable, Sendable {
     var x: Double
     var y: Double
+    var point: CGPoint { CGPoint(x: x, y: y) }
 }
 
 /// One annotation at one moment, in canvas pixels, before any text is measured (section 6.10 of
@@ -319,6 +574,13 @@ struct StudioResolvedAnnotation: Equatable, Sendable {
     var tail = StudioAnnotationPoint(x: 0, y: 0)
     var headBase = StudioAnnotationPoint(x: 0, y: 0)
     var halfWidth: Double = 0
+    var arrowBend: Double = 0
+    var effect: StudioAnnotationStyle?
+    var strokeGradient: MarkGradient?
+    var fillGradient: MarkGradient?
+    var inkGradient: MarkGradient? { strokeGradient ?? effect.flatMap { StrokeGradient(rawValue: $0.rawValue)?.paint } }
+    var hasEffect: Bool { effect != nil || strokeGradient != nil }
+    var rim: Double { effect?.outline == nil ? 0 : max(stroke * 0.35, font * 0.11) }
     /// False when the head is as long as the arrow, which is then its head alone.
     var hasShaft = false
     /// Where the box of a callout or a text is centered before it is pushed inside the canvas.
@@ -345,8 +607,16 @@ struct StudioResolvedAnnotation: Equatable, Sendable {
     /// Whether an emoji has a drop shadow.
     var shadow = false
     var rotation: Double = 0
+    var mediaSourceId: String?
+    /// A pointer's look and the side of the square its art is drawn in, in canvas pixels. 0 for other kinds.
+    var pointerStyle: PointerAnnotationStyle = .arrow
+    var pointerSide: Double = 0
+    /// The outline of a callout. A rectangle for every other kind.
+    var calloutShape: CalloutShape = .rectangle
 
     var isArrow: Bool { kind == StudioAnnotationKind.arrow }
+    var isLine: Bool { kind == StudioAnnotationKind.line }
+    var isPointer: Bool { kind == StudioAnnotationKind.pointer }
     var isArea: Bool { StudioAnnotationKind.isArea(kind) }
 }
 
@@ -356,6 +626,7 @@ enum StudioAnnotationPart: Equatable, Sendable {
     case tip
     /// The far end of an arrow.
     case tail
+    case bend
     /// A whole arrow, by its shaft.
     case body
     /// The box of a callout or a text.
@@ -387,6 +658,7 @@ struct StudioAnnotationMove: Equatable, Sendable {
     var height: Double? = nil
     var scale: Double? = nil
     var rotation: Double? = nil
+    var arrowBend: Double? = nil
     var diameter: Double? = nil
 }
 
@@ -403,10 +675,76 @@ struct StudioAnnotationBox: Equatable, Sendable {
     }
 }
 
+/// How far an annotation has faded in or out at a moment (section 6.10). The same on Windows.
+enum StudioAnnotationFade {
+    /// The longest fade, in seconds, that is drawn or set.
+    static let maximum = 3.0
+    /// The shortest fade the inspector and the style editor set, and the steps they set it in.
+    static let minimumSetting = 0.1
+    static let step = 0.1
+    /// What a fade switched on is set to when nothing else says how long.
+    static let defaultLength = 0.5
+
+    /// A fade length as it is drawn: 0 for no fade, a negative number, or one that is not finite,
+    /// and at most `maximum`.
+    static func clamped(_ seconds: Double) -> Double {
+        guard seconds.isFinite, seconds > 0 else { return 0 }
+        return min(seconds, maximum)
+    }
+
+    /// The fade in and fade out drawn for an annotation from `start` to `end`. When the two are
+    /// longer than it, both shrink in proportion so that they meet.
+    static func lengths(fadeIn: Double, fadeOut: Double, start: Double, end: Double) -> (fadeIn: Double, fadeOut: Double) {
+        var fadeIn = clamped(fadeIn)
+        var fadeOut = clamped(fadeOut)
+        let duration = end - start
+        let total = fadeIn + fadeOut
+        if total > 0, duration.isFinite, total > duration {
+            let share = max(0, duration) / total
+            fadeIn *= share
+            fadeOut *= share
+        }
+        return (fadeIn, fadeOut)
+    }
+
+    /// What the annotation's opacity is multiplied by at source time `time`: 0 to 1, eased.
+    /// A redaction never fades, whatever it holds.
+    static func factor(_ annotation: StudioAnnotation, time: Double) -> Double {
+        guard annotation.kind != StudioAnnotationKind.redact else { return 1 }
+        let (fadeIn, fadeOut) = lengths(fadeIn: annotation.fadeIn, fadeOut: annotation.fadeOut,
+                                        start: annotation.start, end: annotation.end)
+        var factor = 1.0
+        if fadeIn > 0, time < annotation.start + fadeIn {
+            factor = min(factor, ease((time - annotation.start) / fadeIn))
+        }
+        if fadeOut > 0, time > annotation.end - fadeOut {
+            factor = min(factor, ease((annotation.end - time) / fadeOut))
+        }
+        return factor
+    }
+
+    private static func ease(_ progress: Double) -> Double {
+        let u = StudioCanvasMath.clamped(progress, 0, 1)
+        return u * u * (3 - 2 * u)
+    }
+
+    /// A fade's length as the inspector and the style editor show it, such as "0.5 s".
+    static func lengthText(_ seconds: Double) -> String {
+        String(format: "%.1f s", seconds.isFinite ? seconds : 0)
+    }
+}
+
 /// The rules of section 6.10 of the project format, which the fixtures in
 /// `shared/studio/fixtures/annotations` hold both platforms to. The same on Windows
 /// (`StudioAnnotations.cs`).
 enum StudioAnnotationGeometry {
+    static func arrowBounds(tail: StudioAnnotationPoint, tip: StudioAnnotationPoint, bend: Double) -> CGRect {
+        let path = CGMutablePath()
+        path.move(to: tail.point)
+        path.addQuadCurve(to: tip.point, control: ArrowGeometry.control(start: tail.point, end: tip.point, bend: CGFloat(bend)))
+        return path.boundingBoxOfPath
+    }
+
     static func normalizeRotation(_ degrees: Double) -> Double {
         guard degrees.isFinite else { return 0 }
         var value = degrees.truncatingRemainder(dividingBy: 360)
@@ -443,7 +781,7 @@ enum StudioAnnotationGeometry {
             let scale = StudioCanvasMath.clamped(start.scale * max(0.01, (x * dx + y * dy) / distanceSquared), minimumScale, maximumScale)
             let factor = scale / StudioCanvasMath.clamped(start.scale, minimumScale, maximumScale)
             move.scale = scale
-            if start.kind == StudioAnnotationKind.arrow || start.kind == StudioAnnotationKind.callout {
+            if StudioAnnotationKind.hasOffset(start.kind) {
                 move.offsetX = StudioCanvasMath.clamped(start.offsetX * factor, -1, 1)
                 move.offsetY = StudioCanvasMath.clamped(start.offsetY * factor, -1, 1)
             }
@@ -511,6 +849,41 @@ enum StudioAnnotationGeometry {
         return StudioAnnotationPoint(x: screen.source.x + acrossX * screen.source.width, y: screen.source.y + acrossY * screen.source.height)
     }
 
+    /// `annotation` made a text box or a callout, whichever `kind` says, with its text, colors and
+    /// turn as they were. The box stays where it is in the picture: a callout's point goes opposite its
+    /// box, and a callout turned into a text box is held by its box. Any other change of kind is
+    /// not made.
+    static func kindChanged(
+        _ annotation: StudioAnnotation,
+        to kind: String,
+        frame: StudioResolvedFrame,
+        canvasWidth: Double,
+        canvasHeight: Double
+    ) -> StudioAnnotation {
+        let boxKinds = [StudioAnnotationKind.text, StudioAnnotationKind.callout]
+        guard kind != annotation.kind, boxKinds.contains(kind), boxKinds.contains(annotation.kind) else { return annotation }
+        var changed = annotation
+        changed.kind = kind
+        guard canvasWidth > 0, canvasHeight > 0,
+              let (anchor, _) = anchorAndOpacity(annotation, frame: frame, canvasWidth: canvasWidth, canvasHeight: canvasHeight) else {
+            return changed
+        }
+        let shortSide = min(canvasWidth, canvasHeight)
+        let offset = StudioAnnotationPoint(
+            x: StudioCanvasMath.clamped(annotation.offsetX, -1, 1) * shortSide,
+            y: StudioCanvasMath.clamped(annotation.offsetY, -1, 1) * shortSide
+        )
+        let turned = rotate(StudioAnnotationPoint(x: anchor.x + offset.x, y: anchor.y + offset.y), around: anchor, degrees: annotation.rotation)
+        let newAnchor = annotation.kind == StudioAnnotationKind.callout
+            ? turned
+            : StudioAnnotationPoint(x: anchor.x - (turned.x - anchor.x), y: anchor.y - (turned.y - anchor.y))
+        if let moved = point(at: newAnchor, attach: annotation.attach, frame: frame, canvasWidth: canvasWidth, canvasHeight: canvasHeight) {
+            changed.x = moved.x
+            changed.y = moved.y
+        }
+        return changed
+    }
+
     /// The numbers of `point` on the canvas: in the canvas, or in the recording where the frame
     /// shows it. A point beside the screen goes to the screen's edge. Nil with no screen to fix it to.
     private static func point(
@@ -546,12 +919,14 @@ enum StudioAnnotationGeometry {
         byY: Double,
         drawnBoxCenter: StudioAnnotationPoint? = nil,
         keepsSidesEqual: Bool = false,
+        imagePixelAspectRatio: Double? = nil,
         frame: StudioResolvedFrame,
         canvasWidth: Double,
         canvasHeight: Double
     ) -> StudioAnnotationMove? {
         if StudioAnnotationKind.isArea(annotation.kind) {
             return movedArea(annotation, part: part, byX: byX, byY: byY, keepsSidesEqual: keepsSidesEqual,
+                             imagePixelAspectRatio: imagePixelAspectRatio,
                              frame: frame, canvasWidth: canvasWidth, canvasHeight: canvasHeight)
         }
         guard byX.isFinite, byY.isFinite, canvasWidth > 0, canvasHeight > 0,
@@ -564,8 +939,19 @@ enum StudioAnnotationGeometry {
         let far = StudioAnnotationPoint(x: anchor.x + offsetX, y: anchor.y + offsetY)
         let isFarEnd = part == .tail || (part == .box && annotation.kind == StudioAnnotationKind.callout)
         let rotation = normalizeRotation(annotation.rotation)
+        if part == .bend {
+            guard annotation.kind == StudioAnnotationKind.arrow else { return nil }
+            let tail = rotate(far, around: anchor, degrees: rotation).point
+            let handle = ArrowGeometry.handle(start: tail, end: anchor.point, bend: CGFloat(annotation.resolvedArrowBend))
+            let bend = ArrowGeometry.bend(start: tail, end: anchor.point, handle: CGPoint(x: handle.x + byX, y: handle.y + byY))
+            return StudioAnnotationMove(x: annotation.x, y: annotation.y, offsetX: annotation.offsetX, offsetY: annotation.offsetY,
+                                        isOnVerticalCenter: false, isOnHorizontalCenter: false, arrowBend: abs(bend) < 0.01 ? 0 : Double(bend))
+        }
         // A box pushed inside the canvas is not where its numbers say, and it is what was taken hold of.
-        let from = part == .box ? (drawnBoxCenter ?? (isFarEnd ? far : anchor)) : (isFarEnd ? far : anchor)
+        // A pointer is held by its hotspot, which is its anchor wherever the box around its outline is.
+        let from = part == .box && annotation.kind != StudioAnnotationKind.pointer
+            ? (drawnBoxCenter ?? (isFarEnd ? far : anchor))
+            : (isFarEnd ? far : anchor)
 
         // Everything is drawn turned about the anchor, so the pointer moves what it holds where it
         // is in the picture. The offsets are kept unturned, and are worked out again from there.
@@ -606,7 +992,7 @@ enum StudioAnnotationGeometry {
                 move.offsetY = StudioCanvasMath.clamped((farThere.y - newAnchor.y) / shortSide, -1, 1)
             }
         }
-        if annotation.kind == StudioAnnotationKind.arrow, part != .body,
+        if StudioAnnotationKind.isStroke(annotation.kind), part != .body,
            (move.offsetX * move.offsetX + move.offsetY * move.offsetY).squareRoot() < shortestArrowInShortSides {
             return nil
         }
@@ -642,19 +1028,18 @@ enum StudioAnnotationGeometry {
         )
     }
 
-    /// The longest equal sides, in canvas pixels, that an area's width and height can both hold:
-    /// they are kept as shares of the canvas, or of the recording where it is fixed to the screen,
-    /// and neither share goes past 1.
-    private static func largestEvenSide(
+    /// Canvas pixels per unit of stored width and height, including the screen crop and zoom.
+    fileprivate static func areaReferenceSize(
         attach: StudioAnnotationAttach,
         frame: StudioResolvedFrame,
         canvasWidth: Double,
         canvasHeight: Double
-    ) -> Double {
-        if attach == .screen, let screen = frame.screen, screen.source.width > 0, screen.source.height > 0 {
-            return min(screen.rect.width / screen.source.width, screen.rect.height / screen.source.height)
+    ) -> (width: Double, height: Double) {
+        if attach == .screen, let screen = frame.screen, screen.source.width > 0, screen.source.height > 0,
+           screen.rect.width > 0, screen.rect.height > 0 {
+            return (screen.rect.width / screen.source.width, screen.rect.height / screen.source.height)
         }
-        return min(canvasWidth, canvasHeight)
+        return (canvasWidth, canvasHeight)
     }
 
     /// A drag of a whole area, which keeps its size, or of one of its corners, which keeps the
@@ -672,6 +1057,7 @@ enum StudioAnnotationGeometry {
         byX: Double,
         byY: Double,
         keepsSidesEqual: Bool = false,
+        imagePixelAspectRatio: Double? = nil,
         frame: StudioResolvedFrame,
         canvasWidth: Double,
         canvasHeight: Double
@@ -734,12 +1120,24 @@ enum StudioAnnotationGeometry {
         var x = (movesRight ? rect.x + rect.width : rect.x) + delta.x
         var y = (movesDown ? rect.y + rect.height : rect.y) + delta.y
         let least = shortSide * smallestAreaInShortSides
-        if keepsSidesEqual, StudioAnnotationKind.isShape(annotation.kind) {
+        if StudioAnnotationKind.isMedia(annotation.kind),
+           let aspect = imagePixelAspectRatio, aspect.isFinite, aspect > 0 {
             let signX: Double = movesRight ? 1 : -1
             let signY: Double = movesDown ? 1 : -1
-            let side = min(
-                largestEvenSide(attach: annotation.attach, frame: frame, canvasWidth: canvasWidth, canvasHeight: canvasHeight),
-                max(least, signX * (x - fixedX), signY * (y - fixedY)))
+            var width = abs(x - fixedX)
+            var height = abs(y - fixedY)
+            if abs(width - rect.width) >= abs(height - rect.height) * aspect {
+                height = width / aspect
+            } else {
+                width = height * aspect
+            }
+            x = fixedX + signX * width
+            y = fixedY + signY * height
+        } else if keepsSidesEqual, StudioAnnotationKind.isShape(annotation.kind) {
+            let signX: Double = movesRight ? 1 : -1
+            let signY: Double = movesDown ? 1 : -1
+            let pixels = areaReferenceSize(attach: annotation.attach, frame: frame, canvasWidth: canvasWidth, canvasHeight: canvasHeight)
+            let side = min(pixels.width, pixels.height, max(least, signX * (x - fixedX), signY * (y - fixedY)))
             x = fixedX + signX * side
             y = fixedY + signY * side
         } else {
@@ -805,31 +1203,49 @@ enum StudioAnnotationGeometry {
         return nil
     }
 
-    /// What the project's annotations draw at `time`, bottom first.
+    /// What the project's annotations draw at `time`, bottom first. The annotation at
+    /// `unfadedIndex`, which the paused editor has selected, is drawn without its fades.
     static func resolveAll(
         project: StudioProject,
         frame: StudioResolvedFrame,
         time: Double,
         canvasWidth: Double,
-        canvasHeight: Double
+        canvasHeight: Double,
+        unfadedIndex: Int? = nil
     ) -> [StudioResolvedAnnotation] {
         let annotations = project.overlays.annotations
         return drawOrder(annotations).compactMap { index in
-            resolve(annotations[index], index: index, frame: frame, time: time, canvasWidth: canvasWidth, canvasHeight: canvasHeight)
+            resolve(annotations[index], index: index, frame: frame, time: time, canvasWidth: canvasWidth, canvasHeight: canvasHeight,
+                    fades: index != unfadedIndex)
         }
     }
 
-    /// What `annotation` draws at `time`, or nil when it draws nothing then.
+    /// What `annotation` draws at `time`, or nil when it draws nothing then. A fade only dims what
+    /// is drawn: an annotation faded out to nothing is still resolved (section 6.10).
     static func resolve(
         _ annotation: StudioAnnotation,
         index: Int,
         frame: StudioResolvedFrame,
         time: Double,
         canvasWidth: Double,
-        canvasHeight: Double
+        canvasHeight: Double,
+        fades: Bool = true
     ) -> StudioResolvedAnnotation? {
         guard var resolved = resolveUnrotated(annotation, index: index, frame: frame, time: time, canvasWidth: canvasWidth, canvasHeight: canvasHeight) else { return nil }
         if annotation.kind != StudioAnnotationKind.magnify { resolved.rotation = normalizeRotation(annotation.rotation) }
+        if annotation.hasGradientStroke, let paint = annotation.strokeGradient {
+            resolved.fill = paint.start
+            resolved.strokeGradient = paint
+        } else if annotation.style.gradientEnd != nil || annotation.style.outline != nil,
+                  customColor(annotation.fill) == nil,
+                  annotation.hasGradientStroke || annotation.kind == StudioAnnotationKind.text || annotation.kind == StudioAnnotationKind.callout {
+            resolved.effect = annotation.style
+        }
+        if StudioAnnotationKind.isFillable(annotation.kind), let inside = annotation.fillGradient {
+            resolved.fillGradient = inside
+            resolved.shapeFill = inside.start
+        }
+        if fades { resolved.opacity *= StudioAnnotationFade.factor(annotation, time: time) }
         return resolved
     }
 
@@ -838,13 +1254,14 @@ enum StudioAnnotationGeometry {
         canvasWidth: Double, canvasHeight: Double
     ) -> StudioResolvedAnnotation? {
         let kind = annotation.kind
-        let isArrow = kind == StudioAnnotationKind.arrow
         guard StudioAnnotationKind.isKnown(kind) else { return nil }
         guard annotation.start <= time, time < annotation.end else { return nil }
         if StudioAnnotationKind.isArea(kind) {
             return resolveArea(annotation, index: index, frame: frame, canvasWidth: canvasWidth, canvasHeight: canvasHeight)
         }
-        if !isArrow, kind != StudioAnnotationKind.magnify, isBlank(annotation.text) { return nil }
+        let isStroke = StudioAnnotationKind.isStroke(kind)
+        let isPointer = kind == StudioAnnotationKind.pointer
+        if !isStroke, !isPointer, kind != StudioAnnotationKind.magnify, isBlank(annotation.text) { return nil }
         guard let (anchor, opacity) = anchorAndOpacity(annotation, frame: frame, canvasWidth: canvasWidth, canvasHeight: canvasHeight),
               opacity > 0 else {
             return nil
@@ -852,8 +1269,12 @@ enum StudioAnnotationGeometry {
 
         let shortSide = min(canvasWidth, canvasHeight)
         let styleColors = colors(annotation.style)
-        let fill = customColor(annotation.fill) ?? styleColors.fill
-        let textColor = customColor(annotation.textColor) ?? styleColors.text
+        var fill = customColor(annotation.fill) ?? styleColors.fill
+        var textColor = customColor(annotation.textColor) ?? styleColors.text
+        if isPointer {
+            fill = customColor(annotation.fill) ?? pointerFill
+            textColor = customColor(annotation.textColor) ?? pointerOutline
+        }
         let (fontShare, strokeShare) = sizes(annotation.size)
         let scale = StudioCanvasMath.clamped(annotation.scale, minimumScale, maximumScale)
         let font = shortSide * fontShare * scale
@@ -878,13 +1299,33 @@ enum StudioAnnotationGeometry {
             return resolved
         }
 
-        if isArrow {
+        if isPointer {
+            let side = shortSide * pointerShare(annotation.size) * scale
+            guard side > 0 else { return nil }
+            let fade = annotation.resolvedFillOpacity
+            resolved.pointerStyle = annotation.pointerStyle
+            resolved.pointerSide = side
+            resolved.stroke = side * pointerOutlineInSides
+            resolved.shadow = annotation.shadow
+            resolved.fillOpacity = fade
+            resolved.boxCenter = anchor
+            return resolved
+        }
+
+        if isStroke {
             let length = (offsetX * offsetX + offsetY * offsetY).squareRoot()
             guard length > 0 else { return nil }
             let stroke = shortSide * strokeShare * scale
-            let head = min(stroke * headLengthInStrokes, length)
             resolved.stroke = stroke
             resolved.tail = StudioAnnotationPoint(x: anchor.x + offsetX, y: anchor.y + offsetY)
+            if kind == StudioAnnotationKind.line {
+                resolved.headBase = anchor
+                resolved.hasShaft = true
+                resolved.fillOpacity = annotation.resolvedFillOpacity
+                return resolved
+            }
+            let head = min(stroke * headLengthInStrokes, length)
+            resolved.arrowBend = annotation.resolvedArrowBend
             resolved.headBase = StudioAnnotationPoint(x: anchor.x + offsetX / length * head, y: anchor.y + offsetY / length * head)
             resolved.halfWidth = head * headHalfWidthInLengths
             resolved.hasShaft = head < length
@@ -895,7 +1336,12 @@ enum StudioAnnotationGeometry {
             ? StudioAnnotationPoint(x: anchor.x + offsetX, y: anchor.y + offsetY)
             : anchor
         resolved.font = font
-        resolved.maxTextWidth = max(font, canvasWidth * maxBoxWidthInCanvases - 2 * font * padXInFonts)
+        if kind == StudioAnnotationKind.callout {
+            resolved.calloutShape = annotation.calloutShape
+        }
+        // A curved body is wider than its text, so the cap on the body's width gives the text less.
+        let textShare = Double(resolved.calloutShape.textFraction)
+        resolved.maxTextWidth = max(font, canvasWidth * maxBoxWidthInCanvases * textShare - 2 * font * padXInFonts)
         resolved.radius = font * radiusInFonts
         resolved.text = annotation.text
         resolved.fillOpacity = annotation.resolvedFillOpacity
@@ -925,6 +1371,13 @@ enum StudioAnnotationGeometry {
             anchor: StudioAnnotationPoint(x: rect.x + rect.width / 2, y: rect.y + rect.height / 2)
         )
         resolved.rect = rect
+        if StudioAnnotationKind.isMedia(annotation.kind) {
+            resolved.mediaSourceId = annotation.mediaSourceId
+            resolved.opacity *= StudioCanvasMath.clamped(annotation.mediaOpacity, 0, 1)
+            resolved.radius = min(StudioCanvasMath.clamped(annotation.cornerRadius, 0, 0.5) * shortSide, rect.width / 2, rect.height / 2)
+            resolved.shadow = annotation.shadow
+            return resolved
+        }
         if annotation.kind == StudioAnnotationKind.redact {
             resolved.redactStyle = annotation.redactStyle
             resolved.redactAmount = redactAmount(style: annotation.redactStyle, level: annotation.redactLevel, shortSide: shortSide)
@@ -1052,7 +1505,10 @@ enum StudioAnnotationGeometry {
 
     static let emojiShadowOpacity = 0.45
 
-    /// The box of a callout or a text whose text measures `textWidth` by `textHeight`.
+    /// The box of a callout or a text whose text measures `textWidth` by `textHeight`. The box of an
+    /// oval or a thought callout is the bounds of its outline, larger than the padded text by what
+    /// the shape takes from its corners, with the text centered in it. Only a rectangle has a
+    /// `pointer` here: the others carry their tail, or their trailing circles, in the outline.
     static func layoutBox(
         _ resolved: StudioResolvedAnnotation,
         textWidth: Double,
@@ -1062,17 +1518,25 @@ enum StudioAnnotationGeometry {
     ) -> StudioAnnotationBox {
         let padX = resolved.font * padXInFonts
         let padY = resolved.font * padYInFonts
-        let width = textWidth + 2 * padX
-        let height = textHeight + 2 * padY
+        let textShare = Double(resolved.calloutShape.textFraction)
+        let paddedWidth = textWidth + 2 * padX
+        let paddedHeight = textHeight + 2 * padY
+        let width = paddedWidth / textShare
+        let height = paddedHeight / textShare
 
         // The lower bound last: a box larger than the canvas keeps its top and left in view.
         let x = max(0, min(resolved.boxCenter.x - width / 2, canvasWidth - width))
         let y = max(0, min(resolved.boxCenter.y - height / 2, canvasHeight - height))
         let box = StudioRect(x: x, y: y, width: width, height: height)
-        let textRect = StudioRect(x: x + padX, y: y + padY, width: textWidth, height: textHeight)
+        let textRect = StudioRect(
+            x: x + padX + (width - paddedWidth) / 2,
+            y: y + padY + (height - paddedHeight) / 2,
+            width: textWidth,
+            height: textHeight
+        )
         let anchor = resolved.anchor
         let isInside = anchor.x >= x && anchor.x <= x + width && anchor.y >= y && anchor.y <= y + height
-        guard resolved.kind == StudioAnnotationKind.callout, !isInside else {
+        guard resolved.kind == StudioAnnotationKind.callout, resolved.calloutShape == .rectangle, !isInside else {
             return StudioAnnotationBox(box: box, textRect: textRect, pointer: nil)
         }
 
@@ -1096,6 +1560,19 @@ enum StudioAnnotationGeometry {
             StudioAnnotationPoint(x: edge, y: along - half),
             StudioAnnotationPoint(x: edge, y: along + half)
         ))
+    }
+
+    /// Preset effects need a continuous outline around the box and tail. Only a solid rectangle
+    /// uses the original separate triangle; other callouts use the screenshot editor's contour.
+    static func calloutOutline(_ resolved: StudioResolvedAnnotation, box: StudioRect) -> CGPath? {
+        guard resolved.kind == StudioAnnotationKind.callout, resolved.calloutShape != .rectangle || resolved.effect != nil else { return nil }
+        return CalloutGeometry.path(
+            body: CGRect(x: box.x, y: box.y, width: box.width, height: box.height),
+            tip: CGPoint(x: resolved.anchor.x, y: resolved.anchor.y),
+            cornerRadius: CGFloat(resolved.radius),
+            pointerWidth: CGFloat(2 * resolved.font * pointerHalfBaseInFonts),
+            shape: resolved.calloutShape
+        )
     }
 
     /// True when `text` has nothing to show, by the list in section 6.10. Not Foundation's
@@ -1144,8 +1621,12 @@ enum StudioAnnotationGeometry {
 
     /// The colors `annotation` is drawn in: its own where it has them, and otherwise its style's.
     static func effectiveColors(_ annotation: StudioAnnotation) -> (fill: String, text: String) {
+        if annotation.kind == StudioAnnotationKind.pointer {
+            return (customColor(annotation.fill) ?? pointerFill, customColor(annotation.textColor) ?? pointerOutline)
+        }
         let style = colors(annotation.style)
-        return (customColor(annotation.fill) ?? style.fill, customColor(annotation.textColor) ?? style.text)
+        let gradient = annotation.hasGradientStroke ? annotation.strokeGradient : nil
+        return (gradient?.start ?? customColor(annotation.fill) ?? style.fill, customColor(annotation.textColor) ?? style.text)
     }
 
     /// `text` in capitals when it is `#RRGGBB`. Nil for anything else, which leaves the style's color.
@@ -1166,6 +1647,11 @@ enum StudioAnnotationGeometry {
         case .yellow: return ("#FFD60A", "#1C1C1E")
         case .white: return ("#FFFFFF", "#1C1C1E")
         case .dark: return ("#1C1C1E", "#FFFFFF")
+        case .lagoon: return (StrokeGradient.lagoon.stops.start, "#FFFFFF")
+        case .berry: return (StrokeGradient.berry.stops.start, "#FFFFFF")
+        case .sunrise: return (StrokeGradient.sunrise.stops.start, "#192441")
+        case .sticker: return ("#5842B7", "#FFFFFF")
+        case .neon: return ("#BCF643", "#192441")
         }
     }
 
@@ -1175,6 +1661,52 @@ enum StudioAnnotationGeometry {
         case .medium: return (0.036, 0.009)
         case .large: return (0.05, 0.013)
         }
+    }
+
+    /// A pointer's fill and outline when it has none of its own.
+    static let pointerFill = "#FFFFFF"
+    static let pointerOutline = "#000000"
+
+    /// A pointer's outline width, as a share of its side.
+    static let pointerOutlineInSides = 0.04
+
+    /// A pointer's shadow: black at this opacity, blurred by and moved down and right by the
+    /// outline width, whichever way the pointer is turned.
+    static let pointerShadowOpacity = 0.35
+
+    /// A pointer's side at a scale of 1, in canvas short sides.
+    static func pointerShare(_ size: StudioAnnotationSize) -> Double {
+        switch size {
+        case .small: return 0.035
+        case .medium: return 0.05
+        case .large: return 0.075
+        }
+    }
+
+    /// The corners of a pointer on the canvas, unturned: the screenshot editor's outline with its
+    /// hotspot on `anchor` and `side` pixels to the unit square.
+    static func pointerOutline(anchor: StudioAnnotationPoint, style: PointerAnnotationStyle, side: Double) -> [StudioAnnotationPoint] {
+        let hotspot = PointerGeometry.hotspot(for: style)
+        return PointerGeometry.outline(for: style).map {
+            StudioAnnotationPoint(x: anchor.x + (Double($0.x) - Double(hotspot.x)) * side,
+                                  y: anchor.y + (Double($0.y) - Double(hotspot.y)) * side)
+        }
+    }
+
+    /// The unit square a pointer is drawn in, unturned, with its hotspot on `anchor`.
+    static func pointerSquare(anchor: StudioAnnotationPoint, style: PointerAnnotationStyle, side: Double) -> StudioRect {
+        let hotspot = PointerGeometry.hotspot(for: style)
+        return StudioRect(x: anchor.x - Double(hotspot.x) * side, y: anchor.y - Double(hotspot.y) * side, width: side, height: side)
+    }
+
+    /// The box that holds a pointer's outline, unturned, which the preview takes hold of.
+    static func pointerBounds(anchor: StudioAnnotationPoint, style: PointerAnnotationStyle, side: Double) -> StudioRect {
+        let corners = pointerOutline(anchor: anchor, style: style, side: side)
+        let minX = corners.map(\.x).min() ?? anchor.x
+        let maxX = corners.map(\.x).max() ?? anchor.x
+        let minY = corners.map(\.y).min() ?? anchor.y
+        let maxY = corners.map(\.y).max() ?? anchor.y
+        return StudioRect(x: minX, y: minY, width: maxX - minX, height: maxY - minY)
     }
 
     /// An emoji's font, in canvas short sides, before its scale.
@@ -1239,6 +1771,7 @@ struct StudioAnnotationTransfer: Codable, Equatable, Sendable {
             guard case .string = annotation[key] else { throw StudioAnnotationTransferError.invalid }
         }
         guard case .string(let kind) = annotation["kind"], StudioAnnotationKind.isKnown(kind),
+              !StudioAnnotationKind.isMedia(kind),
               case .string(let attach) = annotation["attach"], StudioAnnotationAttach(rawValue: attach) != nil,
               case .string(let style) = annotation["style"], StudioAnnotationStyle(rawValue: style) != nil,
               case .string(let size) = annotation["size"], StudioAnnotationSize(rawValue: size) != nil,
@@ -1248,8 +1781,18 @@ struct StudioAnnotationTransfer: Codable, Equatable, Sendable {
         if let optics = annotation["glassOptics"] {
             guard case .bool = optics else { throw StudioAnnotationTransferError.invalid }
         }
-        for key in ["zoom", "diameter", "starPoints", "starInnerRatio", "polygonSides", "fillOpacity"] where annotation[key] != nil {
+        for key in ["zoom", "diameter", "starPoints", "starInnerRatio", "polygonSides", "fillOpacity", "fadeIn", "fadeOut", "arrowBend"] where annotation[key] != nil {
             guard case .number(let value) = annotation[key], value.isFinite else { throw StudioAnnotationTransferError.invalid }
+        }
+        if let pointerStyle = annotation["pointerStyle"] {
+            guard case .string(let name) = pointerStyle, PointerAnnotationStyle(rawValue: name) != nil else {
+                throw StudioAnnotationTransferError.invalid
+            }
+        }
+        if let calloutShape = annotation["calloutShape"] {
+            guard case .string(let name) = calloutShape, CalloutShape(rawValue: name) != nil else {
+                throw StudioAnnotationTransferError.invalid
+            }
         }
         var numbers: [String: Double] = [:]
         for key in ["start", "end", "x", "y", "offsetX", "offsetY", "scale", "rotation", "width", "height", "cornerRadius", "shapeFillOpacity"] {
@@ -1340,10 +1883,20 @@ extension StudioEditorModel {
     }
 
     /// Adds an annotation at `sourceTime`, on top of the others. Text is fixed to the frame, and an
-    /// arrow and a callout to the screen, unless the frame has no screen then. It goes in the
-    /// middle of what is in view.
-    mutating func addAnnotation(kind: String, at sourceTime: Double, events: StudioEvents?) -> StudioAnnotationEditResult {
+    /// arrow, a line, a pointer and a callout to the screen, unless the frame has no screen then. It
+    /// goes in the middle of what is in view. A pointer looks as `pointerStyle` says and has a shadow.
+    /// An image or a video names `mediaSource`, of its own kind. A video starts `mediaStart` seconds
+    /// into its file and shows for as long as it plays from there on the clip's edited clock, up to
+    /// the clip's end.
+    mutating func addAnnotation(kind: String, at sourceTime: Double, events: StudioEvents?,
+                                pointerStyle: PointerAnnotationStyle = .arrow,
+                                mediaSource: StudioOverlaySource? = nil,
+                                mediaStart: Double = 0) -> StudioAnnotationEditResult {
         guard canAddAnnotation, sourceTime.isFinite else { return StudioAnnotationEditResult(changed: false, index: nil) }
+        guard !StudioAnnotationKind.isMedia(kind)
+                || mediaSource.map({ $0.kind?.rawValue == kind && canRegisterMedia($0) }) == true else {
+            return StudioAnnotationEditResult(changed: false, index: nil)
+        }
         let start = min(max(0, sourceTime), sourceDuration - Self.minimumAnnotationDuration)
         let canvas = StudioCanvasMath.naturalCanvas(project: project)
         let frame = StudioLayoutResolver.resolve(project: project, time: start, canvasWidth: canvas.width, canvasHeight: canvas.height, events: events)
@@ -1366,8 +1919,11 @@ extension StudioEditorModel {
             end: min(start + Self.newAnnotationDuration, sourceDuration),
             x: point.x,
             y: point.y,
-            text: kind == StudioAnnotationKind.arrow || isArea || isLens ? "" : kind == StudioAnnotationKind.emoji ? Self.newEmoji : Self.newAnnotationText,
-            style: style
+            text: StudioAnnotationKind.isStroke(kind) || kind == StudioAnnotationKind.pointer || isArea || isLens ? "" : kind == StudioAnnotationKind.emoji ? Self.newEmoji : Self.newAnnotationText,
+            style: style,
+            shadow: kind == StudioAnnotationKind.pointer,
+            mediaSourceId: mediaSource?.id,
+            pointerStyle: kind == StudioAnnotationKind.pointer ? pointerStyle : .arrow
         )
         if isArea {
             // A share of what is in view, so it looks the same size however far in a zoom is.
@@ -1376,11 +1932,53 @@ extension StudioEditorModel {
                 viewWidth = source.width
                 viewHeight = source.height
             }
-            annotation.width = StudioCanvasMath.clamped(StudioAnnotation.defaultWidth * viewWidth, Self.minimumAreaSize, 1)
-            annotation.height = StudioCanvasMath.clamped(StudioAnnotation.defaultHeight * viewHeight, Self.minimumAreaSize, 1)
+            if let mediaSource, let ratio = Self.mediaHeightPerWidth(source: mediaSource, attach: attach, project: project) {
+                annotation.width = StudioCanvasMath.clamped(0.25, Self.minimumAreaSize, Self.mediaWidthMaximum(ratio))
+                annotation.height = StudioCanvasMath.clamped(annotation.width * ratio, Self.minimumAreaSize, 1)
+            } else if StudioAnnotationKind.isShape(kind) {
+                let pixels = StudioAnnotationGeometry.areaReferenceSize(
+                    attach: attach, frame: frame, canvasWidth: canvas.width, canvasHeight: canvas.height)
+                let preferred = StudioAnnotation.defaultHeight * min(viewWidth * pixels.width, viewHeight * pixels.height)
+                // Limit one pixel length, not the two stored shares independently, to avoid stretching the shape.
+                let minimum = Self.minimumAreaSize * max(pixels.width, pixels.height)
+                let side = min(pixels.width, pixels.height, max(minimum, preferred))
+                annotation.width = side / pixels.width
+                annotation.height = side / pixels.height
+            } else {
+                annotation.width = StudioCanvasMath.clamped(StudioAnnotation.defaultWidth * viewWidth, Self.minimumAreaSize, 1)
+                annotation.height = StudioCanvasMath.clamped(StudioAnnotation.defaultHeight * viewHeight, Self.minimumAreaSize, 1)
+            }
         }
-        mutate { $0.overlays.annotations.append(annotation) }
+        if let duration = mediaSource?.playableDuration {
+            annotation.mediaStart = mediaStart.isFinite
+                ? StudioCanvasMath.clamped(mediaStart, 0, max(0, duration - Self.minimumAnnotationDuration))
+                : 0
+            let map = StudioTimeMap(sourceDuration: sourceDuration, edits: project.edits)
+            let played = map.outputToSource(map.sourceToOutput(start) + duration - annotation.mediaStart)
+            annotation.end = min(sourceDuration, max(played, start + Self.minimumAnnotationDuration))
+        }
+        annotation.applyMarkDefaults(project.canvas.markDefaults)
+        if let mediaSource {
+            mutate({ $0.overlays.annotations.append(annotation) }, manifest: { manifest in
+                // The registry is the project's, and an image or a video makes the project version 4.
+                if manifest.overlaySources?.contains(where: { $0.id == mediaSource.id }) != true {
+                    manifest.overlaySources = (manifest.overlaySources ?? []) + [mediaSource]
+                }
+                manifest.schemaVersion = max(StudioOverlaySource.minimumSchemaVersion, manifest.schemaVersion)
+            })
+        } else {
+            mutate { $0.overlays.annotations.append(annotation) }
+        }
         return StudioAnnotationEditResult(changed: true, index: project.overlays.annotations.count - 1)
+    }
+
+    /// Whether an image or a video can be added that names `source`: only to a timeline project,
+    /// which becomes version 4 (section 6.10). A single recording is converted by the view model
+    /// first. A video must have a length, and a source that is already registered must be the same file.
+    private func canRegisterMedia(_ source: StudioOverlaySource) -> Bool {
+        guard manifest.schemaVersion >= 2, source.kind == .image || source.playableDuration != nil else { return false }
+        guard let registered = manifest.overlaySources?.first(where: { $0.id == source.id }) else { return true }
+        return registered == source
     }
 
     mutating func removeAnnotation(at index: Int) -> StudioAnnotationEditResult {
@@ -1475,15 +2073,34 @@ extension StudioEditorModel {
     mutating func setAnnotationStyle(at index: Int, to style: StudioAnnotationStyle) -> StudioAnnotationEditResult {
         editAnnotation(at: index) {
             $0.style = style
+            $0.strokeGradient = nil
             $0.fill = ""
             $0.textColor = ""
+        }
+    }
+
+    mutating func setAnnotationGradient(at index: Int, to paint: MarkGradient?, inside: Bool) -> StudioAnnotationEditResult {
+        editAnnotation(at: index) { mark in
+            if inside {
+                guard StudioAnnotationKind.isFillable(mark.kind) else { return }
+                mark.fillGradient = paint
+                mark.shapeFill = paint?.start ?? ""
+            } else if mark.hasGradientStroke {
+                mark.strokeGradient = paint?.custom
+                if let preset = paint?.preset {
+                    mark.style = preset.studioStyle
+                    mark.fill = ""
+                } else {
+                    mark.fill = paint?.start ?? StudioAnnotationGeometry.effectiveColors(mark).fill
+                }
+            }
         }
     }
 
     /// The color of an arrow or a box, as `#RRGGBB`. A color picker hands over many on its way to
     /// the one that is meant, which are one undo step, as text being typed is.
     mutating func setAnnotationFill(at index: Int, to color: String) -> StudioAnnotationEditResult {
-        setAnnotationColor(at: index, part: 0, to: color) { $0.fill = $1 }
+        setAnnotationColor(at: index, part: 0, to: color) { $0.fill = $1; $0.strokeGradient = nil }
     }
 
     /// The color of the text of a box, as `#RRGGBB`, in the same way.
@@ -1502,7 +2119,8 @@ extension StudioEditorModel {
         // The color it already has: a picker that says what it shows must not turn a style into a custom color.
         let effective = StudioAnnotationGeometry.effectiveColors(before)
         let current = part == 0 ? effective.fill : part == 1 ? effective.text : before.shapeFill.uppercased()
-        guard color != current else { return annotationUnchanged(index) }
+        let replacesGradient = part == 0 ? before.inkGradient != nil : part == 2 && before.fillGradient != nil
+        guard color != current || replacesGradient else { return annotationUnchanged(index) }
         var after = before
         apply(&after, color)
         let marker = index * 3 + part
@@ -1525,6 +2143,13 @@ extension StudioEditorModel {
         guard scale.isFinite else { return annotationUnchanged(index) }
         return editAnnotation(at: index) {
             $0.scale = StudioCanvasMath.clamped(scale, StudioAnnotationGeometry.minimumScale, StudioAnnotationGeometry.maximumScale)
+        }
+    }
+
+    mutating func setAnnotationArrowBend(at index: Int, to bend: Double) -> StudioAnnotationEditResult {
+        guard bend.isFinite else { return annotationUnchanged(index) }
+        return editAnnotation(at: index) {
+            if $0.kind == StudioAnnotationKind.arrow { $0.arrowBend = StudioCanvasMath.clamped(bend, -1, 1) }
         }
     }
 
@@ -1560,9 +2185,9 @@ extension StudioEditorModel {
               StudioAnnotationKind.isFillable(project.overlays.annotations[index].kind) else { return annotationUnchanged(index) }
         if color.isEmpty {
             endAnnotationColorChoice()
-            return editAnnotation(at: index) { $0.shapeFill = "" }
+            return editAnnotation(at: index) { $0.shapeFill = ""; $0.fillGradient = nil }
         }
-        return setAnnotationColor(at: index, part: 2, to: color) { $0.shapeFill = $1 }
+        return setAnnotationColor(at: index, part: 2, to: color) { $0.shapeFill = $1; $0.fillGradient = nil }
     }
 
     mutating func setAnnotationShapeFillOpacity(at index: Int, to opacity: Double) -> StudioAnnotationEditResult {
@@ -1570,11 +2195,102 @@ extension StudioEditorModel {
         return editAnnotation(at: index) { $0.shapeFillOpacity = StudioCanvasMath.clamped(opacity, 0, 1) }
     }
 
-    /// How opaque a text box's fill is, 0 to 1. Other kinds are left as they are.
+    /// How opaque a text box's fill, or a whole pointer or line, is, 0 to 1. Other kinds are left as they are.
     mutating func setAnnotationFillOpacity(at index: Int, to opacity: Double) -> StudioAnnotationEditResult {
         guard opacity.isFinite, project.overlays.annotations.indices.contains(index),
-              project.overlays.annotations[index].kind == StudioAnnotationKind.text else { return annotationUnchanged(index) }
+              [StudioAnnotationKind.text, StudioAnnotationKind.pointer, StudioAnnotationKind.line]
+                  .contains(project.overlays.annotations[index].kind) else { return annotationUnchanged(index) }
         return editAnnotation(at: index) { $0.fillOpacity = StudioCanvasMath.clamped(opacity, 0, 1) }
+    }
+
+    mutating func setAnnotationMediaOpacity(at index: Int, to opacity: Double) -> StudioAnnotationEditResult {
+        guard opacity.isFinite, project.overlays.annotations.indices.contains(index),
+              StudioAnnotationKind.isMedia(project.overlays.annotations[index].kind) else { return annotationUnchanged(index) }
+        return editAnnotation(at: index) { $0.mediaOpacity = StudioCanvasMath.clamped(opacity, 0, 1) }
+    }
+
+    /// How long an annotation fades in from its start, 0 to 3 seconds; 0 is no fade. A redaction
+    /// never fades and is left as it is.
+    mutating func setAnnotationFadeIn(at index: Int, to seconds: Double) -> StudioAnnotationEditResult {
+        guard seconds.isFinite, project.overlays.annotations.indices.contains(index),
+              project.overlays.annotations[index].kind != StudioAnnotationKind.redact else { return annotationUnchanged(index) }
+        return editAnnotation(at: index) { $0.fadeIn = StudioAnnotationFade.clamped(seconds) }
+    }
+
+    /// How long an annotation fades out to its end, 0 to 3 seconds; 0 is no fade. A redaction
+    /// never fades and is left as it is.
+    mutating func setAnnotationFadeOut(at index: Int, to seconds: Double) -> StudioAnnotationEditResult {
+        guard seconds.isFinite, project.overlays.annotations.indices.contains(index),
+              project.overlays.annotations[index].kind != StudioAnnotationKind.redact else { return annotationUnchanged(index) }
+        return editAnnotation(at: index) { $0.fadeOut = StudioAnnotationFade.clamped(seconds) }
+    }
+
+    /// An image's or a video's height for each unit of its width, in the normalized numbers it is
+    /// placed in, so that it keeps its file's pixel aspect ratio on the canvas.
+    func mediaHeightPerWidth(forAnnotationAt index: Int) -> Double? {
+        guard project.overlays.annotations.indices.contains(index) else { return nil }
+        let annotation = project.overlays.annotations[index]
+        guard StudioAnnotationKind.isMedia(annotation.kind),
+              let source = manifest.overlaySources?.first(where: { $0.id == annotation.mediaSourceId }) else { return nil }
+        return Self.mediaHeightPerWidth(source: source, attach: annotation.attach, project: project)
+    }
+
+    /// The widest an image or a video can be while its height still fits.
+    static func mediaWidthMaximum(_ heightPerWidth: Double) -> Double {
+        max(minimumAreaSize, min(1, 1 / heightPerWidth))
+    }
+
+    /// The normalized height that keeps a file's pixel aspect for each unit of normalized width.
+    /// A frame annotation is measured in the canvas, a screen one in the whole screen source.
+    static func mediaHeightPerWidth(source: StudioOverlaySource, attach: StudioAnnotationAttach, project: StudioProject) -> Double? {
+        guard source.width > 0, source.height > 0 else { return nil }
+        let reference: (width: Double, height: Double)
+        switch attach {
+        case .frame:
+            let canvas = StudioCanvasMath.naturalCanvas(project: project)
+            reference = (canvas.width, canvas.height)
+        case .screen:
+            reference = (Double(project.sources.screen.width), Double(project.sources.screen.height))
+        }
+        guard reference.width > 0, reference.height > 0 else { return nil }
+        return Double(source.height) / Double(source.width) * reference.width / reference.height
+    }
+
+    /// Sizes an image or a video by its width, with the height its file's aspect ratio gives. The
+    /// width shrinks when that height would not fit.
+    mutating func setAnnotationMediaWidth(at index: Int, to width: Double) -> StudioAnnotationEditResult {
+        guard width.isFinite, let aspectRatio = mediaHeightPerWidth(forAnnotationAt: index) else { return annotationUnchanged(index) }
+        let fitted = StudioCanvasMath.clamped(width, Self.minimumAreaSize, Self.mediaWidthMaximum(aspectRatio))
+        return setAnnotationSize(at: index, width: fitted, height: fitted * aspectRatio)
+    }
+
+    /// The registered video a video annotation plays, when it has one with a length.
+    func videoSource(forAnnotationAt index: Int) -> StudioOverlaySource? {
+        guard project.overlays.annotations.indices.contains(index) else { return nil }
+        let annotation = project.overlays.annotations[index]
+        guard annotation.kind == StudioAnnotationKind.video,
+              let source = manifest.overlaySources?.first(where: { $0.id == annotation.mediaSourceId }),
+              source.playableDuration != nil else { return nil }
+        return source
+    }
+
+    /// The second of its file a video starts on, kept inside the video (section 6.10).
+    mutating func setAnnotationMediaStart(at index: Int, to seconds: Double) -> StudioAnnotationEditResult {
+        guard seconds.isFinite, let duration = videoSource(forAnnotationAt: index)?.playableDuration else { return annotationUnchanged(index) }
+        let latest = max(0, duration - Self.minimumAnnotationDuration)
+        return editAnnotation(at: index) { $0.mediaStart = StudioCanvasMath.clamped(seconds, 0, latest) }
+    }
+
+    /// Whether a video plays again from its start second when it ends, or holds its last frame.
+    mutating func setAnnotationMediaLoop(at index: Int, to loops: Bool) -> StudioAnnotationEditResult {
+        guard videoSource(forAnnotationAt: index) != nil else { return annotationUnchanged(index) }
+        return editAnnotation(at: index) { $0.mediaLoop = loops }
+    }
+
+    /// The look of a pointer: an arrow, a hand or a text cursor. Other kinds are left as they are.
+    mutating func setAnnotationPointerStyle(at index: Int, to style: PointerAnnotationStyle) -> StudioAnnotationEditResult {
+        guard hasAnnotation(index), project.overlays.annotations[index].kind == StudioAnnotationKind.pointer else { return annotationUnchanged(index) }
+        return editAnnotation(at: index) { $0.pointerStyle = style }
     }
 
     /// A star's points, clamped to whole points the shape allows.
@@ -1613,6 +2329,33 @@ extension StudioEditorModel {
         return editAnnotation(at: index) { $0.text = emoji }
     }
 
+    /// Makes a text box a callout, or a callout a text box, leaving its text, colors and turn as
+    /// they are and the box where it is in the picture at `sourceTime`. Other kinds are left as they are.
+    mutating func setAnnotationKind(at index: Int, to kind: String, time sourceTime: Double, events: StudioEvents?) -> StudioAnnotationEditResult {
+        guard hasAnnotation(index), kind == StudioAnnotationKind.text || kind == StudioAnnotationKind.callout else { return annotationUnchanged(index) }
+        let canvas = StudioCanvasMath.naturalCanvas(project: project)
+        let frame = StudioLayoutResolver.resolve(project: project, time: sourceTime, canvasWidth: canvas.width, canvasHeight: canvas.height, events: events)
+        return editAnnotation(at: index) {
+            $0 = StudioAnnotationGeometry.kindChanged($0, to: kind, frame: frame, canvasWidth: canvas.width, canvasHeight: canvas.height)
+        }
+    }
+
+    /// The look of a text box or a callout, as the screenshot editor offers it: none, which is a text
+    /// box, or a callout of one of its shapes. Between a text box and a callout its text, colors and
+    /// turn stay and the box stays where it is in the picture at `sourceTime`; between shapes its
+    /// box, point and offset stay too. It is one undo step. Other kinds are left as they are.
+    mutating func setAnnotationCalloutStyle(at index: Int, to style: StudioCalloutStyle, time sourceTime: Double, events: StudioEvents?) -> StudioAnnotationEditResult {
+        guard hasAnnotation(index) else { return annotationUnchanged(index) }
+        let current = project.overlays.annotations[index].kind
+        guard current == StudioAnnotationKind.text || current == StudioAnnotationKind.callout else { return annotationUnchanged(index) }
+        let canvas = StudioCanvasMath.naturalCanvas(project: project)
+        let frame = StudioLayoutResolver.resolve(project: project, time: sourceTime, canvasWidth: canvas.width, canvasHeight: canvas.height, events: events)
+        return editAnnotation(at: index) {
+            $0 = StudioAnnotationGeometry.kindChanged($0, to: style.kind, frame: frame, canvasWidth: canvas.width, canvasHeight: canvas.height)
+            $0.calloutShape = style.shape
+        }
+    }
+
     mutating func setAnnotationShadow(at index: Int, to shadow: Bool) -> StudioAnnotationEditResult {
         editAnnotation(at: index) { $0.shadow = shadow }
     }
@@ -1637,6 +2380,7 @@ extension StudioEditorModel {
             $0.offsetY = move.offsetY
             if let scale = move.scale { $0.scale = scale }
             if let rotation = move.rotation { $0.rotation = rotation }
+            if let bend = move.arrowBend { $0.arrowBend = bend }
             if let diameter = move.diameter { $0.diameter = diameter }
             if let width = move.width { $0.width = width }
             if let height = move.height { $0.height = height }
@@ -1747,6 +2491,8 @@ extension StudioEditorModel {
     static func annotationKindName(_ kind: String) -> String {
         switch kind {
         case StudioAnnotationKind.arrow: return "Arrow"
+        case StudioAnnotationKind.line: return "Line"
+        case StudioAnnotationKind.pointer: return "Mouse pointer"
         case StudioAnnotationKind.callout: return "Callout"
         case StudioAnnotationKind.text: return "Text"
         case StudioAnnotationKind.rectangle: return "Rectangle"
@@ -1761,6 +2507,8 @@ extension StudioEditorModel {
         case StudioAnnotationKind.redact: return "Redaction"
         case StudioAnnotationKind.emoji: return "Emoji"
         case StudioAnnotationKind.magnify: return "Magnify"
+        case StudioAnnotationKind.image: return "Image"
+        case StudioAnnotationKind.video: return "Video"
         default: return "Annotation"
         }
     }
@@ -1803,7 +2551,7 @@ extension StudioEditorModel {
         let name = annotationKindName(annotation.kind)
         if annotation.kind == StudioAnnotationKind.magnify { return "\(name) · \(zoomScaleText(Double(annotation.lens.zoom)))" }
         let words = annotation.text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        guard annotation.kind != StudioAnnotationKind.arrow, !StudioAnnotationKind.isArea(annotation.kind), !words.isEmpty else { return name }
+        guard !StudioAnnotationKind.isStroke(annotation.kind), annotation.kind != StudioAnnotationKind.pointer, !StudioAnnotationKind.isArea(annotation.kind), !words.isEmpty else { return name }
         guard words.count > annotationLabelLength else { return "\(name): \(words)" }
         let shortened = String(words.prefix(annotationLabelLength))
         let trimmed = shortened.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
@@ -1829,5 +2577,45 @@ extension StudioEditorModel {
     /// What is read out when an annotation is stepped to with Previous or Next.
     static func annotationStepText(index: Int, count: Int, annotation: StudioAnnotation) -> String {
         "\(annotationPositionText(index: index, count: count)), \(annotationDescription(annotation))"
+    }
+}
+
+// MARK: - Video clock
+
+/// Section 6.10 of the project format: which second of a video annotation's file shows at a
+/// source time of the clip that shows it. The video plays on the clip's edited clock, so a cut
+/// skips screen time but not video and a speed change does not change how fast it plays. Time
+/// before the clip's trimmed start counts as played, so a split or a step continues it.
+enum StudioVideoOverlayClock {
+    /// A loop shorter than this holds its last frame instead.
+    static let shortestLoop = 0.1
+
+    /// Edited seconds the video has played at `time`, or nil while it does not show.
+    /// `map` is the clip's own map, built from its edits trimmed to the clip.
+    static func elapsed(at time: Double, start: Double, end: Double, map: StudioTimeMap) -> Double? {
+        guard time.isFinite, start.isFinite, end.isFinite, time >= start, time < end else { return nil }
+        let first = map.trimStart
+        return max(0, first - start) + max(0, map.sourceToOutput(time) - map.sourceToOutput(max(start, first)))
+    }
+
+    /// The second of the file to show after `elapsed` edited seconds: held at the end, or looped.
+    static func mediaTime(elapsed: Double, mediaStart: Double, loops: Bool, duration: Double) -> Double {
+        let begin = StudioCanvasMath.clamped(mediaStart, 0, duration)
+        let loop = duration - begin
+        if loops, loop >= shortestLoop {
+            return begin + max(0, elapsed.truncatingRemainder(dividingBy: loop))
+        }
+        return min(begin + max(0, elapsed), duration)
+    }
+
+    static func mediaTime(at time: Double, of annotation: StudioAnnotation, duration: Double, map: StudioTimeMap) -> Double? {
+        elapsed(at: time, start: annotation.start, end: annotation.end, map: map).map {
+            mediaTime(elapsed: $0, mediaStart: annotation.mediaStart, loops: annotation.mediaLoop, duration: duration)
+        }
+    }
+
+    /// Whether a video plays again from its start second: it asks to and its loop is long enough.
+    static func loops(_ annotation: StudioAnnotation, duration: Double) -> Bool {
+        annotation.mediaLoop && duration - StudioCanvasMath.clamped(annotation.mediaStart, 0, duration) >= shortestLoop
     }
 }

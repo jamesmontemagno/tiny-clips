@@ -28,12 +28,14 @@ Every button keeps its words and gains a symbol in front of them. The names are 
 | Delete Scene, Zoom, Cut, Speed Change | their panels | `trash` |
 | Reset Crop | Screen and Camera panels | `arrow.counterclockwise` |
 | Show Scene | Camera panel, when the camera is hidden | the Scene panel's |
-| Save as Default Look | Project panel | `paintpalette` |
 | Save Screen Recording | a project that cannot be shown | `square.and.arrow.down` |
 | Arrow, Callout, Text | editor header, annotation blocks | `arrow.up.right`, `text.bubble`, `textformat`; on Windows `\uE72A`, `\uE8BD`, `\uE8D2` |
 | Rectangle, Ellipse, Redaction | Annotate panel, annotation blocks | on Windows `\uE71A`, `\uEA3A`, `\uED1A`, the screenshot editor's |
+| Line, Mouse pointer | Annotate panel, annotation blocks | `line.diagonal`, `cursorarrow`; on Windows `\uE73C`, `\uE7C9`. The pointer's menu draws each cursor's own outline |
 | Shapes (star, triangle, diamond, polygon, heart, checkmark, X mark) | Annotate panel, annotation blocks | on Windows `\uE734`; each shape in its menu draws its own outline |
-| Emoji | Annotate panel, annotation blocks | on Windows `\uE76E` || Bring Forward, Send Back | Annotate panel | `arrow.up`, `arrow.down`; on Windows `\uE74A`, `\uE74B` |
+| Emoji | Annotate panel, annotation blocks | on Windows `\uE76E` |
+| Video | Annotate panel, annotation blocks | on Windows `\uE714` |
+| Bring Forward, Send Back | Annotate panel | `arrow.up`, `arrow.down`; on Windows `\uE74A`, `\uE74B` |
 
 **The one rule:** a button that adds what a panel edits has that panel's symbol, so the rail,
 the timeline row, and the panel's own button show one picture for one thing. A test holds it.
@@ -73,8 +75,8 @@ as well, as the rail's are.
 
 | Button | Where | Glyph | The Mac's symbol | Name in `StudioGlyphs` |
 |---|---|---|---|---|
-| Split, Split scene | timeline row, Scene panel | U+E90C DockLeft, a frame in two parts | `square.split.2x1` | `SplitScene` |
-| Add zoom | timeline row, Zoom panel | the Zoom panel's, U+E8A3 ZoomIn | the Zoom panel's | `AddZoom` |
+| Split scene | timeline row, Scene panel | U+E90C DockLeft, a frame in two parts | `square.split.2x1` | `SplitScene` |
+| Zoom, Add zoom | timeline row, Zoom panel | the Zoom panel's, U+E8A3 ZoomIn | the Zoom panel's | `AddZoom` |
 | Cut, Add cut | timeline row, Cut panel | the Cut panel's, U+E8C6 Cut | the Cut panel's | `AddCut` |
 | Speed, Add speed change | timeline row, Speed panel | the Speed panel's, U+EC4A SpeedHigh | the Speed panel's | `AddSpeed` |
 | Add narration, Add silence | Audio panel | U+E720 Microphone, U+E74F Mute | `mic`, `speaker.slash` | `AddNarration`, `AddSilence` |
@@ -86,7 +88,6 @@ as well, as the rail's are.
 | Split, Merge, Delete on the selected caption | Captions panel | Split's U+E90C and Delete's bin; Merge U+E71B Link, the caption joined to the next | `scissors`, `arrow.triangle.merge`, `trash` | `SplitScene`, `MergeCaptions`, `Delete` |
 | Reset crop | Screen and Camera panels | U+E777 UpdateRestore, an arrow going round against the clock | `arrow.counterclockwise` | `ResetCrop` |
 | Show scene | Camera panel, when the camera is hidden | the Scene panel's, U+E8B2 Movies | the Scene panel's | `ShowScene` |
-| Save as default look | Project panel | U+E790 Color, a palette | `paintpalette` | `SaveDefaultLook` |
 | Save the screen recording | a project that cannot be shown | U+E74E Save, a disk | `square.and.arrow.down` | `SaveRecording` |
 
 Four more names are for the project commands of #429: `OpenProject` (U+E838 FolderOpen),
@@ -105,6 +106,12 @@ word. It is set in code (`StudioWindow`'s constructor), as the marks of the bloc
 because it is a button with a menu and holds a row like Export's, not a `StudioButtonLabel`.
 **Choose folder…** in the Save project dialog has no glyph: it is none of the commands, and
 the answers of a dialog have none.
+
+`Highlight` (U+E7E6, a marker pen; the Mac's `highlighter`) marks highlights: the icon of
+**Export highlight video…** in the Export menu, the Highlights button of the collapsed timeline,
+the "+" of the Highlights lane and its **Highlight at playhead** items, a plan step's
+**New highlight**, and the tag of the
+highlight bar under the transport. Make GIF… keeps its own picture.
 
 **Where the glyphs are.** In one place, `StudioGlyphs` in
 `windows/src/TinyClips.Core/Studio/Editing/StudioGlyphs.cs`, beside the rail's
@@ -135,9 +142,9 @@ glyph and its words need leaves the glyph out, which covers a button of a panel.
 by side are each given all they ask for, so their row adds up what its items take and tells
 the labels (`StudioGlyphRow`, and the rule in `StudioGlyphRowLayout`): the timeline's row, and
 Add zoom beside Suggest zooms. If even the words won't fit, only the timeline's six edit buttons
-switch to icons alone. Their tooltips, accessible names and focus stay in place; **Clip** and the
-time keep their text. Widening the window restores the labels. The measurements below predate
-the Clip menu in this row.
+switch to icons alone. Their tooltips, accessible names and focus stay in place; the time and
+both menus on the row below (**Clip**, **Add clip**) keep their text. Widening the window
+restores the labels. The measurements below predate the current toolbar labels.
 
 Left as words, as on the Mac: the **At playhead** buttons and the 0.1 s steps beside them, and
 Cancel on the export overlay. Play, the frame steps, Undo, Redo, Export and the steps between

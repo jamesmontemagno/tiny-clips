@@ -1,0 +1,263 @@
+{
+  "description": "A 4K desktop at 150% DPI (2560x1440 points). The pointer is drawn as large in proportion to the screen as the pointer was, with no extra enlargement for large desktops. The same hotspot and 35% peak at preview and export sizes, including a double click with rings off.",
+  "project": {
+    "schemaVersion": 1,
+    "id": "00000000-0000-4000-8000-000000000912",
+    "name": "Click bounce",
+    "createdAt": "2026-10-02T22:41:00Z",
+    "modifiedAt": "2026-10-02T22:41:00Z",
+    "lastOpenedAt": "2026-10-02T22:41:00Z",
+    "app": {
+      "platform": "windows",
+      "version": "1.9.0"
+    },
+    "keepSources": false,
+    "sources": {
+      "screen": {
+        "file": "screen.mp4",
+        "width": 3840,
+        "height": 2160,
+        "frameRate": 30,
+        "duration": 20,
+        "external": false
+      },
+      "camera": null,
+      "events": "events.json"
+    },
+    "canvas": {
+      "aspect": "auto",
+      "padding": 0,
+      "background": {
+        "style": "gradient",
+        "preset": "ocean",
+        "primary": "#2687E8",
+        "secondary": "#2EE0BF",
+        "image": null
+      }
+    },
+    "screen": {
+      "cornerRadius": 0,
+      "shadow": 0,
+      "crop": null
+    },
+    "camera": {
+      "shape": "circle",
+      "cornerRadius": 0.12,
+      "mirror": true,
+      "borderWidth": 0,
+      "borderColor": "#FFFFFF",
+      "shadow": 0.35,
+      "crop": null,
+      "cutout": "none"
+    },
+    "scenes": [
+      {
+        "start": 0,
+        "layout": "screen",
+        "bubble": {
+          "anchor": "bottomRight",
+          "size": 0.24,
+          "offsetX": 0,
+          "offsetY": 0
+        },
+        "split": {
+          "cameraSide": "trailing",
+          "cameraFraction": 0.3
+        },
+        "transition": {
+          "kind": "cut",
+          "duration": 0.35
+        }
+      }
+    ],
+    "zooms": [],
+    "edits": {
+      "trimStart": 0,
+      "trimEnd": null,
+      "cuts": [],
+      "speed": []
+    },
+    "audio": {
+      "muted": false,
+      "systemVolume": 1,
+      "microphoneVolume": 1
+    },
+    "overlays": {
+      "clicks": {
+        "enabled": true,
+        "color": "#0A84FF",
+        "size": 40,
+        "strokeWidth": 3,
+        "opacity": 0.85,
+        "duration": 0.45
+      },
+      "branding": false,
+      "cursor": {
+        "size": 1,
+        "smoothing": 0,
+        "clickBounce": true
+      }
+    },
+    "exports": []
+  },
+  "events": {
+    "schemaVersion": 1,
+    "capture": {
+      "width": 3840,
+      "height": 2160,
+      "scale": 1.5,
+      "kind": "display",
+      "cursorInVideo": false
+    },
+    "clicks": [
+      {
+        "t": 1.1,
+        "x": 0.5,
+        "y": 0.5,
+        "button": "left"
+      },
+      {
+        "t": 1,
+        "x": 0.5,
+        "y": 0.5,
+        "button": "left"
+      }
+    ],
+    "cursor": [
+      {
+        "t": 0,
+        "x": 0.5,
+        "y": 0.5,
+        "shape": "1"
+      }
+    ],
+    "cameraCorners": [],
+    "markers": [],
+    "cursorShapes": [
+      {
+        "id": "1",
+        "image": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==",
+        "width": 20,
+        "height": 30,
+        "hotX": 4,
+        "hotY": 6
+      }
+    ]
+  },
+  "cases": [
+    {
+      "time": 0.99,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "expected": {
+        "x": 0.5,
+        "y": 0.5,
+        "shape": "1",
+        "opacity": 1.0,
+        "rect": {
+          "x": 957.0,
+          "y": 535.5,
+          "width": 15.0,
+          "height": 22.5
+        }
+      }
+    },
+    {
+      "time": 1.1,
+      "canvas": {
+        "width": 960,
+        "height": 540
+      },
+      "expected": {
+        "x": 0.5,
+        "y": 0.5,
+        "shape": "1",
+        "opacity": 1.0,
+        "rect": {
+          "x": 477.975,
+          "y": 266.9625,
+          "width": 10.125000000000002,
+          "height": 15.187500000000004
+        }
+      }
+    },
+    {
+      "time": 1.1,
+      "canvas": {
+        "width": 3840,
+        "height": 2160
+      },
+      "expected": {
+        "x": 0.5,
+        "y": 0.5,
+        "shape": "1",
+        "opacity": 1.0,
+        "rect": {
+          "x": 1911.9,
+          "y": 1067.85,
+          "width": 40.50000000000001,
+          "height": 60.750000000000014
+        }
+      }
+    },
+    {
+      "time": 1.2,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "expected": {
+        "x": 0.5,
+        "y": 0.5,
+        "shape": "1",
+        "opacity": 1.0,
+        "rect": {
+          "x": 955.95,
+          "y": 533.925,
+          "width": 20.250000000000004,
+          "height": 30.375000000000007
+        }
+      }
+    },
+    {
+      "time": 1.3,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "expected": {
+        "x": 0.5,
+        "y": 0.5,
+        "shape": "1",
+        "opacity": 1.0,
+        "rect": {
+          "x": 956.475,
+          "y": 534.7125,
+          "width": 17.625,
+          "height": 26.437500000000004
+        }
+      }
+    },
+    {
+      "time": 1.4,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "expected": {
+        "x": 0.5,
+        "y": 0.5,
+        "shape": "1",
+        "opacity": 1.0,
+        "rect": {
+          "x": 957.0,
+          "y": 535.5,
+          "width": 15.0,
+          "height": 22.5
+        }
+      }
+    }
+  ]
+}

@@ -84,8 +84,7 @@ public sealed partial class StudioViewModel : ObservableObject
     private readonly TimeProvider _timeProvider;
     private StudioEditorLoadState _lastState = StudioEditorLoadState.Loading;
     private string _errorMessage = string.Empty;
-    private bool _isSaveErrorShown;
-    private string _defaultLookStatus = string.Empty;
+    private StudioEditorErrorKind? _errorKind;
 
     public StudioViewModel(
         string projectId,
@@ -142,7 +141,10 @@ public sealed partial class StudioViewModel : ObservableObject
             timeProvider,
             captionGenerator);
         _session.Changed += OnSessionChanged;
+        _session.CaptionTextCommitRequested += CommitCaptionText;
+        _session.InspectorRequested += OnInspectorRequested;
         _session.Exported += OnSessionExported;
+        _session.AudioExported += OnSessionAudioExported;
         _session.ScreenRecordingSaved += OnSessionScreenRecordingSaved;
         _session.ErrorReported += OnSessionErrorReported;
         _settings.StudioExportResolutionChanged += OnExportResolutionChanged;
@@ -289,7 +291,7 @@ public sealed partial class StudioViewModel : ObservableObject
 
     public string ExportPercentText => StudioEditorText.GetPercentText(_session.ExportProgress);
 
-    /// <summary>The last thing that went wrong, shown until it is dismissed. Empty when nothing did.</summary>
+    /// <summary>The last error, until dismissed or resolved by a successful save or export.</summary>
     public string ErrorMessage
     {
         get => _errorMessage;
@@ -310,6 +312,7 @@ public sealed partial class StudioViewModel : ObservableObject
             // The message bar's close button turns this off.
             if (!value)
             {
+                _errorKind = null;
                 ErrorMessage = string.Empty;
             }
         }
@@ -347,6 +350,16 @@ public sealed partial class StudioViewModel : ObservableObject
             ResyncIfDifferent(value, CanvasAspectIndex);
         }
     }
+
+    /// <summary>What the Canvas button says: "Canvas", and its aspect ratio once it has one.</summary>
+    public string CanvasButtonText =>
+        Project?.Canvas.Aspect is { } aspect and not StudioCanvasAspect.Auto
+            ? $"Canvas · {StudioEditorModel.GetAspectName(aspect)}"
+            : "Canvas";
+
+    /// <summary>The Canvas button's name for a screen reader, which would not say the dot.</summary>
+    public string CanvasButtonAccessibleName =>
+        $"Canvas, aspect ratio {StudioEditorModel.GetAspectName(Project?.Canvas.Aspect ?? StudioCanvasAspect.Auto)}";
 
     // Preview
 
@@ -388,9 +401,11 @@ public sealed partial class StudioViewModel : ObservableObject
 
     public double FrameDuration => _session.Model?.FrameDuration ?? 1.0 / 30;
 
-    public double TrimStart => _session.Model?.TrimStart ?? 0;
+    internal StudioTrimDraft? TrimDraft => _session.TrimDraft;
 
-    public double TrimEnd => _session.Model?.TrimEnd ?? 0;
+    public double TrimStart => TrimDraft?.Start ?? _session.Model?.TrimStart ?? 0;
+
+    public double TrimEnd => TrimDraft?.End ?? _session.Model?.TrimEnd ?? 0;
 
     /// <summary>How far one key press or screen reader step moves a trim handle.</summary>
     public double TrimStep => StudioEditorText.GetTrimStep(FrameDuration, SourceDuration);
@@ -407,6 +422,9 @@ public sealed partial class StudioViewModel : ObservableObject
 
     /// <summary>Opens the project. Finishes when the editor is ready or unavailable, and never fails.</summary>
     public Task LoadAsync() => _session.LoadAsync();
+
+    internal Task LoadFromTrimmerAsync(StudioTrimmerDraft draft, double initialSourceTime) =>
+        _session.LoadFromTrimmerAsync(draft, initialSourceTime);
 
     // Commands
 
@@ -491,6 +509,18 @@ public sealed partial class StudioViewModel : ObservableObject
                 break;
             case StudioShortcutAction.SetTrimEndAtPlayhead:
                 SetTrimEndAtPlayhead();
+                break;
+            case StudioShortcutAction.SetHighlightInAtPlayhead:
+                _ = SetHighlightInAtPlayheadAsync();
+                break;
+            case StudioShortcutAction.SetHighlightOutAtPlayhead:
+                _ = SetHighlightOutAtPlayheadAsync();
+                break;
+            case StudioShortcutAction.LoopHighlight:
+                LoopSelectedHighlight();
+                break;
+            case StudioShortcutAction.RemoveSelectedHighlight:
+                RemoveSelectedHighlight();
                 break;
             case StudioShortcutAction.ShowScreenLayout:
                 SetLayoutFromKey(StudioLayout.Screen);
@@ -604,7 +634,14 @@ public sealed partial class StudioViewModel : ObservableObject
     /// </summary>
     public Func<StudioExportOptionsModel, Task<bool>>? ChooseExportOptions { get; set; }
 
-    private bool _isChoosingExport;
+    /// <summary>Only an explicit "Export without captions" answer authorizes a movie with neither track.</summary>
+    public Func<StudioExportOptionsModel, Task<bool>>? ChooseExportWithoutCaptionsOptions { get; set; }
+
+    /// <summary>
+    /// The window's one export, from choosing its options and file to the end of its render. Video,
+    /// audio, step and highlight exports all start only from idle, so they never overlap.
+    /// </summary>
+    private readonly StudioExportFlow _exportFlow = new();
 
     /// <summary>
     /// Asks for the resolution and quality, then for the video filename and folder, and renders
@@ -613,72 +650,92 @@ public sealed partial class StudioViewModel : ObservableObject
     public async Task<StudioExportOutcome> ExportAsync()
     {
         CommitCaptionText();
-        if (_isChoosingExport || !_session.CanExport) return StudioExportOutcome.NotStarted;
+        if (!_exportFlow.IsIdle || !_session.CanExport) return StudioExportOutcome.NotStarted;
         StudioExportTarget target;
         StudioExportChoice choice;
-        _isChoosingExport = true;
+        var finished = UsesFinishedCaptions;
+        var omitCaptions = IsCaptionReviewRequired;
+        if (omitCaptions && ChooseExportWithoutCaptionsOptions is null)
+        {
+            ShowExportError(StudioFinishedCaptionTrack.ReviewMessage);
+            return StudioExportOutcome.NotStarted;
+        }
+
+        _exportFlow.TryBeginChoosing(StudioExportKind.Video);
         try
         {
-            Pause();
-            var chosen = await ChooseExportChoiceAsync();
-            if (!_session.CanExport) return StudioExportOutcome.NotStarted;
-            if (chosen is not { } answered) return StudioExportOutcome.Cancelled;
-            choice = answered;
-            var saved = SavedProjectFile;
-            var folder = saved is not null ? Path.GetDirectoryName(saved)! : _storage.OutputDirectory(CaptureType.Video);
-            if (saved is not null && !Directory.Exists(folder))
+            try
             {
-                ShowError("The project folder is unavailable. Choose another folder for this export.");
-                folder = _storage.OutputDirectory(CaptureType.Video);
+                Pause();
+                var chosen = await ChooseExportChoiceAsync(omitCaptions);
+                if (!_session.CanExport) return StudioExportOutcome.NotStarted;
+                if (chosen is not { } answered) return StudioExportOutcome.Cancelled;
+                choice = answered;
+                var saved = SavedProjectFile;
+                var folder = saved is not null ? Path.GetDirectoryName(saved)! : _storage.OutputDirectory(CaptureType.Video);
+                if (saved is not null && !Directory.Exists(folder))
+                {
+                    ShowExportError("The project folder is unavailable. Choose another folder for this export.");
+                    folder = _storage.OutputDirectory(CaptureType.Video);
+                }
+
+                if (ChooseExportFile is null)
+                {
+                    throw new InvalidOperationException("The Studio export file picker is not available.");
+                }
+
+                var path = await ChooseExportFile(folder, StudioProjectFolder.FolderName(ClipName) + ".mp4");
+                if (path is null) return StudioExportOutcome.Cancelled;
+                if (!_session.CanExport) return StudioExportOutcome.NotStarted;
+                CommitCaptionText();
+                if (finished != UsesFinishedCaptions || omitCaptions != IsCaptionReviewRequired)
+                {
+                    ShowExportError("The caption output changed. Choose the export options again.");
+                    return StudioExportOutcome.NotStarted;
+                }
+
+                target = StudioExportTarget.Capture(path);
+            }
+            catch (Exception ex)
+            {
+                ShowExportError($"The export destination could not be chosen: {ex.Message}");
+                return StudioExportOutcome.Failed;
             }
 
-            if (ChooseExportFile is null)
+            _exportFlow.TryBeginRendering();
+            var wasExporting = _session.IsExporting;
+            var export = _session.ExportAsync(() => target.Path, _settings.VideoCodec, target, choice, omitCaptions);
+            if (!wasExporting && _session.IsExporting)
             {
-                throw new InvalidOperationException("The Studio export file picker is not available.");
+                Announce("Export started.", "StudioExportStarted", StudioAnnouncementKind.Information);
             }
 
-            var path = await ChooseExportFile(folder, StudioProjectFolder.FolderName(ClipName) + ".mp4");
-            if (path is null) return StudioExportOutcome.Cancelled;
-            if (!_session.CanExport) return StudioExportOutcome.NotStarted;
-            target = StudioExportTarget.Capture(path);
-        }
-        catch (Exception ex)
-        {
-            ShowError($"The export destination could not be chosen: {ex.Message}");
-            return StudioExportOutcome.Failed;
+            // Finishing is announced when the session reports the video, and a failure by the message
+            // bar that shows it.
+            var outcome = await export;
+            if (outcome == StudioExportOutcome.Cancelled && !_session.IsClosed)
+            {
+                Announce("Export cancelled.", "StudioExportCancelled", StudioAnnouncementKind.Stopped);
+            }
+
+            return outcome;
         }
         finally
         {
-            _isChoosingExport = false;
+            _exportFlow.Finish();
         }
-
-        var wasExporting = _session.IsExporting;
-        var export = _session.ExportAsync(() => target.Path, _settings.VideoCodec, target, choice);
-        if (!wasExporting && _session.IsExporting)
-        {
-            Announce("Export started.", "StudioExportStarted", StudioAnnouncementKind.Information);
-        }
-
-        // Finishing is announced when the session reports the video, and a failure by the message
-        // bar that shows it.
-        var outcome = await export;
-        if (outcome == StudioExportOutcome.Cancelled && !_session.IsClosed)
-        {
-            Announce("Export cancelled.", "StudioExportCancelled", StudioAnnouncementKind.Stopped);
-        }
-
-        return outcome;
     }
 
     public void CancelExport() => _session.CancelExport();
 
     // The saved choice is what Export offers first. Null when the user decided against exporting.
-    private async Task<StudioExportChoice?> ChooseExportChoiceAsync()
+    private async Task<StudioExportChoice?> ChooseExportChoiceAsync(bool omitCaptions)
     {
         var saved = new StudioExportChoice(_settings.StudioExportResolution, _settings.StudioExportQuality);
-        if (ChooseExportOptions is not { } ask || _session.Project is not { } project)
+        var ask = omitCaptions ? ChooseExportWithoutCaptionsOptions : ChooseExportOptions;
+        if (ask is null || _session.Model?.Manifest is not { } project)
         {
-            return saved;
+            return omitCaptions ? null : saved;
         }
 
         var options = StudioExportPresets.CreateOptions(project, _settings.VideoCodec, saved);
@@ -711,6 +768,9 @@ public sealed partial class StudioViewModel : ObservableObject
     /// </summary>
     public Task CloseAsync(bool deleteProject)
     {
+        if (!deleteProject && IsEditable) CommitCaptionText();
+        _session.CaptionTextCommitRequested -= CommitCaptionText;
+        _session.InspectorRequested -= OnInspectorRequested;
         _originalAudioCancel?.Cancel();
         DetachAnnotationClipboard();
         _captionNoticeTimer?.Dispose();
@@ -735,6 +795,22 @@ public sealed partial class StudioViewModel : ObservableObject
 
     private void OnSessionChanged(object? sender, StudioEditorChangedEventArgs e)
     {
+        if (e.Changes == StudioEditorChanges.VoiceCleanup)
+        {
+            RaiseVoiceCleanupChanges();
+            return;
+        }
+        if (e.Includes(StudioEditorChanges.TrimDraft))
+        {
+            OnPropertyChanged(nameof(TrimStart));
+            OnPropertyChanged(nameof(TrimEnd));
+            OnPropertyChanged(nameof(TrimStartText));
+            OnPropertyChanged(nameof(TrimEndText));
+            OnPropertyChanged(nameof(KeptSegments));
+            OnPropertyChanged(nameof(TrimDraft));
+            if (e.Changes == StudioEditorChanges.TrimDraft) return;
+        }
+
         if (e.Includes(StudioEditorChanges.AnnotationSlider) && e.PreviousAnnotation is { } before && SelectedAnnotation is { } after)
         {
             RaiseAnnotationSliderChanges(before, after);
@@ -752,7 +828,7 @@ public sealed partial class StudioViewModel : ObservableObject
 
         if (e.Includes(StudioEditorChanges.State) || e.Includes(StudioEditorChanges.Project))
         {
-            ClearDefaultLookStatusIfEdited();
+            RefreshChapterReview();
             ClearSaveErrorIfSaved();
             RememberZoomStateAtPlayhead();
             RememberCutStateAtPlayhead();
@@ -760,6 +836,7 @@ public sealed partial class StudioViewModel : ObservableObject
             RememberAnnotationStateAtPlayhead();
             RememberSceneStateAtPlayhead();
             RememberCaptionStateAtPlayhead();
+            AnnounceCaptionReviewIfNeeded();
             UpdatePanelsForEmptyPlan();
             OnPropertyChanged(string.Empty);
         }
@@ -773,6 +850,45 @@ public sealed partial class StudioViewModel : ObservableObject
                     OnPropertyChanged(nameof(AnnotationLensDiameter));
                     OnPropertyChanged(nameof(AnnotationLensDiameterText));
                 }
+            }
+
+            if (e.Includes(StudioEditorChanges.CanvasPadding))
+            {
+                OnPropertyChanged(nameof(CanvasPadding));
+                OnPropertyChanged(nameof(CanvasPaddingText));
+                OnPropertyChanged(nameof(BubbleRect));
+            }
+
+            if (e.Includes(StudioEditorChanges.GradientDirection))
+            {
+                OnPropertyChanged(nameof(GradientDirectionDegrees));
+                OnPropertyChanged(nameof(GradientDirectionText));
+                OnPropertyChanged(nameof(BackgroundPresetId));
+            }
+
+            if (e.Includes(StudioEditorChanges.CameraPlacement))
+            {
+                OnPropertyChanged(nameof(CameraAnchorIndex));
+                OnPropertyChanged(nameof(CameraOffsetX));
+                OnPropertyChanged(nameof(CameraOffsetXText));
+                OnPropertyChanged(nameof(CameraOffsetY));
+                OnPropertyChanged(nameof(CameraOffsetYText));
+                OnPropertyChanged(nameof(PreviewDescription));
+                OnPropertyChanged(nameof(BubbleRect));
+            }
+
+            if (e.Includes(StudioEditorChanges.PointerSize))
+            {
+                OnPropertyChanged(nameof(PointerSizePosition));
+                OnPropertyChanged(nameof(PointerSizeText));
+                OnPropertyChanged(nameof(CanResetPointerSize));
+            }
+
+            if (e.Includes(StudioEditorChanges.PointerBounceAmount))
+            {
+                OnPropertyChanged(nameof(PointerBounceAmountPosition));
+                OnPropertyChanged(nameof(PointerBounceAmountText));
+                OnPropertyChanged(nameof(CanResetPointerBounceAmount));
             }
 
             if (e.Includes(StudioEditorChanges.ZoomFocus))
@@ -801,6 +917,7 @@ public sealed partial class StudioViewModel : ObservableObject
             if (e.Includes(StudioEditorChanges.Playback))
             {
                 Raise(PlaybackPropertyNames);
+                RaiseHighlightPlayback();
                 RaiseZoomStateAtPlayhead();
                 RaiseCutStateAtPlayhead();
                 RaiseSpeedStateAtPlayhead();
@@ -827,6 +944,7 @@ public sealed partial class StudioViewModel : ObservableObject
             if (e.Includes(StudioEditorChanges.Captions))
             {
                 Raise(CaptionGenerationPropertyNames);
+                if (!IsGeneratingCaptions) Raise(CaptionReviewPropertyNames);
             }
 
             if (e.Includes(StudioEditorChanges.ProjectFolder))
@@ -840,6 +958,7 @@ public sealed partial class StudioViewModel : ObservableObject
         {
             if (IsRecordingNarration) StopNarration();
             OnPropertyChanged(nameof(Preview));
+            OnPropertyChanged(nameof(CanReplayDraftCaption));
         }
 
         if (_session.State != _lastState)
@@ -851,6 +970,7 @@ public sealed partial class StudioViewModel : ObservableObject
 
     private void OnSessionExported(object? sender, StudioExportedEventArgs e)
     {
+        ClearExportError();
         Announce("Export finished.", "StudioExportFinished", StudioAnnouncementKind.Completed);
         Exported?.Invoke(this, e);
     }
@@ -859,27 +979,34 @@ public sealed partial class StudioViewModel : ObservableObject
 
     private void OnSessionErrorReported(object? sender, StudioEditorErrorEventArgs e)
     {
-        ShowError(e.Message);
-        _isSaveErrorShown = e.Kind == StudioEditorErrorKind.Save;
+        ShowError(e.Message, e.Kind);
         ErrorReported?.Invoke(this, e);
     }
 
     /// <summary>Shows a sentence in the window's message bar, which also reads it out.</summary>
-    public void ShowError(string message)
+    public void ShowError(string message) => ShowError(message, null);
+
+    private void ShowExportError(string message) => ShowError(message, StudioEditorErrorKind.Export);
+
+    private void ShowError(string message, StudioEditorErrorKind? kind)
     {
-        _isSaveErrorShown = false;
+        _errorKind = kind;
         ErrorMessage = message;
     }
 
-    /// <summary>
-    /// A message that the project could not be saved stops being true once a later save has
-    /// worked, so it is taken away then. Other messages stay until they are dismissed.
-    /// </summary>
+    private void ClearExportError()
+    {
+        if (_errorKind == StudioEditorErrorKind.Export)
+        {
+            HasError = false;
+        }
+    }
+
     private void ClearSaveErrorIfSaved()
     {
-        if (_isSaveErrorShown && !_session.HasUnsavedEdits)
+        if (_errorKind == StudioEditorErrorKind.Save && !_session.HasUnsavedEdits)
         {
-            _isSaveErrorShown = false;
+            _errorKind = null;
             _errorMessage = string.Empty;
         }
     }

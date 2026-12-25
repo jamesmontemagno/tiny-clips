@@ -888,6 +888,9 @@ public sealed class StudioTimeMap
 
     public double OutputDuration { get; }
 
+    /// <summary>Where the kept recording begins: the trim's start, inside the recording.</summary>
+    public double TrimStart => _start;
+
     /// <summary>The stretches of the recording the video keeps: the trim without the cuts.</summary>
     public IReadOnlyList<StudioTimeSegment> Segments => _segments;
 

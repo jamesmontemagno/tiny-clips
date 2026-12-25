@@ -294,7 +294,8 @@ final class SaveServiceTests: XCTestCase {
                     copy: { events.append("copy"); return true },
                     recoverCopy: { events.append("recover"); return .discarded },
                     openEditor: { events.append("editor"); return true },
-                    releaseTemporary: { events.append("release") }
+                    releaseTemporary: { events.append("release") },
+                    previewWithoutEditor: { events.append("preview") }
                 )
             }
 
@@ -310,8 +311,28 @@ final class SaveServiceTests: XCTestCase {
             var expected: [String] = []
             if policy.saveToDisk { expected.append("saved") }
             if policy.copyToClipboard { expected.append("copy") }
+            if !policy.openEditor { expected.append("preview") }
             expected.append(policy.openEditor ? "editor" : "release")
             XCTAssertEqual(events, expected, "output mask \(mask)")
+        }
+    }
+
+    func testScreenshotPreviewWaitsForAUsableFileAfterCopyRecovery() throws {
+        let policy = ScreenshotOutputPolicy(saveToDisk: false, copyToClipboard: true, openEditor: false)
+        for (recovery, expected) in [
+            (ScreenshotCopyRecoveryResult.available, ["recover", "preview", "release"]),
+            (.retained, ["recover"]),
+            (.discarded, ["recover"])
+        ] {
+            var events: [String] = []
+            _ = try ScreenshotOutputRouter.deliver(
+                policy: policy, recordSaved: { XCTFail("Copy-only must not save") }, copy: { false },
+                recoverCopy: { events.append("recover"); return recovery },
+                openEditor: { XCTFail("Editor was not requested"); return false },
+                releaseTemporary: { events.append("release") },
+                previewWithoutEditor: { events.append("preview") }
+            )
+            XCTAssertEqual(events, expected)
         }
     }
 

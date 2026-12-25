@@ -166,12 +166,30 @@ internal static class StudioPreviewStillness
             return false;
         }
 
-        // The ring of a click grows and fades from one frame to the next for as long as it shows.
+        // What a click draws, whatever its style, moves and fades from one frame to the next for as long as it shows.
         if (project.Overlays.Clicks is { Enabled: true, Duration: > 0, Opacity: > 0 } rings && events?.Clicks is { Length: > 0 } clicks)
         {
             foreach (var click in clicks)
             {
                 if (click.T <= to && click.T + rings.Duration >= from)
+                {
+                    return false;
+                }
+            }
+        }
+
+        // The pointer Studio draws moves, fades and changes shape from one frame to the next.
+        if (StudioPointer.IsActive(project, events))
+        {
+            var shown = StudioPointer.TryGetState(project, events, from, out var pointer);
+            for (var frame = first + 1; frame <= last; frame++)
+            {
+                if (StudioPointer.TryGetState(project, events, StudioPreviewTimeMath.FrameMiddle(frame, frameRate), out var next) != shown
+                    || (shown && (!string.Equals(next.Shape, pointer.Shape, StringComparison.Ordinal)
+                        || Math.Abs(next.X - pointer.X) > SourceTolerance
+                        || Math.Abs(next.Y - pointer.Y) > SourceTolerance
+                        || Math.Abs(next.BounceScale - pointer.BounceScale) > ShareTolerance
+                        || Math.Abs(next.Opacity - pointer.Opacity) > ShareTolerance)))
                 {
                     return false;
                 }

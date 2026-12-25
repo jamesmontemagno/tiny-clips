@@ -10,7 +10,8 @@ namespace TinyClips.App;
 internal sealed class StudioTimelineAutomation(
     IStudioProjectStore store, Func<string, StudioViewModel?> editorFor,
     Func<string, string> resolveImportPath, Action<TimelineRequest> checkAccess,
-    Func<string, StudioPlanTemplate>? templateFor = null)
+    Func<string, StudioPlanTemplate>? templateFor = null, Func<string, StudioStyle>? styleFor = null,
+    Func<string, StudioOverlaySourceKind, string>? resolveAnnotationMediaPath = null)
 {
     private StudioProject CheckedTimelineProject(TimelineRequest request)
     {
@@ -43,10 +44,12 @@ internal sealed class StudioTimelineAutomation(
     {
         var id = request.ProjectId;
         var command = request.Command;
+        if (command == AutomationStudioAnnotationMedia.Command)
+            return await AddAnnotationMediaAsync(request, cancellationToken);
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (command is "studio.timeline.get" or "studio.plan.get" or "studio.plan.next")
+            if (command is "studio.timeline.get" or "studio.plan.get" or "studio.plan.next" or AutomationStudioHighlights.ListCommand)
             {
                 checkAccess(request);
                 var project = ReadProject(id, store, editorFor(id));
@@ -54,6 +57,7 @@ internal sealed class StudioTimelineAutomation(
                 {
                     "studio.plan.get" => AutomationStudioPlan.Describe(project),
                     "studio.plan.next" => AutomationStudioPlan.DescribeNext(project),
+                    AutomationStudioHighlights.ListCommand => AutomationStudioHighlights.Describe(project),
                     _ => AutomationStudioTimeline.Describe(project, store.GetPaths(project)),
                 };
             }
@@ -82,13 +86,32 @@ internal sealed class StudioTimelineAutomation(
                 if (!landsTake) AutomationStudioPlan.RequireTake(segment, takeId = request.RequiredString("takeId"));
             }
             string[] addedSegmentIds = [], removedSourceIds = [];
+            AutomationStyleApplyOutcome? styleOutcome = null;
+            string? highlightId = null, highlightSegmentId = null;
             StudioProject Edit(StudioProject project)
             {
+                if (command == AutomationStudioHighlights.SetCommand)
+                {
+                    var set = AutomationStudioHighlights.Set(project, parameters, out var setId, out highlightSegmentId);
+                    highlightId = setId;
+                    return set;
+                }
+                if (command == AutomationStudioHighlights.DeleteCommand)
+                {
+                    var removed = AutomationStudioHighlights.Delete(project, parameters, out var removedId, out highlightSegmentId);
+                    highlightId = removedId;
+                    return removed;
+                }
                 if (command == "studio.project.edit")
                 {
-                    var node = JsonNode.Parse(StudioProjectJson.WriteProject(project))!.AsObject();
-                    MergeEditableFields(parameters["patch"]!.AsObject(), node);
-                    return StudioProjectJson.ReadProject(node.ToJsonString());
+                    return PatchProject(project, parameters["patch"]!.AsObject());
+                }
+                if (command == "studio.style.apply")
+                {
+                    styleOutcome = AutomationStudioStyles.Apply(project,
+                        (styleFor ?? throw new InvalidOperationException("Studio styles are not available."))(request.RequiredString("styleId")),
+                        AutomationStudioStyles.ParseSections(parameters["sections"]));
+                    return styleOutcome.Project;
                 }
                 if (command == "studio.plan.create")
                     return StudioPlanEditing.CreatePlan(StudioTimelineEditing.ToTimelineProject(project));
@@ -103,7 +126,12 @@ internal sealed class StudioTimelineAutomation(
             }
             JsonObject Result(StudioProject saved)
             {
-                if (!isPlan) return TimelineEditResult(saved);
+                if (command == "studio.style.apply") return AutomationStudioStyles.ApplyResult(saved, styleOutcome!);
+                if (command == AutomationStudioHighlights.SetCommand)
+                    return AutomationStudioHighlights.SetResult(saved, highlightId!, highlightSegmentId);
+                if (command == AutomationStudioHighlights.DeleteCommand)
+                    return AutomationStudioHighlights.DeleteResult(saved, highlightId!, highlightSegmentId);
+                if (!isPlan) return ProjectResult(saved);
                 var plan = AutomationStudioPlan.Describe(saved);
                 if (command == "studio.plan.create") plan["created"] = false;
                 else if (command == "studio.plan.edit") plan["addedSegmentIds"] = AutomationStudioPlan.Strings(addedSegmentIds);
@@ -164,7 +192,7 @@ internal sealed class StudioTimelineAutomation(
             if (recordingId is not null)
             {
                 var recording = ReadProject(recordingId, store, editorFor(recordingId));
-                if (recording.SchemaVersion != 1)
+                if (StudioTimelineProjection.SingleRecording(recording) is null)
                     throw TimelineConflict("The finished recording is no longer a single take.");
                 imports.Add(new StudioTimelineImport(store.GetPaths(recording).ScreenPath, recording, IsRecordedTake: true));
                 var takeRevision = AutomationStudioTimeline.Revision(recording);
@@ -189,9 +217,9 @@ internal sealed class StudioTimelineAutomation(
                         : sourceEditor.SnapshotForTimelineImport() ?? throw EditorNotReady();
                 }
                 var linked = linkedId is null ? null : ReadLinked(linkedId);
-                if (linked?.SchemaVersion >= 2)
+                if (linked is not null && StudioTimelineProjection.SingleRecording(linked) is null)
                     throw new AutomationException(AutomationErrorCodes.NotSupported,
-                        "A linked multi-clip project cannot be merged. Use mode=file to import its rendered video.");
+                        "The linked project is not a single recording. Use mode=file to import its rendered video.");
                 var linkedRevision = linked is null ? null : AutomationStudioTimeline.Revision(linked);
                 imports.Add(new StudioTimelineImport(resolved, linked, identity));
                 revalidateSource = () =>
@@ -257,6 +285,77 @@ internal sealed class StudioTimelineAutomation(
         }
     }
 
+    // Copies the file into the project only after the request, the clip and the file's place are
+    // checked, and publishes it with the annotation as one edit: one undo step in an open editor.
+    private async Task<JsonNode> AddAnnotationMediaAsync(TimelineRequest request, CancellationToken cancellationToken)
+    {
+        const string changedFile = "The file changed while it was being added. Try again.";
+        var id = request.ProjectId;
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var current = CheckedTimelineProject(request);
+            var media = AutomationStudioAnnotationMedia.Parse(current, request.Parameters);
+            if (store is not StudioProjectStore projects || resolveAnnotationMediaPath is null)
+                throw new AutomationException(AutomationErrorCodes.NotSupported, "Studio can't add images or videos here.");
+            using var projectUse = store.AcquireProjectUse(id);
+            var editor = editorFor(id);
+            var start = editor?.BeginTimelineChange();
+            if (start is { Succeeded: false })
+                throw EditorFailure(start.Failure, start.Message);
+            using var lease = start?.Lease;
+            if (lease is not null)
+            {
+                var flushed = lease.BaseProject;
+                if (AutomationStudioTimeline.Revision(flushed with { ModifiedAt = current.ModifiedAt })
+                    != AutomationStudioTimeline.Revision(current))
+                    throw TimelineConflict("The Studio project changed while flushing the editor.");
+                current = flushed;
+            }
+            var revision = AutomationStudioTimeline.Revision(current);
+            var resolved = resolveAnnotationMediaPath(media.Path, media.Kind);
+            var identity = StudioMediaFileIdentity.Capture(resolved);
+
+            using var prepared = await projects.StageAnnotationMediaAsync(current, resolved, media.Kind, identity, cancellationToken);
+            var (proposal, annotation) = AutomationStudioAnnotationMedia.Build(prepared.Edit.BaseProject, media, prepared.Source);
+            StudioProject Commit(StudioProject project)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                checkAccess(request);
+                if (AutomationStudioTimeline.Revision(ReadProject(id, store, editor)) != revision)
+                    throw TimelineConflict("The Studio project changed before the edit could be saved.");
+                if (!StringComparer.OrdinalIgnoreCase.Equals(resolved, resolveAnnotationMediaPath(media.Path, media.Kind))
+                    || identity != StudioMediaFileIdentity.Capture(resolved))
+                    throw TimelineConflict(changedFile);
+                return prepared.Edit.Commit(project, cancellationToken);
+            }
+
+            if (!ReferenceEquals(editor, editorFor(id)))
+                throw TimelineConflict("The Studio editor opened or closed while preparing the edit.");
+            var saved = editor is null ? Commit(proposal)
+                : Saved(editor.CommitTimelineChange(lease!, proposal, Commit, media.ClipId));
+            return AutomationStudioAnnotationMedia.Result(saved, media, annotation);
+        }
+        catch (StudioMediaFileChangedException)
+        {
+            throw TimelineConflict(changedFile);
+        }
+        catch (Exception ex) when (ex is StudioProjectStaleException or StudioProjectInUseException)
+        {
+            throw TimelineConflict(ex.Message);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException
+            or StudioProjectFolderException { Problem: StudioProjectFolderProblem.MissingFile })
+        {
+            throw new AutomationException(AutomationErrorCodes.NotFound, "The file is no longer available.");
+        }
+        catch (Exception ex) when (ex is InvalidDataException or StudioProjectInvalidException or StudioProjectFolderException
+            or ArgumentException)
+        {
+            throw new AutomationException(AutomationErrorCodes.InvalidParams, ex.Message);
+        }
+    }
+
     private static AutomationException TimelineConflict(string message) => new(AutomationErrorCodes.Conflict, message);
 
     private static AutomationException Invalid(string message) => new(AutomationErrorCodes.InvalidParams, message);
@@ -285,8 +384,84 @@ internal sealed class StudioTimelineAutomation(
             _ => AutomationErrorCodes.Internal,
         }, message);
 
-    private static JsonObject TimelineEditResult(StudioProject project) =>
-        new() { ["project"] = JsonNode.Parse(StudioProjectJson.WriteProject(project)), ["revision"] = AutomationStudioTimeline.Revision(project) };
+    internal static JsonObject ProjectResult(StudioProject project) =>
+        new() { ["project"] = ProjectNode(project), ["revision"] = AutomationStudioTimeline.Revision(project) };
+
+    internal static StudioProject RequireRecording(StudioProject project) =>
+        StudioTimelineProjection.SingleRecording(project) ?? throw new AutomationException(AutomationErrorCodes.NotSupported,
+            "This command works on a single recording, not an assembled timeline.");
+
+    // A fresh recording still exposes its current source settings at the top level. Never hash
+    // or save this view: the manifest owns the timeline, its defaults and the revision.
+    internal static JsonObject ProjectNode(StudioProject project)
+    {
+        if (project.SchemaVersion >= 2 && StudioTimelineProjection.SingleRecording(project) is { } recording)
+            project = recording with
+            {
+                SchemaVersion = project.SchemaVersion, MediaSources = project.MediaSources, Timeline = project.Timeline,
+                Highlights = project.Highlights,
+            };
+        return JsonNode.Parse(StudioProjectJson.WriteProject(project))!.AsObject();
+    }
+
+    internal static JsonObject SuggestZooms(StudioProject project, IStudioProjectStore store)
+    {
+        var recording = RequireRecording(project);
+        var events = project.SchemaVersion == 1 ? store.LoadEvents(project.Id)
+            : StudioTimelineProjection.EventsForClip(project, store.GetPaths(recording), project.Timeline!.Clips[0].Id);
+        var suggestions = StudioZoomSuggestions.Suggest(recording, events);
+        // Written as studio.project.get shows it: the version 1 view can't hold image or video overlays.
+        var shown = project.SchemaVersion == 1 ? project with { Zooms = suggestions } : project with
+        {
+            Timeline = project.Timeline! with { Clips = [project.Timeline.Clips[0] with { Zooms = suggestions }] },
+        };
+        return new JsonObject
+        {
+            ["projectId"] = project.Id,
+            ["suggestions"] = ProjectNode(shown)["zooms"]?.DeepClone(),
+            ["count"] = suggestions.Length,
+        };
+    }
+
+    internal static StudioProject PatchProject(StudioProject project, JsonObject patch)
+    {
+        if (patch.Any(item => item.Key is not ("canvas" or "screen" or "camera" or "scenes" or "zooms"
+            or "edits" or "audio" or "overlays" or "captions")))
+            throw Invalid("patch may contain editable Studio properties only.");
+        AutomationStudioTimeline.ValidateAnnotationLenses(patch);
+        AutomationStudioTimeline.ValidatePointerEffects(patch);
+        AutomationStudioStyles.ValidateMarkDefaults(patch);
+        var root = JsonNode.Parse(StudioProjectJson.WriteProject(project))!.AsObject();
+        if (project.SchemaVersion == 1 || (patch.Count == 1 && patch["canvas"] is JsonObject))
+        {
+            MergeEditableFields(patch, root);
+            AutomationStudioStyles.ClearEmptyMarkDefaults(patch, root);
+        }
+        else
+        {
+            // Merge against effective clip values, including inherited defaults. Only the
+            // requested properties become overrides; a canvas change stays project-wide. The
+            // version 1 view can't hold an image or video overlay's registry, so a recording with
+            // one is merged and checked in the shape studio.project.get returns.
+            var recording = RequireRecording(project);
+            var local = ProjectNode(project.OverlaySources is { Length: > 0 } ? project : recording);
+            MergeEditableFields(patch, local);
+            AutomationStudioStyles.ClearEmptyMarkDefaults(patch, local);
+            _ = StudioProjectJson.ReadProject(local.ToJsonString());
+            var clip = root["timeline"]!["clips"]![0]!.AsObject();
+            foreach (var (key, _) in patch)
+                (key == "canvas" ? root : clip)[key] = local[key]?.DeepClone();
+        }
+        return StudioProjectJson.ReadProject(root.ToJsonString());
+    }
+
+    internal static StudioProject WithRecordingCaptions(StudioProject project, StudioCaptions captions)
+    {
+        if (project.SchemaVersion == 1) return project with { Captions = captions };
+        _ = RequireRecording(project);
+        var timeline = project.Timeline!;
+        return project with { Timeline = timeline with { Clips = [timeline.Clips[0] with { Captions = captions }] } };
+    }
 
     internal static StudioProject ReadProject(string id, IStudioProjectStore store, StudioViewModel? editor)
     {
@@ -297,11 +472,12 @@ internal sealed class StudioTimelineAutomation(
         catch (DirectoryNotFoundException) { throw new AutomationException(AutomationErrorCodes.NotFound, $"No Studio project with ID {id}."); }
     }
 
-    internal static void MergeEditableFields(JsonObject patch, JsonObject target)
+    private static void MergeEditableFields(JsonObject patch, JsonObject target)
     {
         foreach (var (key, value) in patch)
         {
-            if (value is JsonObject patchObject && target[key] is JsonObject targetObject)
+            // A gradient is one paint; an omitted angle resets to Auto rather than inheriting the old angle.
+            if (key is not ("strokeGradient" or "fillGradient") && value is JsonObject patchObject && target[key] is JsonObject targetObject)
                 MergeEditableFields(patchObject, targetObject);
             else
                 target[key] = value?.DeepClone();

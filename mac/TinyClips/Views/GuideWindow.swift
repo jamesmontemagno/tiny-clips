@@ -197,7 +197,7 @@ private struct GuideWindowView: View {
             }
             sectionCard(title: "Hide sensitive details", icon: "eye.slash") {
                 feature("Solid means covered", "Redact offers blur, pixelate, and solid styles. Use solid for passwords, keys, and other secrets: blur and pixelation can leave the underlying text readable.")
-                feature("Find sensitive text", "Run Find sensitive text in the Redact panel to suggest email addresses, phone numbers, and IP addresses using on-device OCR. Review and approve or dismiss each suggestion, then apply opaque redactions.")
+                feature("Find sensitive text", "In Redact, Find sensitive text suggests email addresses, phone numbers, IP addresses, likely payment cards, and common API keys or tokens. Find name or phrase searches the applied crop for whole phrases on one line, ignoring case and extra spaces. Lenses hide during phrase review. Approve matches individually or dismiss unwanted matches and choose Approve all remaining. Apply adds opaque covers in one undoable step. On-device OCR can miss text; inspect the entire image before sharing.")
                 feature("Review before sharing", "Detection can miss things. Check the whole image, including annotations and surrounding context, before copying, saving, or sharing it.")
             }
             sectionCard(title: "Frame the result", icon: "photo.on.rectangle") {
@@ -211,7 +211,7 @@ private struct GuideWindowView: View {
         VStack(alignment: .leading, spacing: 20) {
             sectionCard(title: "Make a recording", icon: "record.circle") {
                 steps([
-                    "Choose Record Video or Record GIF from the menu bar. Choose a region, screen, or Window area and an optional countdown. The fixed area includes visible overlays inside the selected window bounds.",
+                    "Choose Record Video, Record GIF, or Studio Recording. Pick Region, Screen, or Window. Window (W) follows only the selected window. Open its menu and choose Window area to record a fixed part of the screen, including visible overlays.",
                     "Confirm your recording options, then click Record. Use video for audio and camera; choose GIF for a short silent loop.",
                     "Use the floating controls to pause/resume or stop. An assigned Stop Recording shortcut is global only while recording.",
                     "If a trimmer opens, drag the range handles around the part to keep and save the result."
@@ -223,9 +223,19 @@ private struct GuideWindowView: View {
                 feature("Teleprompter", "In Settings → Teleprompter, enter or load a script, choose its scroll speed, and preview it. The script panel stays on your screen and out of the recording.")
             }
             sectionCard(title: "Trim or take a frame", icon: "scissors") {
-                feature("Keep only what matters", "Enable the video or GIF trimmer in Settings, or reopen a capture from the library. Adjust the range and playback speed; video can be saved without audio.")
-                feature("Still images", "Step through frames and save a frame as an image. The video trimmer can also copy the current frame to the clipboard without saving a file.")
-                feature("Need editable layers?", "Record Video always makes an ordinary recording. Start Studio Recording… instead when you want to change the camera layout or add timeline edits afterward.")
+                feature("Choose the range", "Enable the trimmer in Settings or reopen a video from the library. Press I and O to set In and Out at the playhead, or drag the handles over the waveform. Space resumes inside the selection. Selection → Play from In restarts it. Out is not included.")
+                feature("Jump to marked moments", "While recording a video, click the flag in the stop panel, or press M while the panel is in front, to mark a moment without pausing. The marks appear on the waveform. Use Previous Moment and Next Moment, Up and Down Arrow, or Trim → Playback to move the playhead between them; In, Out, speed and sound stay as they are. Marks are never saved in the video.")
+                feature("Use a frame or a short selection", "Above the video, choose Frame → Annotate This Frame to edit a still, or Selection → Make GIF from Selection for up to 30 seconds, silent at 1x. Close either editor to return to the paused video. The Frame menu also lets you copy or save a still directly.")
+                feature("Save a movie", "Check the MP4 length and sound in the footer. Output speed changes the saved movie. At other speeds the preview is muted, but saved sound plays at the chosen speed unless you select Remove audio. Save a Copy keeps the original. Delete Original… is separate and asks first.")
+                feature("Continue in Studio", "The other option in the footer saves an editable draft, not an MP4. If a project already uses the video, open it unchanged or start a new draft. Studio plays original audio only at 1x. To keep sound at another speed, save in the trimmer.")
+                feature("Unsaved videos", "With Save immediately off, save the recording as captured, save just the edit, or turn on Also keep full recording to save both. Keep take in Studio stores the full recording, including excluded footage and audio, inside the draft instead. Closing asks before discarding the only copy.")
+                feature("Need editable layers?", "Record Video makes a single layer you can zoom or annotate. Start Studio Recording… instead to change the camera layout afterward.")
+            }
+            sectionCard(title: "Edit a GIF", icon: "crop") {
+                feature("Check the loop", "Set In and Out, choose the speed, and play the selection. Crop applies to every frame. Arrows move the crop, Option + arrows resize it, and Esc cancels. Use Frame to copy or save the current frame or save all source frames.")
+                feature("Save your edit", "With File Size Limit off, Save a Copy writes a new GIF beside the original and keeps earlier edits. Use Save GIF for an unsaved take or a video selection. The trash button asks before deleting the original.")
+                feature("Meet a size limit", "Set File Size Limit to a preset such as Under 5 MB or enter decimal KB or MB. Sharp text tries fewer frames first. Smooth motion tries smaller dimensions first. Compare Edited and Fitted at 1:1 and drag to pan. File size shows what Save Fitted Copy will write. Hover over the size for the exact byte count.")
+                feature("If the loop is still too large", "Check the smallest size and choose Adjust to crop, shorten the selection, raise the limit, or turn it off. Fitting never cuts time from the loop.")
             }
         }
     }
@@ -243,14 +253,15 @@ private struct GuideWindowView: View {
                 ])
             }
             sectionCard(title: "Tell the story on the timeline", icon: "timeline.selection") {
+                feature("Make room for the preview", "For a single recording, choose Show Track to see the full clip strip. Collapse the timeline to keep just playback, frame steps, and time. In a narrow window, switch between Plan and the inspector or choose Both Panes.")
                 feature("Scenes and zooms", "Scenes change the layout partway through. Add zooms by hand or use Suggest Zooms to propose them from recorded clicks; adjust the ranges and focal points.")
                 feature("Cuts and speed", "Remove a range or speed it up/slow it down. Speed ranges run from 0.25× to 8×; changed-speed stretches play without sound. Select an edit to adjust or delete it.")
                 feature("Annotations", "Add arrows, callouts, text, emoji, or redactions, or choose Shapes for a rectangle, ellipse, star, heart, checkmark, and more. Attach them to the recording so they follow zooms, or to the frame so they stay in place.")
                 feature("Magnify a detail", "Choose Annotate → Magnify at the playhead. Drag the lens over a detail, resize it from the rim, and trim its duration on the timeline. Adjust Zoom, Size, and Glass optics. Under Advanced, choose Screen to follow a recorded point or Frame to stay put. Video plays inside the lens, below captions and other markup.")
             }
             sectionCard(title: "Captions and exports", icon: "captions.bubble") {
-                feature("Generate, import, and review", "Generate captions on device on macOS 26 or later with supported hardware, or import SRT/WebVTT. Correct text and timing, split/merge cues, and review Auto Fix results.")
-                feature("Draw or provide a file", "Drawing captions onto the picture is optional and off by default. Viewers cannot turn these off; export SRT or WebVTT too when selectable captions matter.")
+                feature("Generate, import, and review", "On supported Macs with macOS 26 or later, generate captions on device. Choose Finished video to include all audible clips and narration. You can also import SRT or WebVTT. Correct text and timing, split or merge cues, and review Auto Fix results.")
+                feature("Choose how captions appear", "Check the active track in Captions. Show in video permanently adds its text to the exported movie and is off by default. Export subtitles saves a separate SRT or WebVTT file either way.")
                 feature("Export MP4", "Choose a resolution and quality in Export. Check the shown pixel size and estimated file size; Studio remembers your choices and does not upscale the canvas.")
             }
             sectionCard(title: "Keep your work editable", icon: "folder") {
@@ -272,8 +283,8 @@ private struct GuideWindowView: View {
             }
             sectionCard(title: "Keep things organized", icon: "tag") {
                 feature("Favorites, tags, and collections", "Star important clips, add searchable tags and notes, and group related captures into collections. Smart collections give you shortcuts to common views.")
-                feature("Work with a selection", "Use selection mode for supported batch actions such as favorite, tagging, copying, sharing, and deleting. Reveal files in Finder when you need the actual folder.")
-                feature("Library preferences", "Settings → Clips Library controls default views, quick actions, refresh, and archiving old clips. Review delete prompts carefully; deletion cannot be undone from the library on macOS.")
+                feature("Work with a selection", "Use selection mode for supported batch actions such as favorite, tagging, copying, sharing, and deleting. Press ⌘⌫ to move the selected clips, or the highlighted clip, to the Trash. Reveal files in Finder when you need the actual folder.")
+                feature("Library preferences", "Settings → Clips Library controls default views, quick actions, refresh, and archiving old clips. Deleted clips go to the Trash, so you can restore them in Finder.")
             }
             sectionCard(title: "Share deliberately", icon: "square.and.arrow.up") {
                 feature("Local sharing", "Captures stay on this Mac. Copy a clip, drag it into another app, use Share, or reveal it in Finder.")
@@ -294,7 +305,7 @@ private struct GuideWindowView: View {
                 ])
             }
             sectionCard(title: "Your current global shortcuts", icon: "command") {
-                Text("Only Screenshot is assigned by default. Change, clear, or reset bindings in Settings → Shortcuts. An unassigned action is still available from the menu bar.")
+                Text("Only Screenshot is assigned by default. Change, clear, or reset bindings in Settings → Keyboard Shortcuts. An unassigned action is still available from the menu bar.")
                 shortcutRow(title: "Screenshot", action: .screenshot)
                 shortcutRow(title: "Screenshot Region (no picker)", action: .screenshotRegion)
                 shortcutRow(title: "Screenshot Window (no picker)", action: .screenshotWindow)
@@ -309,14 +320,14 @@ private struct GuideWindowView: View {
                 feature("Picker", "R: Region · S: Screen · W: Window · P: Scroll (screenshots) · Esc: Cancel. Window selection also supports Tab/Shift-Tab and Enter.")
                 feature("Menus and tooltips", "With the countdown off, hover over the item and press your Screenshot Region shortcut to freeze the screen. Then select the area to capture. For a delayed freeze, turn on Freeze before selecting in the countdown menu.")
                 feature("Region selection", "Drag to select a region, or press Space to start and Space or click to finish. Arrow keys move the crosshair by one capture pixel; hold Shift to move ten. The readout shows capture-pixel coordinates and size. Press M to magnify or S to snap to an area under the pointer. Scroll or press Up or Down Arrow to change the area, then click or press Return to select it. Selections capture immediately by default. Turn on Confirm region selection in Settings → Capture Behavior to review the region and press Return to capture. Esc cancels.")
-                feature("Editors, Studio, and library", "Their fixed shortcuts work only in the relevant window; they are not global bindings. See the separate references in Settings → Shortcuts and each feature's menus.")
+                feature("Editors, Studio, and library", "Their fixed shortcuts work only in the relevant window; they are not global bindings. See the separate references in Settings → Keyboard Shortcuts and each feature's menus.")
                 feature("Settings and Quit", "⌘, opens Settings; ⌘Q quits Tiny Clips. Use the floating Stop button if you have not assigned a recording shortcut.")
             }
             sectionCard(title: "Preferences and permissions", icon: "slider.horizontal.3") {
                 feature("After capture", "Choose save folders, clipboard behavior, and whether the editor or trimmer opens for each capture type. Launch at login, notifications, theme, and local analytics live in Settings.")
                 feature("Nothing captures?", "Check System Settings → Privacy & Security → Screen Recording, grant access, and restart Tiny Clips. Microphone and camera also need OS permission and the recording option enabled.")
                 feature("Missing files or windows?", "Look in Recent Captures, Clips Library, and your configured save folder. Check the editor/trimmer preference if you expected a window; check Settings → Studio if Studio is unavailable.")
-                feature("Include Tiny Clips in captures", "Enable the capture-behavior preference when making a demo of the app itself. The teleprompter and live webcam preview stay excluded; the separately recorded camera is unchanged.")
+                feature("Include Tiny Clips in captures", "Enable the capture-behavior preference when making a demo of the app itself. The teleprompter, live webcam preview and the controls of a video that can mark moments stay excluded; the separately recorded camera is unchanged.")
             }
             sectionCard(title: "Updates and help", icon: "questionmark.circle") {
                 #if APPSTORE

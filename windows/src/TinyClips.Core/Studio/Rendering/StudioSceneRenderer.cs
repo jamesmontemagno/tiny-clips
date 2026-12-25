@@ -47,6 +47,14 @@ public readonly record struct StudioGpuVideoFrame(ID3D11Texture2D Texture, uint 
 /// <paramref name="CanvasHeight"/> pixels. Every pixel of the canvas is written, opaque.
 /// </param>
 /// <param name="ResolvedFrame">The layout for this frame when the caller already has it; otherwise it is resolved here.</param>
+/// <param name="OverlayFrames">
+/// The picture of each video annotation showing at this time, by the annotation's index in the
+/// project's annotations. A video annotation with no picture here is left out.
+/// </param>
+/// <param name="UnfadedAnnotationId">
+/// The id of an annotation drawn without its fades: the one the editor has selected while it is paused.
+/// Null for playback and every export.
+/// </param>
 public readonly record struct StudioRenderRequest(
     StudioProject Project,
     StudioEvents Events,
@@ -58,7 +66,9 @@ public readonly record struct StudioRenderRequest(
     StudioGpuVideoFrame? Camera,
     ID3D11Texture2D Target,
     StudioResolvedFrame? ResolvedFrame = null,
-    StudioRenderQuality Quality = StudioRenderQuality.Preview);
+    StudioRenderQuality Quality = StudioRenderQuality.Preview,
+    IReadOnlyDictionary<int, StudioGpuVideoFrame>? OverlayFrames = null,
+    string? UnfadedAnnotationId = null);
 
 /// <summary>How the screen and camera pictures are scaled.</summary>
 public enum StudioRenderQuality
@@ -95,11 +105,17 @@ public sealed partial class StudioSceneRenderer : IDisposable
     private const int ScreenSlot = 0;
     private const int CameraSlot = 1;
 
+    /// <summary>The first picture-copy slot of a video annotation's frame; each one showing gets its own.</summary>
+    private const int FirstOverlaySlot = 2;
+
     /// <summary>A background image is decoded no larger than this on its long side, as on the Mac.</summary>
     private const int BackgroundImageMaxSide = 3840;
 
     /// <summary>How often the background image file is looked at for a change, in milliseconds.</summary>
     private const long BackgroundImageCheckInterval = 500;
+
+    /// <summary>How often a still overlay's path and file stamp are checked again.</summary>
+    private const long OverlayImageCheckInterval = 500;
 
     /// <summary>The widest blur Direct2D's shadow effect takes.</summary>
     private const double MaxShadowBlur = 250;
@@ -116,11 +132,16 @@ public sealed partial class StudioSceneRenderer : IDisposable
     private readonly ID2D1SolidColorBrush _brush;
     private readonly Dictionary<nint, ID2D1Bitmap1> _targets = new();
     private readonly Dictionary<(nint Texture, uint Subresource), Source> _sources = new();
-    private readonly Source?[] _pictureCopies = new Source?[2];
+    private Source?[] _pictureCopies = new Source?[FirstOverlaySlot];
+
+    // The brush and picture of each video annotation drawn in the current frame, by annotation index.
+    private readonly Dictionary<int, (ID2D1BitmapBrush1 Brush, StudioGpuVideoFrame Frame)> _overlayVideos = [];
     private readonly Dictionary<(float Width, float Height), ID2D1PathGeometry> _squircles = new();
-    private readonly List<StudioClickRing> _rings = new();
+    private readonly List<StudioClickPrimitive> _clickPrimitives = new();
     private readonly CachedShadow _screenShadow = new();
     private readonly CachedShadow _cameraShadow = new();
+    private readonly Dictionary<string, (long Stamp, long CheckedAt, Source? Picture)> _overlayPictures = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Source?> _preparedOverlayPictures = new(StringComparer.Ordinal);
     private readonly BrandingOverlayCompositor _branding = new();
 
     private ID2D1Bitmap1? _underlay;
@@ -185,7 +206,9 @@ public sealed partial class StudioSceneRenderer : IDisposable
     /// <summary>Draws the frame. Decoding and encoding are the caller's business.</summary>
     /// <exception cref="ArgumentException">The target or a source texture has a format the renderer does not draw.</exception>
     /// <exception cref="StudioDeviceLostException">The device has been lost; rebuild it and the renderer.</exception>
-    public void Render(in StudioRenderRequest request)
+    public void Render(in StudioRenderRequest request) => Render(request, suppressSourceCaptions: false);
+
+    internal void Render(in StudioRenderRequest request, bool suppressSourceCaptions)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(request.Project);
@@ -204,6 +227,14 @@ public sealed partial class StudioSceneRenderer : IDisposable
             var project = request.Project;
             var target = GetTarget(request.Target);
             var frame = request.ResolvedFrame ?? StudioLayoutResolver.Resolve(project, request.Events, request.SourceTimeSeconds, width, height);
+
+            // Every picture this frame draws gets a cached source. Letting the cache go part way
+            // through would release a brush that was already prepared for this frame.
+            var overlayCount = request.OverlayFrames?.Count ?? 0;
+            if (_sources.Count + FirstOverlaySlot + overlayCount > MaxCachedSources)
+            {
+                ForgetSources();
+            }
 
             // A layer is drawn when the frame has it, it is not wholly see-through, and its
             // picture is here: the layout is not asked, because while a scene is being entered
@@ -255,13 +286,15 @@ public sealed partial class StudioSceneRenderer : IDisposable
             var cameraFramed = cameraCutout != StudioCameraCutout.Remove;
             var cameraShadow = cameraBrush is null || !cameraFramed ? null : EnsureShadow(_cameraShadow, cameraRect.Width, cameraRect.Height, camera.CornerRadius, camera.Shape, camera.Shadow);
 
-            var caption = StudioCaptionTrack.DrawnTextAt(project, request.SourceTimeSeconds);
+            var caption = suppressSourceCaptions ? null : StudioCaptionTrack.DrawnTextAt(project, request.SourceTimeSeconds);
             if (caption is not null)
             {
-                PrepareCaption(caption, project, width, height);
+                PrepareCaption(caption, project.Overlays.Captions, project.Captions.Language, width, height);
             }
 
-            var hasLenses = PrepareAnnotations(project, frame, request.SourceTimeSeconds, width, height);
+            PrepareOverlayVideos(request.OverlayFrames);
+            var hasLenses = PrepareAnnotations(project, frame, request.SourceTimeSeconds, width, height, request.UnfadedAnnotationId);
+            PrepareOverlayPictures(project, request.ProjectDirectory);
 
             _context.Target = target;
             var began = false;
@@ -286,7 +319,8 @@ public sealed partial class StudioSceneRenderer : IDisposable
                         }
 
                         DrawLayer(screenBrush, picture.Width, picture.Height, screenRect, screen.Source, screen.CornerRadius, screenShape, mirror: false, request.Quality, picture.RotationDegrees);
-                        DrawClickRings(project, request.Events, request.SourceTimeSeconds, screen, screenRect);
+                        DrawClickEffects(project, request.Events, request.SourceTimeSeconds, screen, screenRect);
+                        DrawPointer(project, request.Events, request.SourceTimeSeconds, screen, screenRect);
                     }
                     finally
                     {
@@ -328,7 +362,7 @@ public sealed partial class StudioSceneRenderer : IDisposable
                     _context.BeginDraw();
                     began = true;
                 }
-                DrawAnnotations(width, height, target);
+                DrawAnnotations(width, height, target, project, request.ProjectDirectory, request.Quality);
 
                 if (project.Overlays.Branding)
                 {
@@ -356,6 +390,31 @@ public sealed partial class StudioSceneRenderer : IDisposable
         catch (Exception ex) when (ex is not StudioDeviceLostException && StudioMediaFoundation.IsDeviceLost(ex))
         {
             throw Lost(ex);
+        }
+        finally
+        {
+            _overlayVideos.Clear();
+        }
+    }
+
+    private void PrepareOverlayVideos(IReadOnlyDictionary<int, StudioGpuVideoFrame>? frames)
+    {
+        _overlayVideos.Clear();
+        if (frames is null || frames.Count == 0)
+        {
+            return;
+        }
+
+        if (_pictureCopies.Length < FirstOverlaySlot + frames.Count)
+        {
+            Array.Resize(ref _pictureCopies, FirstOverlaySlot + frames.Count);
+        }
+
+        var slot = FirstOverlaySlot;
+        foreach (var (index, picture) in frames.OrderBy(pair => pair.Key))
+        {
+            var source = PrepareSource(picture, slot++);
+            _overlayVideos[index] = (source.Brush!, picture);
         }
     }
 
@@ -444,9 +503,15 @@ public sealed partial class StudioSceneRenderer : IDisposable
         _squircles.Clear();
         _screenShadow.Dispose();
         _cameraShadow.Dispose();
+        foreach (var shadow in _imageShadows) shadow.Dispose();
+        _imageShadows.Clear();
+        _preparedImageShadows.Clear();
+        foreach (var picture in _overlayPictures.Values) picture.Picture?.Dispose();
+        _overlayPictures.Clear();
         DisposePeople();
         DisposeAnnotations();
         DisposeCaption();
+        DisposePointerImages();
         _badge?.Dispose();
         _underlay?.Dispose();
         _backgroundImage?.Dispose();
@@ -878,8 +943,9 @@ public sealed partial class StudioSceneRenderer : IDisposable
     /// shape is drawn at the origin and moved into place by the world transform, which the
     /// brush follows.
     /// </summary>
-    private void DrawLayer(ID2D1BitmapBrush1 brush, int pictureWidth, int pictureHeight, StudioFrameRect destination, StudioFrameRect crop, double radius, StudioCameraShape shape, bool mirror, StudioRenderQuality quality, int rotationDegrees = 0)
+    private void DrawLayer(ID2D1BitmapBrush1 brush, int pictureWidth, int pictureHeight, StudioFrameRect destination, StudioFrameRect crop, double radius, StudioCameraShape shape, bool mirror, StudioRenderQuality quality, int rotationDegrees = 0, bool preserveTransform = false)
     {
+        var previousTransform = _context.Transform;
         var orientation = StudioVideoOrientation.Transform(pictureWidth, pictureHeight, rotationDegrees);
         if (rotationDegrees is 90 or 270)
         {
@@ -897,9 +963,112 @@ public sealed partial class StudioSceneRenderer : IDisposable
             ? Matrix3x2.CreateTranslation(-cropX - (float)cropWidth, -cropY) * Matrix3x2.CreateScale(-scaleX, scaleY)
             : Matrix3x2.CreateTranslation(-cropX, -cropY) * Matrix3x2.CreateScale(scaleX, scaleY));
 
-        _context.Transform = Matrix3x2.CreateTranslation((float)destination.X, (float)destination.Y);
+        _context.Transform = Matrix3x2.CreateTranslation((float)destination.X, (float)destination.Y) * previousTransform;
         FillShape(destination.Width, destination.Height, radius, shape, brush);
-        _context.Transform = Matrix3x2.Identity;
+        _context.Transform = preserveTransform ? previousTransform : Matrix3x2.Identity;
+    }
+
+    private Source? GetOverlayPicture(StudioProject project, string projectDirectory, string? sourceId)
+    {
+        _ = project;
+        _ = projectDirectory;
+        return sourceId is not null && _preparedOverlayPictures.TryGetValue(sourceId, out var picture)
+            ? picture
+            : null;
+    }
+
+    private void PrepareOverlayPictures(StudioProject project, string projectDirectory)
+    {
+        _preparedOverlayPictures.Clear();
+        var activePaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var safeProjectDirectory = !StudioProjectFolder.IsLink(projectDirectory);
+        foreach (var resolved in _annotations)
+        {
+            if (resolved.Kind != StudioAnnotationKinds.Image)
+            {
+                continue;
+            }
+
+            if (resolved.MediaSourceId is not { } sourceId)
+            {
+                continue;
+            }
+
+            var source = project.OverlaySources?.FirstOrDefault(candidate => candidate.Id == sourceId);
+            if (!safeProjectDirectory || source is null || !StudioProjectJson.IsPlainFileName(source.File))
+            {
+                _preparedOverlayPictures[sourceId] = null;
+                continue;
+            }
+
+            var path = Path.Combine(projectDirectory, source.File);
+            activePaths.Add(path);
+            _preparedOverlayPictures[sourceId] = GetOverlayPicture(path);
+        }
+
+        foreach (var path in GetOverlayPictureEvictions(_overlayPictures.Keys.ToArray(), activePaths))
+        {
+            _overlayPictures[path].Picture?.Dispose();
+            _overlayPictures.Remove(path);
+        }
+    }
+
+    private Source? GetOverlayPicture(string path)
+    {
+        var now = Environment.TickCount64;
+        if (_overlayPictures.TryGetValue(path, out var cached)
+            && now - cached.CheckedAt < OverlayImageCheckInterval)
+        {
+            return cached.Picture;
+        }
+
+        long stamp;
+        try
+        {
+            if (StudioProjectFolder.IsLink(path) || !File.Exists(path))
+            {
+                cached.Picture?.Dispose();
+                _overlayPictures[path] = (0, now, null);
+                return null;
+            }
+
+            var file = new FileInfo(path);
+            stamp = Math.Max(1, unchecked(file.LastWriteTimeUtc.Ticks * 31 + file.Length) & long.MaxValue);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            cached.Picture?.Dispose();
+            _overlayPictures[path] = (0, now, null);
+            return null;
+        }
+        if (cached.Picture is not null && cached.Stamp == stamp)
+        {
+            _overlayPictures[path] = (stamp, now, cached.Picture);
+            return cached.Picture;
+        }
+        cached.Picture?.Dispose();
+
+        Source? picture = null;
+        if (StudioBackgroundImage.TryDecode(path, 4096, out var pixels, out var width, out var height))
+        {
+            var bitmap = CreateBitmap(pixels, width, height, D2DAlphaMode.Premultiplied);
+            picture = new Source(width, height, Format.B8G8R8A8_UNorm, isArray: false)
+            {
+                Bitmap = bitmap,
+                Brush = _context.CreateBitmapBrush(
+                    bitmap,
+                    new BitmapBrushProperties1(ExtendMode.Clamp, ExtendMode.Clamp, D2DInterpolationMode.Linear),
+                    null),
+            };
+        }
+        _overlayPictures[path] = (stamp, now, picture);
+        return picture;
+    }
+
+    internal static string[] GetOverlayPictureEvictions(IReadOnlyCollection<string> cachedPaths, IReadOnlySet<string> activePaths)
+    {
+        var removeCount = Math.Max(0, cachedPaths.Count - Math.Max(8, activePaths.Count));
+        return cachedPaths.Where(path => !activePaths.Contains(path)).Take(removeCount).ToArray();
     }
 
     /// <summary>Fills a shape whose bounding box is (0, 0, width, height).</summary>
@@ -1022,11 +1191,12 @@ public sealed partial class StudioSceneRenderer : IDisposable
     // Overlays
 
     /// <summary>
-    /// The rings of the clicks showing at <paramref name="time"/>, clipped to the screen card.
-    /// A clip is set up only when a ring reaches the card's edge, and the costly kind, a layer
-    /// with the card's rounded outline as its mask, only when the card has round corners.
+    /// What the clicks showing at <paramref name="time"/> draw, in the project's click style,
+    /// clipped to the screen card. A clip is set up only when an effect reaches the card's
+    /// edge, and the costly kind, a layer with the card's rounded outline as its mask, only
+    /// when the card has round corners.
     /// </summary>
-    private void DrawClickRings(StudioProject project, StudioEvents events, double time, StudioResolvedScreen screen, StudioFrameRect card)
+    private void DrawClickEffects(StudioProject project, StudioEvents events, double time, StudioResolvedScreen screen, StudioFrameRect card)
     {
         var overlay = project.Overlays.Clicks;
         if (!overlay.Enabled || events.Clicks is not { Length: > 0 } clicks)
@@ -1034,34 +1204,31 @@ public sealed partial class StudioSceneRenderer : IDisposable
             return;
         }
 
-        _rings.Clear();
-        float left = float.MaxValue, top = float.MaxValue, right = float.MinValue, bottom = float.MinValue;
+        _clickPrimitives.Clear();
         foreach (var click in clicks)
         {
-            if (!StudioRenderingMath.TryComputeClickRing(click, time, events, project, screen, out var ring))
-            {
-                continue;
-            }
-
-            _rings.Add(ring);
-
-            // One spare pixel for the antialiased edge.
-            var reach = (float)(ring.Radius + (ring.StrokeWidth / 2) + 1);
-            left = Math.Min(left, (float)ring.CenterX - reach);
-            top = Math.Min(top, (float)ring.CenterY - reach);
-            right = Math.Max(right, (float)ring.CenterX + reach);
-            bottom = Math.Max(bottom, (float)ring.CenterY + reach);
+            StudioRenderingMath.TryComputeClickEffect(click, time, events, project, screen, _clickPrimitives);
         }
 
-        if (_rings.Count == 0)
+        if (_clickPrimitives.Count == 0)
         {
             return;
+        }
+
+        float left = float.MaxValue, top = float.MaxValue, right = float.MinValue, bottom = float.MinValue;
+        foreach (var primitive in _clickPrimitives)
+        {
+            primitive.GetReach(out var reachLeft, out var reachTop, out var reachRight, out var reachBottom);
+            left = Math.Min(left, (float)reachLeft);
+            top = Math.Min(top, (float)reachTop);
+            right = Math.Max(right, (float)reachRight);
+            bottom = Math.Max(bottom, (float)reachBottom);
         }
 
         var cardRect = new RawRectF((float)card.X, (float)card.Y, (float)(card.X + card.Width), (float)(card.Y + card.Height));
         var radius = (float)Math.Min(screen.CornerRadius, Math.Min(card.Width, card.Height) / 2);
 
-        // Inside the card and clear of its rounded corners, a ring needs no clip at all.
+        // Inside the card and clear of its rounded corners, an effect needs no clip at all.
         var inset = Math.Max(0, radius);
         var clear = left >= cardRect.Left + inset && top >= cardRect.Top + inset && right <= cardRect.Right - inset && bottom <= cardRect.Bottom - inset;
         ID2D1RoundedRectangleGeometry? mask = null;
@@ -1090,10 +1257,9 @@ public sealed partial class StudioSceneRenderer : IDisposable
             }
 
             var color = ParseColor(overlay.Color, White);
-            foreach (var ring in _rings)
+            foreach (var primitive in _clickPrimitives)
             {
-                _brush.Color = new Color4(color.R, color.G, color.B, color.A * (float)ring.Alpha);
-                _context.DrawEllipse(new Ellipse(new Vector2((float)ring.CenterX, (float)ring.CenterY), (float)ring.Radius, (float)ring.Radius), _brush, (float)ring.StrokeWidth);
+                DrawClickPrimitive(primitive, color);
             }
         }
         finally
@@ -1107,6 +1273,43 @@ public sealed partial class StudioSceneRenderer : IDisposable
             {
                 _context.PopAxisAlignedClip();
             }
+        }
+    }
+
+    private void DrawClickPrimitive(in StudioClickPrimitive primitive, Color4 color)
+    {
+        var alpha = color.A * (float)primitive.Alpha;
+        var center = new Vector2((float)primitive.X, (float)primitive.Y);
+        switch (primitive.Kind)
+        {
+            case StudioClickPrimitiveKind.Ring:
+                _brush.Color = new Color4(color.R, color.G, color.B, alpha);
+                _context.DrawEllipse(new Ellipse(center, (float)primitive.Radius, (float)primitive.Radius), _brush, (float)primitive.StrokeWidth);
+                break;
+            case StudioClickPrimitiveKind.Disc:
+                _brush.Color = new Color4(color.R, color.G, color.B, alpha);
+                _context.FillEllipse(new Ellipse(center, (float)primitive.Radius, (float)primitive.Radius), _brush);
+                break;
+            case StudioClickPrimitiveKind.Line:
+                _brush.Color = new Color4(color.R, color.G, color.B, alpha);
+                _context.DrawLine(center, new Vector2((float)primitive.X2, (float)primitive.Y2), _brush, (float)primitive.StrokeWidth, GetRoundStroke());
+                break;
+            default:
+                var (red, green, blue) = StudioClickEffects.RotateHue(color.R, color.G, color.B, primitive.HueDegrees);
+                _brush.Color = new Color4((float)red, (float)green, (float)blue, alpha);
+                var halfWidth = (float)(primitive.Width / 2);
+                var halfHeight = (float)(primitive.Height / 2);
+                _context.Transform = Matrix3x2.CreateRotation((float)primitive.Rotation, center);
+                try
+                {
+                    _context.FillRectangle(new RawRectF(center.X - halfWidth, center.Y - halfHeight, center.X + halfWidth, center.Y + halfHeight), _brush);
+                }
+                finally
+                {
+                    _context.Transform = Matrix3x2.Identity;
+                }
+
+                break;
         }
     }
 

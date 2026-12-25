@@ -54,6 +54,9 @@ public sealed partial class StudioViewModel
         nameof(AnnotationScaleText),
         nameof(AnnotationRotation),
         nameof(AnnotationRotationText),
+        nameof(HasAnnotationCurve),
+        nameof(AnnotationArrowBend),
+        nameof(AnnotationArrowBendText),
         nameof(AnnotationAttachIndex),
         nameof(AnnotationX),
         nameof(AnnotationXText),
@@ -83,8 +86,26 @@ public sealed partial class StudioViewModel
         nameof(AnnotationPolygonSides),
         nameof(AnnotationPolygonSidesText),
         nameof(HasAnnotationArea),
+        nameof(HasAnnotationImage),
+        nameof(HasAnnotationVideo),
+        nameof(HasAnnotationMedia),
+        nameof(HasNonMediaAnnotationArea),
+        nameof(AnnotationWidthMaximum),
+        nameof(AnnotationMediaOpacity),
+        nameof(AnnotationMediaOpacityText),
+        nameof(AnnotationMediaStartPosition),
+        nameof(AnnotationMediaStartText),
+        nameof(AnnotationMediaLoopIndex),
         nameof(HasAnnotationCornerRadius),
         nameof(HasAnnotationRedaction),
+        nameof(HasAnnotationFade),
+        nameof(AnnotationHasAnyFade),
+        nameof(AnnotationFadeInEnabled),
+        nameof(AnnotationFadeIn),
+        nameof(AnnotationFadeInText),
+        nameof(AnnotationFadeOutEnabled),
+        nameof(AnnotationFadeOut),
+        nameof(AnnotationFadeOutText),
         nameof(HasAnnotationRedactLevel),
         nameof(AnnotationChipGlyph),
         nameof(AnnotationShapeFilled),
@@ -100,6 +121,13 @@ public sealed partial class StudioViewModel
         nameof(AnnotationRedactStyleIndex),
         nameof(AnnotationRedactLevelIndex),
         nameof(HasAnnotationEmoji),
+        nameof(HasAnnotationPointer),
+        nameof(HasAnnotationShadow),
+        nameof(HasAnnotationStyleChips),
+        nameof(AnnotationPointerStyleIndex),
+        nameof(AnnotationCalloutStyleIndex),
+        nameof(AnnotationFillOpacityTitle),
+        nameof(AnnotationTextColorTitle),
         nameof(AnnotationEmoji),
         nameof(AnnotationShadow),
         nameof(AnnotationSizeIndex),
@@ -107,6 +135,76 @@ public sealed partial class StudioViewModel
 
     private bool _couldSelectPreviousAnnotation;
     private bool _couldSelectNextAnnotation;
+
+    public event EventHandler? AddImageOverlayRequested;
+
+    public event EventHandler? AddVideoOverlayRequested;
+
+    public void RequestAddImageOverlay()
+    {
+        if (IsEditable && CanAddAnnotation)
+        {
+            AddImageOverlayRequested?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    public void RequestAddVideoOverlay()
+    {
+        if (IsEditable && CanAddAnnotation)
+        {
+            AddVideoOverlayRequested?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    public Task AddImageOverlayAsync(string sourcePath, CancellationToken cancellationToken = default) =>
+        AddMediaOverlayAsync(
+            StudioAnnotationKinds.Image,
+            directory => StudioAnnotationImageImporter.Import(sourcePath, directory),
+            cancellationToken);
+
+    /// <summary>Copies a video into the project and shows it, muted, from the playhead (section 6.10).</summary>
+    public Task AddVideoOverlayAsync(string sourcePath, CancellationToken cancellationToken = default) =>
+        AddMediaOverlayAsync(
+            StudioAnnotationKinds.Video,
+            directory => StudioAnnotationVideoImporter.Import(sourcePath, directory, cancellationToken),
+            cancellationToken);
+
+    private async Task AddMediaOverlayAsync(string kind, Func<string, StudioOverlaySource> import, CancellationToken cancellationToken)
+    {
+        if (!IsEditable || !CanAddAnnotation) return;
+        var what = kind == StudioAnnotationKinds.Video ? "video" : "image";
+        try
+        {
+            var directory = _store.GetPaths(ProjectId).ProjectDirectory;
+            var source = await Task.Run(() => import(directory), cancellationToken);
+            cancellationToken.ThrowIfCancellationRequested();
+            if (!IsEditable)
+            {
+                ShowError($"Couldn't add the {what} overlay because the project is no longer editable.");
+                return;
+            }
+
+            var result = await _session.AddMediaAnnotationAtPlayheadAsync(source, cancellationToken);
+            if (result.Changed)
+            {
+                Announce(StudioEditorText.GetAnnotationAddedMessage(kind), AnnotationActivityId, StudioAnnouncementKind.Completed);
+            }
+            else
+            {
+                ShowError(StudioEditorText.NoRoomForAnnotationMessage);
+            }
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
+            or ArgumentException or System.Security.SecurityException or StudioProjectInvalidException
+            or InvalidOperationException)
+        {
+            ShowError($"Couldn't add the {what} overlay: {ex.Message}");
+        }
+    }
 
     /// <summary>The selected clip's annotations, in project order.</summary>
     public IReadOnlyList<StudioAnnotation> Annotations => Project?.Overlays.Annotations ?? NoAnnotations;
@@ -173,7 +271,16 @@ public sealed partial class StudioViewModel
 
     public bool HasAnnotationText => SelectedAnnotation?.Kind is StudioAnnotationKinds.Callout or StudioAnnotationKinds.Text;
 
-    public bool HasAnnotationOffset => SelectedAnnotation?.Kind is StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Callout;
+    public bool HasAnnotationOffset => SelectedAnnotation?.Kind is StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Line or StudioAnnotationKinds.Callout;
+
+    /// <summary>A mouse pointer: its cursor, its fill and outline, its shadow and its size, and no style of its own.</summary>
+    public bool HasAnnotationPointer => SelectedAnnotation?.Kind == StudioAnnotationKinds.Pointer;
+
+    /// <summary>An emoji or a mouse pointer can have a soft shadow.</summary>
+    public bool HasAnnotationShadow => SelectedAnnotation?.Kind is StudioAnnotationKinds.Emoji or StudioAnnotationKinds.Pointer;
+
+    /// <summary>The style chips are the preset looks of a kind: a pointer has its own fill and outline instead.</summary>
+    public bool HasAnnotationStyleChips => HasAnnotationColor && !HasAnnotationPointer;
 
     /// <summary>A rectangle, an ellipse, a star or another shape: an outline, drawn at a width.</summary>
     public bool HasAnnotationShape => StudioAnnotationKinds.IsShape(SelectedAnnotation?.Kind);
@@ -188,9 +295,153 @@ public sealed partial class StudioViewModel
     /// <summary>A rectangle, an ellipse or a redaction: it covers an area, which has a width and a height.</summary>
     public bool HasAnnotationArea => StudioAnnotationKinds.IsArea(SelectedAnnotation?.Kind);
 
-    public bool HasAnnotationCornerRadius => SelectedAnnotation?.Kind == StudioAnnotationKinds.Rectangle;
+    public bool HasAnnotationImage => SelectedAnnotation?.Kind == StudioAnnotationKinds.Image;
+
+    /// <summary>A muted video overlay: an image's controls, and where its video starts and what it does at its end.</summary>
+    public bool HasAnnotationVideo => SelectedAnnotation?.Kind == StudioAnnotationKinds.Video;
+
+    /// <summary>An image or a video: a picture that keeps its shape, with an opacity, corners and a shadow.</summary>
+    public bool HasAnnotationMedia => StudioAnnotationKinds.IsMedia(SelectedAnnotation?.Kind);
+
+    public bool HasNonMediaAnnotationArea => HasAnnotationArea && !HasAnnotationMedia;
+
+    public bool HasAnnotationCornerRadius => SelectedAnnotation?.Kind is StudioAnnotationKinds.Rectangle || HasAnnotationMedia;
+
+    public double AnnotationWidthMaximum => MediaNormalizedHeightPerWidth is { } ratio
+        ? StudioEditorModel.MediaWidthMaximum(ratio)
+        : 1;
+
+    public double AnnotationMediaOpacity
+    {
+        get => SelectedAnnotation?.ResolvedMediaOpacity ?? 1;
+        set
+        {
+            if (HasAnnotationMedia && SelectedAnnotationIndex is { } index && IsRequest(value, AnnotationMediaOpacity))
+            {
+                _session.SetAnnotationMediaOpacity(index, value);
+            }
+        }
+    }
+
+    public string AnnotationMediaOpacityText => PercentText(AnnotationMediaOpacity);
+
+    /// <summary>
+    /// Where in its file the selected video starts playing, from 0 at its first frame to 1 at the
+    /// latest start that still leaves some of it to play. A slider's range is fixed in the markup,
+    /// and every video is long in its own way; the slider says it in seconds.
+    /// </summary>
+    public double AnnotationMediaStartPosition
+    {
+        get => AnnotationMediaStartMaximum is var maximum and > 0 ? Math.Clamp(AnnotationMediaStartSeconds / maximum, 0, 1) : 0;
+        set
+        {
+            if (HasAnnotationVideo && SelectedAnnotationIndex is { } index && double.IsFinite(value)
+                && IsRequest(value, AnnotationMediaStartPosition) && AnnotationMediaStartMaximum is var maximum and > 0)
+            {
+                _session.SetAnnotationMediaStart(index, Math.Clamp(value, 0, 1) * maximum);
+            }
+        }
+    }
+
+    public string AnnotationMediaStartText => StudioEditorModel.GetSecondsText(AnnotationMediaStartSeconds);
+
+    private double AnnotationMediaStartSeconds =>
+        HasAnnotationVideo ? Math.Clamp(SelectedAnnotation!.ResolvedMediaStart, 0, AnnotationMediaStartMaximum) : 0;
+
+    // The latest start that still leaves some of the video to play, as the editor clamps it.
+    private double AnnotationMediaStartMaximum =>
+        HasAnnotationVideo && SelectedAnnotationIndex is { } index && _session.Model?.GetVideoSource(index)?.PlayableDuration is { } duration
+            ? Math.Max(0, duration - StudioEditorModel.MinimumAnnotationDuration)
+            : 0;
+
+    /// <summary>What the selected video does at the end of its file: 0 holds its last frame, 1 loops. -1 without a video.</summary>
+    public int AnnotationMediaLoopIndex
+    {
+        get => HasAnnotationVideo ? (SelectedAnnotation!.MediaLoop ? 1 : 0) : -1;
+        set
+        {
+            if (value is 0 or 1 && value != AnnotationMediaLoopIndex && SelectedAnnotationIndex is { } index)
+            {
+                _session.SetAnnotationMediaLoop(index, value == 1);
+            }
+
+            ResyncIfDifferent(value, AnnotationMediaLoopIndex);
+        }
+    }
 
     public bool HasAnnotationRedaction => SelectedAnnotation?.Kind == StudioAnnotationKinds.Redact;
+
+    /// <summary>Every kind but a redaction, which always hides what is under it, can fade in and out (section 6.10).</summary>
+    public bool HasAnnotationFade => SelectedAnnotation is { } annotation && annotation.Kind != StudioAnnotationKinds.Redact;
+
+    /// <summary>Whether either fade is on, which is when the inspector explains how a paused preview shows it.</summary>
+    public bool AnnotationHasAnyFade => AnnotationFadeInEnabled || AnnotationFadeOutEnabled;
+
+    /// <summary>Whether the selected annotation fades in. Switched on, it takes the canvas's default length or half a second.</summary>
+    public bool AnnotationFadeInEnabled
+    {
+        get => HasAnnotationFade && StudioAnnotationFade.Clamp(SelectedAnnotation!.FadeIn) > 0;
+        set
+        {
+            if (HasAnnotationFade && SelectedAnnotationIndex is { } index && value != AnnotationFadeInEnabled)
+            {
+                _session.SetAnnotationFadeInEnabled(index, value);
+            }
+
+            ResyncIfDifferent(value, AnnotationFadeInEnabled);
+        }
+    }
+
+    /// <summary>The seconds the selected annotation fades in over, as its slider shows them: 0.1 to 3.</summary>
+    public double AnnotationFadeIn
+    {
+        get => FadeSliderValue(SelectedAnnotation?.FadeIn);
+        set
+        {
+            if (AnnotationFadeInEnabled && SelectedAnnotationIndex is { } index && double.IsFinite(value) && IsRequest(value, AnnotationFadeIn))
+            {
+                _session.SetAnnotationFadeIn(index, Math.Clamp(value, StudioAnnotationFade.MinimumEditorSeconds, StudioAnnotationFade.MaximumSeconds));
+            }
+        }
+    }
+
+    public string AnnotationFadeInText => FadeText(SelectedAnnotation?.FadeIn);
+
+    /// <summary>Whether the selected annotation fades out, in the same way as <see cref="AnnotationFadeInEnabled"/>.</summary>
+    public bool AnnotationFadeOutEnabled
+    {
+        get => HasAnnotationFade && StudioAnnotationFade.Clamp(SelectedAnnotation!.FadeOut) > 0;
+        set
+        {
+            if (HasAnnotationFade && SelectedAnnotationIndex is { } index && value != AnnotationFadeOutEnabled)
+            {
+                _session.SetAnnotationFadeOutEnabled(index, value);
+            }
+
+            ResyncIfDifferent(value, AnnotationFadeOutEnabled);
+        }
+    }
+
+    /// <summary>The seconds the selected annotation fades out over, as its slider shows them: 0.1 to 3.</summary>
+    public double AnnotationFadeOut
+    {
+        get => FadeSliderValue(SelectedAnnotation?.FadeOut);
+        set
+        {
+            if (AnnotationFadeOutEnabled && SelectedAnnotationIndex is { } index && double.IsFinite(value) && IsRequest(value, AnnotationFadeOut))
+            {
+                _session.SetAnnotationFadeOut(index, Math.Clamp(value, StudioAnnotationFade.MinimumEditorSeconds, StudioAnnotationFade.MaximumSeconds));
+            }
+        }
+    }
+
+    public string AnnotationFadeOutText => FadeText(SelectedAnnotation?.FadeOut);
+
+    // Inside the slider's range even with no fade, so the slider never coerces a value and hands it back as an edit.
+    private static double FadeSliderValue(double? seconds) =>
+        Math.Max(StudioAnnotationFade.MinimumEditorSeconds, StudioAnnotationFade.Clamp(seconds ?? 0));
+
+    private static string FadeText(double? seconds) => StudioAnnotationFade.Text(seconds ?? 0);
 
     /// <summary>A blurred or pixelated redaction has a strength. A solid one hides all of its area.</summary>
     public bool HasAnnotationRedactLevel => HasAnnotationRedaction && SelectedAnnotation!.RedactStyle != StudioRedactStyle.Solid;
@@ -204,7 +455,12 @@ public sealed partial class StudioViewModel
     /// <summary>A redaction has nothing that the size of the others makes thicker or bigger.</summary>
     public bool HasAnnotationScale => HasAnnotationStyle && !HasAnnotationRedaction;
 
-    public string AnnotationScaleTitle => HasAnnotationShape ? "Outline width" : "Size";
+    public string AnnotationScaleTitle => SelectedAnnotation?.Kind switch
+    {
+        StudioAnnotationKinds.Line => "Thickness",
+        _ when HasAnnotationShape => "Outline width",
+        _ => "Size",
+    };
 
     public string AnnotationRedactNote => StudioEditorText.AnnotationRedactNote;
 
@@ -212,6 +468,7 @@ public sealed partial class StudioViewModel
     public string? AnnotationChipGlyph => SelectedAnnotation?.Kind switch
     {
         StudioAnnotationKinds.Arrow => StudioGlyphs.AddArrow,
+        StudioAnnotationKinds.Line => StudioGlyphs.AddLine,
         StudioAnnotationKinds.Rectangle => StudioGlyphs.AddRectangle,
         StudioAnnotationKinds.Ellipse => StudioGlyphs.AddEllipse,
         StudioAnnotationKinds.Redact => StudioGlyphs.AddRedaction,
@@ -309,7 +566,7 @@ public sealed partial class StudioViewModel
         }
     }
 
-    /// <summary>Whether the selected emoji has a soft shadow under it.</summary>
+    /// <summary>Whether the selected emoji, mouse pointer, or image overlay has a soft shadow under it.</summary>
     public bool AnnotationShadow
     {
         get => SelectedAnnotation?.Shadow ?? false;
@@ -339,6 +596,47 @@ public sealed partial class StudioViewModel
         }
     }
 
+    /// <summary>The selected mouse pointer's cursor: 0 an arrow, 1 a hand, 2 a text cursor. -1 for another kind.</summary>
+    public int AnnotationPointerStyleIndex
+    {
+        get => SelectedAnnotation is { Kind: StudioAnnotationKinds.Pointer } annotation ? (int)annotation.PointerStyle : -1;
+        set
+        {
+            if (value >= 0 && HasAnnotationPointer && value != AnnotationPointerStyleIndex && SelectedAnnotationIndex is { } index && Enum.IsDefined((StudioPointerStyle)value))
+            {
+                _session.SetAnnotationPointerStyle(index, (StudioPointerStyle)value);
+            }
+
+            ResyncIfDifferent(value, AnnotationPointerStyleIndex);
+        }
+    }
+
+    /// <summary>
+    /// What a text box has: 0 no callout, only its text, and 1 to 3 a callout, with a tail to what it is about,
+    /// in the shape of a rectangle, an oval or a thought bubble. Either is a box of text, and the other one
+    /// is a choice of how it is drawn. -1 for another kind.
+    /// </summary>
+    public int AnnotationCalloutStyleIndex
+    {
+        get => SelectedAnnotation switch
+        {
+            { Kind: StudioAnnotationKinds.Text } => 0,
+            { Kind: StudioAnnotationKinds.Callout } annotation => 1 + (Enum.IsDefined(annotation.CalloutShape) ? (int)annotation.CalloutShape : 0),
+            _ => -1,
+        };
+        set
+        {
+            if (value is >= 0 and <= 3 && HasAnnotationText && value != AnnotationCalloutStyleIndex && SelectedAnnotationIndex is { } index)
+            {
+                _session.SetAnnotationKind(index,
+                    value == 0 ? StudioAnnotationKinds.Text : StudioAnnotationKinds.Callout,
+                    value == 0 ? null : (StudioCalloutShape)(value - 1));
+            }
+
+            ResyncIfDifferent(value, AnnotationCalloutStyleIndex);
+        }
+    }
+
     /// <summary>The selected annotation's style, or -1 with none selected.</summary>
     public int AnnotationStyleIndex => SelectedAnnotation is { } annotation ? (int)annotation.Style : -1;
 
@@ -358,6 +656,7 @@ public sealed partial class StudioViewModel
 
         Notify(before.Scale != after.Scale, nameof(AnnotationScale), nameof(AnnotationScaleText));
         Notify(before.Rotation != after.Rotation, nameof(AnnotationRotation), nameof(AnnotationRotationText));
+        Notify(before.ArrowBend != after.ArrowBend, nameof(AnnotationArrowBend), nameof(AnnotationArrowBendText));
         Notify(before.Width != after.Width, nameof(AnnotationWidth), nameof(AnnotationWidthText));
         Notify(before.Height != after.Height, nameof(AnnotationHeight), nameof(AnnotationHeightText));
         Notify(before.X != after.X, nameof(AnnotationX), nameof(AnnotationXText));
@@ -372,6 +671,10 @@ public sealed partial class StudioViewModel
         Notify(before.StarPoints != after.StarPoints, nameof(AnnotationStarPoints), nameof(AnnotationStarPointsText), false);
         Notify(before.StarInnerRatio != after.StarInnerRatio, nameof(AnnotationStarInnerRatio), nameof(AnnotationStarInnerRatioText), false);
         Notify(before.PolygonSides != after.PolygonSides, nameof(AnnotationPolygonSides), nameof(AnnotationPolygonSidesText), false);
+        Notify(before.MediaOpacity != after.MediaOpacity, nameof(AnnotationMediaOpacity), nameof(AnnotationMediaOpacityText), false);
+        Notify(before.MediaStart != after.MediaStart, nameof(AnnotationMediaStartPosition), nameof(AnnotationMediaStartText), false);
+        Notify(before.FadeIn != after.FadeIn, nameof(AnnotationFadeIn), nameof(AnnotationFadeInText), false);
+        Notify(before.FadeOut != after.FadeOut, nameof(AnnotationFadeOut), nameof(AnnotationFadeOutText), false);
         if (handlesChanged) OnPropertyChanged(nameof(AnnotationHandles));
     }
 
@@ -400,17 +703,23 @@ public sealed partial class StudioViewModel
 
     public string AnnotationFillTitle => SelectedAnnotation?.Kind switch
     {
-        StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Redact => "Color",
+        StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Line or StudioAnnotationKinds.Redact => "Color",
         { } kind when StudioAnnotationKinds.IsShape(kind) => "Outline",
         _ => "Fill",
     };
 
-    public bool HasAnnotationTextColor => SelectedAnnotation?.Kind is StudioAnnotationKinds.Callout or StudioAnnotationKinds.Text;
+    /// <summary>A text box has text in its color. A mouse pointer has an outline.</summary>
+    public bool HasAnnotationTextColor => SelectedAnnotation?.Kind is StudioAnnotationKinds.Callout or StudioAnnotationKinds.Text or StudioAnnotationKinds.Pointer;
 
-    /// <summary>Whether the selected annotation is a text box, whose fill can be see-through.</summary>
-    public bool HasAnnotationFillOpacity => SelectedAnnotation?.Kind == StudioAnnotationKinds.Text;
+    public string AnnotationTextColorTitle => HasAnnotationPointer ? "Outline" : "Text color";
 
-    /// <summary>How opaque the selected text box's fill is, 0 to 1. The text stays opaque.</summary>
+    /// <summary>A text box's fill can be see-through, and a mouse pointer or a line can fade as a whole.</summary>
+    public bool HasAnnotationFillOpacity => SelectedAnnotation?.Kind is StudioAnnotationKinds.Text or StudioAnnotationKinds.Pointer or StudioAnnotationKinds.Line;
+
+    /// <summary>What the opacity is of: a text box's fill, with its text kept opaque, or the whole of a pointer or a line.</summary>
+    public string AnnotationFillOpacityTitle => SelectedAnnotation?.Kind == StudioAnnotationKinds.Text ? "Fill opacity" : "Opacity";
+
+    /// <summary>How opaque the selected text box's fill, or the whole of the selected pointer or line, is: 0 to 1.</summary>
     public double AnnotationFillOpacity
     {
         get => SelectedAnnotation?.ResolvedFillOpacity ?? 1;
@@ -428,7 +737,24 @@ public sealed partial class StudioViewModel
     /// <summary>Whether the selected annotation has a color chosen by hand, so that no style is what it looks like.</summary>
     public bool HasCustomAnnotationColors =>
         SelectedAnnotation is { } annotation
-        && (StudioAnnotationGeometry.GetCustomColor(annotation.Fill) is not null || StudioAnnotationGeometry.GetCustomColor(annotation.TextColor) is not null);
+        && (annotation.StrokeGradient is not null || StudioAnnotationGeometry.GetCustomColor(annotation.Fill) is not null
+            || StudioAnnotationGeometry.GetCustomColor(annotation.TextColor) is not null);
+
+    internal bool CanEditStrokeGradient => StudioAnnotationKinds.CanUseStrokeGradient(SelectedAnnotation?.Kind);
+    internal AnnotationGradient? AnnotationStrokeGradient => SelectedAnnotation?.StrokeGradient;
+    internal AnnotationGradient? AnnotationFillGradient => SelectedAnnotation?.FillGradient;
+    internal StrokeGradient? AnnotationStrokePreset => SelectedAnnotation is { } annotation
+        && StudioAnnotationGeometry.GetCustomColor(annotation.Fill) is null ? annotation.Style.Preset() : null;
+
+    public void SetAnnotationStrokeGradient(AnnotationGradient gradient)
+    {
+        if (SelectedAnnotationIndex is { } index) _session.SetAnnotationStrokeGradient(index, gradient);
+    }
+
+    public void SetAnnotationFillGradient(AnnotationGradient gradient)
+    {
+        if (SelectedAnnotationIndex is { } index) _session.SetAnnotationFillGradient(index, gradient);
+    }
 
     public Color AnnotationFillColor =>
         ParseBackgroundColor(SelectedAnnotation is { } annotation ? StudioAnnotationGeometry.GetEffectiveColors(annotation).Fill : "#FFFFFF");
@@ -455,7 +781,7 @@ public sealed partial class StudioViewModel
     /// <summary>Whether the inside of a rectangle or an ellipse is filled.</summary>
     public bool AnnotationShapeFilled
     {
-        get => StudioAnnotationGeometry.GetCustomColor(SelectedAnnotation?.ShapeFill) is not null;
+        get => AnnotationFillGradient is not null || StudioAnnotationGeometry.GetCustomColor(SelectedAnnotation?.ShapeFill) is not null;
         set
         {
             if (SelectedAnnotationIndex is { } index && value != AnnotationShapeFilled)
@@ -470,7 +796,7 @@ public sealed partial class StudioViewModel
     /// <summary>The color inside, or the outline's while the inside is empty: the color it would be filled with.</summary>
     public Color AnnotationShapeFillColor =>
         ParseBackgroundColor(SelectedAnnotation is { } annotation
-            ? StudioAnnotationGeometry.GetCustomColor(annotation.ShapeFill) ?? StudioAnnotationGeometry.GetEffectiveColors(annotation).Fill
+            ? annotation.FillGradient?.Start ?? StudioAnnotationGeometry.GetCustomColor(annotation.ShapeFill) ?? StudioAnnotationGeometry.GetEffectiveColors(annotation).Fill
             : "#FFFFFF");
 
     public void SetAnnotationShapeFillColor(Color color)
@@ -567,7 +893,14 @@ public sealed partial class StudioViewModel
         {
             if (SelectedAnnotationIndex is { } index && IsRequest(value, AnnotationWidth))
             {
-                _session.SetAnnotationSize(index, value, AnnotationHeight);
+                if (MediaNormalizedHeightPerWidth is not null)
+                {
+                    _session.SetAnnotationMediaWidth(index, value);
+                }
+                else
+                {
+                    _session.SetAnnotationSize(index, Math.Clamp(value, StudioEditorModel.MinimumAreaSize, 1), AnnotationHeight);
+                }
             }
         }
     }
@@ -581,12 +914,23 @@ public sealed partial class StudioViewModel
         {
             if (SelectedAnnotationIndex is { } index && IsRequest(value, AnnotationHeight))
             {
-                _session.SetAnnotationSize(index, AnnotationWidth, value);
+                if (MediaNormalizedHeightPerWidth is { } ratio)
+                {
+                    _session.SetAnnotationMediaWidth(index, Math.Clamp(value, StudioEditorModel.MinimumAreaSize, 1) / ratio);
+                }
+                else
+                {
+                    _session.SetAnnotationSize(index, AnnotationWidth, value);
+                }
             }
         }
     }
 
     public string AnnotationHeightText => PercentText(AnnotationHeight);
+
+    // The selected image's or video's height per unit of width, in the numbers of what it is attached to.
+    private double? MediaNormalizedHeightPerWidth =>
+        SelectedAnnotationIndex is { } index ? _session.Model?.MediaHeightPerWidth(index) : null;
 
     /// <summary>Blur, Pixelate or Solid, or -1 with none selected.</summary>
     public int AnnotationRedactStyleIndex
@@ -644,7 +988,22 @@ public sealed partial class StudioViewModel
         }
     }
 
-    public string AnnotationRotationText => string.Create(CultureInfo.InvariantCulture, $"{AnnotationRotation:0} degrees");
+    public string AnnotationRotationText => string.Create(CultureInfo.InvariantCulture, $"{(int)Math.Round(AnnotationRotation, MidpointRounding.AwayFromZero)}°");
+
+    public bool HasAnnotationCurve => SelectedAnnotation?.Kind == StudioAnnotationKinds.Arrow;
+    public double AnnotationArrowBend
+    {
+        get => SelectedAnnotation?.ResolvedArrowBend ?? 0;
+        set
+        {
+            if (SelectedAnnotationIndex is { } index && IsRequest(value, AnnotationArrowBend))
+            {
+                _session.SetAnnotationArrowBend(index, value);
+            }
+        }
+    }
+
+    public string AnnotationArrowBendText => PercentText(AnnotationArrowBend);
 
     public void TransformAnnotation(int index, StudioAnnotation start, StudioAnnotationPart part, StudioPoint anchor, StudioPoint pressed, StudioPoint current) =>
         _session.TransformAnnotation(index, start, part, anchor, pressed, current);
@@ -798,6 +1157,11 @@ public sealed partial class StudioViewModel
 
     public void AddArrowAtPlayhead() => AddAnnotationAtPlayhead(StudioAnnotationKinds.Arrow);
 
+    public void AddLineAtPlayhead() => AddAnnotationAtPlayhead(StudioAnnotationKinds.Line);
+
+    /// <summary>Adds a mouse pointer, as an arrow, a hand or a text cursor, with its tip at the middle of the picture.</summary>
+    public void AddPointerAtPlayhead(StudioPointerStyle style = StudioPointerStyle.Arrow) =>
+        AddAnnotationAtPlayhead(StudioAnnotationKinds.Pointer, style);
     public void AddCalloutAtPlayhead() => AddAnnotationAtPlayhead(StudioAnnotationKinds.Callout);
 
     public void AddTextAtPlayhead() => AddAnnotationAtPlayhead(StudioAnnotationKinds.Text);
@@ -892,7 +1256,7 @@ public sealed partial class StudioViewModel
         }
     }
 
-    private void AddAnnotationAtPlayhead(string kind)
+    private void AddAnnotationAtPlayhead(string kind, StudioPointerStyle pointerStyle = StudioPointerStyle.Arrow)
     {
         if (!IsEditable)
         {
@@ -900,7 +1264,7 @@ public sealed partial class StudioViewModel
         }
 
         Announce(
-            _session.AddAnnotationAtPlayhead(kind).Changed
+            _session.AddAnnotationAtPlayhead(kind, pointerStyle).Changed
                 ? StudioEditorText.GetAnnotationAddedMessage(kind)
                 : StudioEditorText.NoRoomForAnnotationMessage,
             AnnotationActivityId,

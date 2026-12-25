@@ -137,15 +137,9 @@ public sealed class SettingsService : ISettingsService, ILargeTextSettingsServic
     public void SetLargeText(string key, string value)
     {
         var persistedValue = value ?? string.Empty;
-        var path = GetLargeTextPath(key);
-        var temporaryPath = $"{path}.{Guid.NewGuid():N}.tmp";
-
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-            File.WriteAllText(temporaryPath, persistedValue);
-            File.Move(temporaryPath, path, overwrite: true);
-            _fallbackValues.TryRemove(key, out _);
+            SetLargeTextForEditing(key, persistedValue);
         }
         catch (IOException ex)
         {
@@ -157,6 +151,19 @@ public sealed class SettingsService : ISettingsService, ILargeTextSettingsServic
             Debug.WriteLine($"Failed to persist large text setting '{key}': {ex}");
             _fallbackValues[key] = persistedValue;
         }
+    }
+
+    public void SetLargeTextForEditing(string key, string value)
+    {
+        var path = GetLargeTextPath(key);
+        var temporaryPath = $"{path}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(temporaryPath, value);
+            File.Move(temporaryPath, path, overwrite: true);
+            _fallbackValues.TryRemove(key, out _);
+        }
         finally
         {
             DeleteTemporaryFile(temporaryPath);
@@ -164,7 +171,26 @@ public sealed class SettingsService : ISettingsService, ILargeTextSettingsServic
     }
 
     private string GetLargeTextPath(string key) =>
-        Path.Combine(_largeTextDirectory ?? ApplicationData.Current.LocalFolder.Path, $"{key}.txt");
+        Path.Combine(_largeTextDirectory ?? DefaultLargeTextDirectory(), $"{key}.txt");
+
+    private static string DefaultLargeTextDirectory()
+    {
+        const int NoPackageIdentity = unchecked((int)0x80073D54);
+        try
+        {
+            return ApplicationData.Current.LocalFolder.Path;
+        }
+        catch (InvalidOperationException ex) when (ex.HResult == NoPackageIdentity)
+        {
+            var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrEmpty(local))
+            {
+                throw new IOException("The local settings folder is unavailable.", ex);
+            }
+
+            return Path.Combine(local, "TinyClips", "Settings");
+        }
+    }
 
     private static void DeleteTemporaryFile(string path)
     {

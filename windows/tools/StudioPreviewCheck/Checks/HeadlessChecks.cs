@@ -137,6 +137,11 @@ internal sealed partial class HeadlessChecks
         Group("dispose", Dispose);
         Group("device", DeviceLoss);
         Group("software", SoftwareDevice);
+        if (_options.Names("only").Contains("trimmer", StringComparer.OrdinalIgnoreCase))
+        {
+            Group("trimmer", TrimmerHandoff);
+        }
+
         if (_options.Names("only").Contains("recordings", StringComparer.OrdinalIgnoreCase))
         {
             // Only when it is asked for by name: these clips are written by the app's own

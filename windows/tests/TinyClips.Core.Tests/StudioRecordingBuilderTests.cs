@@ -6,6 +6,46 @@ namespace TinyClips.Core.Tests;
 
 public sealed class StudioRecordingBuilderTests
 {
+    [Theory]
+    [InlineData(0x41u, false, false, false, false, null)]
+    [InlineData(0x41u, false, false, true, false, null)]
+    [InlineData(0x51u, true, true, false, true, null)]
+    [InlineData(0x73u, false, true, false, false, "Alt+F4")]
+    [InlineData(0x74u, false, false, false, false, "F5")]
+    [InlineData(0x08u, true, false, false, false, "Ctrl+Backspace")]
+    [InlineData(0x24u, true, false, false, false, "Ctrl+Home")]
+    [InlineData(0x43u, true, false, false, false, "Ctrl+C")]
+    [InlineData(0x28u, false, false, false, false, "Down")]
+    [InlineData(0x09u, false, true, true, false, "Alt+Shift+Tab")]
+    public void ShortcutLabels_ExcludeNormalTypingAndAltGr(
+        uint key, bool control, bool alt, bool shift, bool producesText, string? expected) =>
+        Assert.Equal(expected, StudioShortcutMonitor.FormatLabel(key, control, alt, shift, false, producesText));
+
+    [Fact]
+    public void ShortcutLabels_UseLayoutPunctuationOnlyWithAShortcutModifier()
+    {
+        Assert.Equal("Ctrl+/", StudioShortcutMonitor.FormatLabel(0xBF, true, false, false, false, false, "/"));
+        Assert.Equal("Ctrl+-", StudioShortcutMonitor.FormatLabel(0xBD, true, false, false, false, false, "-"));
+        Assert.Null(StudioShortcutMonitor.FormatLabel(0xBF, false, false, true, false, false, "/"));
+    }
+
+    [Fact]
+    public void ShortcutAnnotations_EndAtNextShortcutTimeoutOrPlayableEnd()
+    {
+        var marks = StudioShortcutMonitor.BuildAnnotations(
+            [new(-1, "Esc"), new(0.5, "Ctrl+C"), new(1, "Ctrl+V"), new(3.75, "Tab"), new(4, "Enter")],
+            4);
+
+        Assert.Equal(["Ctrl+C", "Ctrl+V", "Tab"], marks.Select(mark => mark.Text));
+        Assert.Equal([0.5, 1, 3.75], marks.Select(mark => mark.Start));
+        Assert.Equal([1, 2.5, 4], marks.Select(mark => mark.End));
+        Assert.All(marks, mark =>
+        {
+            Assert.Equal(StudioAnnotationKinds.Text, mark.Kind);
+            Assert.Equal(StudioAnnotationAttach.Frame, mark.Attach);
+        });
+    }
+
     [Fact]
     public void TryNormalizePoint_DropsOutsideCapturedRectangle()
     {
@@ -170,16 +210,22 @@ public sealed class StudioRecordingBuilderTests
         Assert.Equal("#FF0000", request.ClickOverlay.Color);
         Assert.True(request.Branding);
         Assert.Equal("1.2.3", request.AppVersion);
-        Assert.Null(request.Look);
+        Assert.Null(request.Style);
     }
 
     [Fact]
-    public void BuildCreationRequest_CarriesTheLookIntoTheNewProject()
+    public void BuildCreationRequest_CarriesTheStyleIntoTheNewProject()
     {
-        var look = new StudioLook(
-            new StudioCanvas { Padding = 0.1, Background = new StudioBackground { Style = StudioBackgroundStyle.Solid, Primary = "#101820" } },
-            new StudioScreenStyle { CornerRadius = 0.04, Shadow = 0.2 },
-            new StudioCameraStyle { Shape = StudioCameraShape.Rectangle, Mirror = false });
+        var style = new StudioStyle
+        {
+            Canvas = new StudioStyleCanvas
+            {
+                Padding = 0.1,
+                Background = new StudioStyleBackground { Style = StudioBackgroundStyle.Solid, Primary = "#101820", Secondary = null },
+            },
+            Screen = new StudioStyleScreen { CornerRadius = 0.04, Shadow = 0.2 },
+            Camera = new StudioStyleCamera { Shape = StudioCameraShape.Rectangle, Mirror = false },
+        };
 
         var request = StudioRecordingBuilder.BuildCreationRequest(
             "Clip",
@@ -190,9 +236,9 @@ public sealed class StudioRecordingBuilderTests
             clickVisualsEnabled: true,
             branding: false,
             appVersion: "1.2.3",
-            look: look);
+            style: style);
 
-        Assert.Same(look, request.Look);
+        Assert.Same(style, request.Style);
 
         var project = StudioProjectStore.BuildDefaultProjectForRecording(
             "3f0013cf-ba10-4453-af91-792b7882dae6",

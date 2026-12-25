@@ -18,13 +18,20 @@ public static class EmojiAnnotationMath
 
     public const int MaximumRecent = 12;
 
-    /// <summary>Curated quick picks shown in the inspector; the system picker covers everything else.</summary>
+    /// <summary>
+    /// Curated quick picks shown in the inspector, in rows of six grouped by use; the system
+    /// picker covers everything else. Keep in step with <c>EmojiPalette.common</c> on macOS.
+    /// </summary>
     public static readonly IReadOnlyList<string> Common =
     [
-        "👍", "👎", "👏", "🙌", "👉", "👀",
-        "😀", "😂", "😍", "😎", "🤔", "😱",
+        "👍", "👎", "👏", "🙌", "🙏", "👀",
+        "👉", "👈", "👆", "👇", "👋", "👌",
+        "😀", "😊", "😂", "😅", "😍", "😎",
+        "🤔", "😬", "😱", "🤯", "😢", "🥳",
         "❤️", "🔥", "⭐", "✨", "💯", "🎉",
-        "✅", "❌", "⚠️", "❓", "💡", "🚀",
+        "✅", "❌", "⚠️", "❓", "❗", "🛑",
+        "💡", "🚀", "🎯", "📌", "🔍", "💬",
+        "📝", "🐛", "🔒", "⏰", "🆕", "🏆",
     ];
 
     public static double DefaultSidePixels(double imageWidth, double imageHeight) =>

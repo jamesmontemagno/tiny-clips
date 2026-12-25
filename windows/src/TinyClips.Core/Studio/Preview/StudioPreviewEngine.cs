@@ -29,7 +29,7 @@ namespace TinyClips.Core.Studio.Preview;
 /// players' frame copies, the scene renderer, a surface's buffers) does so under the device's lock.
 /// </para>
 /// </remarks>
-public sealed partial class StudioPreviewEngine : IStudioSurfacePreview, IStudioPreviewTransport
+public sealed partial class StudioPreviewEngine : IStudioSurfacePreview, IStudioPreviewTransport, IStudioInitialSeek
 {
     private const int OpenTimeoutMilliseconds = 30_000;
     private const int FirstFrameTimeoutMilliseconds = 10_000;
@@ -65,6 +65,7 @@ public sealed partial class StudioPreviewEngine : IStudioSurfacePreview, IStudio
 
     private readonly StudioEvents _events;
     private readonly string _projectDirectory;
+    private readonly StudioProjectPaths _cleanupPaths;
     private readonly StudioPreviewTimeline _timeline;
     private readonly StudioPreviewSeekPolicy _policy;
     private readonly MediaTimelineController _controller;
@@ -96,6 +97,8 @@ public sealed partial class StudioPreviewEngine : IStudioSurfacePreview, IStudio
     // What the caller wants. _commandLock.
     private StudioProject _latestProject;
     private int _projectSerial;
+    private StudioUnfadedAnnotation? _latestUnfaded;
+    private int _unfadedSerial;
 
     // The clock. _transportLock.
     private bool _wantPlaying;
@@ -142,7 +145,7 @@ public sealed partial class StudioPreviewEngine : IStudioSurfacePreview, IStudio
     private StudioPreviewEngine(
         StudioProject project,
         StudioEvents events,
-        string projectDirectory,
+        StudioProjectPaths paths,
         string screenPath,
         string? cameraPath,
         double cameraFrameRate,
@@ -160,7 +163,8 @@ public sealed partial class StudioPreviewEngine : IStudioSurfacePreview, IStudio
         _failsAfterFirstFrames = openAttempt <= options.PlayersFailedWhileOpening;
         _stopsDecodingBeforeFirstFrames = openAttempt <= options.PlayersStopDecodingWhileOpening;
         _events = events;
-        _projectDirectory = projectDirectory;
+        _projectDirectory = paths.ProjectDirectory;
+        _cleanupPaths = paths with { ScreenPath = screenPath };
         _latestProject = project;
         _renderProject = project;
         _forceMuted = options.ForceMuted;
@@ -301,6 +305,36 @@ public sealed partial class StudioPreviewEngine : IStudioSurfacePreview, IStudio
 
     private bool IsUnusable => _closing || Volatile.Read(ref _failed) != 0;
 
+    private TaskCompletionSource<long>? _initialFrame;
+
+    async Task IStudioInitialSeek.SeekAndConfirmAsync(double sourceTime, CancellationToken cancellationToken)
+    {
+        var frame = _timeline.FrameForSeek(sourceTime);
+        var arrival = new TaskCompletionSource<long>(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnFailure(object? sender, StudioPreviewFailedEventArgs e) =>
+            arrival.TrySetException(new InvalidDataException(e.Message, e.Exception));
+
+        Failed += OnFailure;
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (IsUnusable) throw new InvalidOperationException("The recording preview is unavailable.");
+            // The editor cannot issue other transport requests until this one has landed.
+            _position.Request(frame);
+            Volatile.Write(ref _initialFrame, arrival);
+            WakeEngine();
+            var landed = await arrival.Task.WaitAsync(TimeSpan.FromMilliseconds(ReadyTimeoutMilliseconds), cancellationToken)
+                .ConfigureAwait(false);
+            if (landed != frame || IsUnusable)
+                throw new InvalidDataException("Studio couldn't show the selected video frame.");
+        }
+        finally
+        {
+            Volatile.Write(ref _initialFrame, null);
+            Failed -= OnFailure;
+        }
+    }
+
     /// <summary>
     /// Opens the recording and returns once both clips show their first frame, paused at the
     /// start. Blocks; the factory calls it on a worker thread.
@@ -381,7 +415,7 @@ public sealed partial class StudioPreviewEngine : IStudioSurfacePreview, IStudio
                     throw new InvalidOperationException("The preview needs a graphics device, and none could be created.", ex);
                 }
 
-                engine = new StudioPreviewEngine(project, events, paths.ProjectDirectory, screenPath, cameraPath, cameraFrameRate, screenTimes, cameraTimes, frameTimesNotes, options, graphics, renderer, attempt);
+                engine = new StudioPreviewEngine(project, events, paths, screenPath, cameraPath, cameraFrameRate, screenTimes, cameraTimes, frameTimesNotes, options, graphics, renderer, attempt);
                 global::TinyClips.Core.Capture.CaptureFlowTrace.Mark("preview open: engine and players created");
                 engine.Start(cancellationToken);
                 global::TinyClips.Core.Capture.CaptureFlowTrace.Mark("preview open: first frame shown");
@@ -482,6 +516,28 @@ public sealed partial class StudioPreviewEngine : IStudioSurfacePreview, IStudio
         {
             _latestProject = project;
             _projectSerial++;
+        }
+
+        WakeEngine();
+    }
+
+    /// <inheritdoc/>
+    public void SetUnfadedAnnotation(StudioUnfadedAnnotation? annotation)
+    {
+        if (IsUnusable)
+        {
+            return;
+        }
+
+        lock (_commandLock)
+        {
+            if (Equals(_latestUnfaded, annotation))
+            {
+                return;
+            }
+
+            _latestUnfaded = annotation;
+            _unfadedSerial++;
         }
 
         WakeEngine();
@@ -963,6 +1019,7 @@ public sealed partial class StudioPreviewEngine : IStudioSurfacePreview, IStudio
     // _transportLock held.
     private void StopClock()
     {
+        StopCleanupSound();
         if (_trace is not null)
         {
             Note("clock stopped");
@@ -1166,6 +1223,10 @@ public sealed partial class StudioPreviewEngine : IStudioSurfacePreview, IStudio
                 if (_controllerRunning)
                 {
                     StopClock();
+                }
+                else
+                {
+                    StopCleanupSound();
                 }
             }
         }

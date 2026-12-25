@@ -227,20 +227,31 @@ public sealed class StudioEditorSessionEditTests : StudioEditorSessionTestBase
     }
 
     [Fact]
-    public async Task Gesture_IsOneUndoStep()
+    public async Task CanvasGesture_CoalescesPreviewUntilRelease_ThenSavesOneUndoStep()
     {
         var session = await OpenAsync(CreateProject());
-
+        Log.Clear();
+        Changes.Clear();
+        Preview.Calls.Clear();
         session.BeginGesture();
         session.SetCanvasPadding(0.1);
         session.SetCanvasPadding(0.2);
+        session.SetCanvasPadding(0.2);
+        Assert.Single(Preview.Calls, call => call == "UpdateProject");
+        Advance(StudioEditorSession.AutosaveDelay.TotalMilliseconds * 2);
+        Assert.Equal(0.2, Preview.LastProject!.Canvas.Padding);
+        Assert.Equal(0, LogCount("store.save"));
         session.SetCanvasPadding(0.3);
         Assert.False(session.CanUndo);
+        Assert.Equal(Enumerable.Repeat(StudioEditorChanges.CanvasPadding, 3), Changes);
         Changes.Clear();
         session.EndGesture();
 
         Assert.True(session.CanUndo);
         Assert.Equal(new[] { StudioEditorChanges.Project }, Changes);
+        Assert.Equal(0.3, Preview.LastProject.Canvas.Padding);
+        Advance(StudioEditorSession.AutosaveDelay.TotalMilliseconds);
+        Assert.Equal(1, LogCount("store.save"));
 
         session.Undo();
         Assert.Equal(0.06, session.Project!.Canvas.Padding, Precision);
@@ -284,6 +295,208 @@ public sealed class StudioEditorSessionEditTests : StudioEditorSessionTestBase
         Advance(600);
         Assert.Equal(0.2, Projects.Load(id).Canvas.Padding, Precision);
         Assert.Equal(3, LogCount("store.save"));
+    }
+
+    [Fact]
+    public async Task TrimDrag_DefersTimelineAndSaveAndCoalescesPreviewSeeks()
+    {
+        var session = await OpenAsync(CreateProject());
+        session.Scrub(4);
+        Assert.True(session.SplitClipAtPlayhead());
+        Advance(600);
+        var saved = LogCount("store.save");
+        var timeline = session.TimelineMap;
+        Preview.Calls.Clear();
+        Preview.Seeks.Clear();
+        Changes.Clear();
+
+        session.BeginGesture();
+        for (var i = 0; i < 100; i++)
+        {
+            session.SetTrimStart(5 + i / 100d);
+        }
+
+        Assert.All(Changes, change => Assert.Equal(StudioEditorChanges.TrimDraft, change));
+        Assert.Same(timeline, session.TimelineMap);
+        Assert.Equal(5, Assert.Single(Preview.Seeks), Precision);
+        Advance(16);
+        Assert.Equal(5.99, Preview.Seeks[^1], Precision);
+        Advance(600);
+        Assert.Equal(saved, LogCount("store.save"));
+        Assert.DoesNotContain("UpdateProject", Preview.Calls);
+        session.SetTrimStart(6);
+        session.SetTrimStart(7);
+        session.EndGesture();
+
+        Assert.Single(Changes, change => change.HasFlag(StudioEditorChanges.Project));
+        Assert.Single(Preview.Calls, call => call == "UpdateProject");
+        Assert.Equal(7, session.Playhead, Precision);
+        Assert.Equal(7, session.Model!.TrimStart, Precision);
+        Assert.Equal(7, session.ProjectDuration, Precision);
+        Advance(600);
+        Assert.Equal(saved + 1, LogCount("store.save"));
+        session.Undo();
+        Assert.Equal(4, session.Model.TrimStart, Precision);
+        Assert.Equal(2, session.TimelineMap!.Clips.Count);
+    }
+
+    [Fact]
+    public async Task TrimDrag_OnATimeline_ShowsTheDraggedEdgeThroughCoalescedSourceSeeks()
+    {
+        var session = await OpenAsync(CreateProject());
+        session.Scrub(4);
+        Assert.True(session.SplitClipAtPlayhead());
+        var clipId = session.SelectedClipId!;
+        Advance(600);
+        var saved = LogCount("store.save");
+        var half = session.Model!.ProjectFrameDuration / 2;
+        Preview.ShowsSources = true;
+        Preview.Calls.Clear();
+        Preview.Seeks.Clear();
+        Changes.Clear();
+
+        session.BeginGesture();
+        for (var i = 0; i < 100; i++)
+        {
+            session.SetTrimStart(5 + i / 100d);
+        }
+
+        // The first sample shows at once; the rest of the burst is one pending request.
+        var (first, firstTime) = Assert.Single(Preview.SourceSeeks);
+        Assert.Equal(clipId, first);
+        Assert.Equal(5 + half, firstTime, Precision);
+        Advance(16);
+        Assert.Equal(2, Preview.SourceSeeks.Count);
+        Assert.Equal(5.99 + half, Preview.SourceSeeks[^1].SourceTime, Precision);
+        Advance(600);
+        Assert.Equal(2, Preview.SourceSeeks.Count);
+
+        // The draft touches neither the project's clock, nor the preview's project, nor the disk.
+        Assert.Equal(new[] { "Pause", "SeekSource", "SeekSource" }, Preview.Calls);
+        Assert.Empty(Preview.Seeks);
+        Assert.Equal(saved, LogCount("store.save"));
+        Assert.All(Changes, change => Assert.Equal(StudioEditorChanges.TrimDraft, change));
+
+        session.SetTrimStart(7);
+        Advance(16);
+        Assert.Equal(7 + half, Preview.SourceSeeks[^1].SourceTime, Precision);
+        session.EndGesture();
+
+        // The release is one edit that leaves the project's clock on the new first frame.
+        Assert.Single(Preview.Calls, call => call == "UpdateProject");
+        Assert.Equal(4, Assert.Single(Preview.Seeks), Precision);
+        Assert.Equal(7, session.Playhead, Precision);
+        Advance(600);
+        Assert.Equal(saved + 1, LogCount("store.save"));
+        session.Undo();
+        Assert.Equal(4, session.Model.TrimStart, Precision);
+        Assert.Equal(2, session.TimelineMap!.Clips.Count);
+    }
+
+    [Fact]
+    public async Task TrimDrag_PastTheKeptRange_ShowsTheFramesTheHandleUncovers()
+    {
+        var session = await OpenAsync(CreateProject());
+        session.Scrub(4);
+        Assert.True(session.SplitClipAtPlayhead());
+        session.SetTrimStart(7);
+        session.SetTrimEnd(9);
+        Advance(600);
+        var half = session.Model!.ProjectFrameDuration / 2;
+        Preview.ShowsSources = true;
+        Preview.Seeks.Clear();
+
+        // The preview's own timeline holds 7 to 9 s of the clip; the handles go beyond it.
+        session.BeginGesture();
+        session.SetTrimStart(5);
+        Assert.Equal(5 + half, Assert.Single(Preview.SourceSeeks).SourceTime, Precision);
+        session.EndGesture();
+        session.BeginGesture();
+        session.SetTrimEnd(9.8);
+        Assert.Equal(9.8 - half, Preview.SourceSeeks[^1].SourceTime, Precision);
+        session.EndGesture();
+
+        Assert.Equal(2, Preview.SourceSeeks.Count);
+        Assert.Equal(5, session.Model.TrimStart, Precision);
+        Assert.Equal(9.8, session.Model.TrimEnd, Precision);
+    }
+
+    [Fact]
+    public async Task TrimDrag_ShowsTheFirstFrameThatSurvivesACut()
+    {
+        var id = CreateProject();
+        var legacy = Projects.Load(id) with
+        {
+            Edits = new StudioEdits { Cuts = [new StudioTimeRange { Start = 5, End = 6 }] },
+        };
+        Projects.Save(StudioTimelineEditing.ToTimelineProject(legacy));
+        var session = await OpenAsync(id);
+        var half = session.Model!.ProjectFrameDuration / 2;
+        Preview.ShowsSources = true;
+
+        session.BeginGesture();
+        session.SetTrimStart(5);
+        session.EndGesture();
+
+        Assert.Equal(6 + half, Assert.Single(Preview.SourceSeeks).SourceTime, Precision);
+    }
+
+    [Fact]
+    public async Task TrimDrag_WithAPreviewThatCannotShowASource_SeeksTheProjectClock()
+    {
+        var session = await OpenAsync(CreateProject());
+        session.Scrub(4);
+        Assert.True(session.SplitClipAtPlayhead());
+        Advance(600);
+        Preview.Seeks.Clear();
+
+        session.BeginGesture();
+        session.SetTrimStart(5);
+        Advance(16);
+        session.SetTrimStart(6);
+        Advance(16);
+        session.EndGesture();
+
+        Assert.Empty(Preview.SourceSeeks);
+        var seeks = Preview.Seeks.Select(seek => Math.Round(seek, 6)).ToArray();
+        Assert.Equal(new[] { 5.0, 6.0 }, seeks[..2]);
+        Assert.Equal(4, seeks[^1]);
+    }
+
+    [Fact]
+    public async Task TrimEnd_OfAClipThatIsNotLast_ShowsItsOwnLastFrame()
+    {
+        var session = await OpenAsync(CreateProject());
+        session.Scrub(4);
+        Assert.True(session.SplitClipAtPlayhead());
+        Assert.True(session.SelectClip(session.TimelineMap!.Clips[0].ClipId));
+        Advance(600);
+        var half = session.Model!.ProjectFrameDuration / 2;
+        Preview.Seeks.Clear();
+
+        session.SetTrimEnd(3);
+
+        // The clip now ends at 3 s of the project, where the next clip begins.
+        Assert.Equal(3, session.Playhead, Precision);
+        Assert.Equal(3, session.TimelineMap!.Clips[0].ProjectEnd, Precision);
+        Assert.InRange(Preview.Seeks[^1], 3 - half - 1e-6, 3 - half);
+    }
+
+    [Fact]
+    public async Task ClosingDuringTrim_SavesTheLatestEdgeWithoutPreviewingIt()
+    {
+        var id = CreateProject();
+        var session = await OpenAsync(id);
+        Preview.Seeks.Clear();
+        session.BeginGesture();
+        session.SetTrimEnd(8);
+        session.SetTrimEnd(7);
+        await session.CloseAsync();
+        Advance(600);
+
+        Assert.Equal(7, Projects.Load(id).Edits.TrimEnd);
+        Assert.Equal(8, Assert.Single(Preview.Seeks), Precision);
+        Assert.Equal(1, LogCount("store.save"));
     }
 
     [Fact]
@@ -544,7 +757,7 @@ public sealed class StudioEditorSessionEditTests : StudioEditorSessionTestBase
     }
 
     [Fact]
-    public async Task SaveDefaultLook_StoresTheStylingWithoutCrops()
+    public async Task CurrentStyle_HoldsTheStylingWithoutCrops_AndApplyingItIsOneUndoStep()
     {
         var id = CreateProject(camera: true);
         Projects.Save(Projects.Load(id) with { Screen = new StudioScreenStyle { Crop = new StudioRect(0.1, 0.1, 0.5, 0.5) } });
@@ -553,19 +766,27 @@ public sealed class StudioEditorSessionEditTests : StudioEditorSessionTestBase
         session.SetBackgroundPreset(StudioBackgroundStyle.Solid, "coral", "#FF7A6B");
         session.SetScreenCornerRadius(0.05);
         session.SetCameraShape(StudioCameraShape.Squircle);
-        Assert.Null(Settings.StudioDefaultLook);
 
-        session.SaveDefaultLook();
+        var style = session.CurrentStyle;
 
-        var look = Settings.StudioDefaultLook;
-        Assert.NotNull(look);
-        Assert.Equal(0.12, look.Canvas.Padding, Precision);
-        Assert.Equal(StudioBackgroundStyle.Solid, look.Canvas.Background.Style);
-        Assert.Equal("coral", look.Canvas.Background.Preset);
-        Assert.Equal("#FF7A6B", look.Canvas.Background.Primary);
-        Assert.Equal(0.05, look.Screen.CornerRadius, Precision);
-        Assert.Null(look.Screen.Crop);
-        Assert.Equal(StudioCameraShape.Squircle, look.Camera.Shape);
+        Assert.NotNull(style);
+        Assert.Equal(0.12, style.Canvas.Padding, Precision);
+        Assert.Equal(StudioBackgroundStyle.Solid, style.Canvas.Background.Style);
+        Assert.Equal("#FF7A6B", style.Canvas.Background.Primary);
+        Assert.Equal(0.05, style.Screen.CornerRadius, Precision);
+        Assert.Equal(StudioCameraShape.Squircle, style.Camera.Shape);
         Assert.NotNull(session.Project!.Screen.Crop);
+
+        var result = session.ApplyStyle(new StudioStyle { Canvas = new StudioStyleCanvas { Padding = 0.3 } }, [StudioStyleSection.Background, StudioStyleSection.Screen]);
+
+        Assert.NotNull(result);
+        Assert.Equal([StudioStyleSection.Background, StudioStyleSection.Screen], result.Applied);
+        Assert.Equal(0.12, session.Project!.Canvas.Padding, Precision);
+        Assert.Equal(StudioBackgroundStyle.Gradient, session.Project.Canvas.Background.Style);
+        Assert.NotNull(session.Project.Screen.Crop);
+
+        session.Undo();
+        Assert.Equal(StudioBackgroundStyle.Solid, session.Project!.Canvas.Background.Style);
+        Assert.Equal(0.05, session.Project.Screen.CornerRadius, Precision);
     }
 }

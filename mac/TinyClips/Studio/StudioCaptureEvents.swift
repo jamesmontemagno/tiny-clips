@@ -17,10 +17,34 @@ struct StudioCaptureClickSample: Equatable, Sendable {
 struct StudioCaptureCursorSampleInput: Equatable, Sendable {
     var t: Double
     var point: CGPoint
+    /// The `id` of the pointer image, when the recording draws the pointer itself (section 4).
+    var shape: String?
+    var hidden: Bool?
 
-    init(t: Double, point: CGPoint) {
+    init(t: Double, point: CGPoint, shape: String? = nil, hidden: Bool? = nil) {
         self.t = t
         self.point = point
+        self.shape = shape
+        self.hidden = hidden
+    }
+}
+
+struct StudioShortcutSample: Equatable, Sendable {
+    var time: Double
+    var label: String
+
+    static func annotations(_ samples: [Self], duration: Double) -> [StudioAnnotation] {
+        guard duration.isFinite, duration > 0 else { return [] }
+        let visible = samples.filter { $0.time.isFinite && $0.time >= 0 && $0.time < duration }
+        return visible.enumerated().compactMap { index, sample in
+            let next = index + 1 < visible.count ? visible[index + 1].time : duration
+            let end = min(duration, next, sample.time + 1.5)
+            guard end > sample.time else { return nil }
+            return StudioAnnotation(
+                id: UUID().uuidString.lowercased(), kind: StudioAnnotationKind.text, attach: .frame,
+                start: sample.time, end: end, x: 0.5, y: 0.12, text: sample.label, style: .dark
+            )
+        }
     }
 }
 
@@ -119,6 +143,10 @@ enum StudioCaptureEvents {
         .sorted { $0.t < $1.t }
     }
 
+    /// At most `maxSamplesPerSecond` samples, in time order, each different from the one before
+    /// in its point, shape or hidden flag (section 4). A sample that comes too soon after the last
+    /// one is not lost when the pointer then rests: it is written as soon as the limit allows,
+    /// unless a newer sample is written by then.
     static func normalizedCursorSamples(
         _ samples: [StudioCaptureCursorSampleInput],
         captureRect: CGRect,
@@ -129,6 +157,21 @@ enum StudioCaptureEvents {
         let minimumInterval = 1 / maxSamplesPerSecond
         var output: [StudioCursorSample] = []
         output.reserveCapacity(samples.count)
+        var pending: StudioCursorSample?
+
+        func isSame(_ a: StudioCursorSample, _ b: StudioCursorSample) -> Bool {
+            a.x == b.x && a.y == b.y && a.shape == b.shape && a.isHidden == b.isHidden
+        }
+
+        func flushPending(before time: Double) {
+            guard let waiting = pending, let last = output.last else { return }
+            pending = nil
+            let slot = last.t + minimumInterval
+            guard time - slot >= minimumInterval - 1e-9, !isSame(waiting, last) else { return }
+            var moved = waiting
+            moved.t = slot
+            output.append(moved)
+        }
 
         for sample in samples.sorted(by: { $0.t < $1.t }) {
             guard sample.t.isFinite,
@@ -137,17 +180,27 @@ enum StudioCaptureEvents {
                 continue
             }
 
+            let candidate = StudioCursorSample(
+                t: max(0, sample.t),
+                x: point.x,
+                y: point.y,
+                shape: sample.shape,
+                hidden: sample.hidden == true ? true : nil
+            )
             if let last = output.last {
                 if sample.t - last.t < minimumInterval - 1e-9 {
+                    pending = candidate
                     continue
                 }
-                if last.x == point.x, last.y == point.y {
+                flushPending(before: sample.t)
+                if let last = output.last, isSame(last, candidate) {
                     continue
                 }
             }
 
-            output.append(StudioCursorSample(t: max(0, sample.t), x: point.x, y: point.y))
+            output.append(candidate)
         }
+        flushPending(before: .infinity)
 
         return output
     }
@@ -264,6 +317,8 @@ enum StudioCaptureEvents {
         captureKind: StudioCaptureKind,
         clicks: [StudioClickEvent],
         cursor: [StudioCursorSample],
+        cursorShapes: [StudioCursorShape] = [],
+        cursorInVideo: Bool? = nil,
         cameraCorners: [StudioCameraCornerEvent]
     ) -> StudioEvents {
         StudioEvents(
@@ -271,10 +326,12 @@ enum StudioCaptureEvents {
                 width: captureWidth,
                 height: captureHeight,
                 scale: captureScale,
-                kind: captureKind
+                kind: captureKind,
+                cursorInVideo: cursorInVideo
             ),
             clicks: clicks,
             cursor: cursor,
+            cursorShapes: cursorShapes,
             cameraCorners: cameraCorners
         )
     }
@@ -289,7 +346,7 @@ enum StudioCaptureEvents {
         clickOverlay: StudioClickOverlay,
         branding: Bool,
         appVersion: String,
-        look: StudioLook? = nil,
+        style: StudioStyle? = nil,
         cameraCorners: [StudioCameraCornerEvent] = [],
         layoutMarkers: [StudioLayoutMarker] = []
     ) -> StudioProjectCreationRequest {
@@ -312,7 +369,7 @@ enum StudioCaptureEvents {
             clickOverlay: clickOverlay,
             branding: branding,
             appVersion: appVersion,
-            look: look,
+            style: style,
             cameraCorners: cameraCorners,
             layoutMarkers: layoutMarkers
         )

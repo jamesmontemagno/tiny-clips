@@ -30,6 +30,8 @@ public sealed partial class AudioDeviceControl : UserControl
     private readonly List<ToggleMenuFlyoutItem> _microphoneItems = new();
 
     private MenuFlyoutItem? _loadingMicrophoneItem;
+    private MenuFlyoutSubItem? _microphoneMenu;
+    private IList<MenuFlyoutItemBase> MicrophoneItems => _microphoneMenu?.Items ?? MicrophoneFlyout.Items;
     private bool _suppressEvents;
     private bool _microphonesLoading;
     private bool _microphonesEnumerated;
@@ -83,7 +85,15 @@ public sealed partial class AudioDeviceControl : UserControl
         var visibility = isVideo ? Visibility.Visible : Visibility.Collapsed;
         SystemAudioToggle.Visibility = visibility;
         MicrophoneToggle.Visibility = visibility;
-        MicrophoneDeviceButton.Visibility = visibility;
+        MicrophoneDeviceButton.Visibility = _microphoneMenu is null ? visibility : Visibility.Collapsed;
+    }
+
+    /// <summary>Use the shared settings menu instead of the standalone camera-take picker.</summary>
+    internal void UseMicrophoneMenu(MenuFlyoutSubItem menu)
+    {
+        MicrophoneFlyout.Items.Clear();
+        _microphoneMenu = menu;
+        ShowMicrophoneItems();
     }
 
     /// <summary>Hides the system audio toggle for a recording that has no screen to take sound from.</summary>
@@ -268,10 +278,10 @@ public sealed partial class AudioDeviceControl : UserControl
 
     private void ShowMicrophoneItems()
     {
-        MicrophoneFlyout.Items.Clear();
+        MicrophoneItems.Clear();
         foreach (var item in _microphoneItems)
         {
-            MicrophoneFlyout.Items.Add(item);
+            MicrophoneItems.Add(item);
         }
 
         UpdateMicrophoneSelectionVisuals();
@@ -279,10 +289,10 @@ public sealed partial class AudioDeviceControl : UserControl
 
     private void ShowMicrophoneLoading()
     {
-        MicrophoneDeviceLabel.Text = "Loading...";
-        MicrophoneFlyout.Items.Clear();
+        MicrophoneDeviceLabel.Text = "Loading…";
+        MicrophoneItems.Clear();
         _loadingMicrophoneItem ??= new MenuFlyoutItem { Text = "Loading microphones…", IsEnabled = false };
-        MicrophoneFlyout.Items.Add(_loadingMicrophoneItem);
+        MicrophoneItems.Add(_loadingMicrophoneItem);
     }
 
     private void UpdateMicrophoneSelectionVisuals()
@@ -297,6 +307,11 @@ public sealed partial class AudioDeviceControl : UserControl
         {
             MicrophoneDeviceLabel.Text = selected.Name;
             ToolTipService.SetToolTip(MicrophoneDeviceButton, $"Microphone device: {selected.Name}");
+            if (_microphoneMenu is not null)
+            {
+                AutomationProperties.SetName(_microphoneMenu, $"Microphone, {selected.Name}");
+                ToolTipService.SetToolTip(_microphoneMenu, selected.Name);
+            }
         }
     }
 
@@ -318,7 +333,14 @@ public sealed partial class AudioDeviceControl : UserControl
 
     private void UpdateMicrophonePickerEnabled()
     {
-        MicrophoneDeviceButton.IsEnabled = _recordMicrophone && !_microphonesLoading && MicrophoneFlyout.Items.Count > 0;
+        var ready = !_microphonesLoading && MicrophoneItems.Count > 0;
+        if (_microphoneMenu is not null)
+        {
+            _microphoneMenu.IsEnabled = ready;
+            _microphoneMenu.Text = _microphonesLoading ? "Loading microphones…" : "Microphone";
+        }
+
+        MicrophoneDeviceButton.IsEnabled = _recordMicrophone && ready;
     }
 
     private static bool DevicesEqual(IReadOnlyList<AudioInputDevice> a, IReadOnlyList<AudioInputDevice> b)

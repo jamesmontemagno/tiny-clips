@@ -20,8 +20,12 @@
     <Compile Include="..\..\src\TinyClips.App\Infrastructure\RegionSnapSelection.cs" Link="AppInfrastructure\RegionSnapSelection.cs" />
     <Compile Include="..\..\src\TinyClips.App\Views\ClipsLibrary\StudioLibraryRow.cs" Link="Library\StudioLibraryRow.cs" />
     <EmbeddedResource Include="..\..\src\TinyClips.App\Views\ClipsLibrary\ClipsLibraryWindow.xaml" LogicalName="Library.Window.xaml" />
+    <EmbeddedResource Include="..\..\src\TinyClips.App\Views\SettingsWindow.xaml" LogicalName="SettingsSearch.SettingsWindow.xaml" />
+    <EmbeddedResource Include="..\..\src\TinyClips.App\Controls\Settings\*SettingsSection.xaml" LogicalName="SettingsSearch.%(Filename).xaml" />
     <Compile Include="..\..\src\TinyClips.App\Infrastructure\TrayRecentItems.cs" Link="AppInfrastructure\TrayRecentItems.cs" />
     <EmbeddedResource Include="..\..\src\TinyClips.App\App.xaml.cs" LogicalName="Tray.App.cs" />
+    <EmbeddedResource Include="..\..\src\TinyClips.Core\Capture\GifRecordingService.cs" LogicalName="Gif.RecordingService.cs" />
+    <EmbeddedResource Include="..\..\src\TinyClips.App\Views\RecordingSetupWindow.xaml.cs" LogicalName="Recording.SetupWindow.cs" />
     <EmbeddedResource Include="..\..\src\TinyClips.App\Controls\RecentCapturesFlyout.cs" LogicalName="Tray.RecentCapturesFlyout.cs" />
     <Compile Include="..\..\src\TinyClips.App\Infrastructure\WindowOpenTrace.cs" Link="AppInfrastructure\WindowOpenTrace.cs" />
     <Compile Include="..\..\src\TinyClips.App\Services\Automation\AgentControlService.cs" Link="AppServices\AgentControlService.cs" />
@@ -42,6 +46,7 @@
     <Content Include="..\..\..\mac\TinyClipsTests\Fixtures\StudioRendering\*.mp4" CopyToOutputDirectory="PreserveNewest" LinkBase="StudioMediaFixtures" />
     <Content Include="..\..\..\shared\automation\fixtures\**\*.json" CopyToOutputDirectory="PreserveNewest" LinkBase="AutomationFixtures" />
     <Content Include="..\..\..\shared\screenshot\fixtures\**\*.json" CopyToOutputDirectory="PreserveNewest" LinkBase="ScreenshotFixtures" />
+    <Content Include="..\..\..\shared\screenshot\sensitive-text-cases.json" CopyToOutputDirectory="PreserveNewest" Link="ScreenshotFixtures\sensitive-text-cases.json" />
   </ItemGroup>
 
   <ItemGroup>

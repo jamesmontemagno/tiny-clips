@@ -17,7 +17,9 @@ public sealed class StudioEditableState
     {
         SchemaVersion = project.SchemaVersion;
         Sources = project.SchemaVersion >= 2 ? project.Sources : null;
+        Moments = project.SchemaVersion >= 2 ? null : project.Sources.Screen.Moments;
         MediaSources = project.MediaSources;
+        OverlaySources = project.OverlaySources;
         Timeline = project.Timeline;
         Plan = project.Plan;
         Canvas = project.Canvas;
@@ -29,14 +31,24 @@ public sealed class StudioEditableState
         Audio = project.Audio;
         Overlays = project.Overlays;
         Captions = project.Captions;
+        Highlights = project.Highlights;
     }
 
     public int SchemaVersion { get; }
 
-    /// <summary>The project's own sources, kept only for a timeline project. A single-source project leaves them to the store.</summary>
+    /// <summary>The project's own sources, kept only for a timeline project. A single-source project leaves them to the store, except its <see cref="Moments"/>.</summary>
     public StudioSources? Sources { get; }
 
+    /// <summary>
+    /// A single recording's marks, which Clear all marks takes out. A timeline keeps its marks in
+    /// <see cref="Sources"/> and <see cref="MediaSources"/>, so this is null for one.
+    /// </summary>
+    public double?[]? Moments { get; }
+
     public StudioMediaSource[]? MediaSources { get; }
+
+    /// <summary>The images and videos image and video annotations name. Saved and undone with them.</summary>
+    public StudioOverlaySource[]? OverlaySources { get; }
 
     public StudioTimeline? Timeline { get; }
 
@@ -61,6 +73,9 @@ public sealed class StudioEditableState
 
     public StudioCaptions Captions { get; }
 
+    /// <summary>The project's highlights (section 20), or null for none.</summary>
+    public StudioProjectHighlight[]? Highlights { get; }
+
     public static StudioEditableState From(StudioProject project)
     {
         ArgumentNullException.ThrowIfNull(project);
@@ -74,8 +89,9 @@ public sealed class StudioEditableState
         return project with
         {
             SchemaVersion = SchemaVersion,
-            Sources = Sources ?? project.Sources,
+            Sources = Sources ?? WithMoments(project.Sources),
             MediaSources = MediaSources,
+            OverlaySources = OverlaySources,
             Timeline = Timeline,
             Plan = Plan,
             Canvas = Canvas,
@@ -87,8 +103,13 @@ public sealed class StudioEditableState
             Audio = Audio,
             Overlays = Overlays,
             Captions = Captions,
+            Highlights = Highlights,
         };
     }
+
+    private StudioSources WithMoments(StudioSources sources) => ReferenceEquals(sources.Screen.Moments, Moments)
+        ? sources
+        : sources with { Screen = sources.Screen with { Moments = Moments } };
 
     /// <summary>
     /// True when both describe the same composition. The project records compare their arrays by
@@ -113,7 +134,9 @@ public sealed class StudioEditableState
 
         // Cheap and sufficient when nothing was replaced. It is never true for different content.
         if (Sources == other.Sources
+            && ReferenceEquals(Moments, other.Moments)
             && ReferenceEquals(MediaSources, other.MediaSources)
+            && ReferenceEquals(OverlaySources, other.OverlaySources)
             && Timeline == other.Timeline
             && ReferenceEquals(Plan, other.Plan)
             && Canvas == other.Canvas
@@ -124,7 +147,8 @@ public sealed class StudioEditableState
             && Edits == other.Edits
             && Audio == other.Audio
             && Overlays == other.Overlays
-            && Captions == other.Captions)
+            && Captions == other.Captions
+            && ReferenceEquals(Highlights, other.Highlights))
         {
             return true;
         }
@@ -430,6 +454,7 @@ public sealed partial class StudioEditorModel
         MediaSources = null,
         Timeline = null,
         Plan = null,
+        Highlights = null,
         Scenes = [new StudioScene { Start = 0, Layout = StudioLayout.Screen }],
         Zooms = [],
         Edits = new StudioEdits(),
@@ -537,6 +562,7 @@ public sealed partial class StudioEditorModel
         return Manifest with
         {
             Canvas = local.Canvas,
+            OverlaySources = local.OverlaySources != current.OverlaySources ? local.OverlaySources : Manifest.OverlaySources,
             Timeline = updated == clip
                 ? timeline
                 : timeline with { Clips = timeline.Clips.Select(item => item.Id == clip.Id ? updated : item).ToArray() },
@@ -573,7 +599,8 @@ public sealed partial class StudioEditorModel
     /// </summary>
     public bool HasUnexportedChanges =>
         _exportedState is null
-        || !_exportedState.ContentEquals(StudioEditableState.From(Manifest with { Plan = _exportedState.Plan }));
+        || !_exportedState.ContentEquals(StudioEditableState.From(
+            Manifest with { Plan = _exportedState.Plan, Highlights = _exportedState.Highlights }));
 
     /// <summary>The scene the playhead is in.</summary>
     public StudioScene CurrentScene => Project.Scenes[CurrentSceneIndex];
@@ -585,23 +612,13 @@ public sealed partial class StudioEditorModel
     public StudioLayout EffectiveLayout => HasCamera ? CurrentScene.Layout : StudioLayout.Screen;
 
     /// <summary>
-    /// The styling to save as a default. A look never carries a crop, nor a background image: the
-    /// image is a file in this project's folder, so a look made over one keeps its colors instead.
+    /// The look of this project as a style, for Save current as style: the selected clip's screen,
+    /// camera and click rings, and the captions that are drawn (a finished caption track's, when it is
+    /// the one in use). An image background becomes the colors under it, because the image is a file
+    /// of this project.
     /// </summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "WFO2000", Justification = "A snapshot of the current editable project; caching would retain stale styles.")]
-    public StudioLook CurrentLook => new(
-        Project.Canvas with { Size = null, Background = WithoutImage(Project.Canvas.Background) },
-        Project.Screen with { Crop = null },
-        Project.Camera with { Crop = null });
-
-    private static StudioBackground WithoutImage(StudioBackground background) => background.Style == StudioBackgroundStyle.Image
-        ? background with
-        {
-            Style = background.Secondary is null ? StudioBackgroundStyle.Solid : StudioBackgroundStyle.Gradient,
-            Preset = null,
-            Image = null,
-        }
-        : background with { Image = null };
+    public StudioStyle CurrentStyle => StudioStyle.FromProject(Project, EditingCaptionOverlay);
 
     // Time
 
@@ -1477,34 +1494,84 @@ public sealed partial class StudioEditorModel
     /// </summary>
     public void SetTrim(double start, double? end)
     {
+        if (ValidatedTrim(start, end) is { } edits)
+        {
+            Mutate(project => project with { Edits = edits });
+        }
+    }
+
+    private StudioEdits? ValidatedTrim(double start, double? end)
+    {
         var edits = ClampedEdits(Project.Edits, start, end);
         if ((edits.Cuts.Length > 0 || edits.Speed.Length > 0) && !LeavesEnoughVideo(edits))
         {
-            return;
+            return null;
         }
 
-        Mutate(project => project with { Edits = edits });
+        return edits;
+    }
+
+    // The handle and the final edit must agree on clamping and on refusals due to cuts or speed.
+    internal StudioEdits? TrimTiming(bool isStart, double value)
+    {
+        var (lower, upper) = TrimBounds;
+        if (isStart)
+        {
+            var latest = Math.Max(lower, TrimEnd - Math.Min(MinimumDuration, SourceDuration));
+            return ValidatedTrim(double.IsFinite(value) ? Math.Min(value, latest) : lower, Project.Edits.TrimEnd);
+        }
+
+        var start = TrimStart;
+        var earliest = Math.Min(upper, start + Math.Min(MinimumDuration, SourceDuration));
+        return ValidatedTrim(start, double.IsFinite(value) ? Math.Max(value, earliest) : upper);
     }
 
     /// <summary>Moves the trim start, leaving the end where it is.</summary>
-    public void SetTrimStart(double value)
-    {
-        var (lower, _) = TrimBounds;
-        var latest = Math.Max(lower, TrimEnd - Math.Min(MinimumDuration, SourceDuration));
-        SetTrim(double.IsFinite(value) ? Math.Min(value, latest) : lower, Project.Edits.TrimEnd);
-    }
+    public void SetTrimStart(double value) => MoveTrimHandle(true, value);
 
     /// <summary>Moves the trim end, leaving the start where it is.</summary>
-    public void SetTrimEnd(double value)
+    public void SetTrimEnd(double value) => MoveTrimHandle(false, value);
+
+    private void MoveTrimHandle(bool isStart, double value)
     {
-        var (_, upper) = TrimBounds;
-        var start = TrimStart;
-        var earliest = Math.Min(upper, start + Math.Min(MinimumDuration, SourceDuration));
-        SetTrim(start, double.IsFinite(value) ? Math.Max(value, earliest) : upper);
+        if (TrimTiming(isStart, value) is { } edits)
+        {
+            Mutate(project => project with { Edits = edits });
+        }
     }
 
     public void SetMuted(bool isMuted) =>
         Mutate(project => project with { Audio = project.Audio with { Muted = isMuted } });
+
+    internal bool SetVoiceCleanup(bool system, string? narrationId, StudioVoiceCleanup settings)
+    {
+        settings.Validate();
+        if (narrationId is not null && Manifest.Timeline is not { AudioClips: not null })
+            throw new StudioProjectInvalidException("No such narration.");
+        var current = Project.Audio.Cleanup;
+        var next = (current ?? new()) with
+        {
+            Microphone = system ? current?.Microphone : settings,
+            System = system ? settings : current?.System,
+        };
+        StudioProject candidate;
+        if (narrationId is null)
+        {
+            candidate = ComposeManifest(Project with { Audio = Project.Audio with { Cleanup = next } });
+        }
+        else
+        {
+            var timeline = Manifest.Timeline!;
+            var clips = (StudioAudioClip[])timeline.AudioClips!.Clone();
+            var index = Array.FindIndex(clips, clip => clip.Id == narrationId);
+            if (index < 0) throw new StudioProjectInvalidException("No such narration.");
+            clips[index] = clips[index] with { Cleanup = settings };
+            candidate = Manifest with { Timeline = timeline with { AudioClips = clips } };
+        }
+        if (_groupedSnapshot is null) return Commit(candidate);
+        Manifest = candidate;
+        return true;
+    }
 
     /// <summary>
     /// How loud the video's sound is, from 0 (silent) to 1 (as recorded). Mute is left as it is,
@@ -1523,27 +1590,140 @@ public sealed partial class StudioEditorModel
         }
     }
 
-    public void SetClickRingsEnabled(bool isEnabled) =>
+    public void SetClickRingsEnabled(bool isEnabled) => MutateClicks(clicks => clicks with { Enabled = isEnabled });
+
+    public void SetClickRingColor(string color)
+    {
+        if (StudioMarkDefaults.NormalizeColor(color) is { } hex) MutateClicks(clicks => clicks with { Color = hex });
+    }
+
+    public void SetClickRingSize(double value)
+    {
+        if (double.IsFinite(value)) MutateClicks(clicks => clicks with { Size = Math.Clamp(value, StudioStyleDraft.ClickSizeMinimum, StudioStyleDraft.ClickSizeMaximum) });
+    }
+
+    public void SetClickRingStroke(double value)
+    {
+        if (double.IsFinite(value)) MutateClicks(clicks => clicks with { StrokeWidth = Math.Clamp(value, StudioStyleDraft.ClickStrokeMinimum, StudioStyleDraft.ClickStrokeMaximum) });
+    }
+
+    public void SetClickRingOpacity(double value)
+    {
+        if (double.IsFinite(value)) MutateClicks(clicks => clicks with { Opacity = Math.Clamp(value, StudioStyleDraft.ClickOpacityMinimum, 1) });
+    }
+
+    public void SetClickRingDuration(double value)
+    {
+        if (double.IsFinite(value)) MutateClicks(clicks => clicks with { Duration = Math.Clamp(value, StudioStyleDraft.ClickDurationMinimum, StudioStyleDraft.ClickDurationMaximum) });
+    }
+
+    public void SetClickStyle(StudioClickStyle style) => MutateClicks(clicks => clicks with { Style = style });
+
+    private void MutateClicks(Func<StudioClickOverlay, StudioClickOverlay> change) =>
         Mutate(project => project with
         {
-            Overlays = project.Overlays with { Clicks = project.Overlays.Clicks with { Enabled = isEnabled } },
+            Overlays = project.Overlays with { Clicks = change(project.Overlays.Clicks) },
         });
 
     public void SetBrandingEnabled(bool isEnabled) =>
         Mutate(project => project with { Overlays = project.Overlays with { Branding = isEnabled } });
 
-    // Looks
+    // The pointer Studio draws over a recording made without it (section 6.11).
 
-    /// <summary>Applies a saved look. Crops belong to one recording, so the project's own crops stay.</summary>
-    public void ApplyLook(StudioLook look)
+    public void SetCursorEnabled(bool isEnabled) => MutateCursor(cursor => cursor with { Enabled = isEnabled });
+
+    public void SetCursorClickBounce(bool enabled) => MutateCursor(cursor => cursor with { ClickBounce = enabled });
+
+    public void SetCursorClickBounceStyle(StudioClickBounceStyle style) => MutateCursor(cursor => cursor with { ClickBounceStyle = style });
+
+    /// <summary>How much the pointer grows or shrinks on a click, 0.1 to 0.8 of its size; other values are clamped. The default 0.35 is stored as none.</summary>
+    public void SetCursorClickBounceAmount(double amount)
     {
-        ArgumentNullException.ThrowIfNull(look);
+        if (double.IsFinite(amount))
+        {
+            var stored = Math.Round(Math.Clamp(amount, StudioCursorOverlay.MinimumClickBounceAmount, StudioCursorOverlay.MaximumClickBounceAmount), 6, MidpointRounding.AwayFromZero);
+            MutateCursor(cursor => cursor with { ClickBounceAmount = stored });
+        }
+    }
+
+    /// <summary>How much larger than recorded the pointer is drawn. Kept as given; drawing clamps it to 0.25–10.</summary>
+    public void SetCursorSize(double size)
+    {
+        if (double.IsFinite(size))
+        {
+            MutateCursor(cursor => cursor with { Size = size });
+        }
+    }
+
+    /// <summary>How much the pointer's movement is smoothed. Kept as given; drawing clamps it to 0–1.</summary>
+    public void SetCursorSmoothing(double smoothing)
+    {
+        if (double.IsFinite(smoothing))
+        {
+            MutateCursor(cursor => cursor with { Smoothing = smoothing });
+        }
+    }
+
+    public void SetCursorHideWhenIdle(bool hide) => MutateCursor(cursor => cursor with { HideWhenIdle = hide });
+
+    /// <summary>Seconds a resting pointer waits before it fades. Kept as given; drawing clamps it to 0.5–10.</summary>
+    public void SetCursorIdleDelay(double seconds)
+    {
+        if (double.IsFinite(seconds))
+        {
+            MutateCursor(cursor => cursor with { IdleDelay = seconds });
+        }
+    }
+
+    private void MutateCursor(Func<StudioCursorOverlay, StudioCursorOverlay> change) =>
         Mutate(project => project with
         {
-            Canvas = (look.Canvas ?? new StudioCanvas()) with { Size = project.Canvas.Size },
-            Screen = (look.Screen ?? new StudioScreenStyle()) with { Crop = project.Screen.Crop },
-            Camera = (look.Camera ?? new StudioCameraStyle()) with { Crop = project.Camera.Crop },
+            Overlays = project.Overlays with { Cursor = change(project.Overlays.Cursor) },
         });
+
+    // Styles
+
+    /// <summary>
+    /// Copies <paramref name="style"/> into the project as one undo step; the project keeps no
+    /// reference to it. <paramref name="sections"/> defaults to <see cref="StudioStyleSections.Default"/>.
+    /// Crops, the canvas size, an image background, which layers are on, cues, annotations, scenes,
+    /// zooms, edits and audio stay as they are. Nothing is recorded to undo when the project would
+    /// not look different.
+    /// </summary>
+    /// <remarks>
+    /// The canvas sections are written to the project. The others go through the same path as the
+    /// inspector's controls, so a multi-clip project takes them on the selected clip, and the captions
+    /// section goes to the finished caption track while that is the one in use. A project that is only
+    /// a plan has nothing but a canvas.
+    /// </remarks>
+    public StudioStyleApplyResult ApplyStyle(StudioStyle style, IEnumerable<StudioStyleSection>? sections = null)
+    {
+        ArgumentNullException.ThrowIfNull(style);
+        style = StudioStyleDraft.Normalize(style);
+        _typingInAnnotation = null;
+        _choosingColorInAnnotation = null;
+        var application = StudioStyleApplier.Apply(Project, style, sections);
+        var local = application.Project;
+        var track = Manifest.Timeline?.FinishedCaptions is { Active: true } active ? active : null;
+        var onTrack = track is not null && application.Applied.Contains(StudioStyleSection.Captions);
+        if (onTrack)
+        {
+            local = local with { Overlays = local.Overlays with { Captions = Project.Overlays.Captions } };
+        }
+
+        var candidate = ComposeManifest(local);
+        if (onTrack)
+        {
+            candidate = candidate with
+            {
+                Timeline = candidate.Timeline! with
+                {
+                    FinishedCaptions = track! with { Overlay = StudioStyleApplier.WithCaptionLook(track.Overlay, style.Captions) },
+                },
+            };
+        }
+
+        return new StudioStyleApplyResult(application.Applied, application.Skipped, Commit(candidate));
     }
 
     // Bookkeeping
@@ -1859,17 +2039,33 @@ public sealed partial class StudioEditorModel
     {
         _typingInAnnotation = null;
         _choosingColorInAnnotation = null;
+        _ = Commit(ComposeManifest(change(Project)));
+    }
+
+    /// <summary>
+    /// As <see cref="Mutate(Func{StudioProject, StudioProject})"/>, then changes the manifest itself
+    /// in the same undo step, for what the selected clip's view does not carry, such as the
+    /// project's version.
+    /// </summary>
+    private void Mutate(Func<StudioProject, StudioProject> change, Func<StudioProject, StudioProject> changeManifest)
+    {
+        _typingInAnnotation = null;
+        _choosingColorInAnnotation = null;
+        _ = Commit(changeManifest(ComposeManifest(change(Project))));
+    }
+
+    private bool Commit(StudioProject candidate)
+    {
         var before = EditableState;
-        var candidate = ComposeManifest(change(Project));
         if (before.ContentEquals(StudioEditableState.From(candidate)))
         {
-            return;
+            return false;
         }
 
         // An edit that would leave a clip with nothing to play has no place on a timeline.
         if (candidate.SchemaVersion >= 2 && !HasValidTimeline(candidate))
         {
-            return;
+            return false;
         }
 
         Manifest = candidate;
@@ -1877,6 +2073,8 @@ public sealed partial class StudioEditorModel
         {
             PushUndo(before);
         }
+
+        return true;
     }
 
     private static bool HasValidTimeline(StudioProject project)

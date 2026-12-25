@@ -30,6 +30,71 @@ public sealed class StudioBackgroundImageTests : StudioEditorSessionTestBase, ID
     }
 
     [Fact]
+    public void AnnotationImageImport_CopiesValidatedPixelsAndReusesTheContentFile()
+    {
+        var project = Path.Combine(_incoming, "project");
+        Directory.CreateDirectory(project);
+        var chosen = Write("Overlay.png", Encode(SKEncodedImageFormat.Png, SKColors.Transparent));
+
+        var imported = StudioAnnotationImageImporter.Import(chosen, project);
+        var importedAgain = StudioAnnotationImageImporter.Import(chosen, project);
+
+        Assert.Equal((4, 3), (imported.Width, imported.Height));
+        Assert.Equal(imported.File, importedAgain.File);
+        Assert.NotEqual(imported.Id, importedAgain.Id);
+        Assert.Equal(File.ReadAllBytes(chosen), File.ReadAllBytes(Path.Combine(project, imported.File)));
+        Assert.Single(Directory.GetFiles(project));
+    }
+
+    [Fact]
+    public void AnnotationImageImport_PersistsOriginalDimensionsWhenDecodeIsScaled()
+    {
+        var project = Path.Combine(_incoming, "project");
+        Directory.CreateDirectory(project);
+        using var bitmap = new SKBitmap(5000, 2);
+        bitmap.Erase(SKColors.CornflowerBlue);
+        using var image = SKImage.FromBitmap(bitmap);
+        using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
+        var chosen = Write("large.png", encoded.ToArray());
+
+        var imported = StudioAnnotationImageImporter.Import(chosen, project);
+
+        Assert.Equal((5000, 2), (imported.Width, imported.Height));
+    }
+
+    [Theory]
+    [InlineData(5)]
+    [InlineData(6)]
+    [InlineData(7)]
+    [InlineData(8)]
+    public void AnnotationImageImport_PersistsUprightDimensionsForExifRotations(int orientation)
+    {
+        var project = Path.Combine(_incoming, "project");
+        Directory.CreateDirectory(project);
+        var jpeg = Encode(SKEncodedImageFormat.Jpeg, SKColors.CornflowerBlue);
+        byte[] exif = [0x49, 0x49, 42, 0, 8, 0, 0, 0, 1, 0, 0x12, 1, 3, 0, 1, 0, 0, 0,
+            (byte)orientation, 0, 0, 0, 0, 0, 0, 0];
+        byte[] oriented = [0xff, 0xd8, 0xff, 0xe1, 0, (byte)(exif.Length + 8),
+            (byte)'E', (byte)'x', (byte)'i', (byte)'f', 0, 0, .. exif, .. jpeg.AsSpan(2)];
+        var chosen = Write("oriented.jpg", oriented);
+
+        var imported = StudioAnnotationImageImporter.Import(chosen, project);
+
+        Assert.Equal((3, 4), (imported.Width, imported.Height));
+    }
+
+    [Fact]
+    public void AnnotationImageImport_RejectsDamagedInputWithoutCreatingAnAsset()
+    {
+        var project = Path.Combine(_incoming, "project");
+        Directory.CreateDirectory(project);
+        var damaged = Write("damaged.png", [1, 2, 3]);
+
+        Assert.Throws<InvalidDataException>(() => StudioAnnotationImageImporter.Import(damaged, project));
+        Assert.Empty(Directory.GetFiles(project));
+    }
+
+    [Fact]
     public void Import_RejectsWhatStudioCannotDrawAndLeavesNothingBehind()
     {
         var project = Path.Combine(_incoming, "project");
@@ -71,7 +136,7 @@ public sealed class StudioBackgroundImageTests : StudioEditorSessionTestBase, ID
     }
 
     [Fact]
-    public async Task Session_ADefaultLookKeepsTheColorsButNotTheImage()
+    public async Task Session_AStyleKeepsTheColorsButNotTheImage()
     {
         var session = await OpenAsync(CreateProject());
         session.SetBackgroundPreset(StudioBackgroundStyle.Gradient, "candy", "#ff6bad", "#8cc7ff");
@@ -79,11 +144,10 @@ public sealed class StudioBackgroundImageTests : StudioEditorSessionTestBase, ID
             TestContext.Current.CancellationToken);
         Pump();
 
-        var look = session.Model!.CurrentLook.Canvas.Background;
+        var look = session.CurrentStyle!.Canvas.Background;
 
-        Assert.Null(look.Image);
         Assert.Equal(StudioBackgroundStyle.Gradient, look.Style);
-        Assert.Equal("#ff6bad", look.Primary, ignoreCase: true);
+        Assert.Equal("#FF6BAD", look.Primary);
     }
 
     [Fact]

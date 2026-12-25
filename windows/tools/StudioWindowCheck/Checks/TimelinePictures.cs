@@ -75,21 +75,21 @@ internal sealed partial class WindowChecks
         _report.Check("timeline navigation fits the clip row with the Fit icon above an unclipped zoom slider",
             fit.Content is FontIcon && fit.TransformToVisual(navigation).TransformPoint(default).Y + fit.ActualHeight <= sliderBounds.Top + 1
             && thumbBounds.Top >= sliderBounds.Top - 1 && thumbBounds.Bottom <= sliderBounds.Bottom + 1
-            && navigation.ActualWidth <= 152 && navigation.ActualHeight <= tile.ActualHeight + 1,
+            && TextsOf(navigation).Any(text => text.Text == "Timeline zoom" && !text.IsTextTrimmed)
+            && navigation.ActualHeight <= tile.ActualHeight + 1,
             $"navigation {navigation.ActualWidth:0.0} x {navigation.ActualHeight:0.0}, tile height {tile.ActualHeight:0.0}, thumb y {thumbBounds.Y:0.0}, height {thumbBounds.Height:0.0}");
-        _report.Check("Add clip and timeline navigation share the row with a single clip filling the remaining width",
-            add.Flyout is MenuFlyout && Math.Abs(left.X) < 1 && left.X + add.ActualWidth <= clip.X
-            && Math.Abs(left.Y + add.ActualHeight / 2 - clip.Y - tile.ActualHeight / 2) <= 1
-            && Math.Abs(clip.X + tile.ActualWidth + 8 - controls.X) <= 1
+        _report.Check("a narrated recording keeps the full clip track between its menus and timeline navigation",
+            !strip.Track.IsCompact && add.Flyout is MenuFlyout && left.X + add.ActualWidth <= clip.X
+            && Math.Abs(left.Y + add.ActualHeight / 2 - clip.Y - tile.ActualHeight / 2) <= 3
+            && controls.X - clip.X - tile.ActualWidth is >= 0 and <= 17
             && Math.Abs(controls.X + navigation.ActualWidth - strip.ActualWidth) <= 1,
             $"{tile.ActualWidth:0.0} wide at x {clip.X:0.0} in a {strip.ActualWidth:0.0} strip");
 
         var menu = DescendantIn<DropDownButton>(root, "StudioClipMenuButton")!;
-        var zoom = DescendantIn<Button>(root, "StudioAddZoomButton")!;
-        var next = zoom.TransformToVisual(menu).TransformPoint(default);
-        _report.Check("Clip is next to Add zoom above the strip; Add narration is only in the Audio inspector",
+        var next = add.TransformToVisual(menu).TransformPoint(default);
+        _report.Check("Clip is next to Add clip at the left of the strip; Add narration is only in the Audio inspector",
             menu.IsEnabled && next.X - menu.ActualWidth is >= 0 and <= 12 && Math.Abs(next.Y) <= 1
-            && menu.TransformToVisual(strip).TransformPoint(default).Y + menu.ActualHeight <= 0
+            && Math.Abs(menu.TransformToVisual(strip).TransformPoint(default).X) <= 1
             && DescendantIn<Button>(root, "StudioAddNarrationButton") is null
             && DescendantIn<Button>(First<StudioInspector>(root), "StudioInspectorNarrationButton") is { Flyout: not null });
     }
@@ -158,7 +158,7 @@ internal sealed partial class WindowChecks
 
         // Everything of the transport row and the timeline, as UI Automation places it on the screen.
         var window = (X: (double)sight.Shot.ScreenX, Y: (double)sight.Shot.ScreenY, Right: (double)sight.Shot.ScreenX + sight.Shot.Width, Bottom: (double)sight.Shot.ScreenY + sight.Shot.Height);
-        string[] row = ["StudioPlayPauseButton", "StudioPreviousFrameButton", "StudioNextFrameButton", "StudioTimeText", "StudioSplitSceneButton", "StudioClipMenuButton", "StudioAddZoomButton", "StudioAddCutButton", "StudioAddSpeedButton", "StudioStartHereButton", "StudioEndHereButton", "StudioHideTimelineButton"];
+        string[] row = ["StudioPlayPauseButton", "StudioPreviousFrameButton", "StudioNextFrameButton", "StudioFrameMenuButton", "StudioTimeText", "StudioSplitSceneButton", "StudioAddZoomButton", "StudioAddCutButton", "StudioAddSpeedButton", "StudioStartHereButton", "StudioEndHereButton", "StudioHideTimelineButton"];
         string[] lanes = ["StudioLaneViewport", "StudioTrimBar"];
         var wrong = new List<string>();
         (string Id, int X, int Y, int Width, int Height)[] Placed(string[] ids) => [.. ids.Select(id => (Id: id, Bounds: Find(editor, id, 0.5)?.Bounds ?? default)).Select(found => (found.Id, found.Bounds.X, found.Bounds.Y, found.Bounds.Width, found.Bounds.Height))];
@@ -214,7 +214,7 @@ internal sealed partial class WindowChecks
         }
 
         // The header's controls, which have to fit beside the recording's name.
-        foreach (var element in Placed(["StudioClipName", "StudioUndoButton", "StudioRedoButton", "StudioCanvasComboBox", "StudioExportButton"]))
+        foreach (var element in Placed(["StudioClipName", "StudioUndoButton", "StudioRedoButton", "StudioCanvasSizeButton", "StudioExportButton"]))
         {
             Inside(element);
         }

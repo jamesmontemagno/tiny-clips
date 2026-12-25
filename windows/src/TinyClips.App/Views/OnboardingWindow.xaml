@@ -228,7 +228,7 @@
                     <TextBlock Text="Only Screenshot has a shortcut by default. Add optional Video, Studio, and GIF shortcuts here. These work system-wide; Record video makes an ordinary recording, while Studio recording keeps editable layers and opens Studio." TextWrapping="Wrap" />
                     <StackPanel x:Name="ShortcutRows" Spacing="8" />
                     <InfoBar x:Name="ShortcutStatus" IsOpen="False" AutomationProperties.LiveSetting="Polite" />
-                    <TextBlock Text="Stop with the floating Stop button. More shortcuts, including an optional Stop recording shortcut, are in Settings → Keyboard shortcuts. Changes already made remain if you skip setup." TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" />
+                    <TextBlock Text="Stop with the floating Stop button. More shortcuts, including an optional Stop recording shortcut, are in Settings → Keyboard Shortcuts. Changes already made remain if you skip setup." TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}" />
                 </StackPanel>
             </ScrollViewer>
 

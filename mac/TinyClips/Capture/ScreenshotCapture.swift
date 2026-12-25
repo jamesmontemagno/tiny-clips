@@ -263,7 +263,9 @@ struct ScreenshotEncodingOptions {
     let format: ImageFormat
     let quality: Double
     let brandingEnabled: Bool
+}
 
+extension ScreenshotEncodingOptions {
     init(settings: CaptureSettings) {
         format = settings.imageFormat
         quality = settings.jpegQuality
@@ -276,13 +278,17 @@ struct FrozenDisplayFrame {
     let geometry: RegionMagnifierGeometry
     let image: CGImage
 
-    func crop(_ region: CaptureRegion, currentScreenFrame: CGRect?) throws -> CGImage {
+    func validate(_ region: CaptureRegion, currentScreenFrame: CGRect?) throws {
         guard currentScreenFrame == geometry.screenFrame else { throw CaptureError.displayNotFound }
         guard region.displayID == displayID, region.scaleFactor == geometry.scale,
               !region.sourceRect.isEmpty, geometry.contentRect.contains(region.sourceRect),
               image.width == geometry.pixelWidth, image.height == geometry.pixelHeight else {
             throw CaptureError.regionCropFailed
         }
+    }
+
+    func crop(_ region: CaptureRegion, currentScreenFrame: CGRect?) throws -> CGImage {
+        try validate(region, currentScreenFrame: currentScreenFrame)
         let cropped = try ScreenshotCapture.cropDisplayImage(
             image, region: region, contentOrigin: geometry.contentRect.origin
         )

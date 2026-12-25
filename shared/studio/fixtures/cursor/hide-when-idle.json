@@ -1,0 +1,347 @@
+{
+  "description": "Hide when idle: a pointer that has not moved or clicked for idleDelay seconds, plus the smoothing radius, fades out over 0.25 seconds, and fades back in over the 0.25 seconds before its glide to the next sample starts.",
+  "project": {
+    "schemaVersion": 1,
+    "id": "00000000-0000-4000-8000-000000000907",
+    "name": "Hide when idle",
+    "createdAt": "2026-10-02T22:41:00Z",
+    "modifiedAt": "2026-10-02T22:41:00Z",
+    "lastOpenedAt": "2026-10-02T22:41:00Z",
+    "app": {
+      "platform": "windows",
+      "version": "1.9.0"
+    },
+    "keepSources": false,
+    "sources": {
+      "screen": {
+        "file": "screen.mp4",
+        "width": 1920,
+        "height": 1080,
+        "frameRate": 30,
+        "duration": 20,
+        "external": false
+      },
+      "camera": null,
+      "events": "events.json"
+    },
+    "canvas": {
+      "aspect": "auto",
+      "padding": 0,
+      "background": {
+        "style": "gradient",
+        "preset": "ocean",
+        "primary": "#2687E8",
+        "secondary": "#2EE0BF",
+        "image": null
+      }
+    },
+    "screen": {
+      "cornerRadius": 0,
+      "shadow": 0,
+      "crop": null
+    },
+    "camera": {
+      "shape": "circle",
+      "cornerRadius": 0.12,
+      "mirror": true,
+      "borderWidth": 0,
+      "borderColor": "#FFFFFF",
+      "shadow": 0.35,
+      "crop": null,
+      "cutout": "none"
+    },
+    "scenes": [
+      {
+        "start": 0,
+        "layout": "screen",
+        "bubble": {
+          "anchor": "bottomRight",
+          "size": 0.24,
+          "offsetX": 0,
+          "offsetY": 0
+        },
+        "split": {
+          "cameraSide": "trailing",
+          "cameraFraction": 0.3
+        },
+        "transition": {
+          "kind": "cut",
+          "duration": 0.35
+        }
+      }
+    ],
+    "zooms": [],
+    "edits": {
+      "trimStart": 0,
+      "trimEnd": null,
+      "cuts": [],
+      "speed": []
+    },
+    "audio": {
+      "muted": false,
+      "systemVolume": 1,
+      "microphoneVolume": 1
+    },
+    "overlays": {
+      "clicks": {
+        "enabled": true,
+        "color": "#0A84FF",
+        "size": 40,
+        "strokeWidth": 3,
+        "opacity": 0.85,
+        "duration": 0.45
+      },
+      "branding": false,
+      "cursor": {
+        "smoothing": 0.5,
+        "hideWhenIdle": true,
+        "idleDelay": 1
+      }
+    },
+    "exports": []
+  },
+  "events": {
+    "schemaVersion": 1,
+    "capture": {
+      "width": 1920,
+      "height": 1080,
+      "scale": 1.0,
+      "kind": "display",
+      "cursorInVideo": false
+    },
+    "clicks": [
+      {
+        "t": 0.5,
+        "x": 0.2,
+        "y": 0.2,
+        "button": "left"
+      }
+    ],
+    "cursor": [
+      {
+        "t": 0,
+        "x": 0.2,
+        "y": 0.2,
+        "shape": "1"
+      },
+      {
+        "t": 5,
+        "x": 0.6,
+        "y": 0.6,
+        "shape": "1"
+      }
+    ],
+    "cameraCorners": [],
+    "markers": [],
+    "cursorShapes": [
+      {
+        "id": "1",
+        "image": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNgYGBgAAAABQABpfZFQAAAAABJRU5ErkJggg==",
+        "width": 17,
+        "height": 23,
+        "hotX": 4,
+        "hotY": 4
+      }
+    ]
+  },
+  "cases": [
+    {
+      "time": 1.5,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "expected": {
+        "x": 0.2,
+        "y": 0.2,
+        "shape": "1",
+        "opacity": 1.0,
+        "rect": {
+          "x": 380.0,
+          "y": 212.0,
+          "width": 17.0,
+          "height": 23.0
+        }
+      }
+    },
+    {
+      "time": 1.7,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "expected": {
+        "x": 0.2,
+        "y": 0.2,
+        "shape": "1",
+        "opacity": 0.7999999999999998,
+        "rect": {
+          "x": 380.0,
+          "y": 212.0,
+          "width": 17.0,
+          "height": 23.0
+        }
+      }
+    },
+    {
+      "time": 1.75,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "expected": {
+        "x": 0.2,
+        "y": 0.2,
+        "shape": "1",
+        "opacity": 0.5999999999999996,
+        "rect": {
+          "x": 380.0,
+          "y": 212.0,
+          "width": 17.0,
+          "height": 23.0
+        }
+      }
+    },
+    {
+      "time": 1.8,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "expected": {
+        "x": 0.2,
+        "y": 0.2,
+        "shape": "1",
+        "opacity": 0.39999999999999947,
+        "rect": {
+          "x": 380.0,
+          "y": 212.0,
+          "width": 17.0,
+          "height": 23.0
+        }
+      }
+    },
+    {
+      "time": 3,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "expected": null
+    },
+    {
+      "time": 4.65,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "expected": {
+        "x": 0.2,
+        "y": 0.2,
+        "shape": "1",
+        "opacity": 0.20000000000000284,
+        "rect": {
+          "x": 380.0,
+          "y": 212.0,
+          "width": 17.0,
+          "height": 23.0
+        }
+      }
+    },
+    {
+      "time": 4.75,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "expected": {
+        "x": 0.2,
+        "y": 0.2,
+        "shape": "1",
+        "opacity": 0.6000000000000014,
+        "rect": {
+          "x": 380.0,
+          "y": 212.0,
+          "width": 17.0,
+          "height": 23.0
+        }
+      }
+    },
+    {
+      "time": 4.85,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "expected": {
+        "x": 0.2,
+        "y": 0.2,
+        "shape": "1",
+        "opacity": 1.0,
+        "rect": {
+          "x": 380.0,
+          "y": 212.0,
+          "width": 17.0,
+          "height": 23.0
+        }
+      }
+    },
+    {
+      "time": 5,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "expected": {
+        "x": 0.4,
+        "y": 0.4,
+        "shape": "1",
+        "opacity": 1.0,
+        "rect": {
+          "x": 764.0,
+          "y": 428.0,
+          "width": 17.0,
+          "height": 23.0
+        }
+      }
+    },
+    {
+      "time": 6.15,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "expected": {
+        "x": 0.6,
+        "y": 0.6,
+        "shape": "1",
+        "opacity": 1.0,
+        "rect": {
+          "x": 1148.0,
+          "y": 644.0,
+          "width": 17.0,
+          "height": 23.0
+        }
+      }
+    },
+    {
+      "time": 6.3,
+      "canvas": {
+        "width": 1920,
+        "height": 1080
+      },
+      "expected": {
+        "x": 0.6,
+        "y": 0.6,
+        "shape": "1",
+        "opacity": 0.40000000000000213,
+        "rect": {
+          "x": 1148.0,
+          "y": 644.0,
+          "width": 17.0,
+          "height": 23.0
+        }
+      }
+    }
+  ]
+}

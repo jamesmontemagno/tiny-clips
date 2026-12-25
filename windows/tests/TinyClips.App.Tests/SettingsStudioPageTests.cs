@@ -35,7 +35,7 @@ public sealed partial class SettingsStudioPageTests
     // ---- Where the page is
 
     [Fact]
-    public void TheNavigation_HasOneItemForEverySection_AndStudioRightAfterVideo()
+    public void TheNavigation_HasOneItemForEverySection_IncludingStudio()
     {
         var items = SettingsMarkup.Elements("SettingsWindow.xaml")
             .Where(element => element.Name.LocalName == "NavigationViewItem")
@@ -44,7 +44,6 @@ public sealed partial class SettingsStudioPageTests
 
         // The window finds a section by its item's tag, which is the section's name.
         Assert.Equal(Enum.GetNames<SettingsSectionKind>().Order(StringComparer.Ordinal), tags.Order(StringComparer.Ordinal));
-        Assert.Equal(tags.IndexOf("Video") + 1, tags.IndexOf("Studio"));
 
         var studio = items[tags.IndexOf("Studio")];
         Assert.Equal("Studio", studio.Attr("Content"));

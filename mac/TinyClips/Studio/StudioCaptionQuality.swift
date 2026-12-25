@@ -490,13 +490,13 @@ enum StudioCaptionText {
     static let emptyHint = "Generate captions from the recording's sound, or import an SRT or WebVTT file."
 
     /// What the panel says about what an export leaves out.
-    static let exportNote = "Exports are timed to the edited video. Captions in cut or sped-up parts are left out."
+    static let exportNote = "SRT and WebVTT use this edited clip. Cuts and speed changes skip captions; mutes don’t."
 
     /// What the checks say when they find nothing.
     static let noProblems = "No problems found."
 
     /// Said about drawing captions into the picture.
-    static let drawnNote = "Drawn captions are part of the picture, so viewers cannot turn them off. Export a file as well for players that can."
+    static let drawnNote = "Shown in preview and in the exported video. Viewers can’t turn them off."
 
     /// Said when a file has no cues in it.
     static let nothingToImport = "No captions could be read from that file."

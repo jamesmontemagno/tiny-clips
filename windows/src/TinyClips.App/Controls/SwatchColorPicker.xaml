@@ -39,6 +39,7 @@
                 Grid.Column="1"
                 Margin="10,0,0,0"
                 VerticalAlignment="Center"
+                TextTrimming="CharacterEllipsis"
                 Text="Pick color" />
             <FontIcon
                 Grid.Column="2"
@@ -50,41 +51,48 @@
         </Grid>
         <Button.Flyout>
             <Flyout Closed="OnOptionsClosed">
-                <StackPanel MinWidth="224" Spacing="10">
-                    <VariableSizedWrapGrid
-                        x:Name="PART_Swatches"
-                        AutomationProperties.Name="Preset colors"
-                        ItemHeight="34"
-                        ItemWidth="34"
-                        Orientation="Horizontal" />
+                <Grid>
+                    <StackPanel x:Name="PART_Options" Width="224" Spacing="10">
+                        <VariableSizedWrapGrid
+                            x:Name="PART_Swatches"
+                            AutomationProperties.Name="Preset colors"
+                            ItemHeight="34"
+                            ItemWidth="34"
+                            Orientation="Horizontal" />
 
-                    <Button
-                        x:Name="PART_CustomButton"
-                        HorizontalAlignment="Stretch"
-                        HorizontalContentAlignment="Left"
-                        AutomationProperties.Name="Custom color">
-                        <StackPanel Orientation="Horizontal" Spacing="10">
-                            <Border
-                                x:Name="PART_CustomSwatch"
-                                Width="22"
-                                Height="22"
-                                BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
-                                BorderThickness="1"
-                                CornerRadius="4" />
-                            <TextBlock VerticalAlignment="Center" Text="Custom…" />
-                        </StackPanel>
-                        <Button.Flyout>
-                            <Flyout>
-                                <ColorPicker
-                                    x:Name="PART_Picker"
-                                    ColorChanged="OnPickerColorChanged"
-                                    ColorSpectrumShape="Ring"
-                                    IsColorChannelTextInputVisible="False"
-                                    IsHexInputVisible="True" />
-                            </Flyout>
-                        </Button.Flyout>
-                    </Button>
-                </StackPanel>
+                        <Button
+                            x:Name="PART_CustomButton"
+                            HorizontalAlignment="Stretch"
+                            HorizontalContentAlignment="Left"
+                            AutomationProperties.Name="Custom color">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <Border
+                                    x:Name="PART_CustomSwatch"
+                                    Width="22"
+                                    Height="22"
+                                    BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="4" />
+                                <TextBlock VerticalAlignment="Center" Text="Custom color…" />
+                            </StackPanel>
+                            <Button.Flyout>
+                                <Flyout>
+                                    <ColorPicker
+                                        x:Name="PART_Picker"
+                                        ColorChanged="OnPickerColorChanged"
+                                        ColorSpectrumShape="Ring"
+                                        IsColorChannelTextInputVisible="False"
+                                        IsHexInputVisible="True" />
+                                </Flyout>
+                            </Button.Flyout>
+                        </Button>
+                        <StackPanel x:Name="PART_Gradients" Orientation="Horizontal" Spacing="4"
+                                    Visibility="Collapsed" AutomationProperties.Name="Gradients" />
+                        <Button x:Name="PART_EditGradient" HorizontalAlignment="Stretch"
+                                Visibility="Collapsed" Content="Custom gradient…" Click="OnEditGradient" />
+                    </StackPanel>
+                    <ContentPresenter x:Name="PART_GradientEditor" Visibility="Collapsed" />
+                </Grid>
             </Flyout>
         </Button.Flyout>
     </Button>

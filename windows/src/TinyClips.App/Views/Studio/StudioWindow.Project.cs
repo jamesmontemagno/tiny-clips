@@ -23,70 +23,6 @@ public sealed partial class StudioWindow
     private Flyout? _exportOptionsFlyout;
     private TaskCompletionSource<bool>? _exportOptionsAnswer;
 
-    private static readonly (string Label, StudioCanvasDimensions? Size)[] CanvasSizes =
-    [
-        ("Match source", null),
-        ("Full HD · 1920 × 1080", StudioCanvasDimensions.FullHD),
-        ("HD · 1280 × 720", new(1280, 720)),
-        ("4K · 3840 × 2160", new(3840, 2160)),
-        ("Portrait · 1080 × 1920", new(1080, 1920)),
-        ("Square · 1080 × 1080", new(1080, 1080)),
-    ];
-
-    private void OnCanvasSizeOpening(object sender, object args)
-    {
-        if (CanvasSizePreset.Items.Count == 0)
-        {
-            foreach (var preset in CanvasSizes)
-                CanvasSizePreset.Items.Add(preset.Label);
-            CanvasSizePreset.Items.Add("Custom");
-        }
-
-        var size = ViewModel.BaseCanvasSize;
-        var index = Array.FindIndex(CanvasSizes, item => item.Size?.Width == size?.Width && item.Size?.Height == size?.Height);
-        var initial = size ?? StudioCanvasDimensions.FullHD;
-        CustomCanvasWidth.Text = initial.Width.ToString();
-        CustomCanvasHeight.Text = initial.Height.ToString();
-        CanvasSizePreset.SelectedIndex = index < 0 ? CanvasSizes.Length : index;
-        UpdateCanvasSizeForm();
-    }
-
-    private void OnCanvasSizePresetChanged(object sender, SelectionChangedEventArgs args) => UpdateCanvasSizeForm();
-    private void OnCanvasDimensionChanged(object sender, TextChangedEventArgs args) => UpdateCanvasSizeForm();
-
-    private void UpdateCanvasSizeForm()
-    {
-        if (ApplyCanvasSize is null) return;
-        CustomCanvasFields.Visibility = CanvasSizePreset.SelectedIndex == CanvasSizes.Length ? Visibility.Visible : Visibility.Collapsed;
-        ApplyCanvasSize.IsEnabled = TryGetCanvasSize(out _);
-    }
-
-    private bool TryGetCanvasSize(out StudioCanvasDimensions? size)
-    {
-        var index = CanvasSizePreset.SelectedIndex;
-        if (index >= 0 && index < CanvasSizes.Length)
-        {
-            size = CanvasSizes[index].Size;
-            return true;
-        }
-        if (index == CanvasSizes.Length && int.TryParse(CustomCanvasWidth.Text, out var width)
-            && int.TryParse(CustomCanvasHeight.Text, out var height)
-            && StudioCanvasDimensions.IsValidDimension(width) && StudioCanvasDimensions.IsValidDimension(height))
-        {
-            size = new(width, height);
-            return true;
-        }
-        size = null;
-        return false;
-    }
-
-    private void OnApplyCanvasSize(object sender, RoutedEventArgs args)
-    {
-        if (!TryGetCanvasSize(out var size) || !ViewModel.IsEditable) return;
-        ViewModel.SetCanvasSize(size);
-        CanvasSizeFlyout.Hide();
-    }
-
     // Opening
 
     /// <summary>
@@ -307,6 +243,42 @@ public sealed partial class StudioWindow
         return null;
     }
 
+    private async Task<bool> ConfirmFinishedCaptionUpgradeAsync(StudioFinishedCaptionDraft draft)
+    {
+        if (_isClosed || _isPromptOpen) return false;
+        var message = "Applying finished captions upgrades this project to version 4. Older versions of Tiny Clips won’t open it.";
+        if (draft.RequiresConversion) message += "\n\nStudio will convert the recording to a one-clip timeline.";
+        if (draft.RequiresCopy) message += " It will copy the original video into this project and leave the original file unchanged.";
+        var dialog = new ContentDialog
+        {
+            Title = draft.RequiresCopy ? "Convert the project and copy the video?" : "Upgrade this project?",
+            Content = message,
+            PrimaryButtonText = draft.RequiresCopy ? "Copy and apply" : draft.RequiresConversion ? "Convert and apply" : "Upgrade and apply",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+        };
+        AutomationProperties.SetAutomationId(dialog, "StudioConfirmFinishedCaptionUpgrade");
+        return await ShowPromptAsync(dialog) == ContentDialogResult.Primary && !_isClosed;
+    }
+
+    private async Task<bool> ConfirmHighlightUpgradeAsync(StudioHighlightUpgrade upgrade)
+    {
+        if (_isClosed || _isPromptOpen) return false;
+        var message = "Adding a highlight upgrades this project to version 4. Older versions of Tiny Clips won’t open it.";
+        if (upgrade.ConvertsRecording) message += "\n\nStudio will convert the recording to a one-clip timeline.";
+        if (upgrade.CopiesRecording) message += " It will copy the original video into this project and leave the original file unchanged.";
+        var dialog = new ContentDialog
+        {
+            Title = upgrade.CopiesRecording ? "Convert the project and copy the video?" : "Upgrade this project?",
+            Content = message,
+            PrimaryButtonText = upgrade.CopiesRecording ? "Copy and add" : upgrade.ConvertsRecording ? "Convert and add" : "Upgrade and add",
+            CloseButtonText = "Cancel",
+            DefaultButton = ContentDialogButton.Close,
+        };
+        AutomationProperties.SetAutomationId(dialog, "StudioConfirmHighlightUpgrade");
+        return await ShowPromptAsync(dialog) == ContentDialogResult.Primary && !_isClosed;
+    }
+
     private async Task<string?> ChooseCaptionFileAsync()
     {
         if (_isClosed || _isPromptOpen) return null;
@@ -404,9 +376,9 @@ public sealed partial class StudioWindow
     /// button or Ctrl+E. It counts as a question while it is
     /// open, so no key of the editor acts under it. The answer is given once the flyout has gone.
     /// </summary>
-    private async Task<bool> ChooseExportOptionsAsync(StudioExportOptionsModel options)
+    private async Task<bool> ChooseExportOptionsAsync(StudioExportOptionsModel options, bool omitCaptions)
     {
-        if (!_projects.AsksForExportOptions)
+        if (!_projects.AsksForExportOptions && !omitCaptions)
         {
             return true;
         }
@@ -418,7 +390,10 @@ public sealed partial class StudioWindow
 
         var answer = new TaskCompletionSource<bool>();
         var confirmed = false;
-        var panel = new StudioExportOptionsPanel(options) { RequestedTheme = RootGrid.RequestedTheme };
+        var panel = new StudioExportOptionsPanel(options, ViewModel.FinishedCaptionsStale, omitCaptions)
+        {
+            RequestedTheme = RootGrid.RequestedTheme,
+        };
         var flyout = new Flyout { Content = panel, Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
         panel.Answered += (_, goesOn) =>
         {
@@ -459,6 +434,82 @@ public sealed partial class StudioWindow
                 case true: return path;
                 case null: return null;
             }
+        }
+    }
+
+    /// <summary>
+    /// Shows the audio format and quality in a flyout on Export. Unlike the video options it is
+    /// always asked, because the format decides the file. It counts as a question while it is open.
+    /// </summary>
+    private async Task<bool> ChooseAudioExportOptionsAsync(StudioAudioExportOptionsModel options)
+    {
+        if (_isClosed || _isPromptOpen)
+        {
+            return false;
+        }
+
+        var answer = new TaskCompletionSource<bool>();
+        var confirmed = false;
+        var panel = new StudioAudioExportOptionsPanel(options)
+        {
+            RequestedTheme = RootGrid.RequestedTheme,
+        };
+        var flyout = new Flyout { Content = panel, Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
+        panel.Answered += (_, goesOn) =>
+        {
+            confirmed = goesOn;
+            flyout.Hide();
+        };
+        flyout.Opened += (_, _) => panel.FocusConfirm();
+        flyout.Closed += (_, _) => answer.TrySetResult(confirmed);
+
+        _isPromptOpen = true;
+        _exportOptionsFlyout = flyout;
+        _exportOptionsAnswer = answer;
+        try
+        {
+            flyout.ShowAt(ExportButton);
+            return await answer.Task;
+        }
+        finally
+        {
+            _exportOptionsFlyout = null;
+            _exportOptionsAnswer = null;
+            OnPromptClosed();
+        }
+    }
+
+    private async Task<string?> ChooseAudioExportFileAsync(string folder, string filename, StudioAudioExportFormat format)
+    {
+        while (true)
+        {
+            var path = await PickAudioExportFileOnceAsync(folder, filename, format);
+            if (path is null || _isClosed)
+            {
+                return path;
+            }
+
+            switch (await ConfirmCloudFolderAsync(Path.GetDirectoryName(path), CloudFolderSaveKind.Export))
+            {
+                case true: return path;
+                case null: return null;
+            }
+        }
+    }
+
+    private async Task<string?> PickAudioExportFileOnceAsync(string folder, string filename, StudioAudioExportFormat format)
+    {
+        if (_isClosed || _isPromptOpen) return null;
+        _isPromptOpen = true;
+        var focused = FocusManager.GetFocusedElement(RootGrid.XamlRoot) as Control;
+        try
+        {
+            return await _projects.ChooseAudioExportFileAsync(this, folder, filename, format);
+        }
+        finally
+        {
+            _isPromptOpen = false;
+            if (!_isClosed && _isActive) focused?.Focus(FocusState.Programmatic);
         }
     }
 
@@ -528,7 +579,7 @@ public sealed partial class StudioWindow
     /// </summary>
     private async void OnDeleteProjectRequested(object? sender, EventArgs e)
     {
-        if (_isClosed || _isPromptOpen)
+        if (_isClosed || _isPromptOpen || FocusOpenGifEditor())
         {
             return;
         }

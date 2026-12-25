@@ -190,7 +190,8 @@ private struct CameraTakeStopView: View {
     }
 
     private var controls: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
+            CapturePanelDragArea().frame(width: 22, height: 28)
             Circle()
                 .fill(isRecording && pausedAt == nil ? Color.red : Color.secondary)
                 .frame(width: 10, height: 10)

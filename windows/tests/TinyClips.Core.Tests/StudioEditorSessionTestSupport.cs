@@ -3,6 +3,7 @@ using TinyClips.Core.Services;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
 using TinyClips.Core.Studio.Preview;
+using TinyClips.Core.Studio.Rendering;
 
 namespace TinyClips.Core.Tests;
 
@@ -77,7 +78,7 @@ public abstract class StudioEditorSessionTestBase : IDisposable
 
     protected string ExportPath => Path.Combine(_directory, "Videos", "TinyClips 2026-10-03 at 12.00.00.mp4");
 
-    /// <summary>Creates a finished recording: a project with placeholder media files next to it.</summary>
+    /// <summary>Creates a legacy v1 recording with placeholder media for source-local editor tests.</summary>
     protected string CreateProject(
         bool camera = false,
         double duration = 10,
@@ -87,14 +88,15 @@ public abstract class StudioEditorSessionTestBase : IDisposable
         string name = "Recording")
     {
         var paths = Projects.BeginRecording();
-        Projects.CompleteRecording(paths.ProjectId, new StudioProjectCreationRequest(
+        var request = new StudioProjectCreationRequest(
             name,
             new StudioRecordingSourceInfo(1920, 1080, duration, frameRate),
             camera ? new StudioCameraSourceInfo(1280, 720, duration, cameraStartOffset) : null,
             StudioAnchor.BottomRight,
             new StudioClickOverlay(),
             false,
-            "1.9.0"));
+            "1.9.0");
+        Projects.Save(StudioProjectStore.BuildDefaultProjectForRecording(paths.ProjectId, request, Time.GetUtcNow()));
         if (writeScreenFile)
         {
             File.WriteAllBytes(paths.ScreenPath, [1, 2, 3]);
@@ -278,7 +280,7 @@ public abstract class StudioEditorSessionTestBase : IDisposable
 }
 
 /// <summary>A preview that records what it is told and raises events only when a test says so.</summary>
-internal sealed class FakePreview(List<string> log) : IStudioPreview
+internal sealed class FakePreview(List<string> log) : IStudioPreview, IStudioInitialSeek, IStudioSourceSeek
 {
     public event EventHandler? PositionChanged;
 
@@ -290,10 +292,35 @@ internal sealed class FakePreview(List<string> log) : IStudioPreview
 
     public bool IsPlaying { get; set; }
 
-    /// <summary>Play, Pause, Seek, Rate and UpdateProject, in order.</summary>
+    /// <summary>Play, Pause, Seek, SeekSource, Rate and UpdateProject, in order.</summary>
     public List<string> Calls { get; } = [];
 
     public List<double> Seeks { get; } = [];
+
+    /// <summary>Whether it can show a clip's picture at a time of its recording, as a timeline preview can. One that cannot is left to the project's clock.</summary>
+    public bool ShowsSources { get; set; }
+
+    public List<(string ClipId, double SourceTime)> SourceSeeks { get; } = [];
+
+    bool IStudioSourceSeek.SeekSource(string clipId, double sourceTime)
+    {
+        if (!ShowsSources)
+        {
+            return false;
+        }
+
+        SourceSeeks.Add((clipId, sourceTime));
+        Calls.Add("SeekSource");
+        return true;
+    }
+
+    public TaskCompletionSource InitialFrame { get; } = new();
+
+    public Task SeekAndConfirmAsync(double sourceTime, CancellationToken cancellationToken)
+    {
+        Seek(sourceTime);
+        return InitialFrame.Task.WaitAsync(cancellationToken);
+    }
 
     /// <summary>Every rate the preview was told to play at, in order.</summary>
     public List<double> Rates { get; } = [];
@@ -338,6 +365,11 @@ internal sealed class FakePreview(List<string> log) : IStudioPreview
         Rates.Add(rate);
         Calls.Add("Rate");
     }
+
+    /// <summary>Every annotation the preview was told to draw without its fades, null for none, in order. Not in <see cref="Calls"/>.</summary>
+    public List<StudioUnfadedAnnotation?> Unfaded { get; } = [];
+
+    public void SetUnfadedAnnotation(StudioUnfadedAnnotation? annotation) => Unfaded.Add(annotation);
 
     public async ValueTask DisposeAsync()
     {
@@ -484,6 +516,19 @@ internal sealed class FakeExporter(List<string> log) : IStudioExportService
         }
 
         _completion.TrySetResult();
+    }
+
+    /// <summary>An audio export is real: it writes the sound of the project's media.</summary>
+    public Task<StudioAudioExportResult> ExportAudioAsync(
+        StudioProject project,
+        StudioProjectPaths paths,
+        string outputPath,
+        StudioExportQuality quality,
+        IProgress<double>? progress,
+        CancellationToken cancellationToken)
+    {
+        log.Add("exporter.audio");
+        return new StudioAudioExporter().ExportAsync(project, paths, outputPath, quality, progress, cancellationToken);
     }
 
     public void Fail(Exception exception) => _completion.TrySetException(exception);

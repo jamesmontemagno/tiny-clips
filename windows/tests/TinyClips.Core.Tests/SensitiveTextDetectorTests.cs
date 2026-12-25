@@ -1,3 +1,4 @@
+using System.Text.Json;
 using TinyClips.Core.Editing;
 using Windows.Foundation;
 
@@ -5,6 +6,79 @@ namespace TinyClips.Core.Tests;
 
 public sealed class SensitiveTextDetectorTests
 {
+    private sealed record ExpectedMatch(string Kind, string Text);
+    private sealed record Fixture(string Text, ExpectedMatch[] Expected);
+
+    [Fact]
+    public void SharedPatternCasesReturnExactMatchedValuesInReadingOrder()
+    {
+        using var file = File.OpenRead(Path.Combine(AppContext.BaseDirectory, "ScreenshotFixtures", "sensitive-text-cases.json"));
+        var fixtures = JsonSerializer.Deserialize<Fixture[]>(file, JsonSerializerOptions.Web)
+            ?? throw new InvalidDataException("Missing sensitive text fixtures.");
+        foreach (var fixture in fixtures)
+        {
+            var actual = Detect(fixture.Text).Select(s => new ExpectedMatch(s.Kind, s.Text)).ToArray();
+            Assert.True(fixture.Expected.SequenceEqual(actual),
+                $"For {fixture.Text}: expected {string.Join(", ", fixture.Expected.AsEnumerable())}; got {string.Join(", ", actual.AsEnumerable())}");
+        }
+    }
+
+    [Fact]
+    public void SplitTokenPunctuationCoversTheWholeValue()
+    {
+        IReadOnlyList<SensitiveTextWord>[] lines =
+        [
+            [new("Bearer", new Rect(5, 10, 20, 10)), new("abcdefghijkl", new Rect(30, 10, 28, 10)),
+             new("-", new Rect(59, 10, 3, 10)), new("mnopqr", new Rect(63, 10, 18, 10)),
+             new("~", new Rect(82, 10, 3, 10)), new("stuvwx", new Rect(86, 10, 18, 10))],
+        ];
+        var match = Assert.Single(SensitiveTextDetector.Detect(lines, 120, 100, 120, 100,
+            TestContext.Current.CancellationToken));
+        Assert.Equal("API key or token", match.Kind);
+        Assert.Equal("abcdefghijkl-mnopqr~stuvwx", match.Text);
+        Assert.Equal(new Rect(28, 8, 78, 14), match.Bounds);
+    }
+
+    [Fact]
+    public void SpaceSeparatedCardCoversEveryOcrWord()
+    {
+        IReadOnlyList<SensitiveTextWord>[] lines =
+        [
+            [new("4111", new Rect(10, 10, 16, 10)), new("1111", new Rect(30, 10, 16, 10)),
+             new("1111", new Rect(50, 10, 16, 10)), new("1111", new Rect(70, 10, 16, 10))],
+        ];
+        var match = Assert.Single(SensitiveTextDetector.Detect(lines, 100, 100, 100, 100,
+            TestContext.Current.CancellationToken));
+        Assert.Equal("Payment card", match.Kind);
+        Assert.Equal(new Rect(8, 8, 80, 14), match.Bounds);
+    }
+
+    [Fact]
+    public void PhraseFindsOnlyWholeOccurrencesAndMapsOriginalWordSpans()
+    {
+        IReadOnlyList<SensitiveTextWord>[] lines =
+        [
+            [new("\U0001f512", new Rect(0, 0, 10, 10)), new("Ann", new Rect(20, 10, 20, 10)), new("Lee,", new Rect(45, 10, 20, 10))],
+            [new("ANN\tLEE", new Rect(40, 30, 50, 10)), new("Ann\u00a0 Lee", new Rect(110, 30, 50, 10))],
+            [new("Ann, Joann Lee, Ann Leeman, Ann\nLee. a@example.com Ann", new Rect(0, 50, 190, 10))],
+            [new("Lee", new Rect(0, 70, 30, 10))],
+        ];
+        var matches = SensitiveTextDetector.Detect(lines, 200, 100, 400, 300,
+            TestContext.Current.CancellationToken, phrase: "  Ann   Lee  ");
+        Assert.Equal(new[] { "Ann Lee", "ANN\tLEE", "Ann\u00a0 Lee" }, matches.Select(m => m.Text));
+        Assert.Equal(new[] { new Rect(36, 24, 98, 42), new Rect(76, 84, 108, 42), new Rect(216, 84, 108, 42) },
+            matches.Select(m => m.Bounds));
+        Assert.Throws<ArgumentException>(() => Detect("a@example.com", " \t "));
+    }
+
+    [Fact]
+    public void PhraseTreatsPunctuationLiterallyAndAllowsOverlappingOccurrences()
+    {
+        Assert.Equal("ZOË [a+b].", Assert.Single(Detect("éZoë [A+B]. ZOË [a+b]. Zoë ABx", "Zoë [A+B].")).Text);
+        Assert.Equal(2, Detect("go go go", "go go").Count);
+        Assert.Single(Detect("\U00010400Ann Ann\U00010400 Ann\u0301 \U0001f512Ann", "Ann"));
+    }
+
     [Theory]
     [InlineData("alice+tag@example.co.uk", "Email address")]
     [InlineData("Contact: alice@example.com.", "Email address")]
@@ -197,8 +271,8 @@ public sealed class SensitiveTextDetectorTests
             100, 100, 100, 100, cancellation.Token));
     }
 
-    private static IReadOnlyList<SensitiveTextSuggestion> Detect(string text) =>
+    private static IReadOnlyList<SensitiveTextSuggestion> Detect(string text, string? phrase = null) =>
         SensitiveTextDetector.Detect(
             new[] { (IReadOnlyList<SensitiveTextWord>)new[] { new SensitiveTextWord(text, new Rect(10, 10, 180, 20)) } },
-            200, 100, 200, 100, TestContext.Current.CancellationToken);
+            200, 100, 200, 100, TestContext.Current.CancellationToken, phrase: phrase);
 }

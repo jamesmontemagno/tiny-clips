@@ -74,14 +74,104 @@ public sealed class StudioProjectStoreTests : IDisposable
         Assert.Equal(Path.Combine(paths.ProjectDirectory, "events.json"), paths.EventsPath);
         Assert.Equal(Path.Combine(paths.ProjectDirectory, "poster.jpg"), paths.PosterPath);
 
+        store.SaveEvents(paths.ProjectId, new StudioEvents
+        {
+            Clicks = [new StudioClickEvent { T = 1, X = 0.25, Y = 0.75 }],
+        });
         var project = store.CompleteRecording(paths.ProjectId, CreateRequest());
 
         Assert.True(File.Exists(paths.ProjectJsonPath));
         Assert.Equal(paths.ProjectId, project.Id);
-        Assert.Equal(StudioLayout.Bubble, project.Scenes[0].Layout);
-        Assert.Equal(StudioCanvasDimensions.FullHD, store.Load(project.Id).Canvas.Size);
-        Assert.Equal(0.25, project.Edits.TrimStart);
-        Assert.True(project.Overlays.Branding);
+        var reopened = CreateStore().Load(project.Id);
+        Assert.Equal(4, reopened.SchemaVersion);
+        Assert.Equal(StudioCanvasDimensions.FullHD, reopened.Canvas.Size);
+        var source = Assert.Single(reopened.MediaSources!);
+        Assert.Equal(StudioMediaSourceKind.NativeRecording, source.Kind);
+        Assert.Equal(60, source.Sources.Screen.FrameRate);
+        Assert.Equal(0.25, source.Sources.Camera!.StartOffset);
+        Assert.Null(reopened.Timeline!.FinishedCaptions);
+        var clip = Assert.Single(reopened.Timeline.Clips);
+        Assert.Equal(source.Id, clip.SourceId);
+        Assert.Equal((0d, 10d), (clip.SourceStart, clip.SourceEnd));
+        Assert.Equal(StudioLayout.Bubble, Assert.Single(clip.Scenes!).Layout);
+        Assert.Equal(0.25, clip.Edits.TrimStart);
+        Assert.Equal(9.75, StudioTimelineProjection.Duration(reopened));
+        Assert.True(clip.Overlays!.Branding);
+        Assert.Equal(1, Assert.Single(StudioTimelineProjection.EventsForClip(reopened, paths, clip.Id).Clicks).T);
+    }
+
+    [Fact]
+    public void MarkedMoments_SurviveReopeningAndFollowKeptFramesAcrossSplitAndReorder()
+    {
+        var store = CreateStore();
+        var paths = store.BeginRecording();
+        store.CompleteRecording(paths.ProjectId, CreateRequest() with
+        {
+            Screen = new StudioRecordingSourceInfo(1920, 1080, 10, 2),
+            Moments = [6, 0.1, 1, 1.004, 3, 4, 5, 8, 11, -1, double.NaN],
+        });
+        var project = store.Load(paths.ProjectId);
+        Assert.Equal(4, project.SchemaVersion);
+        var source = Assert.Single(project.MediaSources!);
+        Assert.Equal(new double?[] { 0.1, 1, 3, 4, 5, 6, 8, 9.5 }, source.Sources.Screen.Moments);
+        Assert.Equal(source.Sources.Screen.Moments, project.Sources.Screen.Moments);
+        var clip = Assert.Single(project.Timeline!.Clips);
+        Assert.Empty(clip.Overlays!.Annotations);
+        var split = StudioTimelineEditing.Split(project.Timeline, clip.Id, 5)!;
+        var left = split.Clips[0];
+        var right = split.Clips[1];
+        var edited = split with
+        {
+            Clips =
+            [
+                right with { Edits = right.Edits with { TrimEnd = 8, Speed = [new() { Start = 5, End = 7, Rate = 2 }] } },
+                left with { Edits = left.Edits with { Cuts = [new() { Start = 3, End = 4 }] } },
+            ],
+        };
+        store.Save(project with { Timeline = edited });
+        var reopened = store.Load(paths.ProjectId);
+        var marks = StudioTimelineProjection.Map(reopened).GetMoments(reopened.MediaSources!);
+        Assert.Equal([5d, 6, 1, 4], marks.Select(mark => mark.SourceTime));
+        Assert.Equal([0d, 0.5, 2.75, 4.75], marks.Select(mark => mark.ProjectTime));
+        Assert.Equal(right.Id, marks[0].ClipId);
+        Assert.Equal(source.Sources.Screen.Moments, Assert.Single(reopened.MediaSources!).Sources.Screen.Moments);
+    }
+
+    [Fact]
+    public void RecordingShortcuts_AreSavedOnlyAsClipAnnotations()
+    {
+        var store = CreateStore();
+        var paths = store.BeginRecording();
+        var shortcut = new StudioAnnotation
+        {
+            Id = Guid.NewGuid().ToString(),
+            Kind = StudioAnnotationKinds.Text,
+            Attach = StudioAnnotationAttach.Frame,
+            Start = 1,
+            End = 2.5,
+            Text = "Ctrl+C",
+        };
+
+        store.CompleteRecording(paths.ProjectId, CreateRequest() with { Annotations = [shortcut] });
+
+        var reopened = store.Load(paths.ProjectId);
+        Assert.Equal(shortcut.Text, Assert.Single(Assert.Single(reopened.Timeline!.Clips).Overlays!.Annotations).Text);
+        Assert.Empty(reopened.Overlays.Annotations);
+        Assert.False(File.Exists(paths.EventsPath));
+    }
+
+    [Fact]
+    public void LateCameraWithoutSavedEventsLeavesAPlayableScreenRecording()
+    {
+        var store = CreateStore();
+        var paths = store.BeginRecording();
+        var request = CreateRequest() with { Camera = new StudioCameraSourceInfo(640, 480, 1, StartOffset: 10) };
+        store.CompleteRecording(paths.ProjectId, request);
+        var project = store.Load(paths.ProjectId);
+        Assert.Null(project.Sources.Events);
+        Assert.Null(Assert.Single(project.MediaSources!).Sources.Events);
+        Assert.Equal(10, StudioTimelineProjection.Duration(project));
+        Assert.Empty(StudioTimelineProjection.EventsForClip(project, paths, Assert.Single(project.Timeline!.Clips).Id).Clicks);
     }
 
     [Fact]
@@ -934,28 +1024,39 @@ public sealed class StudioProjectStoreTests : IDisposable
     }
 
     [Fact]
-    public void CompleteRecording_AppliesSavedLookWithoutCrops()
+    public void CompleteRecording_AppliesTheDefaultStyleWithoutCropsOrTheRecordingsSwitches()
     {
         var store = CreateStore();
         var paths = store.BeginRecording();
-        var look = new StudioLook(
-            new StudioCanvas
+        var style = new StudioStyle
+        {
+            Canvas = new StudioStyleCanvas
             {
+                Aspect = StudioCanvasAspect.Landscape16X9,
                 Padding = 0,
-                Background = new StudioBackground { Style = StudioBackgroundStyle.None, Preset = null, Secondary = null },
+                Background = new StudioStyleBackground { Style = StudioBackgroundStyle.None, Secondary = null },
             },
-            new StudioScreenStyle { CornerRadius = 0, Shadow = 0, Crop = new StudioRect(0.1, 0.1, 0.5, 0.5) },
-            new StudioCameraStyle { Shape = StudioCameraShape.Rectangle, Mirror = false, Shadow = 0, Crop = new StudioRect(0.2, 0.2, 0.5, 0.5) });
+            Screen = new StudioStyleScreen { CornerRadius = 0, Shadow = 0 },
+            Camera = new StudioStyleCamera { Shape = StudioCameraShape.Rectangle, Mirror = false, Shadow = 0 },
+            Clicks = new StudioStyleClicks { Color = "#ABCDEF", Size = 20 },
+            Captions = new StudioStyleCaptions { Position = StudioCaptionPosition.Top },
+        };
 
-        var project = store.CompleteRecording(paths.ProjectId, CreateRequest(look: look));
+        var project = store.CompleteRecording(paths.ProjectId, CreateRequest(style: style));
 
         Assert.Equal(StudioBackgroundStyle.None, project.Canvas.Background.Style);
+        Assert.Equal(StudioCanvasAspect.Landscape16X9, project.Canvas.Aspect);
         Assert.Equal(0, project.Canvas.Padding);
+        Assert.Equal(StudioCanvasDimensions.FullHD, project.Canvas.Size);
         Assert.Equal(0, project.Screen.CornerRadius);
         Assert.Equal(StudioCameraShape.Rectangle, project.Camera.Shape);
         Assert.False(project.Camera.Mirror);
         Assert.Null(project.Screen.Crop);
         Assert.Null(project.Camera.Crop);
+        Assert.Equal("#ABCDEF", project.Overlays.Clicks.Color);
+        Assert.Equal(20, project.Overlays.Clicks.Size);
+        Assert.True(project.Overlays.Clicks.Enabled);
+        Assert.Equal(StudioCaptionPosition.Top, project.Overlays.Captions.Position);
     }
 
     private StudioProjectStore CreateStore() => new(_directory, _time);
@@ -1018,7 +1119,7 @@ public sealed class StudioProjectStoreTests : IDisposable
             },
         };
 
-    private static StudioProjectCreationRequest CreateRequest(StudioLook? look = null) =>
+    private static StudioProjectCreationRequest CreateRequest(StudioStyle? style = null) =>
         new(
             "Recording",
             new StudioRecordingSourceInfo(1920, 1080, 10, 60),
@@ -1027,7 +1128,7 @@ public sealed class StudioProjectStoreTests : IDisposable
             new StudioClickOverlay { Enabled = true, Color = "#112233", Size = 30, StrokeWidth = 2, Opacity = 0.5, Duration = 0.3 },
             true,
             "1.9.0",
-            look);
+            style);
 
     public void Dispose()
     {

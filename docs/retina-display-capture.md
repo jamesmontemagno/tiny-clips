@@ -14,6 +14,18 @@ macOS uses a **point-based coordinate system** for window layout. On a standard 
 
 All AppKit/SwiftUI layout, `NSScreen.frame`, `NSWindow.frame`, and `SCWindow.frame` are in **point coordinates**. Pixel coordinates only matter when configuring capture output buffers and writing image/video files.
 
+## Pinned screenshots
+
+At **1:1**, a pin maps each image pixel to one backing pixel on the current display. Large
+images scroll at native size instead of shrinking to fit.
+
+TinyClips always excludes pinned screenshots from its capture filters. With **Include Tiny Clips in
+capture** enabled, a live macOS display stream includes only the eligible TinyClips windows known
+when the stream starts. ScreenCaptureKit's application-exclusion filter takes explicit window
+exceptions; TinyClips uses that list so that a pin opened after recording starts stays out of the
+stream. Other new TinyClips windows won't enter that running stream either. Windows applies capture
+exclusion to each pin's window instead.
+
 ## ScreenCaptureKit Coordinate Spaces
 
 `SCStreamConfiguration` has four key properties:
@@ -145,7 +157,7 @@ Control, whose region commands already accept exact physical-pixel rectangles.
 |--------|--------|-------------|
 | Region selector drag | View → window → screen → display-local | Converted to Y-down |
 | Full screen | `(0, 0, screen.frame.width, screen.frame.height)` | Already display-local |
-| Window capture | `SCWindow.frame` converted to display-local | Y-flipped from AppKit |
+| Window only | Window backing surface | No display offset in the stream; pointer coordinates use the live window bounds |
 | Window area | Visible window bounds clipped to the display with largest overlap | Fixed display-local region; overlays inside the area remain visible |
 
 ## Screenshot Capture
@@ -182,9 +194,17 @@ config.height = Int((sourceRect.height * scaleFactor).rounded())        // pixel
 config.scalesToFit = false
 ```
 
+### Window recordings
+
+**Window only** uses a desktop-independent window filter for video, GIF, and Studio. At start or
+restart the app checks that the selected window and its owner are still available. The output
+uses the full window size and the filter's pixel scale. The stream leaves `sourceRect` unset,
+ignores shadows and display clipping, and follows the window without recording other windows.
+Pointer and click positions are relative to the window at the time of the event, not at Stop.
+
 ### Window-area capture
 
-Window area is distinct from the isolated window screenshot: it selects the display with the
+Window area is distinct from isolated window capture: it selects the display with the
 largest overlap, clips the visible window bounds to that display, and captures that fixed
 display-local region from the live screen after the picker closes. The crop can contain unrelated
 windows, menus, or other visible overlays inside its bounds, and does not move if the selected

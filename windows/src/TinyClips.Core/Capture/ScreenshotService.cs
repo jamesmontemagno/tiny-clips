@@ -109,7 +109,7 @@ public sealed class ScreenshotService : IScreenshotService
         return encoded;
     }
 
-    private static async Task<byte[]> EncodeAsync(CapturedFrame frame, ImageFormat format, int scale, double jpegQuality)
+    internal static async Task<byte[]> EncodeAsync(CapturedFrame frame, ImageFormat format, int scale, double jpegQuality)
     {
         if (format == ImageFormat.Webp)
         {

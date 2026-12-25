@@ -35,7 +35,7 @@ public enum StudioClosePrompt
     UnsavedChanges,
 }
 
-/// <summary>How <see cref="StudioEditorSession.ExportAsync"/> ended.</summary>
+/// <summary>How a movie export from <see cref="StudioEditorSession"/> ended.</summary>
 public enum StudioExportOutcome
 {
     /// <summary>
@@ -156,7 +156,25 @@ public enum StudioEditorChanges
     /// <summary>A slider changed the selected annotation without changing its timing or layer.</summary>
     AnnotationSlider = 8192,
 
-    All = State | Project | Playback | Export | Selection | Scene | ScreenRecording | Inspector | ProjectFolder | Captions | Preview | AnnotationGeometry | ZoomFocus | AnnotationSlider,
+    CanvasPadding = 16384,
+    GradientDirection = 32768,
+    CameraPlacement = 65536,
+    TrimDraft = 131072,
+
+    /// <summary>Only the pointer's size changed during a slider gesture.</summary>
+    PointerSize = 262144,
+
+    /// <summary>Only the pointer's click bounce amount changed during a slider gesture.</summary>
+    PointerBounceAmount = 524288,
+    VoiceCleanup = 1048576,
+
+    All = State | Project | Playback | Export | Selection | Scene | ScreenRecording | Inspector | ProjectFolder | Captions
+        | Preview | AnnotationGeometry | ZoomFocus | AnnotationSlider | CanvasPadding | GradientDirection | CameraPlacement | TrimDraft | PointerSize | PointerBounceAmount | VoiceCleanup,
+}
+
+public sealed record StudioTrimDraft(string? ClipId, bool IsStart, double Start, double End, StudioTimeMap Map)
+{
+    public double Edge => IsStart ? Start : End;
 }
 
 public sealed class StudioEditorChangedEventArgs(StudioEditorChanges changes) : EventArgs
@@ -202,6 +220,9 @@ public enum StudioEditorErrorKind
 
     /// <summary>Changing the plan: its segments, their takes, or a template. The plan keeps what it had.</summary>
     Plan,
+
+    /// <summary>Adding, changing or removing a highlight. The project keeps what it had.</summary>
+    Highlight,
 }
 
 public sealed class StudioEditorErrorEventArgs(StudioEditorErrorKind kind, string message) : EventArgs

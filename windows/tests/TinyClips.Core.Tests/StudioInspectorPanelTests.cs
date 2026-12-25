@@ -22,6 +22,7 @@ public sealed class StudioInspectorPanelTests
                 StudioInspectorPanel.Scene,
                 StudioInspectorPanel.Background,
                 StudioInspectorPanel.Screen,
+                StudioInspectorPanel.Pointer,
                 StudioInspectorPanel.Camera,
                 StudioInspectorPanel.Zoom,
                 StudioInspectorPanel.Annotate,
@@ -44,6 +45,7 @@ public sealed class StudioInspectorPanelTests
             {
                 StudioInspectorPanel.Background,
                 StudioInspectorPanel.Screen,
+                StudioInspectorPanel.Pointer,
                 StudioInspectorPanel.Zoom,
                 StudioInspectorPanel.Annotate,
                 StudioInspectorPanel.Cut,
@@ -64,14 +66,14 @@ public sealed class StudioInspectorPanelTests
         var withCamera = StudioInspectorPanels.GetGroups(hasCamera: true);
         Assert.Equal(3, withCamera.Count);
         Assert.Equal(
-            new[] { StudioInspectorPanel.Scene, StudioInspectorPanel.Background, StudioInspectorPanel.Screen, StudioInspectorPanel.Camera },
+            new[] { StudioInspectorPanel.Scene, StudioInspectorPanel.Background, StudioInspectorPanel.Screen, StudioInspectorPanel.Pointer, StudioInspectorPanel.Camera },
             withCamera[0]);
         Assert.Equal(timelineEdits, withCamera[1]);
         Assert.Equal(rest, withCamera[2]);
 
         var withoutCamera = StudioInspectorPanels.GetGroups(hasCamera: false);
         Assert.Equal(3, withoutCamera.Count);
-        Assert.Equal(new[] { StudioInspectorPanel.Background, StudioInspectorPanel.Screen }, withoutCamera[0]);
+        Assert.Equal(new[] { StudioInspectorPanel.Background, StudioInspectorPanel.Screen, StudioInspectorPanel.Pointer }, withoutCamera[0]);
         Assert.Equal(timelineEdits, withoutCamera[1]);
         Assert.Equal(rest, withoutCamera[2]);
 
@@ -155,6 +157,8 @@ public sealed class StudioInspectorPanelTests
     [InlineData(nameof(StudioGlyphs.TrimEnd), '\uE8B5')]
     [InlineData(nameof(StudioGlyphs.ResetCrop), '\uE777')]
     [InlineData(nameof(StudioGlyphs.AddArrow), '\uE72A')]
+    [InlineData(nameof(StudioGlyphs.AddLine), '\uE73C')]
+    [InlineData(nameof(StudioGlyphs.AddPointer), '\uE7C9')]
     [InlineData(nameof(StudioGlyphs.AddCallout), '\uE8BD')]
     [InlineData(nameof(StudioGlyphs.AddText), '\uE8D2')]
     [InlineData(nameof(StudioGlyphs.AddRectangle), '\uE71A')]
@@ -162,15 +166,17 @@ public sealed class StudioInspectorPanelTests
     [InlineData(nameof(StudioGlyphs.AddShape), '\uE734')]
     [InlineData(nameof(StudioGlyphs.AddRedaction), '\uED1A')]
     [InlineData(nameof(StudioGlyphs.AddEmoji), '\uE76E')]
+    [InlineData(nameof(StudioGlyphs.AddVideo), '\uE714')]
     [InlineData(nameof(StudioGlyphs.BringForward), '\uE74A')]
     [InlineData(nameof(StudioGlyphs.SendBack), '\uE74B')]
     [InlineData(nameof(StudioGlyphs.ShowScene), '\uE8B2')]
-    [InlineData(nameof(StudioGlyphs.SaveDefaultLook), '\uE790')]
     [InlineData(nameof(StudioGlyphs.SaveRecording), '\uE74E')]
     [InlineData(nameof(StudioGlyphs.OpenProject), '\uE838')]
     [InlineData(nameof(StudioGlyphs.OpenRecentProject), '\uE823')]
     [InlineData(nameof(StudioGlyphs.SaveProject), '\uE74E')]
     [InlineData(nameof(StudioGlyphs.DeleteProject), '\uE74D')]
+    [InlineData(nameof(StudioGlyphs.Styles), '\uE790')]
+    [InlineData(nameof(StudioGlyphs.Highlight), '\uE7E6')]
     public void AButtonsGlyph_IsTheOneTheHandoffNames(string button, char glyph)
     {
         // The table of windows/docs/studio-button-icons.md, so that a glyph is not changed in passing.
@@ -187,8 +193,8 @@ public sealed class StudioInspectorPanelTests
             .Where(property => property.PropertyType == typeof(string))
             .ToDictionary(property => property.Name, property => (string)property.GetValue(null)!);
 
-        // Every glyph there is a name for is in the list of all of them, after the rail's eleven.
-        Assert.Equal(31, named.Count);
+        // Named button glyphs follow the rail's glyphs.
+        Assert.Equal(35, named.Count);
         Assert.Equal(EveryPanel.Select(StudioInspectorPanels.GetGlyph), StudioGlyphs.All.Take(EveryPanel.Length));
         Assert.Equal(named.Values.Order(StringComparer.Ordinal), StudioGlyphs.All.Skip(EveryPanel.Length).Order(StringComparer.Ordinal));
 
@@ -214,7 +220,8 @@ public sealed class StudioInspectorPanelTests
     [Theory]
     [InlineData(StudioInspectorPanel.Scene, "Scene", "Scene: layout, splits, and transitions")]
     [InlineData(StudioInspectorPanel.Background, "Background", "Background and padding")]
-    [InlineData(StudioInspectorPanel.Screen, "Screen", "Screen: corners, shadow, clicks, and crop")]
+    [InlineData(StudioInspectorPanel.Screen, "Screen", "Screen: corners, shadow, and crop")]
+    [InlineData(StudioInspectorPanel.Pointer, "Pointer", "Pointer: size, motion, and click highlights")]
     [InlineData(StudioInspectorPanel.Camera, "Camera", "Camera: placement, appearance, and crop")]
     [InlineData(StudioInspectorPanel.Zoom, "Zoom", "Zooms")]
     [InlineData(StudioInspectorPanel.Annotate, "Annotate", "Annotations: arrows, callouts, text, shapes, emoji, redaction, and magnifying lenses")]
@@ -222,7 +229,7 @@ public sealed class StudioInspectorPanelTests
     [InlineData(StudioInspectorPanel.Speed, "Speed", "Speed changes")]
     [InlineData(StudioInspectorPanel.Captions, "Captions", "Captions: import, edit, and export")]
     [InlineData(StudioInspectorPanel.Audio, "Audio", "Audio: narration, silences, mute and volume")]
-    [InlineData(StudioInspectorPanel.Project, "Project", "Project: badge, storage, and default look")]
+    [InlineData(StudioInspectorPanel.Project, "Project", "Project: badge, storage, and project folder")]
     public void APanel_IsCalledWhatItsRailItemSays_AndItsHelpSaysWhatItHoldsOnWindows(
         StudioInspectorPanel panel,
         string title,

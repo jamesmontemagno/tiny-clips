@@ -9,6 +9,10 @@ public sealed record VideoRecordingOptions
 
     public bool RecordForStudio { get; init; }
 
+    public bool RecordStudioShortcuts { get; init; }
+
+    public Action? ReportShortcutCaptureUnavailable { get; init; }
+
     /// <summary>Fail a planned take if any enabled capture device cannot start.</summary>
     public bool RequireRequestedDevices { get; init; }
 
@@ -36,8 +40,11 @@ public sealed record VideoRecordingOptions
 
     public string? AppVersion { get; init; }
 
-    /// <summary>The look a Studio project created from this recording starts with; null uses the built-in default.</summary>
-    public StudioLook? Look { get; init; }
+    /// <summary>
+    /// The style a Studio project created from this recording starts with, all eight sections of it;
+    /// null uses the built-in look.
+    /// </summary>
+    public StudioStyle? Style { get; init; }
 
     public VideoRecordingOptions ResolveDevices(ICaptureSettings settings) => this with
     {
@@ -50,6 +57,7 @@ public sealed record VideoRecordingOptions
 
     public bool MatchesCaptureOptions(VideoRecordingOptions other) =>
         RecordForStudio == other.RecordForStudio &&
+        RecordStudioShortcuts == other.RecordStudioShortcuts &&
         RequireRequestedDevices == other.RequireRequestedDevices &&
         RecordMicrophone == other.RecordMicrophone &&
         WebcamEnabled == other.WebcamEnabled &&

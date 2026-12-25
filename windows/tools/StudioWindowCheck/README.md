@@ -109,7 +109,51 @@ The reported ready time includes project loading, not just XAML construction. Ch
 combination with `accessibility`, `themes`, `inspector` and `window-memory` before considering it
 for the app. A successful experiment does not enable these flags in the shipping entry point.
 
-Groups: `open transport inspector trim export close windows accessibility themes zoom zoom-drag crop scene cut speed project annotation annotation-drag captions audio window-memory`.
+Groups: `open transport inspector trim trim-drag export close windows accessibility themes zoom zoom-drag crop scene cut speed project annotation annotation-drag captions workspace audio window-memory click-effects screenshot-looks screenshot-command-bar`.
+
+`--only trim-drag` drives each trim handle through 60 view-model samples in a single recording
+and a two-clip timeline. It verifies live handle and playhead movement, zero full binding
+refreshes during the drag, one-step undo, and a p95 UI update including layout under 16.67 ms.
+This does not measure pointer delivery or GPU rendering.
+
+`--only workspace,captions` saves window pictures of synthetic single, multi-clip, camera and
+planned projects at 1180 × 760 and 980 × 640 DIPs, plus the same caption with **Show in video**
+Off and On. It measures the fitted picture with Plan, with the timeline hidden and with **Both
+panes**; checks rail reachability, frame steps, switching and resizing; and checks track expansion,
+source versus project time, lane height and import/undo. It uses temporary projects and speech
+model storage, in-memory settings, and no clipboard, microphone, or live app.
+
+`--only screenshot-looks` opens the shipping screenshot editor on a synthetic PNG with an
+isolated Styles catalog. It hosts the inline Settings editor at two widths, uses the shared
+inspector for each tool and checks the sample, independent variants, name errors, save, rename
+and Cancel. Two screenshot windows exercise Custom, Modified, new marks, restyle, move, editable
+crop and undo/redo after style deletion. The check compares PNG and Copy pixels and checks a
+solid redaction under a lens. It also checks image replacement, including preview, undo/redo
+and privacy review. Synthetic phrase matches exercise stale crop rejection, batch undo/redo
+and masked Copy and Save without running OCR. The region-selector stand-ins reject live
+capture helpers; the tool uses synthetic backdrops.
+
+`--only screenshot-command-bar` opens the shipping screenshot editor in light and dark at 1100 and
+760 DIPs, and with the bar squeezed so commands overflow. It measures the drawn rectangles of the
+output size, Styles, Undo, Redo, Delete, Reset, Copy, Save and More (the AppBarButton hover border,
+not the 48 px row slot) and asserts one vertical centre and one height (±0.5 px), the order (size,
+Styles, commands, Save, More) and that More is a bare ellipsis with a name and tooltip. It opens
+the More menu through UI Automation from the bar and from the overflow. Pictures are saved.
+
+The probe checks **Manage styles…** requests, not app-shell navigation. In the running app:
+
+1. From Default with no named styles, open Manage. Settings should open to Styles → Screenshot
+   and focus New. Save a style with distinct rectangle, ellipse, arrow and callout values.
+2. Select it in two screenshots. Try Manage with Settings closed, minimized, already on Screenshot
+   and on another tab. The same window should focus the saved style. Leave a draft open, change
+   tabs and repeat from the other editor: the unsaved name and options must survive.
+3. Cancel, try duplicate and reserved names, then rename and save. Neither screenshot should change.
+   Reapply in just one editor. Check image placement, zero padding, frame alignment, expansion with
+   and without a crop, opacity, automatic colors, large text and Undo. Cancel and confirm deletion.
+4. Repeat at narrow/wide widths, in light, dark and high contrast, with text scaling, keyboard and
+   Narrator. Check visible focus, scrolling, the editable tool selector and error announcements.
+   Relaunch to verify that each screenshot starts at Default with the last-used tool settings,
+   not changes made in a named style or Custom.
 
 `--only zoom-drag` measures 60 zoom-focus updates, including UI layout, in single-recording
 and two-clip editors. It rejects full-editor refreshes during the drag and a p95 UI-update
@@ -153,11 +197,19 @@ The region selector's magnifier must also detach its Win2D `Draw` handler on clo
 
 `--only annotation-drag` measures 60 annotation moves on the preview, checks that
 the selection handle follows without being replaced, and checks one-step undo. It also drives
-Outline width and Fill opacity through the bound sliders, and a text box's Fill opacity, in single
-recordings and two-clip timelines, measuring layout and checking for full binding refreshes during a gesture.
+the bound Outline width, shape and text Fill opacity, Padding and Gradient direction sliders
+in single recordings and two-clip timelines, measuring layout and checking for full binding
+refreshes during a gesture.
 It does not use the clipboard.
 
-`--only audio` checks the clip controls and single-clip width at both window sizes, then splits
+`--only click-effects` opens a project with clicks on the test pattern and drives the Pointer
+panel: the six click highlight styles and the bounce styles are picked from the picker tiles
+(names, selection, focus, undo, saved value), the stroke box is hidden for pulse and confetti,
+each style must change the preview at the click and stay inside the screen's card, and the bounce
+styles and amount must change the size of the pointer. It keeps `click-style-*.png`,
+`click-style-picker.png` and `bounce-controls.png` for a person to look at.
+
+`--only audio` checks the full strip of a narrated single clip at both window sizes, then splits
 from the Clip menu and undoes it. It simulates 200% text in the test window's toolbar to check
 icon-only buttons, accessible names, Tab order, time and label recovery without changing Windows
 settings. It also checks narration and silence selection, the shared three-row viewport, lane
@@ -205,7 +257,7 @@ the project and takes no pictures: what an annotation looks like is `StudioRende
   their mark alone, a faster and a slower one of each, over a zoom and a cut of the same
   length; and the same with the first speed change selected.
 - `out\project-section-light.png`, `-dark.png`: the window with the inspector's Project panel
-  on show, where Tiny Clips badge, Keep this project and Save as default look are.
+  on show, where Tiny Clips badge, Keep this project and Save project are.
   `out\cannot-be-shown-light.png`, `-dark.png`: the window of a project whose file cannot be
   read, with the button that saves its screen recording.
 - `out\timeline-row-without-glyphs-light.png`, `-dark.png`: the window at its smallest size
@@ -294,7 +346,11 @@ Someone may be working on the machine while the tool runs, so:
 
 - `Host\StandIns.cs` has what the tool leaves out of the app:
   - `App`: supplies isolated services to the screenshot editor and Clips Library. The tool runs
-    `CheckApp` instead; app-shell navigation and notification requests throw.
+    `CheckApp` instead; app-shell navigation and notification requests throw, and so do
+    Studio's frame and GIF handoffs (`AnnotateFrameAsync`, `OpenGifSelection`).
+  - `GifTrimmerWindow`: the GIF editor, which Studio's **Make GIF…** opens and waits for. It
+    can't be made.
+  - `WindowRecycleBin`: the Clips Library's deletes throw rather than reach the Recycle Bin.
   - `ClipboardService`: file, text, and bitmap writes throw. Studio's native custom-annotation
     clipboard checks use the shipping retry publisher; diagnostics go to the tool's timeline.
   - `ShareService`: throws rather than contacting a service.
@@ -498,7 +554,8 @@ Someone may be working on the machine while the tool runs, so:
   the screen and camera frames of the trimmed range where the layout puts them, and one frame is
   compared with the preview's picture of it at a grid of points. Then an export whose name is
   taken by another file while it runs (`Checks\ExportName.cs`): see "An export whose name is
-  taken".
+  taken". **Export step** then opens the destination picker once for a planned segment and
+  once more when retried after cancellation.
 - `close`: the question on a project without a saved project folder ("Keep this recording?")
   and each of its answers (Keep as draft, Cancel, Delete recording), the draft opened again, an
   exported project without a saved folder (the same question), and a project saved as a
@@ -519,7 +576,7 @@ Someone may be working on the machine while the tool runs, so:
   zooms, cuts and speed changes, at both sizes: the ten items of the transport row are on one
   row in their order, the four lanes scroll above the fixed trim bar, all tracks align after
   the icon column and fit in the window, and the canvas is at least 400 × 225. For the Project
-  panel: Tiny Clips badge, Keep this project and Save as default look are whole in the picture,
+  panel: Tiny Clips badge, Keep this project and Save project are whole in the picture,
   one under the other. For each panel of the inspector: its name is over the inspector and a
   control it always has is in the window, which says the picture is of that panel and
   nothing about what it looks like. For a project that cannot be shown: the button is whole
@@ -1009,7 +1066,7 @@ In `Checks\KeepProject.cs`, in the `inspector` group. The check box is read thro
 Automation and the project file is read by the tool itself, as JSON, not through the store.
 
 - Its name, state, description and tooltip; its place in the Project panel, under a heading
-  Storage, after Tiny Clips badge and before Save as default look, in what a screen reader
+  Storage, after Tiny Clips badge and before Save project, in what a screen reader
   walks and among the tab stops, where the Project panel comes after Mute.
 - Switching it writes `keepSources` into the file within 0.4 s, which is before the editor's
   own save of an edit would (0.6 s after the edit), and leaves Undo and Redo as they were. One
@@ -1228,10 +1285,10 @@ focus waits until the question has been answered.
   that after the question has opened. Once the window has done what it had waiting, **the
   focus** has to be on one of the question's answers. The tool then waits until the export
   has ended behind the question, the app has been told of the video, and the window has
-  again done what it had waiting: the focus has to be on one of the question's own answers
-  still, and nothing in the window itself may have been given it in all that time.
+  again done what it had waiting. The dialog must now say **The export has ended.** with
+  focus on its only action, **Back to Studio**. Nothing underneath may have received focus.
 - **The close button**, pressed again then: the window and the one question have to stay.
-- **Keep exporting**, which is the answer that leaves the window: the question goes and the
+- **Back to Studio**: the question goes and the
   window stays, and **the focus that waited** for the answer has to be on Export. The close
   button then asks the draft question, because the recording has been exported but has no
   saved project folder, and Keep as draft closes the window.
@@ -1439,7 +1496,7 @@ walked as it is.
   With a cut and with a speed change selected: the panel comes before Mute, where it came
   before Click rings.
 - Keep this project (`KeepProject.cs`): its place is the Project panel, under a heading
-  Storage, after Tiny Clips badge and before Save as default look, and in the order of the
+  Storage, after Tiny Clips badge and before Save project, and in the order of the
   Tab key after Mute and Tiny Clips badge. The picture of it shows Tiny Clips badge above it,
   where it showed Mute audio.
 - A recording without zooms, without cuts and without speed changes: the Zoom, the Cut and

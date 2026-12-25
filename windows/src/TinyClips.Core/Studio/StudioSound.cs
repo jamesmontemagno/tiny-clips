@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace TinyClips.Core.Studio;
 
 /// <summary>
@@ -7,18 +9,26 @@ namespace TinyClips.Core.Studio;
 public static class StudioSound
 {
     internal static double[] TrackGains(StudioScreenSource screen, StudioAudio audio, int count)
-    {
-        if (!screen.ExtensionData.TryGetValue("audioTracks", out var labels)
-            || labels.ValueKind != System.Text.Json.JsonValueKind.Array || labels.GetArrayLength() != count)
-            return Enumerable.Repeat(1d, count).ToArray();
-        return labels.EnumerateArray().Select(label => label.ValueKind == System.Text.Json.JsonValueKind.String
-            ? label.GetString() switch
-            {
-                "system" => Volume(audio.SystemVolume),
-                "microphone" => Volume(audio.MicrophoneVolume),
-                _ => 1,
-            } : 1).ToArray();
-    }
+        => TrackLabels(screen, count).Select(label => label switch
+        {
+            "system" => Volume(audio.SystemVolume),
+            "microphone" => Volume(audio.MicrophoneVolume),
+            _ => 1,
+        }).ToArray();
+
+    public static string?[]? RegisteredTrackLabels(StudioScreenSource screen) =>
+        screen.ExtensionData.TryGetValue("audioTracks", out var labels) && labels.ValueKind == JsonValueKind.Array
+            ? labels.EnumerateArray().Select(label => label.ValueKind == JsonValueKind.String ? label.GetString() : null).ToArray()
+            : null;
+
+    internal static string?[] TrackLabels(StudioScreenSource screen, int count) =>
+        RegisteredTrackLabels(screen) is { } labels && labels.Length == count ? labels : new string?[count];
+
+    internal static StudioVoiceCleanup? CleanupForTrack(StudioAudio audio, string? label) =>
+        label == "microphone" ? audio.Cleanup?.Microphone : audio.Cleanup?.System;
+
+    internal static bool HasVoiceCleanup(StudioAudio audio) =>
+        !audio.Muted && (audio.Cleanup?.Microphone?.IsActive == true || audio.Cleanup?.System?.IsActive == true);
 
     /// <summary>A stored volume as it is used: between 0 and 1, and 1 when it is not a number.</summary>
     public static double Volume(double stored) =>

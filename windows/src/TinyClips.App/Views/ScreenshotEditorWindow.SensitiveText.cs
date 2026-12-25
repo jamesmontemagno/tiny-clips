@@ -1,6 +1,8 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Automation.Peers;
+using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using TinyClips.Core.Capture;
 using TinyClips.Core.Editing;
 using Windows.Foundation;
@@ -16,21 +18,73 @@ public sealed partial class ScreenshotEditorWindow
     private CancellationTokenSource? _sensitiveTextCancellation;
     private DocumentRevision _sensitiveTextRevision;
     private int _sensitiveTextIndex;
-    private bool _hasSensitiveTextScan;
     private bool _isSensitiveTextReviewOpen;
+    private TextBox? _phraseInput;
+    private string? _scannedPhrase;
+
+    private void ShowSensitiveTextReview(bool phraseSearch)
+    {
+        if (_isClosed || SensitiveTextFlyout.IsOpen) return;
+        SensitiveTextTitle.Text = phraseSearch ? "Find name or phrase" : "Find sensitive text";
+        SensitiveTextFindAgain.Content = phraseSearch ? "Find" : "Find again";
+        SensitiveTextFindAgain.IsEnabled = !phraseSearch;
+        PhraseSearchPanel.Visibility = phraseSearch ? Visibility.Visible : Visibility.Collapsed;
+        if (phraseSearch)
+        {
+            // A new control per review keeps old queries out of the TextBox undo stack.
+            _phraseInput = new TextBox
+            {
+                PlaceholderText = "Name or phrase",
+                IsSpellCheckEnabled = false,
+                IsTextPredictionEnabled = false,
+            };
+            AutomationProperties.SetName(_phraseInput, "Name or phrase");
+            _phraseInput.TextChanged += OnPhraseChanged;
+            _phraseInput.KeyDown += OnPhraseKeyDown;
+            PhraseInputHost.Child = _phraseInput;
+        }
+        // Open over the inspector, not over a match on the canvas.
+        SensitiveTextFlyout.ShowAt(Canvas);
+    }
 
     private void OnSensitiveTextReviewOpened(object? sender, object e)
     {
         _isSensitiveTextReviewOpen = true;
-        if (!_hasSensitiveTextScan) _ = FindSensitiveTextAsync();
-        else UpdateSensitiveTextReview();
+        if (_phraseInput is not null) _phraseInput.Focus(FocusState.Programmatic);
+        else _ = FindSensitiveTextAsync();
     }
 
-    private void OnSensitiveTextReviewClosed(object? sender, object e)
+    private void OnPhraseChanged(object sender, TextChangedEventArgs e)
+    {
+        if (_phraseInput is null || _phraseInput.Text == _scannedPhrase) return;
+        ClearSensitiveTextReview();
+        SensitiveTextStatus.Text = string.Empty;
+    }
+
+    private void OnPhraseKeyDown(object sender, KeyRoutedEventArgs e)
+    {
+        if (e.Key != Windows.System.VirtualKey.Enter) return;
+        e.Handled = true;
+        if (!e.KeyStatus.WasKeyDown) _ = FindSensitiveTextAsync();
+    }
+
+    private void OnSensitiveTextCancel(object sender, RoutedEventArgs e) => SensitiveTextFlyout.Hide();
+
+    private void OnSensitiveTextReviewClosed(object? sender, object e) => EndSensitiveTextReview();
+
+    private void EndSensitiveTextReview()
     {
         _isSensitiveTextReviewOpen = false;
-        // Closing the review never changes the document. Hide highlights until it is reopened.
-        Canvas.SetSensitiveTextHighlights(Array.Empty<Rect>());
+        if (_phraseInput is not null)
+        {
+            _phraseInput.TextChanged -= OnPhraseChanged;
+            _phraseInput.KeyDown -= OnPhraseKeyDown;
+            _phraseInput.Text = string.Empty;
+            PhraseInputHost.Child = null;
+            _phraseInput = null;
+        }
+        ClearSensitiveTextReview();
+        SensitiveTextStatus.Text = string.Empty;
     }
 
     private void ClearSensitiveTextReview()
@@ -46,23 +100,30 @@ public sealed partial class ScreenshotEditorWindow
         SensitiveTextApply.Content = "Apply approved redactions (0)";
         SensitiveTextReviewPanel.Visibility = Visibility.Collapsed;
         SensitiveTextProgress.Visibility = Visibility.Collapsed;
-        SensitiveTextFindAgain.IsEnabled = true;
+        SensitiveTextFindAgain.IsEnabled = _phraseInput is null || !string.IsNullOrWhiteSpace(_phraseInput.Text);
         SensitiveTextValue.Text = string.Empty;
+        SensitiveTextPosition.Text = string.Empty;
+        SensitiveTextDecision.Text = string.Empty;
+        AutomationProperties.SetName(SensitiveTextDecision, string.Empty);
+        _scannedPhrase = null;
+        if (!_isClosed) Canvas.HideLensesForReview(false);
     }
 
     private void OnSensitiveTextDocumentChanged(object? sender, EventArgs e)
     {
+        if (!_isSensitiveTextReviewOpen) return;
         ClearSensitiveTextReview();
-        if (_hasSensitiveTextScan)
-            SetSensitiveTextStatus("The image changed. Find again to review fresh suggestions.");
+        SetSensitiveTextStatus("The image changed. Search again to review fresh suggestions.");
     }
 
     private async Task FindSensitiveTextAsync()
     {
-        if (_isClosed || _sensitiveTextCancellation is not null) return;
+        if (_isClosed || !_isSensitiveTextReviewOpen || _sensitiveTextCancellation is not null) return;
+        var phrase = _phraseInput?.Text;
+        if (phrase is not null && string.IsNullOrWhiteSpace(phrase)) return;
         Canvas.CancelActiveInteraction();
         ClearSensitiveTextReview();
-        _hasSensitiveTextScan = true;
+        _scannedPhrase = phrase;
         if (!_controller.CanExport)
         {
             SetSensitiveTextStatus("The image isn't ready yet. Try Find again after it has loaded.");
@@ -72,24 +133,29 @@ public sealed partial class ScreenshotEditorWindow
         using var cancellation = new CancellationTokenSource();
         _sensitiveTextCancellation = cancellation;
         var token = cancellation.Token;
-        SetSensitiveTextStatus("Finding likely email addresses, phone numbers and IP addresses…");
+        SetSensitiveTextStatus(phrase is null
+            ? "Finding likely sensitive text on this device…"
+            : "Finding matches on this device…");
         SensitiveTextProgress.Visibility = Visibility.Visible;
         SensitiveTextFindAgain.IsEnabled = false;
         try
         {
             // Native-size, no export frame/padding/scale. Existing annotations and redactions are
             // included, so OCR never inspects text already covered by an opaque redaction.
-            using var snapshot = _controller.CaptureRenderSnapshot(includeBackground: false);
+            Canvas.HideLensesForReview(phrase is not null);
+            using var snapshot = _controller.CaptureRenderSnapshot(includeBackground: false, includeLenses: phrase is null);
             _sensitiveTextRevision = snapshot.Revision;
             using var documentRegistration = snapshot.DocumentCancellation.Register(cancellation.Cancel);
             using var bitmap = await _controller.RenderToBitmapAsync(snapshot, token);
-            var suggestions = await Task.Run(() => OcrService.FindSensitiveTextAsync(bitmap, token), token);
+            var suggestions = await Task.Run(() => OcrService.FindSensitiveTextAsync(bitmap, phrase, token), token);
             if (_isClosed || !ReferenceEquals(_sensitiveTextCancellation, cancellation) ||
-                !_controller.IsCurrent(snapshot.Revision, token)) return;
+                _phraseInput?.Text != phrase || !_controller.IsCurrent(snapshot.Revision, token)) return;
             _sensitiveTextSuggestions = suggestions;
             _sensitiveTextDecisions = new SensitiveTextReviewDecision[suggestions.Count];
-            SetSensitiveTextStatus(suggestions.Count == 0
-                ? "No likely sensitive text found. OCR and patterns can miss text; check the image yourself."
+            var noMatches = phrase is null
+                ? "No likely sensitive text found. Review the image manually."
+                : "No matches. Try a shorter phrase or redact manually.";
+            SetSensitiveTextStatus(suggestions.Count == 0 ? noMatches
                 : $"{suggestions.Count} suggestions. Approve or dismiss each, then apply approved redactions.");
             UpdateSensitiveTextReview();
         }
@@ -112,6 +178,7 @@ public sealed partial class ScreenshotEditorWindow
                 {
                     SensitiveTextProgress.Visibility = Visibility.Collapsed;
                     SensitiveTextFindAgain.IsEnabled = true;
+                    if (_sensitiveTextSuggestions.Count == 0) Canvas.HideLensesForReview(false);
                 }
             }
         }
@@ -122,11 +189,16 @@ public sealed partial class ScreenshotEditorWindow
         var hasSuggestions = _sensitiveTextSuggestions.Count > 0;
         SensitiveTextReviewPanel.Visibility = hasSuggestions ? Visibility.Visible : Visibility.Collapsed;
         var approved = _sensitiveTextDecisions.Count(d => d == SensitiveTextReviewDecision.Approved);
-        SensitiveTextApply.IsEnabled = approved > 0 && _controller.IsCurrent(_sensitiveTextRevision);
+        var isCurrent = _controller.IsCurrent(_sensitiveTextRevision);
+        SensitiveTextApply.IsEnabled = approved > 0 && isCurrent;
+        SensitiveTextApproveAll.IsEnabled = isCurrent && _sensitiveTextDecisions.Contains(SensitiveTextReviewDecision.Unreviewed);
         SensitiveTextApply.Content = $"Apply approved redactions ({approved})";
         if (!hasSuggestions) return;
         var suggestion = _sensitiveTextSuggestions[_sensitiveTextIndex];
-        SensitiveTextPosition.Text = $"{_sensitiveTextIndex + 1} of {_sensitiveTextSuggestions.Count} · {suggestion.Kind}";
+        var width = _controller.AppliedCrop?.Width ?? _controller.SourcePixelWidth;
+        var height = _controller.AppliedCrop?.Height ?? _controller.SourcePixelHeight;
+        SensitiveTextPosition.Text = $"{_sensitiveTextIndex + 1} of {_sensitiveTextSuggestions.Count} · {suggestion.Kind}\n"
+            + $"{suggestion.Bounds.X * 100 / width:0}% from left, {suggestion.Bounds.Y * 100 / height:0}% from top";
         SensitiveTextValue.Text = suggestion.Text;
         SensitiveTextDecision.Text = _sensitiveTextDecisions[_sensitiveTextIndex] switch
         {
@@ -163,6 +235,17 @@ public sealed partial class ScreenshotEditorWindow
     private void OnSensitiveTextApprove(object sender, RoutedEventArgs e) => DecideSensitiveText(SensitiveTextReviewDecision.Approved);
     private void OnSensitiveTextDismiss(object sender, RoutedEventArgs e) => DecideSensitiveText(SensitiveTextReviewDecision.Dismissed);
 
+    private void OnSensitiveTextApproveAll(object sender, RoutedEventArgs e)
+    {
+        if (!_isSensitiveTextReviewOpen || !_controller.IsCurrent(_sensitiveTextRevision)) return;
+        for (var i = 0; i < _sensitiveTextDecisions.Length; i++)
+        {
+            if (_sensitiveTextDecisions[i] == SensitiveTextReviewDecision.Unreviewed)
+                _sensitiveTextDecisions[i] = SensitiveTextReviewDecision.Approved;
+        }
+        UpdateSensitiveTextReview();
+    }
+
     private void DecideSensitiveText(SensitiveTextReviewDecision decision)
     {
         if (_sensitiveTextSuggestions.Count == 0) return;
@@ -174,13 +257,14 @@ public sealed partial class ScreenshotEditorWindow
 
     private void OnSensitiveTextApply(object sender, RoutedEventArgs e)
     {
+        if (!_isSensitiveTextReviewOpen || _phraseInput?.Text != _scannedPhrase) return;
+        Canvas.CancelActiveInteraction();
         var approved = _sensitiveTextSuggestions
             .Where((_, index) => _sensitiveTextDecisions[index] == SensitiveTextReviewDecision.Approved).ToArray();
-        Canvas.CancelActiveInteraction();
         // Controller validates the exact revision again before committing any annotation.
         if (_controller.ApplySensitiveTextRedactions(_sensitiveTextRevision, approved))
         {
-            SetSensitiveTextStatus($"Applied {approved.Length} opaque black redactions. Use Undo to remove one at a time.");
+            SetSensitiveTextStatus($"Applied {approved.Length} opaque black redactions. Undo removes the whole batch.");
             // Return keyboard ownership to the editor so Ctrl+Z works immediately. Native
             // flyout dismissal restores focus to its invoking command.
             SensitiveTextFlyout.Hide();

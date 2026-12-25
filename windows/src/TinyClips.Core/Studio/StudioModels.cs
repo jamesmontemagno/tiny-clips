@@ -143,6 +143,11 @@ public enum StudioAnnotationStyle
     Yellow,
     White,
     Dark,
+    Lagoon,
+    Berry,
+    Sunrise,
+    Sticker,
+    Neon,
 }
 
 [JsonConverter(typeof(StudioAnnotationSizeJsonConverter))]
@@ -169,10 +174,27 @@ public enum StudioRedactLevel
     Heavy,
 }
 
+[JsonConverter(typeof(StudioPointerStyleJsonConverter))]
+public enum StudioPointerStyle
+{
+    Arrow,
+    Hand,
+    Text,
+}
+
+/// <summary>The outline of a callout, as in the screenshot editor. Rectangle, the first, is the default and is not written.</summary>
+[JsonConverter(typeof(StudioCalloutShapeJsonConverter))]
+public enum StudioCalloutShape
+{
+    Rectangle,
+    Oval,
+    Thought,
+}
+
 public sealed record StudioProject
 {
     public const int CurrentSchemaVersion = 1;
-    public const int SupportedSchemaVersion = 3;
+    public const int SupportedSchemaVersion = 4;
     public int SchemaVersion { get; init; } = CurrentSchemaVersion;
     public string Id { get; init; } = string.Empty;
     public string Name { get; init; } = string.Empty;
@@ -184,6 +206,8 @@ public sealed record StudioProject
     public StudioSources Sources { get; init; } = new();
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StudioMediaSource[]? MediaSources { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioOverlaySource[]? OverlaySources { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StudioTimeline? Timeline { get; init; }
     /// <summary>The segments planned for this timeline project. Null for an unplanned project.</summary>
@@ -198,6 +222,17 @@ public sealed record StudioProject
     public StudioAudio Audio { get; init; } = new();
     public StudioOverlays Overlays { get; init; } = new();
     public StudioCaptions Captions { get; init; } = new();
+
+    /// <summary>Named ranges of the finished video (section 20). Version 4 only; null when there are none.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioProjectHighlight[]? Highlights
+    {
+        get => _highlights;
+        init => _highlights = value is { Length: > 0 } ? value : null;
+    }
+
+    private readonly StudioProjectHighlight[]? _highlights;
+
     public StudioExport[] Exports { get; init; } = [];
 
     [JsonExtensionData]
@@ -230,6 +265,51 @@ public sealed record StudioMediaSource
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
 }
 
+/// <summary>What an overlay source file holds. A reader refuses a project that names any other kind.</summary>
+[JsonConverter(typeof(StudioOverlaySourceKindJsonConverter))]
+public enum StudioOverlaySourceKind
+{
+    Image,
+    Video,
+}
+
+public sealed record StudioOverlaySource
+{
+    /// <summary>The first project version that may hold image or video overlays (section 6.10 of the project format).</summary>
+    public const int MinimumSchemaVersion = 4;
+
+    public string Id { get; init; } = string.Empty;
+
+    /// <summary>An image is the default and is not written.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public StudioOverlaySourceKind Kind { get; init; }
+
+    public string File { get; init; } = string.Empty;
+    public int Width { get; init; }
+    public int Height { get; init; }
+
+    /// <summary>For a video: its length in seconds, finite and positive.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double Duration { get; init; }
+
+    /// <summary>For a video: whether the file has a sound track. Overlays are muted; it is written only when true.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    [JsonConverter(typeof(StudioTrueOnlyBoolJsonConverter))]
+    public bool HasAudio { get; init; }
+
+    /// <summary>The <see cref="Duration"/> of a video that can be played, or null.</summary>
+    [JsonIgnore]
+    public double? PlayableDuration => Kind == StudioOverlaySourceKind.Video && double.IsFinite(Duration) && Duration > 0 ? Duration : null;
+
+    /// <summary>Whether two entries name the same media: the same kind, file, size, length and sound.</summary>
+    public bool IsSameMedia(StudioOverlaySource other) =>
+        other is not null && Kind == other.Kind && File == other.File && Width == other.Width && Height == other.Height
+        && Duration.Equals(other.Duration) && HasAudio == other.HasAudio;
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
+}
+
 public sealed record StudioNarrationSource
 {
     public string Id { get; init; } = string.Empty;
@@ -250,6 +330,8 @@ public sealed record StudioAudioClip
     public double SourceEnd { get; init; }
     public double Volume { get; init; } = 1;
     public bool Muted { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioVoiceCleanup? Cleanup { get; init; }
     [JsonIgnore]
     public double ProjectEnd => ProjectStart + (SourceEnd - SourceStart);
 
@@ -264,6 +346,8 @@ public sealed record StudioTimeline
     public StudioNarrationSource[]? AudioSources { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StudioAudioClip[]? AudioClips { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioFinishedCaptions? FinishedCaptions { get; init; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
@@ -333,6 +417,12 @@ public sealed record StudioScreenSource
     public bool External { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? RotationDegrees { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double?[]? Moments
+    {
+        get;
+        init => field = value?.Where(static time => time.HasValue).ToArray();
+    }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
@@ -357,6 +447,9 @@ public sealed record StudioCanvas
     public StudioCanvasAspect Aspect { get; init; } = StudioCanvasAspect.Auto;
     public double Padding { get; init; } = 0.06;
     public StudioBackground Background { get; init; } = new();
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioMarkDefaults? MarkDefaults { get; init; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
@@ -416,8 +509,6 @@ public sealed record StudioCameraStyle
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
 }
-
-public sealed record StudioLook(StudioCanvas Canvas, StudioScreenStyle Screen, StudioCameraStyle Camera);
 
 public sealed record StudioScene
 {
@@ -528,14 +619,57 @@ public sealed record StudioAudio
     public double MicrophoneVolume { get; init; } = 1;
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StudioTimeRange[]? Silences { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioAudioCleanup? Cleanup { get; init; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
 }
 
+public sealed record StudioVoiceCleanup
+{
+    public bool ReduceNoise { get; init; }
+    public double NoiseStrength { get; init; } = 0.5;
+    public bool LevelVoice { get; init; }
+    public double LevelStrength { get; init; } = 0.5;
+
+    [JsonIgnore]
+    public bool IsActive => ReduceNoise || LevelVoice;
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
+
+    internal void Validate()
+    {
+        if (NoiseStrength is not (>= 0 and <= 1) || LevelStrength is not (>= 0 and <= 1))
+            throw new StudioProjectInvalidException("Voice cleanup strengths must be between 0 and 1.");
+    }
+}
+
+public sealed record StudioAudioCleanup
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioVoiceCleanup? Microphone { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioVoiceCleanup? System { get; init; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
+
+    internal void Validate()
+    {
+        Microphone?.Validate();
+        System?.Validate();
+    }
+}
+
 public sealed record StudioOverlays
 {
     public StudioClickOverlay Clicks { get; init; } = new();
+
+    /// <summary>How Studio draws the pointer of a recording made without it (section 6.11).</summary>
+    public StudioCursorOverlay Cursor { get; init; } = new();
+
     public bool Branding { get; init; }
 
     /// <summary>What is drawn over the picture, bottom first within each group (section 6.10).</summary>
@@ -567,6 +701,20 @@ public sealed record StudioCaptions
     public string? Language { get; init; }
 
     public StudioCaptionCue[] Cues { get; init; } = [];
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
+}
+
+/// <summary>One reviewed transcript in edited project seconds, independent of the source transcripts.</summary>
+public sealed record StudioFinishedCaptions
+{
+    public bool Active { get; init; }
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Language { get; init; }
+    public StudioCaptionCue[] Cues { get; init; } = [];
+    public StudioCaptionOverlay Overlay { get; init; } = new();
+    public string ReviewedMix { get; init; } = string.Empty;
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
@@ -609,10 +757,57 @@ public sealed record StudioAnnotation
     /// kind from a later version stays what it is through a save, and is not drawn as another.
     /// </summary>
     public string Kind { get; init; } = StudioAnnotationKinds.Arrow;
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? MediaSourceId { get; init; }
+
+    /// <summary>
+    /// For an image or a video: how opaque it is, 0 to 1. Null is fully opaque and is not written, so other
+    /// annotations and older readers are unchanged.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? MediaOpacity { get; init; }
+
+    /// <summary><see cref="MediaOpacity"/> as it is drawn: clamped, and 1 for every kind but image and video.</summary>
+    [JsonIgnore]
+    public double ResolvedMediaOpacity =>
+        StudioAnnotationKinds.IsMedia(Kind) && MediaOpacity is { } opacity && double.IsFinite(opacity) ? Math.Clamp(opacity, 0, 1) : 1;
+
+    /// <summary>
+    /// For a video: the second of the file it starts playing at. Null is 0 and is not written.
+    /// A project with one that is negative, or not before the end of its file, is refused.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? MediaStart { get; init; }
+
+    /// <summary>
+    /// For a video: whether it plays again from <see cref="MediaStart"/> when it ends, instead of
+    /// holding its last frame. Anything but JSON <c>true</c> reads as false, which is not written.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    [JsonConverter(typeof(StudioTrueOnlyBoolJsonConverter))]
+    public bool MediaLoop { get; init; }
+
+    /// <summary><see cref="MediaStart"/> as it is played: 0 when there is none.</summary>
+    [JsonIgnore]
+    public double ResolvedMediaStart => MediaStart is { } seconds && double.IsFinite(seconds) ? Math.Max(0, seconds) : 0;
 
     public StudioAnnotationAttach Attach { get; init; } = StudioAnnotationAttach.Screen;
     public double Start { get; init; }
     public double End { get; init; }
+
+    /// <summary>
+    /// Source seconds over which the annotation fades in after <see cref="Start"/> (section 6.10).
+    /// 0 is no fade and is not written; a negative number or anything but a number reads as 0.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    [JsonConverter(typeof(StudioFadeSecondsJsonConverter))]
+    public double FadeIn { get; init; }
+
+    /// <summary>Source seconds over which the annotation fades out before <see cref="End"/>. As <see cref="FadeIn"/>.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    [JsonConverter(typeof(StudioFadeSecondsJsonConverter))]
+    public double FadeOut { get; init; }
+
     public double X { get; init; } = 0.5;
     public double Y { get; init; } = 0.5;
     public double OffsetX { get; init; } = -0.12;
@@ -628,20 +823,28 @@ public sealed record StudioAnnotation
     public string TextColor { get; init; } = string.Empty;
 
     /// <summary>
-    /// For a text box: how opaque its fill is, 0 to 1, while the text stays opaque. Null leaves it
-    /// fully opaque and is not written, so older projects and readers are unchanged.
+    /// For a text box: how opaque its fill is, 0 to 1, while the text stays opaque. For a pointer
+    /// or a line: how opaque the whole mark is. Null leaves it fully opaque and is not written, so
+    /// older projects and readers are unchanged.
     /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public double? FillOpacity { get; init; }
 
-    /// <summary><see cref="FillOpacity"/> as it is drawn: clamped, and 1 for every kind but text.</summary>
+    /// <summary><see cref="FillOpacity"/> as it is drawn: clamped, and 1 for every kind but text, a pointer and a line.</summary>
     [JsonIgnore]
     public double ResolvedFillOpacity =>
-        Kind == StudioAnnotationKinds.Text && FillOpacity is { } opacity && double.IsFinite(opacity) ? Math.Clamp(opacity, 0, 1) : 1;
+        Kind is StudioAnnotationKinds.Text or StudioAnnotationKinds.Pointer or StudioAnnotationKinds.Line
+            && FillOpacity is { } opacity && double.IsFinite(opacity) ? Math.Clamp(opacity, 0, 1) : 1;
 
     /// <summary>What <see cref="Size"/> is multiplied by.</summary>
     public double Scale { get; init; } = 1;
     public double Rotation { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public double ArrowBend { get; init; }
+
+    [JsonIgnore]
+    public double ResolvedArrowBend => Kind == StudioAnnotationKinds.Arrow ? Math.Clamp(ArrowBend, -1, 1) : 0;
 
     /// <summary>For an area (rectangle, ellipse, redact): its width as a share of the picture, centered on <see cref="X"/>.</summary>
     public double Width { get; init; } = 0.2;
@@ -671,6 +874,12 @@ public sealed record StudioAnnotation
     /// <summary>For a rectangle: the rounding of its corners as a share of the canvas's short side.</summary>
     public double CornerRadius { get; init; }
 
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AnnotationGradient? StrokeGradient { get; init; }
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public AnnotationGradient? FillGradient { get; init; }
+
     /// <summary>For a closed shape: <c>#RRGGBB</c> to fill the inside with. Anything else leaves it empty.</summary>
     public string ShapeFill { get; init; } = string.Empty;
 
@@ -698,12 +907,47 @@ public sealed record StudioAnnotation
     /// <summary>For a redaction: how strongly a blur or a pixelation hides.</summary>
     public StudioRedactLevel RedactLevel { get; init; } = StudioRedactLevel.Medium;
 
-    /// <summary>For an emoji: whether a soft drop shadow is drawn under it. Anything but JSON <c>true</c> reads as false.</summary>
+    /// <summary>For an emoji or a pointer: whether a soft drop shadow is drawn under it. Anything but JSON <c>true</c> reads as false.</summary>
     [JsonConverter(typeof(StudioTrueOnlyBoolJsonConverter))]
     public bool Shadow { get; init; }
 
+    /// <summary>
+    /// For a pointer: which mouse cursor is drawn. Arrow is the default and is not written. Anything
+    /// else reads as the arrow.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public StudioPointerStyle PointerStyle { get; init; }
+
+    /// <summary>
+    /// For a callout: the outline of its bubble. Rectangle is the default and is not written, and it
+    /// is the only value any other kind has. Anything but a known name reads as the rectangle.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public StudioCalloutShape CalloutShape { get; init; }
+
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
+}
+
+/// <summary>How a click is marked in the video (section 6.7). Ring, the first, is the default and is not written.</summary>
+[JsonConverter(typeof(StudioClickStyleJsonConverter))]
+public enum StudioClickStyle
+{
+    Ring,
+    Ripple,
+    Pulse,
+    Target,
+    Burst,
+    Confetti,
+}
+
+/// <summary>How the recorded pointer reacts to a click (section 6.11). Pop, the first, is the default and is not written.</summary>
+[JsonConverter(typeof(StudioClickBounceStyleJsonConverter))]
+public enum StudioClickBounceStyle
+{
+    Pop,
+    Press,
+    Spring,
 }
 
 public sealed record StudioClickOverlay
@@ -714,6 +958,68 @@ public sealed record StudioClickOverlay
     public double StrokeWidth { get; init; } = 3;
     public double Opacity { get; init; } = 0.85;
     public double Duration { get; init; } = 0.45;
+
+    /// <summary>The look of the mark. Anything but a known name reads as the ring.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public StudioClickStyle Style { get; init; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
+}
+
+/// <summary>
+/// The pointer Studio draws over a recording whose video was made without it (section 6.11).
+/// For any other recording these settings do nothing. Values are stored as given and clamped
+/// when used.
+/// </summary>
+public sealed record StudioCursorOverlay
+{
+    public bool Enabled { get; init; } = true;
+
+    /// <summary>How much larger than recorded the pointer is drawn, 0.25 to 10 when used.</summary>
+    public double Size { get; init; } = 1;
+
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool ClickBounce { get; init; }
+
+    /// <summary>How the pointer bounces on a click. Anything but a known name reads as pop.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public StudioClickBounceStyle ClickBounceStyle { get; init; }
+
+    private readonly double? _clickBounceAmount;
+
+    /// <summary>
+    /// How far a click bounces the pointer, as a share of its size. Null is the default of
+    /// <see cref="DefaultClickBounceAmount"/>, and the default is not written: setting it to the
+    /// default makes it null. Clamped to <see cref="MinimumClickBounceAmount"/> to
+    /// <see cref="MaximumClickBounceAmount"/> when used, see <see cref="ResolvedClickBounceAmount"/>.
+    /// </summary>
+    [JsonConverter(typeof(StudioLenientNullableDoubleJsonConverter))]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public double? ClickBounceAmount
+    {
+        get => _clickBounceAmount;
+        init => _clickBounceAmount = value == DefaultClickBounceAmount ? null : value;
+    }
+
+    public const double DefaultClickBounceAmount = 0.35;
+    public const double MinimumClickBounceAmount = 0.1;
+    public const double MaximumClickBounceAmount = 0.8;
+
+    /// <summary>The amount a click bounces the pointer by, within its limits.</summary>
+    [JsonIgnore]
+    public double ResolvedClickBounceAmount =>
+        _clickBounceAmount is { } amount && double.IsFinite(amount)
+            ? Math.Clamp(amount, MinimumClickBounceAmount, MaximumClickBounceAmount)
+            : DefaultClickBounceAmount;
+
+    /// <summary>How much the movement is smoothed, 0 (as recorded) to 1 when used.</summary>
+    public double Smoothing { get; init; } = 0.5;
+
+    public bool HideWhenIdle { get; init; }
+
+    /// <summary>Seconds a pointer rests before it fades, 0.5 to 10 when used.</summary>
+    public double IdleDelay { get; init; } = 2;
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
@@ -764,6 +1070,11 @@ public sealed record StudioEvents
     public StudioCaptureInfo Capture { get; init; } = new();
     public StudioClickEvent[] Clicks { get; init; } = [];
     public StudioCursorSample[] Cursor { get; init; } = [];
+
+    /// <summary>The pointer images the samples name (section 4). Only a recording made without the pointer has them.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioCursorShape[]? CursorShapes { get; init; }
+
     public StudioCameraCornerEvent[] CameraCorners { get; init; } = [];
     public JsonElement[] Markers { get; init; } = [];
 
@@ -777,6 +1088,15 @@ public sealed record StudioCaptureInfo
     public int Height { get; init; }
     public double Scale { get; init; } = 1;
     public StudioCaptureKind Kind { get; init; } = StudioCaptureKind.Display;
+
+    /// <summary>
+    /// False when the screen video was recorded without the pointer, so Studio draws it. Null,
+    /// which is not written, and true both mean the pointer is in the video. Anything in the file
+    /// but a JSON boolean reads as null.
+    /// </summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonConverter(typeof(StudioLenientNullableBoolJsonConverter))]
+    public bool? CursorInVideo { get; init; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
@@ -798,6 +1118,37 @@ public sealed record StudioCursorSample
     public double T { get; init; }
     public double X { get; init; }
     public double Y { get; init; }
+
+    /// <summary>The id of the pointer image in <see cref="StudioEvents.CursorShapes"/> from this sample on.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonConverter(typeof(StudioLenientStringJsonConverter))]
+    public string? Shape { get; init; }
+
+    /// <summary>True while the system hid the pointer. Null is not written.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    [JsonConverter(typeof(StudioLenientNullableBoolJsonConverter))]
+    public bool? Hidden { get; init; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
+}
+
+/// <summary>
+/// One pointer image a recording saw (section 4). Sizes are in points of the captured screen,
+/// as large as the system drew the pointer, so a pointer the user enlarged in Accessibility
+/// settings is stored enlarged.
+/// </summary>
+public sealed record StudioCursorShape
+{
+    public string Id { get; init; } = string.Empty;
+
+    /// <summary>A base64 PNG with straight alpha.</summary>
+    public string Image { get; init; } = string.Empty;
+
+    public double Width { get; init; }
+    public double Height { get; init; }
+    public double HotX { get; init; }
+    public double HotY { get; init; }
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];

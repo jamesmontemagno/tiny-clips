@@ -6,7 +6,8 @@ public static class ScreenshotExportFile
     private static readonly SemaphoreSlim NewExportGate = new(1, 1);
 
     public static async Task<string> WriteNewAsync(
-        string path, Func<string, CancellationToken, Task> encode, CancellationToken cancellationToken)
+        string path, Func<string, CancellationToken, Task> encode, CancellationToken cancellationToken,
+        Action? validateCommit = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
         ArgumentNullException.ThrowIfNull(encode);
@@ -18,13 +19,15 @@ public static class ScreenshotExportFile
         var temporaryPath = TemporaryPath(path);
         try
         {
-            await encode(temporaryPath, cancellationToken).ConfigureAwait(false);
-            await NewExportGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            // Editor validation and publication must run together on the editor's context.
+            await encode(temporaryPath, cancellationToken).ConfigureAwait(validateCommit is not null);
+            await NewExportGate.WaitAsync(cancellationToken).ConfigureAwait(validateCommit is not null);
             try
             {
                 for (var suffix = 1; ; suffix++)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
+                    validateCommit?.Invoke();
                     var candidate = suffix == 1 ? path : Path.Combine(directory, $"{stem} {suffix}{extension}");
                     try
                     {
@@ -77,6 +80,6 @@ public static class ScreenshotExportFile
         }
     }
 
-    private static string TemporaryPath(string path) =>
+    internal static string TemporaryPath(string path) =>
         Path.Combine(Path.GetDirectoryName(Path.GetFullPath(path))!, $".tinyclips-export-{Guid.NewGuid():N}.tmp");
 }

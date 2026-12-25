@@ -1,5 +1,6 @@
 using TinyClips.App.Models.Studio;
 using TinyClips.Core.Studio;
+using TinyClips.Core.Studio.Editing;
 
 namespace TinyClips.App.Tests;
 
@@ -229,6 +230,154 @@ public sealed class StudioViewModelCaptionTests : StudioViewModelTestBase
         {
             Directory.Delete(folder, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task FinishedImportCanBeCorrectedAndAppliedWithoutARecognizerAndNeverWritesClipWords()
+    {
+        var id = CreateProject(WithCues);
+        var viewModel = await OpenAsync(id, enableTimelineImports: true);
+        var input = Path.Combine(Projects.RootDirectory, "Edited.srt");
+        File.WriteAllText(input, "1\n00:00:01,250 --> 00:00:01,750\nSave\n\n2\n00:00:03,000 --> 00:00:04,000\nDone\n");
+        viewModel.ChooseCaptionFile = () => Task.FromResult<string?>(input);
+        Assert.False(viewModel.CanGenerateCaptions);
+        await viewModel.ImportCaptionsAsync(StudioCaptionTiming.EditedVideo, StudioCaptionInput.FinishedVideo);
+        Assert.True(viewModel.HasFinishedCaptionDraft);
+        Assert.Equal("First", viewModel.CaptionDraftCurrentText);
+        Assert.Equal("Save", viewModel.CaptionDraftText);
+        viewModel.SetPendingDraftCaptionText("Click Save");
+        viewModel.SelectNextDraftCaption();
+        Assert.Equal("Second", viewModel.CaptionDraftCurrentText);
+        Assert.Equal("Done", viewModel.CaptionDraftText);
+        viewModel.SelectPreviousDraftCaption();
+        Assert.Equal("Click Save", viewModel.CaptionDraftText);
+        Assert.False(viewModel.CanUndo);
+
+        viewModel.ConfirmFinishedCaptionUpgrade = draft =>
+        {
+            Assert.True(draft.RequiresConversion);
+            Assert.False(draft.RequiresCopy);
+            return Task.FromResult(false);
+        };
+        await viewModel.ApplyFinishedCaptionsAsync();
+        Assert.True(viewModel.HasFinishedCaptionDraft);
+        Assert.Equal(1, Projects.Load(id).SchemaVersion);
+        viewModel.ConfirmFinishedCaptionUpgrade = _ => Task.FromResult(true);
+        await viewModel.ApplyFinishedCaptionsAsync();
+        Pump();
+        Assert.False(viewModel.HasFinishedCaptionDraft);
+        Assert.True(viewModel.UsesFinishedCaptions);
+        Assert.Equal(["Click Save", "Done"], viewModel.CaptionRows.Select(row => row.Text));
+        Assert.False(viewModel.AreCaptionsDrawn);
+        Assert.True(viewModel.CanExportCaptions);
+        Assert.Equal(4, Projects.Load(id).SchemaVersion);
+
+        foreach (var format in new[] { StudioCaptionFormat.Srt, StudioCaptionFormat.Vtt })
+        {
+            var output = Path.ChangeExtension(input, $"export{StudioCaptionFiles.GetExtension(format)}");
+            viewModel.ChooseCaptionExportFile = (_, _, _) => Task.FromResult<string?>(output);
+            await viewModel.ExportCaptionsAsync(format);
+            var cues = StudioCaptionFiles.Read(File.ReadAllText(output)).Cues;
+            Assert.Equal(["Click Save", "Done"], cues.Select(cue => cue.Text));
+            Assert.Equal(1.25, cues[0].Start, Precision);
+        }
+
+        viewModel.Undo();
+        Pump();
+        Assert.Equal(1, viewModel.Manifest!.SchemaVersion);
+        Assert.Equal(["First", "Second"], viewModel.CaptionRows.Select(row => row.Text));
+        Assert.False(viewModel.CanUndo);
+    }
+
+    [Fact]
+    public async Task FirstFinishedTrackOnANativeRecordingNeedsNoUpgradeAndUndoKeepsTheTimeline()
+    {
+        var id = CreateNativeRecording();
+        var view = await OpenAsync(id, enableTimelineImports: true);
+        var original = Assert.Single(view.Manifest!.Timeline!.Clips).Id;
+        Assert.Equal((int)StudioCaptionInput.SelectedRecording, view.CaptionInputIndex);
+        Assert.False(view.HasFinishedCaptions);
+        var input = Path.Combine(Projects.RootDirectory, "First.srt");
+        File.WriteAllText(input, TwoCues);
+        view.ChooseCaptionFile = () => Task.FromResult<string?>(input);
+        view.ConfirmFinishedCaptionUpgrade = _ => throw new InvalidOperationException("Already v4");
+        await view.ImportCaptionsAsync(StudioCaptionTiming.EditedVideo, StudioCaptionInput.FinishedVideo);
+        Assert.True(view.HasFinishedCaptionDraft);
+        Assert.Null(Projects.Load(id).Timeline!.FinishedCaptions);
+        await view.ApplyFinishedCaptionsAsync();
+        Pump();
+        Assert.True(view.UsesFinishedCaptions);
+        Assert.False(view.AreCaptionsDrawn);
+        Assert.Equal(["First", "Second"], view.CaptionRows.Select(row => row.Text));
+        Assert.Empty(view.Project!.Captions.Cues);
+        Assert.True(Projects.Load(id).Timeline!.FinishedCaptions!.Active);
+        view.Undo();
+        Pump();
+        Assert.False(view.HasFinishedCaptions);
+        Assert.False(view.CanUndo);
+        await CloseAsync(view);
+        var reopened = Projects.Load(id);
+        Assert.Equal(4, reopened.SchemaVersion);
+        Assert.Null(reopened.Timeline!.FinishedCaptions);
+        Assert.Equal(original, Assert.Single(reopened.Timeline.Clips).Id);
+    }
+
+    [Fact]
+    public async Task SwitchingOutputKeepsIndependentLooksAndStaleTextAvailableOnlyForManualReview()
+    {
+        var viewModel = await OpenAsync(CreateProject(WithFinishedCaptions), new StudioBoundControls());
+        Assert.True(viewModel.UsesFinishedCaptions);
+        viewModel.AreCaptionsDrawn = true;
+        viewModel.CaptionSizeIndex = (int)StudioCaptionSize.Large;
+        viewModel.CaptionPositionIndex = (int)StudioCaptionPosition.Top;
+        viewModel.UseClipCaptions();
+        Assert.False(viewModel.AreCaptionsDrawn);
+        Assert.Equal(["First", "Second"], viewModel.CaptionRows.Select(row => row.Text));
+        viewModel.UseFinishedCaptions();
+        Assert.True(viewModel.AreCaptionsDrawn);
+        Assert.Equal((int)StudioCaptionSize.Large, viewModel.CaptionSizeIndex);
+        Assert.Equal((int)StudioCaptionPosition.Top, viewModel.CaptionPositionIndex);
+        Assert.Equal("Saved", Assert.Single(viewModel.CaptionRows).Text);
+        viewModel.IsMuted = true;
+        Assert.True(viewModel.IsCaptionReviewRequired);
+        Assert.Contains("Audio changed — review captions.", Announcements);
+        Assert.False(viewModel.CanExportCaptions);
+        viewModel.SelectCaptionRow(0);
+        viewModel.SetPendingCaptionText("Corrected");
+        viewModel.MarkFinishedCaptionsReviewed();
+        Assert.False(viewModel.IsCaptionReviewRequired);
+        Assert.True(viewModel.CanExportCaptions);
+        Assert.Equal("Corrected", Assert.Single(viewModel.CaptionRows).Text);
+        viewModel.Undo();
+        Assert.True(viewModel.IsCaptionReviewRequired);
+        Assert.False(viewModel.CanExportCaptions);
+        Assert.Equal("Corrected", Assert.Single(viewModel.CaptionRows).Text);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SubtitlePickerCannotLeakSourceWordsOrOverwriteAFileAfterTheOutputChanges(bool switchToClips)
+    {
+        var viewModel = await OpenAsync(CreateProject(WithFinishedCaptions));
+        var file = Path.Combine(Projects.RootDirectory, "Existing.srt");
+        File.WriteAllText(file, "Existing file");
+        viewModel.ChooseCaptionExportFile = (_, _, _) =>
+        {
+            if (switchToClips) viewModel.UseClipCaptions();
+            else viewModel.IsMuted = true;
+            return Task.FromResult<string?>(file);
+        };
+        await viewModel.ExportCaptionsAsync(StudioCaptionFormat.Srt);
+        Assert.Equal("Existing file", File.ReadAllText(file));
+        Assert.Equal(StudioCaptionNoticeKind.Problem, viewModel.CaptionNoticeKind);
+    }
+
+    private static StudioProject WithFinishedCaptions(StudioProject project)
+    {
+        var timeline = StudioTimelineEditing.ToTimelineProject(WithCues(project));
+        return StudioFinishedCaptionTrack.Apply(timeline, "en",
+            [new() { Start = 1.25, End = 2, Text = "Saved" }], StudioFinishedCaptionTrack.Fingerprint(timeline));
     }
 
     [Fact]

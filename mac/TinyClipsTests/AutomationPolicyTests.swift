@@ -246,7 +246,14 @@ final class AutomationPolicyTests: XCTestCase {
             "studio.captions.generate": "edit",
             "editor.trim": "edit",
             "editor.saveFrame": "edit",
-            "studio.export": "export"
+            "studio.export": "export",
+            "studio.export.audio": "export",
+            "studio.export.frame": "export",
+            "studio.annotation.media.add": "edit",
+            "studio.highlight.list": "read",
+            "studio.highlight.set": "edit",
+            "studio.highlight.delete": "edit",
+            "studio.highlight.export": "export"
         ]
         for (name, scope) in expected {
             XCTAssertEqual(contract.commands.first(where: { $0.name == name })?.scope, scope)
@@ -263,6 +270,108 @@ final class AutomationPolicyTests: XCTestCase {
     @MainActor
     func testStudioPreviewSwitchIsNotAnAgentSetting() {
         XCTAssertNil(AutomationSetting.named("studioPreviewEnabled"))
+    }
+
+    @MainActor
+    func testClickStylesAndBounceSettingsAreCheckedLikeTheOtherPointerEffects() throws {
+        func patch(_ name: String, _ key: String, _ value: Any) -> [String: Any] {
+            ["overlays": [name: [key: value]]]
+        }
+        for style in ["ring", "ripple", "pulse", "target", "burst", "confetti"] {
+            XCTAssertNoThrow(try AutomationCommandRouter.validatePointerEffects(in: patch("clicks", "style", style)), style)
+        }
+        for style in ["pop", "press", "spring"] {
+            XCTAssertNoThrow(try AutomationCommandRouter.validatePointerEffects(in: patch("cursor", "clickBounceStyle", style)), style)
+        }
+        for amount in [0.1, 0.35, 0.8] {
+            XCTAssertNoThrow(try AutomationCommandRouter.validatePointerEffects(in: patch("cursor", "clickBounceAmount", amount)))
+        }
+
+        XCTAssertThrowsError(try AutomationCommandRouter.validatePointerEffects(in: patch("clicks", "style", "sparkle"))) { error in
+            XCTAssertTrue(error.localizedDescription.contains("overlays.clicks.style"))
+        }
+        XCTAssertThrowsError(try AutomationCommandRouter.validatePointerEffects(in: patch("clicks", "style", 3)))
+        XCTAssertThrowsError(try AutomationCommandRouter.validatePointerEffects(in: patch("cursor", "clickBounceStyle", "bounce"))) { error in
+            XCTAssertTrue(error.localizedDescription.contains("overlays.cursor.clickBounceStyle"))
+        }
+        XCTAssertThrowsError(try AutomationCommandRouter.validatePointerEffects(in: patch("cursor", "clickBounceStyle", true)))
+        for amount in [0.05, 0.9, -1.0] {
+            XCTAssertThrowsError(try AutomationCommandRouter.validatePointerEffects(in: patch("cursor", "clickBounceAmount", amount)))
+        }
+        XCTAssertThrowsError(try AutomationCommandRouter.validatePointerEffects(in: patch("cursor", "clickBounceAmount", "big")))
+    }
+
+    @MainActor
+    func testNativeRecordingSourceEditsKeepTheV4ManifestAndItsRevision() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = StudioProjectStore(rootURL: root, now: { Date(timeIntervalSince1970: 42) })
+        let paths = try store.beginRecording()
+        let id = paths.id
+        var project = try store.completeRecording(id: id, request: StudioProjectCreationRequest(
+            screenWidth: 640, screenHeight: 480, screenDuration: 10, appVersion: "test"
+        ))
+        project.mediaSources?[0].sources.events = "clicks.json"
+        project.timeline?.clips[0].audio = StudioAudio(muted: true)
+        project.timeline?.clips[0].edits = StudioEdits(trimStart: 2, trimEnd: 8)
+        try store.save(project)
+        let events = StudioEvents(clicks: [StudioClickEvent(t: 3, x: 0.5, y: 0.5)])
+        try StudioJSON.makeEncoder().encode(events).write(to: paths.projectDirectory.appendingPathComponent("clicks.json"))
+        let controller = AutomationController(contract: try loadContract())
+        let router = AutomationCommandRouter(controller: controller, studioStore: store)
+        let query = ["projectId": id]
+        let read = try await router.execute(command: "studio.project.get", params: query)
+        let view = try XCTUnwrap(read["project"] as? [String: Any])
+        XCTAssertEqual(view["schemaVersion"] as? Int, 4)
+        XCTAssertEqual((view["audio"] as? [String: Any])?["muted"] as? Bool, true)
+        let lane = try await router.execute(command: "studio.timeline.get", params: query)
+        XCTAssertEqual(read["revision"] as? String, lane["revision"] as? String)
+        let suggestions = try await router.execute(command: "studio.zoom.suggest", params: query)
+        XCTAssertEqual(suggestions["count"] as? Int, 1)
+
+        let effects: [String: Any] = ["cursor": ["clickBounce": true], "clicks": ["color": "#22AA00", "duration": 0.9]]
+        XCTAssertThrowsError(try AutomationCommandRouter.validatePointerEffects(in: ["overlays": ["cursor": ["clickBounce": 1]]]))
+        XCTAssertThrowsError(try AutomationCommandRouter.validatePointerEffects(in: ["overlays": ["clicks": ["duration": -1]]]))
+        let patch: [String: Any] = ["canvas": ["padding": 0.12], "audio": ["volume": 0.4], "overlays": effects,
+                                    "edits": ["trimEnd": 7], "zooms": try XCTUnwrap(suggestions["suggestions"])]
+        var args: [String: Any] = ["projectId": id, "patch": patch, "expectedModifiedAt": try XCTUnwrap(view["modifiedAt"]),
+                                   "expectedRevision": try XCTUnwrap(read["revision"])]
+        let result = try await router.execute(command: "studio.project.edit", params: args)
+        let edited = try store.load(id: id)
+        XCTAssertEqual(edited.schemaVersion, 4)
+        XCTAssertEqual(edited.mediaSources, project.mediaSources)
+        XCTAssertEqual(edited.canvas.padding, 0.12)
+        XCTAssertEqual(edited.audio, project.audio)
+        let clip = try XCTUnwrap(edited.timeline?.clips.first)
+        XCTAssertEqual(clip.id, project.timeline?.clips.first?.id)
+        XCTAssertEqual(clip.edits.trimStart, 2)
+        XCTAssertEqual(clip.edits.trimEnd, 7)
+        XCTAssertEqual(clip.audio?.muted, true)
+        XCTAssertEqual(clip.audio?.volume, 0.4)
+        XCTAssertEqual(clip.overlays?.cursor.clickBounce, true)
+        XCTAssertEqual(clip.overlays?.clicks.color, "#22AA00")
+        XCTAssertEqual(clip.overlays?.clicks.duration, 0.9)
+        XCTAssertEqual(clip.zooms?.count, 1)
+        XCTAssertTrue(edited.zooms.isEmpty)
+        await assertAutomationError(.conflict) { _ = try await router.execute(command: "studio.project.edit", params: args) }
+
+        args.removeValue(forKey: "patch")
+        args["expectedRevision"] = result["revision"]
+        args["timing"] = "editedVideo"
+        args["text"] = "1\n00:00:00,100 --> 00:00:00,500\nHello\n"
+        _ = try await router.execute(command: "studio.captions.import", params: args)
+        var saved = try store.load(id: id)
+        XCTAssertTrue(saved.captions.cues.isEmpty)
+        XCTAssertNil(saved.timeline?.finishedCaptions)
+        XCTAssertEqual(saved.timeline?.clips.first?.captions?.cues.first?.start, 2.1)
+        let check = try await router.execute(command: "studio.captions.check", params: query)
+        XCTAssertEqual(check["cueCount"] as? Int, 1)
+        var second = clip
+        second.id = "second"
+        saved.timeline?.clips.append(second)
+        try store.save(saved)
+        await assertAutomationError(.notSupported) { _ = try await router.execute(command: "studio.captions.check", params: query) }
+        await assertAutomationError(.notSupported) { _ = try await router.execute(command: "studio.zoom.suggest", params: query) }
     }
 
     func testRecordingIntoTimelineRequiresBothGrants() throws {
@@ -350,6 +459,45 @@ final class AutomationPolicyTests: XCTestCase {
     }
 
     @MainActor
+    func testAgentPatchesVoiceCleanupPerEffectAndNeverTouchesComputerAudioUnasked() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fixture = Self.repoRoot.appendingPathComponent("shared/studio/fixtures/timeline/narration.json")
+        let project = try StudioJSON.makeDecoder().decode(StudioProject.self, from: Data(contentsOf: fixture))
+        let store = StudioProjectStore(rootURL: root)
+        try store.save(project)
+        let controller = AutomationController(contract: try loadContract())
+        let router = AutomationCommandRouter(controller: controller, studioStore: store)
+        let command = "studio.timeline.audio"
+        func edit(_ clipID: String, _ extra: [String: Any]) async throws -> [String: Any] {
+            let read = try await router.execute(command: "studio.timeline.get", params: ["projectId": project.id])
+            let args = extra.merging(["projectId": project.id, "clipId": clipID, "expectedRevision": try XCTUnwrap(read["revision"]),
+                                      "expectedModifiedAt": try XCTUnwrap(read["modifiedAt"])]) { $1 }
+            _ = try await router.execute(command: command, params: args)
+            return try await router.execute(command: "studio.timeline.get", params: ["projectId": project.id])
+        }
+        _ = try await edit("a", ["voiceCleanup": ["reduceNoise": true, "noiseStrength": 0.8]])
+        var read = try await edit("a", ["voiceCleanup": ["levelVoice": true]])
+        let audio = try XCTUnwrap((read["clips"] as? [[String: Any]])?.first?["audio"] as? [String: Any])
+        let voice = try XCTUnwrap(audio["voiceCleanup"] as? [String: Any])
+        XCTAssertEqual(voice["reduceNoise"] as? Bool, true)
+        XCTAssertEqual(voice["noiseStrength"] as? Double, 0.8)
+        XCTAssertEqual(voice["levelVoice"] as? Bool, true)
+        XCTAssertNil(audio["systemCleanup"])
+        XCTAssertNil(try store.load(id: project.id).timeline?.clips[0].audio?.cleanup?.system)
+
+        read = try await edit("first", ["voiceCleanup": ["levelVoice": true, "levelStrength": 0.25]])
+        let narration = try XCTUnwrap((read["audioClips"] as? [[String: Any]])?.first?["voiceCleanup"] as? [String: Any])
+        XCTAssertEqual(narration["levelStrength"] as? Double, 0.25)
+        for invalid: [String: Any] in [["systemCleanup": ["reduceNoise": true]], ["voiceCleanup": ["noiseStrength": 2]],
+                                        ["voiceCleanup": ["reduceNoise": 1]], ["voiceCleanup": [:] as [String: Any]]] {
+            do { _ = try await edit("first", invalid); XCTFail("\(invalid)") }
+            catch let error as AutomationError { XCTAssertEqual(error.code, .invalidParams, "\(invalid)") }
+        }
+        XCTAssertTrue(try loadContract().features?.contains(StudioVoiceCleanup.automationFeature) == true)
+    }
+
+    @MainActor
     func testTransitionCommandChecksTheIncomingClipAndReportsTheNewProjectClock() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -411,23 +559,209 @@ final class AutomationPolicyTests: XCTestCase {
         XCTAssertThrowsError(try allowed(link, recent: [link.path]))
     }
 
+    // MARK: Media annotations
+
+    private struct MediaHarness {
+        let root: URL
+        let captures: URL
+        let store: StudioProjectStore
+        let router: AutomationCommandRouter
+        let projectID: String
+        let directory: URL
+
+        @MainActor
+        func add(_ extra: [String: Any], validateAccess: @escaping @MainActor () throws -> Void = {}) async throws -> [String: Any] {
+            try await router.addStudioAnnotationMedia(extra, locations: { ([captures], []) }, validateAccess: validateAccess)
+        }
+
+        @MainActor
+        func tokens() async throws -> [String: Any] {
+            let get = try await router.execute(command: "studio.timeline.get", params: ["projectId": projectID])
+            let clip = try XCTUnwrap((get["clips"] as? [[String: Any]])?.first)
+            return ["projectId": projectID, "clipId": try XCTUnwrap(clip["clipId"]),
+                    "expectedModifiedAt": try XCTUnwrap(get["modifiedAt"]), "expectedRevision": try XCTUnwrap(get["revision"])]
+        }
+
+        func files() throws -> [String] {
+            try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted()
+        }
+    }
+
     @MainActor
-    func testFinishedTakeRechecksDestinationAfterStagingAndKeepsItsDraft() async throws {
+    private func makeMediaHarness() throws -> MediaHarness {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let captures = root.appendingPathComponent("Captures")
+        try FileManager.default.createDirectory(at: captures, withIntermediateDirectories: true)
+        let store = StudioProjectStore(rootURL: root.appendingPathComponent("Studio"), now: { Date(timeIntervalSince1970: 42) })
+        let fixtures = Self.repoRoot.appendingPathComponent("mac/TinyClipsTests/Fixtures/StudioRendering")
+        let paths = try store.beginRecording()
+        try FileManager.default.copyItem(at: fixtures.appendingPathComponent("native.mp4"), to: paths.screenURL)
+        let project = try store.completeRecording(id: paths.id, request: StudioProjectCreationRequest(
+            screenWidth: 64, screenHeight: 48, screenDuration: 1, screenFrameRate: 24, appVersion: "test"
+        ))
+        try FileManager.default.copyItem(at: fixtures.appendingPathComponent("flat.mp4"), to: captures.appendingPathComponent("Clip.mov"))
+        let context = try XCTUnwrap(CGContext(data: nil, width: 40, height: 10, bitsPerComponent: 8, bytesPerRow: 0,
+                                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(CGColor(red: 0, green: 0, blue: 1, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: 40, height: 10))
+        let png = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(png, UTType.png.identifier as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try XCTUnwrap(context.makeImage()), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        try (png as Data).write(to: captures.appendingPathComponent("Logo.png"))
+        let router = AutomationCommandRouter(controller: AutomationController(contract: try loadContract()), studioStore: store)
+        return MediaHarness(root: root, captures: captures, store: store, router: router, projectID: project.id,
+                            directory: try store.paths(for: project).projectDirectory)
+    }
+
+    @MainActor
+    func testAgentAddsAnImageAndAVideoFromACaptureFolderAsEdits() async throws {
+        let harness = try makeMediaHarness()
+        defer { try? FileManager.default.removeItem(at: harness.root) }
+        var image = try await harness.tokens()
+        image.merge(["kind": "image", "path": harness.captures.appendingPathComponent("Logo.png").path,
+                     "start": 0.1, "end": 0.6, "x": 0.9, "y": 0.1, "width": 0.2]) { $1 }
+        let added = try await harness.add(image)
+        XCTAssertEqual(added["kind"] as? String, "image")
+        XCTAssertEqual(added["start"] as? Double, 0.1)
+        XCTAssertEqual(added["end"] as? Double, 0.6)
+        XCTAssertNil(added["path"])
+        var saved = try harness.store.load(id: harness.projectID)
+        XCTAssertEqual(saved.schemaVersion, 4)
+        XCTAssertEqual(added["revision"] as? String, try harness.router.studioProjectRevision(saved))
+        let logo = try XCTUnwrap(saved.overlaySources?.first)
+        XCTAssertEqual(logo.id, added["sourceId"] as? String)
+        XCTAssertEqual(logo.kind, .image)
+        XCTAssertEqual([logo.width, logo.height], [40, 10])
+        XCTAssertEqual(try Data(contentsOf: harness.directory.appendingPathComponent(logo.file)),
+                       try Data(contentsOf: harness.captures.appendingPathComponent("Logo.png")))
+        let mark = try XCTUnwrap(saved.timeline?.clips[0].overlays?.annotations.first)
+        XCTAssertEqual(mark.id, added["annotationId"] as? String)
+        XCTAssertEqual(mark.attach, .frame)
+        XCTAssertEqual([mark.x, mark.y, mark.width], [0.9, 0.1, 0.2])
+        let canvas = StudioCanvasMath.naturalCanvas(project: saved)
+        XCTAssertEqual(mark.height, 0.2 * 10 / 40 * canvas.width / canvas.height, accuracy: 1e-9, "A frame image keeps its shape on the canvas")
+
+        var video = try await harness.tokens()
+        video.merge(["kind": "video", "path": harness.captures.appendingPathComponent("Clip.mov").path, "attach": "screen",
+                     "mediaStart": 0.25, "mediaLoop": true, "opacity": 0.5, "width": 1]) { $1 }
+        let played = try await harness.add(video)
+        saved = try harness.store.load(id: harness.projectID)
+        let clip = try XCTUnwrap(saved.overlaySources?.first { $0.id == played["sourceId"] as? String })
+        XCTAssertEqual(clip.kind, .video)
+        XCTAssertEqual([clip.width, clip.height], [32, 64])
+        XCTAssertEqual(try XCTUnwrap(clip.duration), 1, accuracy: 0.05)
+        let pip = try XCTUnwrap(saved.timeline?.clips[0].overlays?.annotations.last)
+        XCTAssertEqual(pip.kind, StudioAnnotationKind.video)
+        XCTAssertEqual(pip.attach, .screen)
+        XCTAssertEqual(pip.start, 0)
+        XCTAssertEqual(pip.end, min(1, try XCTUnwrap(clip.duration) - 0.25), accuracy: 1e-9, "A video shows for as long as it plays from its start second")
+        XCTAssertEqual(played["end"] as? Double, pip.end)
+        XCTAssertEqual(pip.mediaStart, 0.25)
+        XCTAssertTrue(pip.mediaLoop)
+        XCTAssertEqual(pip.mediaOpacity, 0.5)
+        XCTAssertEqual(pip.height, 1, accuracy: 1e-9, "A tall video narrows to fit")
+        XCTAssertEqual(pip.width, 1 / (64.0 / 32 * 64 / 48), accuracy: 1e-9, "A screen video keeps its shape on the screen")
+
+        let before = try harness.files()
+        await assertAutomationError(.conflict) { _ = try await harness.add(video) }
+        XCTAssertEqual(try harness.files(), before, "A stale request copies nothing")
+
+        // The project stays a single recording, so whole-project edits keep the overlays.
+        var edit = try await harness.tokens()
+        edit.removeValue(forKey: "clipId")
+        edit["patch"] = ["zooms": [] as [Any]]
+        _ = try await harness.router.execute(command: "studio.project.edit", params: edit)
+        let edited = try harness.store.load(id: harness.projectID)
+        XCTAssertEqual(edited.timeline?.clips[0].overlays?.annotations.map(\.id), [mark.id, pip.id])
+        XCTAssertEqual(edited.overlaySources?.count, 2)
+
+        // An agent removes an overlay by patching the annotations it read.
+        let get = try await harness.router.execute(command: "studio.project.get", params: ["projectId": harness.projectID])
+        let annotations = try XCTUnwrap(((get["project"] as? [String: Any])?["overlays"] as? [String: Any])?["annotations"] as? [[String: Any]])
+        edit = ["projectId": harness.projectID, "expectedModifiedAt": try XCTUnwrap((get["project"] as? [String: Any])?["modifiedAt"]),
+                "expectedRevision": try XCTUnwrap(get["revision"]),
+                "patch": ["overlays": ["annotations": annotations.filter { $0["id"] as? String != mark.id }]]]
+        _ = try await harness.router.execute(command: "studio.project.edit", params: edit)
+        XCTAssertEqual(try harness.store.load(id: harness.projectID).timeline?.clips[0].overlays?.annotations.map(\.id), [pip.id])
+    }
+
+    @MainActor
+    func testAgentMediaAddRefusesWhatItCannotUseAndLeavesNoFileBehind() async throws {
+        let harness = try makeMediaHarness()
+        defer { try? FileManager.default.removeItem(at: harness.root) }
+        let outside = harness.root.appendingPathComponent("Outside.png")
+        try FileManager.default.copyItem(at: harness.captures.appendingPathComponent("Logo.png"), to: outside)
+        let link = harness.captures.appendingPathComponent("Linked.png")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: outside)
+        let clip = harness.captures.appendingPathComponent("Clip.mov").path
+        let logo = harness.captures.appendingPathComponent("Logo.png").path
+        let broken = harness.captures.appendingPathComponent("Broken.png")
+        try Data("not an image".utf8).write(to: broken)
+        let tokens = try await harness.tokens()
+        let before = try harness.files()
+        let refusals: [(AutomationErrorCode, [String: Any])] = [
+            (.notFound, ["kind": "image", "path": outside.path]),
+            (.notFound, ["kind": "image", "path": link.path]),
+            (.invalidParams, ["kind": "image", "path": broken.path]),
+            (.invalidParams, ["kind": "image", "path": clip]),
+            (.invalidParams, ["kind": "video", "path": logo]),
+            (.invalidParams, ["kind": "image", "path": logo, "mediaLoop": true]),
+            (.invalidParams, ["kind": "audio", "path": clip]),
+            (.invalidParams, ["kind": "image", "path": logo, "start": 0.95]),
+            (.invalidParams, ["kind": "image", "path": logo, "start": 0.5, "end": 0.55]),
+            (.invalidParams, ["kind": "image", "path": logo, "end": 2]),
+            (.invalidParams, ["kind": "image", "path": logo, "width": 0]),
+            (.invalidParams, ["kind": "image", "path": logo, "volume": 1]),
+            (.invalidParams, ["kind": "video", "path": clip, "mediaStart": 0.95]),
+            (.notFound, ["kind": "image", "path": logo, "clipId": "missing"]),
+        ]
+        for (code, extra) in refusals {
+            var params = tokens
+            params.merge(extra) { $1 }
+            do {
+                _ = try await harness.add(params)
+                XCTFail("Expected \(code) for \(extra)")
+            } catch let error as AutomationError {
+                XCTAssertEqual(error.code, code, "\(extra): \(error.message)")
+                XCTAssertFalse(error.message.contains(harness.root.path), "No path is given back: \(error.message)")
+            }
+        }
+        XCTAssertEqual(try harness.files(), before)
+
+        var params = tokens
+        params.merge(["kind": "video", "path": clip]) { $1 }
+        await assertAutomationError(.missingScope) {
+            _ = try await harness.add(params) { throw AutomationError(.missingScope) }
+        }
+        await assertAutomationError(.conflict) {
+            _ = try await harness.add(params) {
+                let handle = try FileHandle(forWritingTo: URL(fileURLWithPath: clip))
+                try handle.seekToEnd()
+                try handle.write(contentsOf: Data([0]))
+                try handle.close()
+            }
+        }
+        XCTAssertEqual(try harness.files(), before, "A refused edit takes its copy back")
+        XCTAssertNil(try harness.store.load(id: harness.projectID).overlaySources)
+    }
+
+    @MainActor
+    func testFinishedTakeRechecksBothManifestsAfterStagingAndKeepsItsDraft() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let store = StudioProjectStore(rootURL: root, now: { Date(timeIntervalSince1970: 42) })
-        func makeTake() throws -> StudioProject {
-            let project = StudioProject(id: UUID().uuidString.lowercased(), sources: StudioSources(
-                screen: StudioScreenSource(width: 64, height: 48, frameRate: 24, duration: 1)
-            ))
-            try store.save(project)
-            try FileManager.default.copyItem(
-                at: Self.repoRoot.appendingPathComponent("mac/TinyClipsTests/Fixtures/StudioRendering/native.mp4"),
-                to: store.paths(for: project).screenURL
-            )
-            return try store.load(id: project.id)
-        }
-        let destination = try makeTake(), take = try makeTake()
+        let fixture = Self.repoRoot.appendingPathComponent("mac/TinyClipsTests/Fixtures/StudioRendering/native.mp4")
+        let originalPaths = try store.beginRecording(), takePaths = try store.beginRecording()
+        try FileManager.default.copyItem(at: fixture, to: originalPaths.screenURL)
+        try FileManager.default.copyItem(at: fixture, to: takePaths.screenURL)
+        let destination = try store.save(StudioProject(id: originalPaths.id, sources: StudioSources(
+            screen: StudioScreenSource(width: 64, height: 48, frameRate: 24, duration: 1)
+        )))
+        let take = try store.completeRecording(id: takePaths.id, request: StudioProjectCreationRequest(
+            screenWidth: 64, screenHeight: 48, screenDuration: 1, screenFrameRate: 24, appVersion: "test"
+        ))
+        XCTAssertEqual(take.schemaVersion, 4)
         let controller = AutomationController(contract: try loadContract())
         let router = AutomationCommandRouter(controller: controller, studioStore: store)
         func request() async throws -> [String: Any] {
@@ -456,12 +790,27 @@ final class AutomationPolicyTests: XCTestCase {
         XCTAssertNil(try store.load(id: destination.id).timeline)
         XCTAssertEqual(try store.load(id: take.id), take)
         let fresh = try await request()
+        var changed = take
+        changed.timeline?.clips[0].name = "Changed while importing"
+        checks = 0
+        do {
+            _ = try await router.attachStudioTake(take.id, params: fresh) {
+                checks += 1
+                if checks == 2 { try store.save(changed) }
+            }
+            XCTFail("A source-only projection would have missed the concurrent clip rename.")
+        } catch let error as AutomationError {
+            XCTAssertEqual(error.code, .conflict)
+        }
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted(), before)
+        XCTAssertNil(try store.load(id: destination.id).timeline)
         let saved = try await router.attachStudioTake(take.id, params: fresh, validateAccess: {})
+        XCTAssertEqual(saved.schemaVersion, 2)
         XCTAssertEqual(saved.timeline?.clips.count, 3)
         XCTAssertEqual(saved.timeline?.clips.first?.sourceEnd, 0.5)
         XCTAssertEqual(saved.timeline?.clips.last?.sourceStart, 0.5)
         XCTAssertEqual(saved.mediaSources?.count, 2)
-        XCTAssertEqual(try store.load(id: take.id), take)
+        XCTAssertEqual(try store.load(id: take.id), changed)
     }
 
     @MainActor
@@ -579,6 +928,30 @@ final class AutomationPolicyTests: XCTestCase {
         for (name, scope) in expected {
             XCTAssertEqual(contract.commands.first(where: { $0.name == name })?.scope, scope, name)
             XCTAssertTrue(AutomationCommandRouter.supportedCommands.contains(name), name)
+        }
+    }
+
+    @MainActor
+    func testStudioAndScreenshotStyleCommandsAreSupportedWithLeastPrivilegeScopes() throws {
+        let contract = try loadContract()
+        let expected = [
+            "studio.style.list": "read",
+            "studio.style.get": "read",
+            "studio.style.save": "edit",
+            "studio.style.apply": "edit",
+            "studio.style.delete": "delete",
+            "screenshot.style.list": "read",
+            "screenshot.style.get": "read",
+            "screenshot.style.save": "edit",
+            "screenshot.style.delete": "delete"
+        ]
+        let declared = Set(contract.commands.map(\.name).filter { $0.contains(".style.") })
+        XCTAssertEqual(declared, Set(expected.keys))
+        for (name, scope) in expected {
+            XCTAssertEqual(contract.commands.first(where: { $0.name == name })?.scope, scope, name)
+            XCTAssertTrue(AutomationCommandRouter.supportedCommands.contains(name), name)
+            let decision = AutomationPolicy.decide(enabled: true, clientScopes: [scope], command: name, contract: contract)
+            XCTAssertEqual(decision, scope == "delete" ? .approve : .allow, name)
         }
     }
 
@@ -796,6 +1169,22 @@ final class AutomationPolicyTests: XCTestCase {
         do {
             _ = try await router.execute(command: "studio.export", params: export)
             XCTFail("A plan-only project must not export.")
+        } catch let error as AutomationError {
+            XCTAssertEqual(error.code, .invalidParams)
+            XCTAssertTrue(error.message.contains("nothing recorded"), error.message)
+        }
+        let audio: [String: Any] = ["projectId": harness.projectID, "outputPath": "/tmp/never.m4a"]
+        do {
+            _ = try await router.execute(command: "studio.export.audio", params: audio)
+            XCTFail("A plan-only project must not export its audio.")
+        } catch let error as AutomationError {
+            XCTAssertEqual(error.code, .invalidParams)
+            XCTAssertTrue(error.message.contains("nothing recorded"), error.message)
+        }
+        let frame: [String: Any] = ["projectId": harness.projectID, "outputPath": "/tmp/never.png", "time": 0]
+        do {
+            _ = try await router.execute(command: "studio.export.frame", params: frame)
+            XCTFail("A plan-only project must not export a frame.")
         } catch let error as AutomationError {
             XCTAssertEqual(error.code, .invalidParams)
             XCTAssertTrue(error.message.contains("nothing recorded"), error.message)

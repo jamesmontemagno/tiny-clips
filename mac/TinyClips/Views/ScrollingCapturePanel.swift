@@ -9,7 +9,7 @@ final class ScrollingCaptureState: ObservableObject {
 }
 
 @MainActor
-final class ScrollingCapturePanel: NSPanel {
+final class ScrollingCapturePanel: CaptureBarPanel {
     private var didComplete = false
     private var localMonitor: Any?
     private var globalMonitor: Any?
@@ -47,12 +47,12 @@ final class ScrollingCapturePanel: NSPanel {
 
     func show(at position: NSPoint? = nil) {
         if let position {
-            setFrameOrigin(position)
+            place(at: position)
         } else {
             guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else {
                 return
             }
-            setFrameOrigin(NSPoint(x: screen.visibleFrame.midX - frame.width / 2, y: screen.visibleFrame.minY + 32))
+            place(at: NSPoint(x: screen.visibleFrame.midX - frame.width / 2, y: screen.visibleFrame.minY + 32))
         }
         makeKeyAndOrderFront(nil)
         NSApp.activate()
@@ -127,7 +127,6 @@ final class ScrollingCapturePanel: NSPanel {
 }
 
 private struct ScrollingCapturePanelView: View {
-    @Environment(\.colorScheme) private var colorScheme
     @ObservedObject var state: ScrollingCaptureState
     let onStop: () -> Void
     let onCancel: () -> Void
@@ -153,6 +152,7 @@ private struct ScrollingCapturePanelView: View {
             .foregroundStyle(.secondary)
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Scrolling capture mode")
+            .allowsHitTesting(false)
 
             Divider()
                 .frame(height: 20)
@@ -172,6 +172,7 @@ private struct ScrollingCapturePanelView: View {
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Captured frames")
             .accessibilityValue(frameLabel)
+            .allowsHitTesting(false)
 
             Text(statusText)
                 .font(.system(size: 12))
@@ -180,6 +181,7 @@ private struct ScrollingCapturePanelView: View {
                 .truncationMode(.tail)
                 .frame(width: 260, alignment: .leading)
                 .accessibilityLabel(state.statusMessage ?? (state.isFinishing ? "Saving scrolling capture." : "Scroll the page, then press Return to finish."))
+                .allowsHitTesting(false)
 
             Divider()
                 .frame(height: 20)
@@ -222,18 +224,8 @@ private struct ScrollingCapturePanelView: View {
             .accessibilityLabel("Cancel scrolling capture")
             .accessibilityHint(state.isFinishing ? "Saving captured frames." : "Discards the capture without saving.")
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
+        .modifier(CaptureBarChrome())
         .fixedSize()
-        .background {
-            RoundedRectangle(cornerRadius: 10)
-                .fill(colorScheme == .dark ? Color.black.opacity(0.8) : Color.white.opacity(0.9))
-                .shadow(color: .black.opacity(0.15), radius: 8, x: 0, y: 2)
-                .overlay {
-                    RoundedRectangle(cornerRadius: 10)
-                        .strokeBorder(.primary.opacity(0.15), lineWidth: 0.5)
-                }
-        }
         .onAppear { isPulsing = true }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(state.isFinishing ? "Scrolling capture saving" : "Scrolling capture in progress")

@@ -34,13 +34,14 @@
     </UserControl.Resources>
 
     <Border
+        x:Name="InspectorCard"
         Width="268"
         VerticalAlignment="Stretch"
         Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
         BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
         BorderThickness="1"
         CornerRadius="{ThemeResource ControlCornerRadius}">
-        <ScrollViewer HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
+        <ScrollViewer x:Name="PropertiesScroll" HorizontalScrollMode="Disabled" VerticalScrollBarVisibility="Auto">
             <!--  Reserve 16px for the overlay scrollbar without narrowing the controls.  -->
             <StackPanel Padding="12,14,28,14" Spacing="14">
                 <TextBlock
@@ -67,8 +68,27 @@
                     <TextBlock
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="Drag an edge or corner to trim, or draw a selection from the image or margin. Drag inside a selection to move it. With canvas focus, Alt+arrows resize, arrows move, and Shift steps 10 pixels. Enter applies, Esc clears."
+                        Text="Drag an edge or corner to trim, or draw a selection from the image or margin. Drag inside a selection to move it. With canvas focus, Alt+arrows resize, arrows move, and Shift steps 10 pixels. Enter applies, Esc resets. Reopen Crop to reframe; markup stays editable."
                         TextWrapping="Wrap" />
+                    <TextBlock
+                        x:Name="CropOutputNote"
+                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                        Style="{StaticResource CaptionTextBlockStyle}"
+                        Text="Copy and Save use the last applied crop."
+                        TextWrapping="Wrap" />
+                    <Button
+                        x:Name="SelectAllCropButton"
+                        HorizontalAlignment="Stretch"
+                        AutomationProperties.AutomationId="EditorSelectAllCropButton"
+                        AutomationProperties.HelpText="Selects the whole original. Apply it to remove the crop."
+                        AutomationProperties.Name="Select all"
+                        Click="OnSelectAllCropClick"
+                        ToolTipService.ToolTip="Select the whole original; apply to remove the crop">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon FontSize="16" Glyph="&#xE8B3;" />
+                            <TextBlock Text="Select all" />
+                        </StackPanel>
+                    </Button>
                     <Button
                         x:Name="ApplyCropButton"
                         HorizontalAlignment="Stretch"
@@ -378,10 +398,42 @@
                         AutomationProperties.AutomationId="EditorFontSizeSlider"
                         AutomationProperties.Name="Font size"
                         Header="Font size"
-                        Maximum="200"
-                        Minimum="10"
+                        Maximum="400"
+                        Minimum="8"
                         StepFrequency="1"
                         ValueChanged="OnFontSizeChanged" />
+                    <StackPanel x:Name="TextDefaultsPanel" Spacing="6">
+                        <Grid ColumnSpacing="4">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <ToggleButton x:Name="BoldToggle" HorizontalAlignment="Stretch" FontWeight="Bold" Content="B"
+                                          AutomationProperties.AutomationId="EditorTextBold" AutomationProperties.Name="Bold"
+                                          ToolTipService.ToolTip="Bold" Click="OnTextEmphasisChanged" />
+                            <ToggleButton x:Name="ItalicToggle" Grid.Column="1" HorizontalAlignment="Stretch" FontStyle="Italic" Content="I"
+                                          AutomationProperties.AutomationId="EditorTextItalic" AutomationProperties.Name="Italic"
+                                          ToolTipService.ToolTip="Italic" Click="OnTextEmphasisChanged" />
+                            <ToggleButton x:Name="UnderlineToggle" Grid.Column="2" HorizontalAlignment="Stretch"
+                                          AutomationProperties.AutomationId="EditorTextUnderline" AutomationProperties.Name="Underline"
+                                          ToolTipService.ToolTip="Underline" Click="OnTextEmphasisChanged">
+                                <TextBlock Text="U" TextDecorations="Underline" />
+                            </ToggleButton>
+                            <ToggleButton x:Name="StrikeToggle" Grid.Column="3" HorizontalAlignment="Stretch"
+                                          AutomationProperties.AutomationId="EditorTextStrike" AutomationProperties.Name="Strikethrough"
+                                          ToolTipService.ToolTip="Strikethrough" Click="OnTextEmphasisChanged">
+                                <TextBlock Text="S" TextDecorations="Strikethrough" />
+                            </ToggleButton>
+                        </Grid>
+                        <TextBlock Text="Accent" />
+                        <local:SwatchColorPicker x:Name="TextAccentPicker" IsAlphaEnabled="True"
+                            AutomationProperties.AutomationId="EditorTextAccent" AutomationProperties.Name="Text accent" ColorChanged="OnTextAccentChanged" />
+                        <CheckBox x:Name="AutomaticTextCheck" Content="Automatic text color"
+                                  AutomationProperties.AutomationId="EditorTextAutomatic" Click="OnAutomaticTextChanged"
+                                  ToolTipService.ToolTip="Follow the accent or contrast with the fill" />
+                    </StackPanel>
                     <StackPanel Spacing="4">
                         <TextBlock Text="Text color" />
                         <local:SwatchColorPicker x:Name="TextInkPicker" IsAlphaEnabled="True"
@@ -419,6 +471,8 @@
                                 AutomationProperties.AutomationId="EditorTextCornerRadiusSlider" AutomationProperties.Name="Corner radius"
                                 PointerCaptureLost="OnTextStyleSliderPointerCaptureLost" PointerPressed="OnTextStyleSliderPointerPressed"
                                 PointerReleased="OnTextStyleSliderPointerReleased" ValueChanged="OnTextCornerRadiusChanged" />
+                            <CheckBox x:Name="AutomaticPointerCheck" Content="Automatic pointer size"
+                                      AutomationProperties.AutomationId="EditorTextAutomaticPointer" Click="OnAutomaticPointerChanged" />
                             <Slider x:Name="CalloutPointerWidthSlider" Header="Pointer size" Minimum="0" Maximum="120" StepFrequency="1"
                                 AutomationProperties.AutomationId="EditorCalloutPointerSize" AutomationProperties.Name="Pointer size"
                                 PointerCaptureLost="OnTextStyleSliderPointerCaptureLost" PointerPressed="OnTextStyleSliderPointerPressed"
@@ -457,7 +511,7 @@
                             AutomationProperties.AutomationId="EditorNumberColorButton"
                             AutomationProperties.Name="Number color"
                             ColorChanged="OnNumberColorChanged"
-                            IsAlphaEnabled="False" />
+                            IsAlphaEnabled="True" />
                     </StackPanel>
                 </StackPanel>
 
@@ -671,7 +725,7 @@
                             Style="{StaticResource CaptionTextBlockStyle}"
                             Text="Recent" />
                         <GridView
-                            x:Name="RecentEmojiGrid"
+                            x:Name="RecentEmojiGrid" AutomationProperties.AutomationId="EditorRecentEmojiGrid"
                             Padding="0"
                             AutomationProperties.Name="Recent emoji"
                             IsItemClickEnabled="True"
@@ -686,7 +740,7 @@
                             Style="{StaticResource CaptionTextBlockStyle}"
                             Text="Common" />
                         <GridView
-                            x:Name="CommonEmojiGrid"
+                            x:Name="CommonEmojiGrid" AutomationProperties.AutomationId="EditorCommonEmojiGrid"
                             Padding="0"
                             AutomationProperties.Name="Common emoji"
                             IsItemClickEnabled="True"
@@ -713,6 +767,8 @@
                             <controls:SegmentedItem Content="Solid" />
                         </studio:StudioSegmented>
                     </StackPanel>
+                    <TextBlock Text="Blur and pixelation can leave text readable. Use Solid to cover sensitive information."
+                               Style="{StaticResource CaptionTextBlockStyle}" TextWrapping="Wrap" />
                     <StackPanel Spacing="4">
                         <TextBlock Text="Strength" />
                         <studio:StudioSegmented
@@ -735,12 +791,24 @@
                         x:Name="FindSensitiveTextButton"
                         HorizontalAlignment="Stretch"
                         AutomationProperties.AutomationId="EditorFindSensitiveTextButton"
-                        AutomationProperties.HelpText="Find likely email addresses, phone numbers and IP addresses locally. Does not change the image until you apply."
+                        AutomationProperties.HelpText="Find likely email addresses, phone numbers, IP addresses, payment cards, and API keys or tokens on this device. Does not change the image until you apply."
                         Click="OnFindSensitiveTextClick"
-                        ToolTipService.ToolTip="Find likely email addresses, phone numbers and IP addresses locally">
+                        ToolTipService.ToolTip="Find likely sensitive text on this device">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <FontIcon FontSize="14" Glyph="&#xE721;" />
                             <TextBlock Text="Find sensitive text" />
+                        </StackPanel>
+                    </Button>
+                    <Button
+                        x:Name="FindNameOrPhraseButton"
+                        HorizontalAlignment="Stretch"
+                        AutomationProperties.AutomationId="EditorFindNameOrPhraseButton"
+                        AutomationProperties.Name="Find name or phrase"
+                        AutomationProperties.HelpText="Search this screenshot locally and review each match before applying redactions."
+                        Click="OnFindSensitiveTextClick">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <FontIcon FontSize="14" Glyph="&#xE721;" />
+                            <TextBlock Text="Find name or phrase" />
                         </StackPanel>
                     </Button>
                     <TextBlock
@@ -770,7 +838,7 @@
                     </ComboBox>
 
                     <gallery:BackgroundGallery
-                        x:Name="BackgroundGallery"
+                        x:Name="BackgroundGallery" x:Load="False"
                         AutomationProperties.AutomationId="EditorBackgroundGallery"
                         CustomImageRequested="OnChooseBackgroundImage"
                         Visibility="Collapsed"
@@ -781,7 +849,7 @@
                             AutomationProperties.AutomationId="EditorBackgroundImageName"
                             TextWrapping="Wrap" />
                         <StackPanel Spacing="4">
-                            <TextBlock Text="Placement" />
+                            <TextBlock Text="Background image placement" TextWrapping="Wrap" />
                             <studio:StudioSegmented
                                 x:Name="BackgroundImagePlacementChoice"
                                 HorizontalAlignment="Stretch"
@@ -796,6 +864,7 @@
                         <TextBlock
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             Style="{StaticResource CaptionTextBlockStyle}"
+                            x:Name="ImageFileHint"
                             Text="Still PNG, JPEG, or WebP; up to 32 megapixels."
                             TextWrapping="Wrap" />
                         <Button
@@ -813,7 +882,7 @@
                         Style="{StaticResource CaptionTextBlockStyle}"
                         Text="Solid presets" />
                     <GridView
-                        x:Name="SolidPresetGrid"
+                        x:Name="SolidPresetGrid" AutomationProperties.AutomationId="EditorSolidPresetGrid"
                         Padding="0"
                         AutomationProperties.Name="Solid background presets"
                         SelectionMode="None" />
@@ -824,7 +893,7 @@
                         Style="{StaticResource CaptionTextBlockStyle}"
                         Text="Gradient presets" />
                     <GridView
-                        x:Name="GradientPresetGrid"
+                        x:Name="GradientPresetGrid" AutomationProperties.AutomationId="EditorGradientPresetGrid"
                         Padding="0"
                         AutomationProperties.Name="Gradient background presets"
                         SelectionMode="None" />

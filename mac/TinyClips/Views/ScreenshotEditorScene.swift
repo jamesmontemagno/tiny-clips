@@ -4,9 +4,14 @@ import SwiftUI
 
 struct ScreenshotEditorCommandActions {
     let close: () -> Void
-    let deleteSource: () -> Void
+    let deleteSource: (() -> Void)?
     let save: () -> Void
     let saveAs: () -> Void
+    let chooseReplacement: () -> Void
+    let captureReplacement: () -> Void
+    let isBusy: Bool
+    let canReplace: Bool
+    let canSave: Bool
     let revealInFinder: () -> Void
     let undo: () -> Void
     let redo: () -> Void
@@ -14,6 +19,8 @@ struct ScreenshotEditorCommandActions {
     let clearAnnotations: () -> Void
     let applyCrop: () -> Void
     let findSensitiveText: () -> Void
+    let findNameOrPhrase: () -> Void
+    let showsToolOptions: Binding<Bool>
     let zoomIn: () -> Void
     let zoomOut: () -> Void
     let fitZoom: () -> Void
@@ -41,8 +48,11 @@ extension FocusedValues {
 }
 
 private struct ScreenshotEditorMenuCommands: Commands {
-    @FocusedValue(\.screenshotEditorCommandActions) private var editor
+    @FocusedValue(\.screenshotEditorCommandActions) private var focusedEditor
     @ObservedObject private var registry = ScreenshotEditorRegistry.shared
+    private var editor: ScreenshotEditorCommandActions? {
+        focusedEditor?.isBusy == true ? nil : focusedEditor
+    }
 
     var body: some Commands {
         CommandGroup(replacing: .appTermination) {
@@ -78,16 +88,22 @@ private struct ScreenshotEditorMenuCommands: Commands {
 
             Divider()
 
+            Menu("Replace Image") {
+                Button("Choose File…") { editor?.chooseReplacement() }
+                Button("Capture Replacement…") { editor?.captureReplacement() }
+            }
+            .disabled(editor?.canReplace != true)
+
             Button("Save") {
                 editor?.save()
             }
-            .disabled(editor == nil)
+            .disabled(editor?.canSave != true)
             .keyboardShortcut("s", modifiers: .command)
 
             Button("Save As…") {
                 editor?.saveAs()
             }
-            .disabled(editor == nil)
+            .disabled(editor?.canSave != true)
             .keyboardShortcut("s", modifiers: [.command, .shift])
 
             Divider()
@@ -101,9 +117,9 @@ private struct ScreenshotEditorMenuCommands: Commands {
 
         CommandGroup(after: .saveItem) {
             Button("Delete Screenshot…", role: .destructive) {
-                editor?.deleteSource()
+                editor?.deleteSource?()
             }
-            .disabled(editor == nil)
+            .disabled(editor?.deleteSource == nil)
         }
 
         CommandGroup(replacing: .undoRedo) {
@@ -142,9 +158,16 @@ private struct ScreenshotEditorMenuCommands: Commands {
             Divider()
             Button("Find sensitive text") { editor?.findSensitiveText() }
                 .disabled(editor?.canFindSensitiveText != true)
+            Button("Find name or phrase") { editor?.findNameOrPhrase() }
+                .disabled(editor?.canFindSensitiveText != true)
         }
 
         CommandGroup(after: .toolbar) {
+            if let editor {
+                Toggle("Show Tool Options", isOn: editor.showsToolOptions)
+                    .keyboardShortcut("s", modifiers: [.control, .command])
+            }
+
             Button("Apply Crop") {
                 editor?.applyCrop()
             }
@@ -183,9 +206,12 @@ private struct ScreenshotEditorMenuCommands: Commands {
 }
 
 struct ScreenshotEditorScene: Scene {
+    let captureManager: CaptureManager
+
     var body: some Scene {
         WindowGroup("Edit Screenshot", id: ScreenshotEditorRegistry.windowID, for: UUID.self) { $sessionID in
             ScreenshotEditorSceneRoot(sessionID: sessionID)
+                .environmentObject(captureManager)
         }
         .defaultSize(width: 1040, height: 720)
         .commands {
@@ -339,9 +365,9 @@ private struct ScreenshotEditorSceneRoot: View {
                 }
             } else {
                 Color(NSColor.windowBackgroundColor)
-                    .frame(minWidth: 700, minHeight: 520)
             }
         }
+        .frame(minWidth: 700, minHeight: 520)
         .background {
             if let sessionID {
                 ScreenshotEditorWindowObserver(sessionID: sessionID)
@@ -394,19 +420,24 @@ final class ScreenshotEditorLifecycle: ObservableObject {
     weak var window: (any WindowPresentationTarget)?
     private weak var viewModel: ScreenshotEditorViewModel?
     private let deleteSourceAfterSave: Bool
+    let isVideoFrame: Bool
+    var frameLoadFailed = false
     private var completion: CheckedContinuation<CloseOutcome, Never>?
 
-    init(deleteSourceAfterSave: Bool) {
+    init(deleteSourceAfterSave: Bool, isVideoFrame: Bool = false) {
         self.deleteSourceAfterSave = deleteSourceAfterSave
+        self.isVideoFrame = isVideoFrame
     }
 
     func attach(_ viewModel: ScreenshotEditorViewModel) {
         self.viewModel = viewModel
     }
 
+    var isReplacingImage: Bool { viewModel?.isReplacingImage == true }
+
     var canCopyImage: Bool {
         guard let viewModel else { return false }
-        return !isFinishing && !viewModel.isEditingText
+        return !isFinishing && !viewModel.isEditingText && viewModel.canPublishImage
     }
 
     func copyImage() {
@@ -417,7 +448,7 @@ final class ScreenshotEditorLifecycle: ObservableObject {
         guard let viewModel, window != nil else { return .notReady }
         if isSaving { return .saving }
         // A shape or pen stroke still being drawn is not saved and not yet counted as a change.
-        if isFinishing || window?.hasAttachedSheet == true || viewModel.currentAnnotation != nil { return .busy }
+        if isFinishing || viewModel.isReplacingImage || window?.hasAttachedSheet == true || viewModel.currentAnnotation != nil { return .busy }
         if deleteSourceAfterSave && lastSavedURL == nil { return .unsavedCapture }
         if viewModel.hasUnsavedChanges || viewModel.isEditingText { return .unsavedChanges }
         return nil
@@ -495,6 +526,17 @@ final class ScreenshotEditorRegistry: ObservableObject {
         !sessions.isEmpty
     }
 
+    func focusEditor(for url: URL) -> Bool {
+        let identity = url.standardizedFileURL.resolvingSymlinksInPath()
+        guard let session = sessions.values.first(where: {
+            $0.identity == identity && !$0.lifecycle.isFinishing
+        }) else { return false }
+        if !session.lifecycle.isReplacingImage, let window = session.lifecycle.window {
+            presentWindow(window)
+        }
+        return true
+    }
+
     func installOpener(_ opener: @escaping (UUID) -> Void) {
         self.opener = opener
         let pending = pendingOpens
@@ -504,22 +546,24 @@ final class ScreenshotEditorRegistry: ObservableObject {
         }
     }
 
+    @discardableResult
     func present(
         imageURL: URL,
         initialSaveURL: URL? = nil,
         deleteSourceAfterSave: Bool = false,
+        isVideoFrame: Bool = false,
         onSaved: ((URL) -> Void)? = nil,
         onPresentationFailure: (() -> Void)? = nil,
         onPresentationSuccess: (() -> Void)? = nil,
         onUnexpectedClose: (() -> Void)? = nil,
         onComplete: @escaping (URL?) -> Void
-    ) {
+    ) -> UUID {
         let identity = imageURL.standardizedFileURL.resolvingSymlinksInPath()
-        if let session = sessions.values.first(where: { $0.identity == identity && !$0.lifecycle.isFinishing }) {
-            if let window = session.lifecycle.window {
+        if let (id, session) = sessions.first(where: { $0.value.identity == identity && !$0.value.lifecycle.isFinishing }) {
+            if !session.lifecycle.isReplacingImage, let window = session.lifecycle.window {
                 presentWindow(window)
             }
-            return
+            return id
         }
         let id = UUID()
         sessions[id] = Session(
@@ -532,7 +576,7 @@ final class ScreenshotEditorRegistry: ObservableObject {
             onPresentationSuccess: onPresentationSuccess,
             onUnexpectedClose: onUnexpectedClose,
             onComplete: onComplete,
-            lifecycle: ScreenshotEditorLifecycle(deleteSourceAfterSave: deleteSourceAfterSave),
+            lifecycle: ScreenshotEditorLifecycle(deleteSourceAfterSave: deleteSourceAfterSave, isVideoFrame: isVideoFrame),
             sourceProtection: TinyClipsTemporaryFiles.protectEditorFile(imageURL)
         )
         sessionOrder.append(id)
@@ -549,6 +593,7 @@ final class ScreenshotEditorRegistry: ObservableObject {
                 self?.failPendingPresentation(id)
             }
         }
+        return id
     }
 
     func session(for id: UUID) -> Session? {
@@ -624,10 +669,15 @@ final class ScreenshotEditorRegistry: ObservableObject {
             session.onUnexpectedClose?()
         }
         session.lifecycle.finish()
-        session.onComplete(result)
+        if session.lifecycle.frameLoadFailed, let failure = session.onPresentationFailure {
+            failure()
+        } else {
+            session.onComplete(result)
+        }
         session.sourceProtection.release()
         applyActivationPolicy()
 #if APPSTORE
+        guard !session.lifecycle.isVideoFrame else { return }
         DispatchQueue.main.async {
             StoreReviewPromptCoordinator.shared.editorWindowClosed()
         }
@@ -636,7 +686,7 @@ final class ScreenshotEditorRegistry: ObservableObject {
 
     func listEditors() -> [[String: Any]] {
         sessionOrder.compactMap { id in
-            guard let session = sessions[id] else { return nil }
+            guard let session = sessions[id], !session.lifecycle.isVideoFrame else { return nil }
             let reason = session.lifecycle.blockReason
             var result: [String: Any] = [
                 "id": id.uuidString,
@@ -663,6 +713,7 @@ final class ScreenshotEditorRegistry: ObservableObject {
         for id in targets {
             try validateAccess()
             guard let session = sessions[id] else { continue }
+            if mode == .safeOnly && session.lifecycle.isVideoFrame { continue }
             if mode == .interactive, let window = session.lifecycle.window,
                session.lifecycle.blockReason?.needsConfirmation == true {
                 // The prompt is attached to this window, which may be minimized or behind others.

@@ -14,7 +14,7 @@ enum AutomationAnnotations {
         "type", "bounds", "points", "text", "color", "textColor", "fillColor",
         "lineWidth", "fontSize", "redactionLevel", "redactionStyle", "emoji",
         "pointerStyle", "opacity", "shadow", "calloutShape", "pointerWidth", "cornerRadius", "padding", "zoom", "glassOptics",
-        "starPoints", "starInnerRatio", "polygonSides",
+        "starPoints", "starInnerRatio", "polygonSides", "style", "strokeGradient", "fillGradient",
     ]
 
     /// Validates every annotation against `imagePixelSize` and returns editor annotations in
@@ -36,6 +36,19 @@ enum AutomationAnnotations {
             }
             return try parseAnnotation(object, index: index, imagePixelSize: imagePixelSize, nextNumber: &nextNumber)
         }
+    }
+
+    static func gradient(_ object: [String: Any], _ key: String, in path: String,
+                         supported: Bool = true, canClear: Bool = false) throws -> MarkGradient? {
+        guard let value = object[key] else { return nil }
+        guard supported else { throw AutomationError(.invalidParams, "\(path).\(key) is not supported on this kind of mark.") }
+        if canClear, value is NSNull { return nil }
+        guard let fields = value as? [String: Any], fields.keys.allSatisfy({ ["start", "end", "angle"].contains($0) }),
+              JSONSerialization.isValidJSONObject(fields),
+              let paint = try? JSONDecoder().decode(MarkGradient.self, from: JSONSerialization.data(withJSONObject: fields)) else {
+            throw AutomationError(.invalidParams, "\(path).\(key) needs start and end colors (#RRGGBB) and an optional angle from 0 to 360 degrees.")
+        }
+        return paint
     }
 
     private static func parseAnnotation(
@@ -140,10 +153,24 @@ enum AutomationAnnotations {
             points: points.map { CGPoint(x: $0.x / size.width, y: $0.y / size.height) }
         )
 
+        if let value = object["style"] {
+            guard tool.usesGradient else { throw fail("style is only used by shapes, arrows and lines.") }
+            guard let name = value as? String, let gradient = StrokeGradient(rawValue: name) else {
+                throw fail("style must be lagoon, berry or sunrise.")
+            }
+            annotation.gradient = gradient.paint
+        }
         if tool == .shape, let kind = ShapeKind(rawValue: type) {
             annotation.shapeKind = kind
             // Checkmarks and X marks are open strokes and are never filled.
             if !kind.isClosed { annotation.fillColor = .clear }
+        }
+        if let paint = try gradient(object, "strokeGradient", in: label, supported: tool.usesGradient) {
+            annotation.gradient = paint
+        }
+        if let paint = try gradient(object, "fillGradient", in: label, supported: annotation.isFillableShape) {
+            annotation.fillGradient = paint
+            if object["fillColor"] == nil { annotation.fillColor = Color(studioHex: paint.start) }
         }
         func shapeNumber(_ key: String) throws -> Double? {
             guard let value = object[key] else { return nil }

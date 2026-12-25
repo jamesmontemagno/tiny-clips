@@ -160,6 +160,16 @@ public sealed class AutomationContractTests
         Assert.True(contract.TryGetCommand("studio.export", out var export));
         Assert.Equal("export", export.Scope);
         Assert.True(export.Parameters["outputPath"].Required);
+        Assert.True(contract.TryGetCommand("studio.export.audio", out var audioExport));
+        Assert.Equal("export", audioExport.Scope);
+        Assert.True(audioExport.Parameters["projectId"].Required);
+        Assert.True(audioExport.Parameters["outputPath"].Required);
+        Assert.False(audioExport.Parameters["quality"].Required);
+        Assert.True(contract.TryGetCommand("studio.export.frame", out var frameExport));
+        Assert.Equal("export", frameExport.Scope);
+        Assert.True(frameExport.Parameters["projectId"].Required);
+        Assert.True(frameExport.Parameters["outputPath"].Required);
+        Assert.True(frameExport.Parameters["time"].Required);
         Assert.True(contract.TryGetCommand("studio.captions.check", out var captionCheck));
         Assert.Equal("read", captionCheck.Scope);
         Assert.True(contract.TryGetCommand("studio.captions.import", out var captionImport));
@@ -209,6 +219,28 @@ public sealed class AutomationContractTests
             Assert.True(contract.TryGetCommand(name, out var command), name);
             Assert.Equal(scope, command.Scope);
         }
+
+        var styleScopes = new Dictionary<string, string>
+        {
+            ["studio.style.list"] = "read",
+            ["studio.style.get"] = "read",
+            ["studio.style.save"] = "edit",
+            ["studio.style.apply"] = "edit",
+            ["studio.style.delete"] = "delete",
+            ["screenshot.style.list"] = "read",
+            ["screenshot.style.get"] = "read",
+            ["screenshot.style.save"] = "edit",
+            ["screenshot.style.delete"] = "delete",
+        };
+        foreach (var (name, scope) in styleScopes)
+        {
+            Assert.True(contract.TryGetCommand(name, out var command), name);
+            Assert.Equal(scope, command.Scope);
+        }
+
+        Assert.True(contract.TryGetCommand("studio.style.apply", out var apply));
+        Assert.True(apply.Parameters["expectedModifiedAt"].Required);
+        Assert.True(apply.Parameters["expectedRevision"].Required);
 
         Assert.True(contract.TryGetCommand("studio.plan.segment.record", out var record));
         Assert.Equal(["edit"], record.AdditionalScopes);
@@ -306,5 +338,15 @@ public sealed class AutomationContractTests
         Assert.True(contract.TryGetCommand("library.delete", out var delete));
         Assert.False(AutomationHost.TryValidateParams(delete, new System.Text.Json.Nodes.JsonObject(), out _, out error));
         Assert.Contains("path", error);
+
+        Assert.True(contract.TryGetCommand("studio.style.apply", out var applyStyle));
+        Assert.False(AutomationHost.TryValidateParams(
+            applyStyle, new System.Text.Json.Nodes.JsonObject { ["unexpected"] = true }, out _, out error));
+        Assert.Contains("unexpected", error);
+
+        Assert.True(contract.TryGetCommand("screenshot.style.save", out var saveScreenshotStyle));
+        Assert.False(AutomationHost.TryValidateParams(
+            saveScreenshotStyle, new System.Text.Json.Nodes.JsonObject { ["unexpected"] = true }, out _, out error));
+        Assert.Contains("unexpected", error);
     }
 }

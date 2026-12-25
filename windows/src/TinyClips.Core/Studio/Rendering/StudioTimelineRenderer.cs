@@ -12,6 +12,8 @@ internal sealed class StudioTimelineRenderer : IDisposable
     private readonly StudioGraphicsDevice _graphics;
     private readonly IMFDXGIDeviceManager? _manager;
     private readonly StudioSceneRenderer _renderer;
+    private readonly StudioFinishedCaptions? _finished;
+    private readonly StudioCaptionTrack? _finishedCues;
     private readonly StudioTimelineMapClip[] _colorFades;
     private readonly Dictionary<string, Clip> _clips = [];
     private StudioTimelineMapClip? _preparedFade;
@@ -26,6 +28,8 @@ internal sealed class StudioTimelineRenderer : IDisposable
     {
         // Narrating a single recording needs edited project time before committing an upgrade.
         Map = StudioTimelineProjection.Map(StudioTimelineEditing.ToTimelineProject(project));
+        _finished = project.Timeline?.FinishedCaptions is { Active: true } track ? track : null;
+        _finishedCues = _finished?.Overlay.Enabled == true ? StudioCaptionTrack.For(project) : null;
         _colorFades = Map.Clips.Where(clip => clip.Entry is
             { Kind: StudioClipTransition.FadeThroughBlack or StudioClipTransition.FadeThroughWhite }).ToArray();
         _project = project;
@@ -49,6 +53,12 @@ internal sealed class StudioTimelineRenderer : IDisposable
 
     public StudioTimelineMap Map { get; }
 
+    /// <summary>
+    /// The annotation the paused editor draws without its fades, in the clip it belongs to (null for
+    /// any clip). Set on the render worker by the preview; an export never sets it.
+    /// </summary>
+    public StudioUnfadedAnnotation? UnfadedAnnotation { get; set; }
+
     // Called on the render worker. Annotation edits need a new draw, not new decoders, a
     // new audio reader or a new time map. Anything else takes the normal rebuild path.
     public bool TryUpdateAnnotations(StudioProject project)
@@ -62,10 +72,33 @@ internal sealed class StudioTimelineRenderer : IDisposable
             if (_clips.TryGetValue(item.Id, out var clip))
             {
                 _clips[item.Id] = WithOverlays(clip, item.Overlays ?? project.Overlays);
+                CloseRemovedOverlayVideos(_clips[item.Id]);
             }
         }
         _project = project;
         return true;
+    }
+
+    // A video annotation that was deleted, or now plays another file, lets go of its decoder.
+    // One that was only moved, resized or retimed keeps it.
+    private void CloseRemovedOverlayVideos(Clip clip)
+    {
+        if (clip.OverlayVideos.Count == 0) return;
+        var annotations = clip.Project.Overlays.Annotations;
+        var wanted = new HashSet<(string, string)>();
+        for (var index = 0; index < annotations.Length; index++)
+        {
+            if (annotations[index] is { Kind: StudioAnnotationKinds.Video, MediaSourceId: { } sourceId } annotation)
+                wanted.Add(OverlayVideoKey(annotation, index, sourceId));
+        }
+        var removed = clip.OverlayVideos.Keys.Where(key => !wanted.Contains(key)).ToArray();
+        if (removed.Length == 0) return;
+        _renderer.ForgetSources();
+        foreach (var key in removed)
+        {
+            clip.OverlayVideos.Remove(key, out var video);
+            video?.Dispose();
+        }
     }
 
     internal static bool OnlyClipAnnotationsChanged(StudioProject previous, StudioProject next)
@@ -101,23 +134,90 @@ internal sealed class StudioTimelineRenderer : IDisposable
         if (frame.Layers.Length == 1 && frame.ColorOpacity == 0)
         {
             Draw(frame.Layers[0], target, width, height, quality, cancellationToken);
-            return;
         }
-        if (_width != width || _height != height)
+        else
         {
-            ReleaseBuffers();
-            _outgoing = _graphics.CreateRenderTexture(width, height);
-            _incoming = _graphics.CreateRenderTexture(width, height);
-            _width = width;
-            _height = height;
+            if (_width != width || _height != height)
+            {
+                ReleaseBuffers();
+                _outgoing = _graphics.CreateRenderTexture(width, height);
+                _incoming = _graphics.CreateRenderTexture(width, height);
+                _width = width;
+                _height = height;
+            }
+            Draw(frame.Layers[0], _outgoing!, width, height, quality, cancellationToken);
+            if (frame.Layers.Length == 2)
+            {
+                Draw(frame.Layers[1], _incoming!, width, height, quality, cancellationToken);
+            }
+            _renderer.BlendTimeline(target, _outgoing!, frame.Layers.Length == 2 ? _incoming : null,
+                width, height, frame.Layers[^1].Opacity, frame.ColorOpacity, frame.White);
         }
-        Draw(frame.Layers[0], _outgoing!, width, height, quality, cancellationToken);
-        if (frame.Layers.Length == 2)
+
+        // A finished cue belongs to the composed picture, never to either side of a dissolve.
+        if (_finished is not null && _finishedCues?.TextAtOutputTime(projectTime) is { } text)
         {
-            Draw(frame.Layers[1], _incoming!, width, height, quality, cancellationToken);
+            _renderer.DrawFinishedCaption(target, width, height, _finished, text);
         }
-        _renderer.BlendTimeline(target, _outgoing!, frame.Layers.Length == 2 ? _incoming : null,
-            width, height, frame.Layers[^1].Opacity, frame.ColorOpacity, frame.White);
+    }
+
+    /// <summary>
+    /// Draws one clip's picture at a time of its own recording, for a trim handle that is being
+    /// dragged: no join, dissolve or finished caption, and no clip is closed. False when the
+    /// timeline has no such clip.
+    /// </summary>
+    public bool RenderSource(string clipId, double sourceTime, ID3D11Texture2D target, int width, int height,
+        StudioRenderQuality quality, CancellationToken cancellationToken, bool scrubbing = false)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        var entry = Map.Clips.FirstOrDefault(clip => string.Equals(clip.ClipId, clipId, StringComparison.Ordinal));
+        if (entry is null) return false;
+        LastSourceApproximate = !Draw(new StudioTimelineLayer(entry, Math.Max(0, sourceTime), 1), target, width, height, quality, cancellationToken, scrubbing);
+        ScrubFramesHeld = _clips.Values.Sum(clip => clip.Screen.ScrubFramesKept + (clip.Camera?.ScrubFramesKept ?? 0));
+        return true;
+    }
+
+    /// <summary>How many frames are kept for a backward drag across the open clips, as of the last <see cref="RenderSource"/>; read from other threads by the checks.</summary>
+    public int ScrubFramesHeld { get; private set; }
+
+    /// <summary>
+    /// Decodes, for a little while, the stretch before what the sources keep for a backward drag
+    /// (see <see cref="StudioVideoSource.PrefetchScrubFrames"/>). Hold the device gate.
+    /// </summary>
+    /// <returns>True when more remains to be decoded.</returns>
+    public bool PrefetchScrub(int milliseconds, CancellationToken cancellationToken)
+    {
+        var more = false;
+        foreach (var clip in _clips.Values)
+        {
+            more |= clip.Screen.PrefetchScrubFrames(milliseconds, cancellationToken);
+            if (clip.Camera is { } camera)
+            {
+                more |= camera.PrefetchScrubFrames(milliseconds, cancellationToken);
+            }
+        }
+
+        ScrubFramesHeld = _clips.Values.Sum(clip => clip.Screen.ScrubFramesKept + (clip.Camera?.ScrubFramesKept ?? 0));
+        return more;
+    }
+
+    /// <summary>
+    /// Whether the last <see cref="RenderSource"/> drew from the shrunken frames a backward drag
+    /// keeps (see <see cref="StudioVideoSource.GetScrubFrame"/>) rather than the exact frame.
+    /// </summary>
+    public bool LastSourceApproximate { get; private set; }
+
+    /// <summary>Frees the frames kept for a backward drag, once the drag is over. Hold the device gate.</summary>
+    public void EndScrub()
+    {
+        LastSourceApproximate = false;
+        ScrubFramesHeld = 0;
+        _renderer.ForgetSources();
+        foreach (var clip in _clips.Values)
+        {
+            clip.Screen.ReleaseScrubFrames();
+            clip.Camera?.ReleaseScrubFrames();
+        }
     }
 
     private void RetainClips(StudioTimelineFrame frame, double projectTime)
@@ -194,7 +294,7 @@ internal sealed class StudioTimelineRenderer : IDisposable
                 {
                     var sourceTime = incoming.TimeMap.OutputToSource(0);
                     var size = StudioCanvasMath.NaturalSize(project);
-                    Decode(clip, sourceTime, clip.Layout.Resolve(sourceTime, size.Width, size.Height), token);
+                    Decode(clip, sourceTime, clip.Layout.Resolve(sourceTime, size.Width, size.Height), scrubbing: false, token);
                     token.ThrowIfCancellationRequested();
                     return clip;
                 }
@@ -223,15 +323,85 @@ internal sealed class StudioTimelineRenderer : IDisposable
     private static bool IsApproachingFade(StudioTimelineMapClip clip, double time) =>
         clip.Entry is { } join && time >= join.Start - FadeLookaheadSeconds && time < clip.ProjectStart;
 
-    private void Draw(StudioTimelineLayer layer, ID3D11Texture2D target, int width, int height,
-        StudioRenderQuality quality, CancellationToken cancellationToken)
+    private bool Draw(StudioTimelineLayer layer, ID3D11Texture2D target, int width, int height,
+        StudioRenderQuality quality, CancellationToken cancellationToken, bool scrubbing = false)
     {
         var clip = GetClip(layer.Clip.ClipId);
         var resolved = clip.Layout.Resolve(layer.SourceTime, width, height);
-        var (screenFrame, cameraFrame) = Decode(clip, layer.SourceTime, resolved, cancellationToken);
+        var (screenFrame, cameraFrame, exact) = Decode(clip, layer.SourceTime, resolved, scrubbing, cancellationToken);
+        var overlayFrames = DecodeOverlayVideos(clip, layer, cancellationToken);
         _renderer.Render(new StudioRenderRequest(clip.Project, clip.Events, _paths.ProjectDirectory,
-            layer.SourceTime, width, height, screenFrame, cameraFrame, target, resolved, quality));
+            layer.SourceTime, width, height, screenFrame, cameraFrame, target, resolved, quality, overlayFrames,
+            UnfadedAnnotation is { } unfaded && (unfaded.ClipId is null || unfaded.ClipId == layer.Clip.ClipId) ? unfaded.AnnotationId : null),
+            suppressSourceCaptions: _finished is not null);
+        return exact;
     }
+
+    // The picture of each video annotation showing at this time of the clip, on the clip's
+    // edited clock (section 6.10). Each annotation has a decoder of its own, opened the first
+    // time it shows, so two annotations of one file play at their own places. A file that is
+    // missing or cannot be decoded is left out of the frame, as a missing image is.
+    private Dictionary<int, StudioGpuVideoFrame>? DecodeOverlayVideos(Clip clip, StudioTimelineLayer layer, CancellationToken cancellationToken)
+    {
+        Dictionary<int, StudioGpuVideoFrame>? frames = null;
+        var project = clip.Project;
+        var annotations = project.Overlays.Annotations;
+        for (var index = 0; index < annotations.Length; index++)
+        {
+            if (annotations[index] is not { Kind: StudioAnnotationKinds.Video, MediaSourceId: { } sourceId } annotation
+                || project.OverlaySources?.FirstOrDefault(candidate => candidate.Id == sourceId) is not
+                    { Kind: StudioOverlaySourceKind.Video, PlayableDuration: { } duration } registered
+                || StudioVideoOverlayClock.MediaTime(layer.SourceTime, annotation, duration, layer.Clip.TimeMap) is not { } media)
+            {
+                continue;
+            }
+
+            var key = OverlayVideoKey(annotation, index, sourceId);
+            if (!clip.OverlayVideos.TryGetValue(key, out var video))
+            {
+                video = OpenOverlayVideo(registered);
+                clip.OverlayVideos[key] = video;
+            }
+            if (video is null) continue;
+
+            try
+            {
+                (frames ??= [])[index] = video.GetFrame(StudioRenderingMath.SecondsToMfTicks(media), cancellationToken);
+            }
+            catch (StudioExportException error)
+            {
+                Capture.CaptureFlowTrace.Mark($"Studio video overlay {registered.File} stopped decoding: {error.Message}");
+                _renderer.ForgetSources();
+                video.Dispose();
+                clip.OverlayVideos[key] = null;
+            }
+        }
+        return frames;
+    }
+
+    private StudioVideoSource? OpenOverlayVideo(StudioOverlaySource registered)
+    {
+        var directory = _paths.ProjectDirectory;
+        if (!StudioProjectJson.IsPlainFileName(registered.File) || StudioProjectFolder.IsLink(directory))
+        {
+            return null;
+        }
+
+        var path = Path.Combine(directory, registered.File);
+        if (StudioProjectFolder.IsLink(path) || !File.Exists(path)) return null;
+        try
+        {
+            return StudioVideoSource.Open(path, "video overlay", _graphics, _manager);
+        }
+        catch (Exception error) when (error is StudioExportException or IOException or UnauthorizedAccessException)
+        {
+            Capture.CaptureFlowTrace.Mark($"Studio video overlay {registered.File} could not be opened: {error.Message}");
+            return null;
+        }
+    }
+
+    private static (string AnnotationId, string SourceId) OverlayVideoKey(StudioAnnotation annotation, int index, string sourceId) =>
+        (string.IsNullOrEmpty(annotation.Id) ? $"#{index}" : annotation.Id, sourceId);
 
     private Clip GetClip(string id)
     {
@@ -276,14 +446,29 @@ internal sealed class StudioTimelineRenderer : IDisposable
         }
     }
 
-    private static (StudioGpuVideoFrame? Screen, StudioGpuVideoFrame? Camera) Decode(
-        Clip clip, double sourceTime, StudioResolvedFrame resolved, CancellationToken cancellationToken)
+    private static (StudioGpuVideoFrame? Screen, StudioGpuVideoFrame? Camera, bool Exact) Decode(
+        Clip clip, double sourceTime, StudioResolvedFrame resolved, bool scrubbing, CancellationToken cancellationToken)
     {
-        StudioGpuVideoFrame? screenFrame = resolved.Screen is null ? null
-            : clip.Screen.GetFrame(StudioRenderingMath.SecondsToMfTicks(sourceTime), cancellationToken);
-        StudioGpuVideoFrame? cameraFrame = clip.Camera is not null && resolved.Camera is { Visible: true } visible
-            ? clip.Camera.GetFrame(StudioRenderingMath.SecondsToMfTicks(visible.SourceTime), cancellationToken) : null;
-        return (screenFrame, cameraFrame);
+        var exact = true;
+        StudioGpuVideoFrame? screenFrame = null;
+        if (resolved.Screen is not null)
+        {
+            var ticks = StudioRenderingMath.SecondsToMfTicks(sourceTime);
+            var screenExact = true;
+            screenFrame = scrubbing ? clip.Screen.GetScrubFrame(ticks, cancellationToken, out screenExact) : clip.Screen.GetFrame(ticks, cancellationToken);
+            exact = screenExact;
+        }
+
+        StudioGpuVideoFrame? cameraFrame = null;
+        if (clip.Camera is not null && resolved.Camera is { Visible: true } visible)
+        {
+            var ticks = StudioRenderingMath.SecondsToMfTicks(visible.SourceTime);
+            var cameraExact = true;
+            cameraFrame = scrubbing ? clip.Camera.GetScrubFrame(ticks, cancellationToken, out cameraExact) : clip.Camera.GetFrame(ticks, cancellationToken);
+            exact &= cameraExact;
+        }
+
+        return (screenFrame, cameraFrame, exact);
     }
 
     public void ForgetTarget(ID3D11Texture2D target) => _renderer.ForgetTarget(target);
@@ -336,8 +521,16 @@ internal sealed class StudioTimelineRenderer : IDisposable
     private sealed record Clip(StudioProject Project, StudioEvents Events, StudioLayoutPlan Layout,
         StudioVideoSource Screen, StudioVideoSource? Camera) : IDisposable
     {
+        /// <summary>
+        /// A decoder per video annotation, opened the first time it shows; null for a file that
+        /// could not be opened. Every copy <see cref="WithOverlays"/> makes shares it.
+        /// </summary>
+        public Dictionary<(string AnnotationId, string SourceId), StudioVideoSource?> OverlayVideos { get; init; } = [];
+
         public void Dispose()
         {
+            foreach (var video in OverlayVideos.Values) video?.Dispose();
+            OverlayVideos.Clear();
             Camera?.Dispose();
             Screen.Dispose();
         }

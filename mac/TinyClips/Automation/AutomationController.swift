@@ -98,8 +98,9 @@ final class AutomationController: ObservableObject {
         return enabled && previous == nil
     }
 
-    func shutdown() {
+    func shutdown() -> Task<Void, Never>? {
         stopServer()
+        return router.drainExportForQuit()
     }
 
     func revoke(_ client: AutomationClient) {
@@ -277,9 +278,27 @@ final class AutomationController: ObservableObject {
         if command == "studio.project.delete", let id = params["projectId"] as? String {
             details.append("Studio project: \(id)")
         }
+        if command.hasSuffix(".style.delete"), let id = params["styleId"] as? String {
+            let styleName: String?
+            if command == "studio.style.delete", let styleID = UUID(uuidString: id) {
+                try? router.studioStyles.reload()
+                styleName = router.studioStyles.style(id: styleID)?.name
+            } else if command == "screenshot.style.delete", let styleID = UUID(uuidString: id) {
+                try? router.screenshotStyles.reload()
+                styleName = router.screenshotStyles.looks.first { $0.id == styleID }?.name
+            } else {
+                styleName = nil
+            }
+            details.append("Style: \(styleName.map { "“\($0)” (\(id))" } ?? id)")
+        }
         let allowTitle: String
         switch contract.command(named: command)?.scope {
-        case "delete": allowTitle = command == "studio.project.delete" ? "Delete Project" : "Move to Trash"
+        case "delete":
+            switch command {
+            case "studio.project.delete": allowTitle = "Delete Project"
+            case "studio.style.delete", "screenshot.style.delete": allowTitle = "Delete Style"
+            default: allowTitle = "Move to Trash"
+            }
         case "discard": allowTitle = "Discard"
         default: allowTitle = "Allow"
         }
@@ -301,7 +320,7 @@ final class AutomationController: ObservableObject {
             "protocolVersion": contract.protocolVersion,
             "automationEnabled": isEnabled && isRunning,
             "commands": contract.sessionCommands + supported,
-            "features": (contract.features ?? []).filter { $0 == AutomationLibrary.queryFeature }
+            "features": (contract.features ?? []).filter { [AutomationLibrary.queryFeature, StudioVoiceCleanup.automationFeature].contains($0) }
         ]
     }
 

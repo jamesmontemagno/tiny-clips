@@ -232,4 +232,68 @@ public sealed class StudioRenderingHelperTests
             }
         }
     }
+
+    private static StudioScrubWindow<string> Fill(int capacity, int frames, List<string> dropped)
+    {
+        var window = new StudioScrubWindow<string>(capacity, dropped.Add);
+        for (var index = 0; index < frames; index++)
+        {
+            if (window.ShouldKeep()) window.Keep(index * 10L, $"frame {index}");
+        }
+
+        window.CoveredUntil = (frames - 1) * 10L;
+        return window;
+    }
+
+    [Theory]
+    [InlineData(30, 20, 1)]
+    [InlineData(30, 30, 1)]
+    [InlineData(30, 31, 2)]
+    [InlineData(30, 61, 4)]
+    [InlineData(30, 250, 16)]
+    public void ScrubWindow_ThinsToEveryOtherFrameEachTimeTheRunOutgrowsIt(int capacity, int frames, int stride)
+    {
+        var dropped = new List<string>();
+        var window = Fill(capacity, frames, dropped);
+
+        Assert.Equal(stride, window.Stride);
+        Assert.Equal(0L, window.FirstTime);
+        Assert.InRange(window.Count, 1, capacity);
+        for (var index = 0; index < frames; index++)
+        {
+            Assert.True(window.TryFind(index * 10L, out var time, out var frame));
+            Assert.Equal($"frame {index / stride * stride}", frame);
+            Assert.Equal(index / stride * stride * 10L, time);
+            Assert.DoesNotContain(frame, dropped);
+        }
+    }
+
+    [Fact]
+    public void ScrubWindow_OnlyAnswersForTheTimesTheRunCovers()
+    {
+        var window = Fill(30, 10, []);
+
+        Assert.False(window.TryFind(-1, out _, out _));
+        Assert.True(window.TryFind(90, out _, out var last));
+        Assert.Equal("frame 9", last);
+        Assert.False(window.TryFind(91, out _, out _));
+    }
+
+    [Fact]
+    public void ScrubWindow_ClearGivesBackEveryFrameAndStartsTheRunAgain()
+    {
+        var dropped = new List<string>();
+        var window = Fill(8, 100, dropped);
+        var kept = window.Count;
+        dropped.Clear();
+
+        window.Clear();
+
+        Assert.Equal(kept, dropped.Count);
+        Assert.Equal(0, window.Count);
+        Assert.Null(window.FirstTime);
+        Assert.Equal(1, window.Stride);
+        Assert.False(window.TryFind(0, out _, out _));
+        Assert.True(window.ShouldKeep());
+    }
 }

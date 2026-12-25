@@ -88,12 +88,19 @@ public sealed class StudioCaptionTrack
     private static readonly ConditionalWeakTable<StudioProject, StudioCaptionTrack> Tracks = [];
 
     private readonly StudioResolvedCaption[] _captions;
-    private readonly StudioTimeMap _map;
+    private readonly StudioTimeMap? _map;
 
     private StudioCaptionTrack(StudioProject project)
     {
-        _map = StudioTimeMap.FromProject(project);
-        _captions = StudioCaptionResolver.Resolve(project.Captions, _map);
+        if (project.Timeline?.FinishedCaptions is { Active: true })
+        {
+            _captions = StudioCaptionResolver.Resolve(project);
+        }
+        else
+        {
+            _map = StudioTimeMap.FromProject(project);
+            _captions = StudioCaptionResolver.Resolve(project.Captions, _map);
+        }
     }
 
     public static StudioCaptionTrack For(StudioProject project)
@@ -103,14 +110,15 @@ public sealed class StudioCaptionTrack
     }
 
     /// <summary>
-    /// What is drawn into the frame at <paramref name="sourceTime"/>: nothing when the project does
-    /// not draw its captions, or no caption is showing then. A renderer works in source time, and
-    /// a frame of the video has one, so this agrees with the frame's place in the video.
+    /// What is drawn at <paramref name="sourceTime"/> for a source layer, or at the project
+    /// time for the final composition. A finished track never falls back to the source.
     /// </summary>
     public static string? DrawnTextAt(StudioProject project, double sourceTime)
     {
         ArgumentNullException.ThrowIfNull(project);
-        return project.Overlays.Captions.Enabled ? For(project).TextAtSourceTime(sourceTime) : null;
+        var enabled = project.Timeline?.FinishedCaptions is { Active: true } track
+            ? track.Overlay.Enabled : project.Overlays.Captions.Enabled;
+        return enabled ? For(project).TextAtSourceTime(sourceTime) : null;
     }
 
     /// <summary>The text showing at <paramref name="sourceTime"/>, or null.</summary>
@@ -121,7 +129,12 @@ public sealed class StudioCaptionTrack
             return null;
         }
 
-        var index = StudioCaptionResolver.IndexAt(_captions, _map.SourceToOutput(sourceTime));
+        return TextAtOutputTime(_map?.SourceToOutput(sourceTime) ?? sourceTime);
+    }
+
+    internal string? TextAtOutputTime(double time)
+    {
+        var index = StudioCaptionResolver.IndexAt(_captions, time);
         return index < 0 ? null : _captions[index].Text;
     }
 }

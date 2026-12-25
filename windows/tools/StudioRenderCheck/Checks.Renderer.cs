@@ -61,11 +61,14 @@ internal static partial class RendererChecks
                 await Check("annotation: arrow", context => AnnotationArrow(context, bench)).ConfigureAwait(false);
                 await Check("annotation: follows a zoom", context => AnnotationFollowsZoom(context, bench)).ConfigureAwait(false);
                 await Check("annotation: callout and text boxes", context => AnnotationBoxes(context, bench)).ConfigureAwait(false);
+                await Check("annotation: callout shapes", context => AnnotationCalloutShapes(context, bench)).ConfigureAwait(false);
                 await Check("annotation: fades with the screen", context => AnnotationFades(context, bench)).ConfigureAwait(false);
                 await Check("annotation: rectangles and redactions", context => AnnotationAreas(context, bench)).ConfigureAwait(false);
+                await Check("annotation: gradient directions", context => AnnotationGradients(context, bench)).ConfigureAwait(false);
                 await Check("annotation: rotation and stationary redaction pixels", context => AnnotationRotation(context, bench)).ConfigureAwait(false);
                 await Check("annotation: live Magnify and masked sampling", context => AnnotationMagnify(context, bench)).ConfigureAwait(false);
                 await Check("annotation: emoji in color, with a shadow", context => AnnotationEmoji(context, bench)).ConfigureAwait(false);
+                await Check("annotation: line and mouse pointer", context => AnnotationPointerAndLine(context, bench)).ConfigureAwait(false);
                 await Check("annotation: many emoji shadows", context => AnnotationManyEmoji(context, bench)).ConfigureAwait(false);
                 await Check("captions: when they show", context => CaptionTimes(context, bench)).ConfigureAwait(false);
                 await Check("captions: their sizes", context => CaptionSizes(context, bench)).ConfigureAwait(false);

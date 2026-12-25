@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import TinyClips
 
@@ -201,6 +202,116 @@ final class StudioEditorPlanTests: XCTestCase {
     // MARK: - Store
 
     @MainActor
+    private func openPlannedRecording() async throws -> StudioViewModel {
+        let store = StudioProjectStore(rootURL: root)
+        let paths = try store.beginRecording()
+        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("Fixtures/StudioRendering/native.mp4")
+        try FileManager.default.copyItem(at: fixture, to: paths.screenURL)
+        try FileManager.default.copyItem(at: fixture, to: XCTUnwrap(paths.cameraURL))
+        try store.saveEvents(StudioEvents(), id: paths.id)
+        let recording = try store.completeRecording(id: paths.id, request: StudioProjectCreationRequest(
+            screenWidth: 64, screenHeight: 48, screenDuration: 1, screenFrameRate: 24,
+            camera: StudioCameraCreationInfo(width: 64, height: 48, duration: 1, startOffset: 0), appVersion: "test"
+        ))
+        _ = try store.save(StudioPlanEditing.createPlan(recording))
+        let model = StudioViewModel(projectID: recording.id, store: store)
+        await model.load()
+        XCTAssertEqual(model.state, .ready)
+        return model
+    }
+
+    @MainActor
+    func testNarrowEditorSwitchesPanesAfterPreviewReleaseAndRemembersChoices() async throws {
+        let model = try await openPlannedRecording()
+        defer { model.tearDown() }
+        model.scrubProject(to: 0.25)
+        let clip = try XCTUnwrap(model.selectedClipID)
+        let project = model.manifest
+        model.showInspectorPanel(.annotate)
+
+        let narrow = StudioPlanPaneWidth.prefersSinglePane(width: 980)
+        let wide = StudioPlanPaneWidth.prefersSinglePane(width: 1180)
+        model.setNarrowPanes(narrow, focusInPlan: true)
+        model.setPreviewPressed(true)
+        model.showInspectorPanel(.annotate)
+        XCTAssertTrue(model.isPlanSidebarVisible)
+        XCTAssertFalse(model.isInspectorExpanded)
+        model.setPreviewPressed(false)
+        XCTAssertFalse(model.isPlanSidebarVisible)
+        XCTAssertTrue(model.isInspectorExpanded)
+        model.setNarrowPanes(wide)
+        XCTAssertTrue(model.isPlanSidebarVisible && model.isInspectorExpanded)
+        model.setNarrowPanes(narrow)
+        XCTAssertFalse(model.isPlanSidebarVisible)
+        model.setShowBothPanes(true)
+        model.setNarrowPanes(wide)
+        model.setNarrowPanes(narrow)
+        XCTAssertTrue(model.isPlanSidebarVisible && model.isInspectorExpanded)
+        model.toggleInspector()
+        model.setNarrowPanes(wide)
+        XCTAssertFalse(model.isInspectorExpanded || model.showBothPanes)
+        XCTAssertEqual(model.inspectorPanel, .annotate)
+        XCTAssertEqual(model.selectedClipID, clip)
+        XCTAssertEqual(model.projectPlayhead, 0.25, accuracy: 0.0001)
+        XCTAssertEqual(model.manifest, project)
+        XCTAssertFalse(model.canUndo)
+    }
+
+    @MainActor
+    func testCanvasGesturePublishesLiveControlsWithoutRefreshingTheWindow() async throws {
+        let model = try await openPlannedRecording()
+        defer { model.tearDown() }
+        let original = try XCTUnwrap(model.editor?.editableState)
+        model.beginGesture()
+        var full = 0
+        var samples = 0
+        let window = model.objectWillChange.sink { full += 1 }
+        let controls = model.editorState.objectWillChange.sink { samples += 1 }
+        defer { window.cancel(); controls.cancel() }
+
+        model.setCanvasPadding(0.2)
+        model.setCanvasPadding(0.2)
+        model.setGradientDirectionDegrees(130)
+        model.moveBubble(topLeft: CGPoint(x: 25, y: 45), canvasSize: CGSize(width: 1600, height: 1200))
+        XCTAssertEqual(full, 0)
+        XCTAssertEqual(samples, 3)
+        XCTAssertEqual(model.project?.canvas.padding, 0.2)
+        XCTAssertEqual(model.project?.canvas.background.gradientDirectionDegrees, 130)
+        XCTAssertEqual(model.editor?.currentScene.bubble.anchor, .topLeft)
+        model.endGesture()
+        XCTAssertGreaterThan(full, 0)
+        model.undo()
+        XCTAssertEqual(model.editor?.editableState, original)
+        XCTAssertFalse(model.canUndo)
+    }
+
+    @MainActor
+    func testPointerSizeGesturePublishesLiveControlsWithoutRefreshingTheWindow() async throws {
+        let model = try await openPlannedRecording()
+        defer { model.tearDown() }
+        let original = try XCTUnwrap(model.editor?.editableState)
+        model.beginGesture()
+        var full = 0
+        var samples = 0
+        let window = model.objectWillChange.sink { full += 1 }
+        let controls = model.editorState.objectWillChange.sink { samples += 1 }
+        defer { window.cancel(); controls.cancel() }
+
+        model.setCursorOverlaySize(StudioPointerSizeScale.size(at: 30))
+        model.setCursorOverlaySize(StudioPointerSizeScale.size(at: 30))
+        model.setCursorOverlaySize(StudioPointerSizeScale.size(at: Double(StudioPointerSizeScale.lastPosition)))
+        XCTAssertEqual(full, 0)
+        XCTAssertEqual(samples, 2)
+        XCTAssertEqual(model.project?.overlays.cursor.size, 10)
+        model.endGesture()
+        XCTAssertGreaterThan(full, 0)
+        model.undo()
+        XCTAssertEqual(model.editor?.editableState, original)
+        XCTAssertFalse(model.canUndo)
+    }
+
+    @MainActor
     func testPlanOnlyAcquisitionStartsAndReportsAStaleSegment() async throws {
         let store = StudioProjectStore(rootURL: root, now: { StudioPlanFixtures.now })
         let project = try store.createPlannedProject(name: "Basic video", appVersion: "1.0")
@@ -225,6 +336,7 @@ final class StudioEditorPlanTests: XCTestCase {
         let store = StudioProjectStore(rootURL: root, now: { StudioPlanFixtures.now })
         let project = try store.createPlannedProject(name: "  ", appVersion: "1.0")
         XCTAssertEqual(project.name, StudioProjectStore.untitledPlanName)
+        XCTAssertEqual(try store.load(id: project.id).schemaVersion, 4)
         XCTAssertTrue(project.isPlanOnly)
         XCTAssertTrue(project.hasNoRootRecording)
         XCTAssertEqual(try store.load(id: project.id).canvas.size, .fullHD)
@@ -249,6 +361,7 @@ final class StudioEditorPlanTests: XCTestCase {
         let store = StudioProjectStore(rootURL: root, now: { StudioPlanFixtures.now })
         let project = try store.createPlannedProject(name: "", template: template, appVersion: "1.0")
         XCTAssertEqual(project.name, template.name)
+        XCTAssertEqual(project.schemaVersion, 4)
         XCTAssertEqual(project.plan?.segments.map(\.title), template.segments.map(\.title))
         XCTAssertTrue(project.plan?.segments.allSatisfy { $0.status == .notRecorded } ?? false)
     }
@@ -349,6 +462,16 @@ final class StudioEditorPlanTests: XCTestCase {
         let expected = StudioEditableState(project: live)
         let removal = try StudioPlanEditing.deleteTake(live, segmentID: "intro", takeID: "take-intro-1")
         XCTAssertEqual(removal.removedSourceIDs, ["intro-1-source"])
+        try withExtendedLifetime(store.acquireExportLease(id: fixture.id)) { () throws -> Void in
+            XCTAssertThrowsError(try store.deleteLibraryProject(id: fixture.id)) {
+                XCTAssertEqual($0 as? StudioLibraryActionError, .inUse)
+            }
+            XCTAssertThrowsError(try store.commitMediaRemoval(StudioEditableState(project: removal.project),
+                                                              id: fixture.id, expected: expected)) {
+                XCTAssertEqual($0 as? StudioLibraryActionError, .inUse)
+            }
+            XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appendingPathComponent(files[0]).path))
+        }
         let saved = try store.commitMediaRemoval(StudioEditableState(project: removal.project), id: fixture.id,
                                                  expected: expected)
         XCTAssertEqual(saved.mediaSources?.map(\.id), ["intro-2-source", "demo-source"])

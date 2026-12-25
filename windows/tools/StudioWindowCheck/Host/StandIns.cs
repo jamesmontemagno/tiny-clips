@@ -1,5 +1,6 @@
 using Microsoft.UI.Windowing;
 using TinyClips.Core.Capture;
+using TinyClips.Core.Editing;
 using TinyClips.Core.Models;
 using TinyClips.Core.Services;
 using TinyClips.Core.Studio;
@@ -22,12 +23,25 @@ namespace TinyClips.App
         public Microsoft.UI.Xaml.Window? OpenStudioWindow(string projectId) => throw new NotSupportedException("No app-shell navigation.");
         public void OpenRecentCaptureFromLibrary(RecentCapture capture) => throw new NotSupportedException("No app-shell navigation.");
         public Task OpenVideoInStudioAsync(string path) => throw new NotSupportedException("No app-shell navigation.");
-        public void OpenSettingsWindow(Settings.SettingsSectionKind section) => throw new NotSupportedException("No app-shell navigation.");
+        public Task PinScreenshotAsync(string path) => throw new NotSupportedException("StudioWindowCheck does not open pins.");
+        public Task<bool> PinScreenshotAsync(Windows.Graphics.Imaging.SoftwareBitmap bitmap, string title,
+            Func<bool>? canPublish = null, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException("StudioWindowCheck does not open pins.");
+        public void OpenSettingsWindow(Settings.SettingsSectionKind section, bool focusStyles = false, Guid? styleId = null, bool studioStyles = false) => throw new NotSupportedException("No app-shell navigation.");
 
         public static void ShowMessageNotification(string message) => throw new InvalidOperationException(message);
         public static void ShowImageLoadFailureNotification(string name) => throw new InvalidOperationException($"Image load failed: {name}");
         public static void ShowSaveNotification(string path) => throw new NotSupportedException("No save notifications in this tool.");
+        public static void ShowSaveFailureNotification(string name) => throw new NotSupportedException($"No save notifications in this tool: {name}");
         public static void ShowClipboardFailureNotification(string name) => throw new InvalidOperationException($"Clipboard requested: {name}");
+
+        // Studio's frame and GIF handoffs open the app's other editors, which this tool leaves out.
+        internal static bool OpenGifSelection(GifEditorSource source,
+            [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out GifTrimmerWindow? editor) =>
+            throw new NotSupportedException("StudioWindowCheck does not open the GIF editor.");
+        internal Task<bool> AnnotateFrameAsync(ScreenshotTemporaryFileLease image, string frameName,
+            Action<ScreenshotEditorWindow> opened) =>
+            throw new NotSupportedException("StudioWindowCheck does not hand frames to the screenshot editor.");
     }
 
     internal static class ClipboardService
@@ -52,6 +66,7 @@ namespace TinyClips.App
         public static Task CopySavedClipAsync(string path, CaptureType type) => throw NotHere();
         public static Task CopyFilesAsync(IReadOnlyList<string> paths) => throw NotHere();
         public static Task CopyTextAsync(string text) => throw NotHere();
+        internal static Task CopyTextAsync(string text, Action? ensureCurrent) => throw NotHere();
         public static Task<Windows.Storage.Streams.InMemoryRandomAccessStream> EncodeBitmapAsync(
             Windows.Graphics.Imaging.SoftwareBitmap bitmap, CancellationToken cancellationToken = default) => throw NotHere();
         public static Task SetBitmapContentAsync(
@@ -66,10 +81,20 @@ namespace TinyClips.App
     // The tool reads its own Studio window through WGC, so it must remain capturable.
     internal static class WindowCaptureVisibility
     {
-        public static void Register(Microsoft.UI.Xaml.Window window)
+        public static void Register(Microsoft.UI.Xaml.Window window, bool alwaysExcluded = false)
         {
+            if (alwaysExcluded) throw new NotSupportedException("The tool does not open capture helpers.");
         }
     }
+
+    internal static class OverlayWindowHelpers
+    {
+        public static bool ExcludeFromCapture(nint hwnd) =>
+            throw new NotSupportedException("The tool uses synthetic backdrops, not live capture helpers.");
+    }
+
+    internal sealed class CaptureVisibilityException(int error, bool excluded)
+        : System.ComponentModel.Win32Exception(error, $"Capture exclusion: {excluded}");
 
     internal sealed record WindowPickerCandidate(nint Hwnd, WindowPickerTarget Target);
 
@@ -101,6 +126,28 @@ namespace TinyClips.App.Services.ClipsLibrary
             throw new NotSupportedException("StudioWindowCheck does not drag files.");
         public static void Share(nint hwnd, IReadOnlyList<string> paths, string title) =>
             throw new NotSupportedException("StudioWindowCheck does not share files.");
+    }
+}
+
+namespace TinyClips.App.Services.Files
+{
+    // Nothing the tool makes goes to the user's Recycle Bin.
+    internal sealed class WindowRecycleBin(Func<nint> owner) : IRecycleBin
+    {
+        public bool TryMove(string path) =>
+            throw new NotSupportedException($"StudioWindowCheck does not recycle files ({owner()}).");
+    }
+}
+
+namespace TinyClips.App
+{
+    /// <summary>Stands in for the GIF editor, which Studio's Make GIF opens and waits for.</summary>
+    internal sealed class GifTrimmerWindow : Microsoft.UI.Xaml.Window
+    {
+        private GifTrimmerWindow() => throw new NotSupportedException("StudioWindowCheck does not open the GIF editor.");
+
+        internal bool IsClosed => true;
+        internal Task InputReleased => Task.CompletedTask;
     }
 }
 
@@ -235,6 +282,14 @@ namespace TinyClips.Tools.StudioWindowCheck.Host
 
         public bool IsPaused => false;
 
+        public TimeSpan? PlayableRecordingTime => null;
+        public RecordingMomentMarkResult MarkRecordingMoment() =>
+            new(RecordingMomentMarkStatus.NotRecording, null);
+
+        public void IgnoreClicksOnWindow(nint hwnd)
+        {
+        }
+
         public bool CanMuteSystemAudio => false;
 
         public bool CanMuteMicrophone => false;
@@ -291,7 +346,7 @@ namespace TinyClips.Tools.StudioWindowCheck.Host
     /// wants (<see cref="SlowRecording"/>). The app's cleanup service writes a cleanup that
     /// threw to the app's crash log, and this tool must never write there.
     /// </summary>
-    internal sealed class GuardedStore : IStudioProjectStore
+    internal sealed class GuardedStore : IStudioProjectStore, IStudioTimelineMediaStore
     {
         private readonly StudioProjectStore _inner;
         private readonly object _gate = new();
@@ -379,6 +434,21 @@ namespace TinyClips.Tools.StudioWindowCheck.Host
         public bool Exists(string projectId) => _inner.Exists(projectId);
 
         public StudioProject Load(string projectId) => _inner.Load(projectId);
+
+        public Task<StudioPreparedTimelineEdit> StageTimelineAsync(StudioProject destination,
+            IReadOnlyList<StudioTimelineImport> imports, CancellationToken cancellationToken = default)
+        {
+            var root = RootDirectory + Path.DirectorySeparatorChar;
+            if (imports.Any(item => !Path.GetFullPath(item.VideoPath).StartsWith(root, StringComparison.OrdinalIgnoreCase)))
+            {
+                throw new InvalidOperationException("Import only test clips from the tool's temporary folder.");
+            }
+
+            return _inner.StageTimelineAsync(destination, imports, cancellationToken);
+        }
+
+        public StudioProject CommitMediaRemoval(StudioProject expected, StudioProject proposal) =>
+            _inner.CommitMediaRemoval(expected, proposal);
 
         public StudioProject Save(StudioProject project, StudioEditableState? replacing = null)
         {

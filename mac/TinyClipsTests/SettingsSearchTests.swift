@@ -1,0 +1,170 @@
+import XCTest
+@testable import TinyClips
+
+final class SettingsSearchTests: XCTestCase {
+    private let index = SettingsSearchCatalog.shared
+
+    func testConfirmDeleteFindsTheClipsLibrarySetting() throws {
+        for query in ["confirm delete", "Confirm Delete", "always confirm"] {
+            let top = try XCTUnwrap(index.search(query).first, query)
+            XCTAssertFalse(top.isClosestMatch, query)
+            XCTAssertEqual(top.entry.title, "Always confirm delete", query)
+            XCTAssertEqual(top.entry.location, "Clips Library › Behavior", query)
+        }
+    }
+
+    func testSingleWordsAndSynonymsListConfirmDelete() {
+        for query in ["confirm", "delete", "trash"] {
+            let titles = index.search(query, maxResults: 6).map(\.entry.title)
+            XCTAssertTrue(titles.contains("Always confirm delete"), "\(query): \(titles)")
+        }
+    }
+
+    func testCommonSynonymsAndPhrases() throws {
+        let cases = [
+            ("fps", "Frame rate"),
+            ("mic", "Microphone input"),
+        ]
+        for (query, expected) in cases {
+            let titles = index.search(query, maxResults: 3).map(\.entry.title)
+            XCTAssertTrue(titles.contains(expected), "\(query): \(titles)")
+        }
+    }
+
+    func testCurrentAndPreviousPageNamesRankThePageFirst() throws {
+        let names: [(String, SettingsTab)] = [
+            ("keyboard shortcuts", .shortcuts), ("shortcuts", .shortcuts), ("hotkeys", .shortcuts),
+            ("capture stats", .analytics), ("analytics", .analytics), ("agent control", .agentControl),
+        ]
+        for (query, tab) in names {
+            let top = try XCTUnwrap(index.search(query).first, query)
+            XCTAssertFalse(top.isClosestMatch, query)
+            XCTAssertTrue(top.entry.isTab, query)
+            XCTAssertEqual(top.entry.destination, .tab(tab), query)
+        }
+        XCTAssertEqual(index.search("reset analytics").first?.entry.title, "Reset stats")
+    }
+
+    func testSidebarGroupsKeepEveryVisiblePageInSearch() {
+        var pages: [SettingsTab] = [
+            .general, .shortcuts,
+            .captureBehavior, .screenshot, .video, .gif,
+            .studio, .styles, .teleprompter, .mouseClicks,
+            .filesAndSaving, .analytics, .agentControl,
+        ]
+#if APPSTORE
+        pages.append(.pro)
+#endif
+        pages.append(.about)
+        XCTAssertEqual(index.entries.filter(\.isTab).map(\.destination), pages.map { .tab($0) })
+    }
+
+    func testBrandingRevealsTheWatermarkInCaptureBehavior() throws {
+        for query in ["branding", "watermark", "Show 'Captured on Tiny Clips' overlay"] {
+            let top = try XCTUnwrap(index.search(query).first, query)
+            XCTAssertEqual(top.entry.destination, .tab(.captureBehavior))
+            XCTAssertEqual(top.entry.location, "Capture Behavior")
+            XCTAssertFalse(top.isClosestMatch)
+            XCTAssertEqual(top.entry.title, "Show watermark")
+            XCTAssertTrue(top.entry.anchorsRow)
+        }
+    }
+
+    func testTypoReturnsClosestMatches() throws {
+        let results = index.search("confrim delte")
+        XCTAssertFalse(results.isEmpty)
+        XCTAssertTrue(results.allSatisfy(\.isClosestMatch))
+        XCTAssertEqual(results.first?.entry.title, "Always confirm delete")
+    }
+
+    func testNothingToMatchReturnsNoResults() {
+        XCTAssertTrue(index.search("").isEmpty)
+        XCTAssertTrue(index.search("   ").isEmpty)
+        XCTAssertTrue(index.search("zzqxv").isEmpty)
+    }
+
+    func testEntryIDsAreUnique() {
+        let ids = index.entries.map(\.id)
+        XCTAssertEqual(ids.count, Set(ids).count)
+    }
+
+    // MARK: - Catalog matches the Settings views
+
+    /// Every title and group in the catalog must appear in the view that shows it, so a renamed
+    /// setting cannot silently drop out of search.
+    func testCatalogMatchesSettingsSource() throws {
+        for entry in index.entries where !entry.isTab {
+            let source = try sourceText(for: entry.destination)
+            if let group = entry.group {
+                if group == "Advanced" {
+                    XCTAssertTrue(source.contains("SettingsAdvancedSection("), "No Advanced group for \(entry.id)")
+                } else if entry.destination == .clipsLibrary {
+                    XCTAssertTrue(source.contains("Section(\"\(group)\")"), "Missing group for \(entry.id)")
+                } else {
+                    XCTAssertTrue(source.contains("\"\(group)\""), "Missing group for \(entry.id)")
+                }
+            }
+            guard !entry.isGroup else { continue }
+            if entry.destination == .tab(.shortcuts) {
+                XCTAssertTrue(HotKeyAction.allCases.contains { $0.displayName == entry.title }, entry.id)
+                continue
+            }
+            XCTAssertTrue(source.contains("\"\(entry.title)\""), "Missing title for \(entry.id)")
+        }
+    }
+
+    /// A Picker or Stepper row has no anchor of its own; the catalog's rows need one to scroll to.
+    func testAnchoredRowsThatAreNotHelpersHaveAnAnchor() throws {
+        for entry in index.entries where entry.anchorsRow {
+            guard case .tab = entry.destination, entry.destination != .tab(.shortcuts) else { continue }
+            let source = try sourceText(for: entry.destination)
+            let isHelperRow = ["SettingsToggleRow(", "SettingsSliderRow(", "SettingsActionRow("].contains { helper in
+                let pattern = NSRegularExpression.escapedPattern(for: helper)
+                    + "\\s*title:\\s*\"" + NSRegularExpression.escapedPattern(for: entry.title) + "\""
+                return source.range(of: pattern, options: .regularExpression) != nil
+            }
+            if !isHelperRow {
+                XCTAssertTrue(
+                    source.contains(".settingsSearchAnchor(\"\(entry.title)\")"),
+                    "\(entry.id) needs .settingsSearchAnchor(\"\(entry.title)\") or anchorsRow: false"
+                )
+            }
+        }
+    }
+
+    private func sourceText(for destination: SettingsSearchEntry.Destination) throws -> String {
+        let appRoot = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .appendingPathComponent("TinyClips")
+        let settings = appRoot.appendingPathComponent("Views/Settings")
+        let files: [URL]
+        switch destination {
+        case .clipsLibrary:
+            files = [appRoot.appendingPathComponent("Views/ClipsManagerWindow.swift")]
+        case .tab(let tab):
+            files = Self.sourceFiles(for: tab).map { settings.appendingPathComponent($0) }
+        }
+        return try files.map { try String(contentsOf: $0, encoding: .utf8) }.joined(separator: "\n")
+    }
+
+    private static func sourceFiles(for tab: SettingsTab) -> [String] {
+        switch tab {
+        case .general: return ["GeneralSettingsSection.swift"]
+        case .captureBehavior: return ["CaptureBehaviorSettingsSection.swift"]
+        case .filesAndSaving: return ["FilesAndSavingSettingsSection.swift"]
+        case .analytics: return ["AnalyticsSettingsSection.swift"]
+        case .screenshot: return ["ScreenshotSettingsSection.swift"]
+        case .styles: return ["StylesSettingsSection.swift", "ScreenshotStyleSettings.swift", "StudioStyleSettings.swift"]
+        case .video: return ["VideoSettingsSection.swift"]
+        case .studio: return ["StudioSettingsSection.swift"]
+        case .teleprompter: return ["TeleprompterSettingsSection.swift"]
+        case .gif: return ["GifSettingsSection.swift"]
+        case .mouseClicks: return ["MouseClicksSettingsSection.swift", "MouseClickOverlayControls.swift"]
+        case .shortcuts: return ["ShortcutsSettingsSection.swift"]
+        case .agentControl: return ["AgentControlSettingsSection.swift"]
+        case .pro: return ["ProSettingsSection.swift"]
+        case .about: return ["AboutSettingsSection.swift"]
+        }
+    }
+}

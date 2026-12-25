@@ -26,6 +26,7 @@ public enum StudioShortcutKey
     D,
     Home,
     End,
+    L,
 
     /// <summary>Delete, and Backspace, which does the same.</summary>
     Delete,
@@ -120,6 +121,18 @@ public enum StudioShortcutAction
     ZoomTimelineIn,
     ZoomTimelineOut,
     FitTimeline,
+
+    /// <summary>Sets the selected highlight's In at the playhead, or starts a highlight there. Shift+I.</summary>
+    SetHighlightInAtPlayhead,
+
+    /// <summary>Sets the selected highlight's Out at the playhead, or ends a new one there. Shift+O.</summary>
+    SetHighlightOutAtPlayhead,
+
+    /// <summary>Plays the selected highlight over and over, or stops it. L.</summary>
+    LoopHighlight,
+
+    /// <summary>Removes the selected highlight. Delete while the Highlights lane has the focus.</summary>
+    RemoveSelectedHighlight,
 }
 
 /// <summary>One key press, and what the editor was doing when it arrived.</summary>
@@ -189,6 +202,9 @@ public readonly record struct StudioShortcutInput(
     /// </summary>
     public bool IsSceneFocused { get; init; }
 
+    /// <summary>True when the focused control is the Highlights lane with a highlight selected. Delete then removes that highlight.</summary>
+    public bool IsHighlightFocused { get; init; }
+
     /// <summary>
     /// True while a pointer is dragging something in the editor: a slider, the camera, a trim
     /// handle, or a block on a lane (<see cref="StudioEditorSession.IsInGesture"/>). A key that
@@ -214,7 +230,7 @@ public readonly record struct StudioShortcutInput(
 /// <list type="bullet">
 /// <item>Playback: Space plays or pauses, Left and Right step a frame, Shift+Left and
 /// Shift+Right a second, and Home and End go to the start and the end of the trimmed video.</item>
-/// <item>Edits at the playhead: I and O set the trim, S splits the scene, Z adds a zoom, X a cut,
+/// <item>Edits at the playhead: I and O set the trim, Shift+I and Shift+O a highlight's In and Out, L loops the selected highlight, S splits the scene, Z adds a zoom, X a cut,
 /// R a speed change, and 1 to 4 choose the layout.</item>
 /// <item>Annotations: A an arrow, C a callout, T text, H a rectangle, E an ellipse, B a redaction
 /// and M an emoji.</item>
@@ -360,14 +376,20 @@ public static class StudioShortcuts
                 return input.IsShiftDown ? StudioShortcutAction.ForwardOneSecond : StudioShortcutAction.NextFrame;
         }
 
-        if (input.IsShiftDown)
+        if (input.IsRepeat)
         {
             return StudioShortcutAction.None;
         }
 
-        if (input.IsRepeat)
+        // Shift with I and O marks a highlight, where the plain keys trim.
+        if (input.IsShiftDown)
         {
-            return StudioShortcutAction.None;
+            return input.Key switch
+            {
+                StudioShortcutKey.I => StudioShortcutAction.SetHighlightInAtPlayhead,
+                StudioShortcutKey.O => StudioShortcutAction.SetHighlightOutAtPlayhead,
+                _ => StudioShortcutAction.None,
+            };
         }
 
         return input.Key switch
@@ -388,6 +410,8 @@ public static class StudioShortcuts
             StudioShortcutKey.S => StudioShortcutAction.SplitScene,
             StudioShortcutKey.X => StudioShortcutAction.AddCut,
             StudioShortcutKey.Z => StudioShortcutAction.AddZoom,
+            StudioShortcutKey.L => StudioShortcutAction.LoopHighlight,
+            StudioShortcutKey.Delete when input.IsHighlightFocused => StudioShortcutAction.RemoveSelectedHighlight,
             StudioShortcutKey.Delete when input.IsSceneFocused => StudioShortcutAction.RemoveCurrentScene,
             StudioShortcutKey.Delete when input.HasSelectedSound => StudioShortcutAction.RemoveSelectedSound,
             StudioShortcutKey.Delete when input.HasSelectedCut => StudioShortcutAction.RemoveSelectedCut,

@@ -8,6 +8,26 @@ struct MouseClickEvent: Sendable {
     let timeOffset: TimeInterval
     let globalLocation: CGPoint
     let button: StudioMouseButton
+    // Clicks are rendered after Stop, when the window may have moved or closed.
+    var windowFrame: CGRect? = nil
+}
+
+enum RecordingWindowGeometry {
+    @MainActor
+    static func frame(at point: CGPoint, windowID: CGWindowID) -> CGRect? {
+        guard NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0) == Int(windowID),
+              let info = CGWindowListCopyWindowInfo(.optionIncludingWindow, windowID) as? [[String: Any]],
+              let bounds = info.first?[kCGWindowBounds as String] as? NSDictionary,
+              let frame = CGRect(dictionaryRepresentation: bounds as CFDictionary) else { return nil }
+        return CaptureCoordinateMath.appKitFrame(for: frame, primaryDisplayHeight: CGDisplayBounds(CGMainDisplayID()).height)
+    }
+
+    static func point(_ globalPoint: CGPoint, in frame: CGRect, outputSize: CGSize) -> CGPoint? {
+        guard !frame.isEmpty, frame.contains(globalPoint) else { return nil }
+        // ScreenCaptureKit fits a resized window against the top-left of the original stream.
+        let scale = min(outputSize.width / frame.width, outputSize.height / frame.height)
+        return CGPoint(x: (globalPoint.x - frame.minX) * scale, y: (frame.maxY - globalPoint.y) * scale)
+    }
 }
 
 private struct MappedMouseClickEvent: Sendable {
@@ -22,6 +42,11 @@ final class MouseClickMonitor {
     private var startTimestamp: TimeInterval = 0
     private var timelineTimeProvider: (() -> TimeInterval?)?
     private var events: [MouseClickEvent] = []
+    private let windowID: CGWindowID?
+
+    init(windowID: CGWindowID?) {
+        self.windowID = windowID
+    }
 
     /// - Parameter timelineTimeProvider: When set, each click is stamped with the time it returns
     ///   instead of the time since `start()`. Returning nil drops the click.
@@ -65,6 +90,11 @@ final class MouseClickMonitor {
         if timelineTimeProvider != nil, event.window != nil, !CaptureSettings.shared.includeTinyClipsInCapture {
             return
         }
+        // The recording controls are never a click in the picture when they are left out of it,
+        // so Mark moment, Pause and Stop add no ring to an ordinary recording either.
+        if let panel = event.window as? StopRecordingPanel, panel.isOutsideCapture {
+            return
+        }
 
         let offset: TimeInterval
         if let timelineTimeProvider {
@@ -74,7 +104,12 @@ final class MouseClickMonitor {
             offset = max(0, event.timestamp - startTimestamp)
         }
         let location = NSEvent.mouseLocation
-        events.append(MouseClickEvent(timeOffset: offset, globalLocation: location, button: mouseButton(for: event)))
+        var click = MouseClickEvent(timeOffset: offset, globalLocation: location, button: mouseButton(for: event))
+        if let windowID {
+            guard let frame = RecordingWindowGeometry.frame(at: location, windowID: windowID) else { return }
+            click.windowFrame = frame
+        }
+        events.append(click)
     }
 
     private func mouseButton(for event: NSEvent) -> StudioMouseButton {
@@ -240,9 +275,11 @@ enum MouseClickOverlayProcessor {
         var processedFrames: [CGImage] = []
         processedFrames.reserveCapacity(gifData.frames.count)
 
+        let captureSize = CGSize(width: region.pixelWidth, height: region.pixelHeight)
         for (index, frame) in gifData.frames.enumerated() {
             let frameTime = gifData.timing.startTime(of: index)
-            processedFrames.append(try drawMouseClickPulseOverlay(on: frame, at: frameTime, events: mappedEvents, style: style))
+            processedFrames.append(try drawMouseClickPulseOverlay(on: frame, at: frameTime, captureSize: captureSize,
+                                                                 events: mappedEvents, style: style))
         }
 
         return try gifData.replacingFrames(processedFrames)
@@ -251,6 +288,7 @@ enum MouseClickOverlayProcessor {
     private static func drawMouseClickPulseOverlay(
         on image: CGImage,
         at frameTime: TimeInterval,
+        captureSize: CGSize,
         events: [MappedMouseClickEvent],
         style: MouseClickOverlayStyle
     ) throws -> CGImage {
@@ -268,6 +306,8 @@ enum MouseClickOverlayProcessor {
 
         context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
         context.setBlendMode(.normal)
+        // Without the trimmer the GIF is already downscaled, but clicks are in capture pixels.
+        context.scaleBy(x: CGFloat(image.width) / captureSize.width, y: CGFloat(image.height) / captureSize.height)
 
         for event in events {
             let elapsed = frameTime - event.timeOffset
@@ -280,7 +320,7 @@ enum MouseClickOverlayProcessor {
             context.setStrokeColor(style.color.withAlphaComponent(alpha).cgColor)
             context.setLineWidth(style.strokeWidth)
 
-            let centerY = CGFloat(image.height) - event.point.y
+            let centerY = captureSize.height - event.point.y
             let circleRect = CGRect(
                 x: event.point.x - radius,
                 y: centerY - radius,
@@ -296,9 +336,14 @@ enum MouseClickOverlayProcessor {
 
     private static func mapMouseClickEvents(_ events: [MouseClickEvent], for region: CaptureRegion) -> [MappedMouseClickEvent] {
         events.compactMap { event in
-            guard let point = capturePoint(for: event.globalLocation, in: region) else {
-                return nil
+            let point: CGPoint?
+            if let frame = event.windowFrame {
+                point = RecordingWindowGeometry.point(event.globalLocation, in: frame,
+                                                      outputSize: CGSize(width: region.pixelWidth, height: region.pixelHeight))
+            } else {
+                point = capturePoint(for: event.globalLocation, in: region)
             }
+            guard let point else { return nil }
             return MappedMouseClickEvent(timeOffset: event.timeOffset, point: point)
         }
     }

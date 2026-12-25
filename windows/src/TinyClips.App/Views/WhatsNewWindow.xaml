@@ -27,62 +27,107 @@
 
         <ScrollViewer Grid.Row="1" Padding="32,8,32,20" VerticalScrollBarVisibility="Auto">
             <StackPanel MaxWidth="640" HorizontalAlignment="Center" Spacing="20">
-                <StackPanel HorizontalAlignment="Center" Spacing="6">
-                    <TextBlock
-                        Style="{StaticResource TitleTextBlockStyle}"
-                        AutomationProperties.HeadingLevel="Level1"
-                        Text="What's new in 2.4"
-                        TextAlignment="Center"
-                        TextWrapping="Wrap" />
-                    <TextBlock
-                        Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Text="Plan videos in Studio and make your point with new screenshot drawing tools."
-                        TextAlignment="Center"
-                        TextWrapping="Wrap" />
-                </StackPanel>
+                <TextBlock
+                    Style="{StaticResource TitleTextBlockStyle}"
+                    AutomationProperties.HeadingLevel="Level1"
+                    Text="What's new in 3.0"
+                    TextAlignment="Center"
+                    TextWrapping="Wrap" />
 
-                <StackPanel Margin="0,8,0,0" Spacing="14">
+                <Border
+                    Padding="20"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8">
+                    <StackPanel Spacing="12">
+                        <StackPanel Spacing="4">
+                            <TextBlock
+                                AutomationProperties.HeadingLevel="Level2"
+                                Style="{StaticResource SubtitleTextBlockStyle}"
+                                Text="One recording, three ways to edit"
+                                TextWrapping="Wrap" />
+                            <TextBlock
+                                Text="Start in the video trimmer. No need to export first."
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                        <Grid ColumnSpacing="16" RowSpacing="12">
+                            <Grid.Resources>
+                                <Style x:Key="HandoffDetailStyle" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+                                    <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                                    <Setter Property="TextWrapping" Value="Wrap" />
+                                </Style>
+                            </Grid.Resources>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="108" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <Image Source="ms-appx:///Assets/WhatsNew/AnnotateFrame.svg" Height="72"
+                                   AutomationProperties.AccessibilityView="Raw" />
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                                <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"
+                                           AutomationProperties.HeadingLevel="Level3" Text="Annotate this frame" />
+                                <TextBlock Style="{StaticResource HandoffDetailStyle}"
+                                           Text="Open the paused frame in the screenshot editor to mark up a detail." />
+                            </StackPanel>
+
+                            <Image Grid.Row="1" Source="ms-appx:///Assets/WhatsNew/LoopSelection.svg" Height="72"
+                                   AutomationProperties.AccessibilityView="Raw" />
+                            <StackPanel Grid.Row="1" Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                                <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"
+                                           AutomationProperties.HeadingLevel="Level3" Text="Make GIF from selection" />
+                                <TextBlock Style="{StaticResource HandoffDetailStyle}"
+                                           Text="Turn up to 30 seconds of your selection into a silent loop." />
+                            </StackPanel>
+
+                            <Image Grid.Row="2" Source="ms-appx:///Assets/WhatsNew/StudioDraft.svg" Height="72"
+                                   AutomationProperties.AccessibilityView="Raw" />
+                            <StackPanel Grid.Row="2" Grid.Column="1" VerticalAlignment="Center" Spacing="4">
+                                <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"
+                                           AutomationProperties.HeadingLevel="Level3" Text="Continue in Studio" />
+                                <TextBlock Style="{StaticResource HandoffDetailStyle}"
+                                           Text="Take your selection into an editable Studio draft." />
+                            </StackPanel>
+                        </Grid>
+                        <TextBlock
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                            Text="Close the screenshot or GIF editor to return to your paused video with your trim intact."
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                </Border>
+
+                <StackPanel Spacing="12">
                     <TextBlock
                         AutomationProperties.HeadingLevel="Level2"
                         Style="{StaticResource SubtitleTextBlockStyle}"
-                        Text="Studio Plan Mode"
+                        Text="More in 3.0"
                         TextWrapping="Wrap" />
                     <local:GuideRow
-                        Glyph="&#xE8FD;"
-                        Title="Start with a storyboard"
-                        Subtitle="Open Studio from the tray and choose Plan a video or Start from a template. Give each segment a script, notes, and a layout." />
+                        Glyph="&#xE718;"
+                        Title="Keep screenshots in reach"
+                        Subtitle="Drag a floating preview into another app, annotate it, or pin it above your windows." />
                     <local:GuideRow
-                        Glyph="&#xE714;"
-                        Title="Record when you're ready"
-                        Subtitle="Record screen or camera-only segments in any order, or import footage. The teleprompter shows your segment script, and you can switch takes without losing earlier ones." />
+                        Glyph="&#xE7A8;"
+                        Title="Try Precision tools"
+                        Subtitle="Pick a color, measure an area, or read a QR code or barcode right on your screen." />
                     <local:GuideRow
-                        Glyph="&#xE8B2;"
-                        Title="Build one timeline"
-                        Subtitle="Combine recordings and imported clips in one edit. Split and reorder clips, then join them with fades or cross-dissolves." />
-                </StackPanel>
-
-                <StackPanel Margin="0,8,0,0" Spacing="14">
-                    <TextBlock
-                        AutomationProperties.HeadingLevel="Level2"
-                        Style="{StaticResource SubtitleTextBlockStyle}"
-                        Text="Screenshot annotations"
-                        TextWrapping="Wrap" />
+                        Glyph="&#xE790;"
+                        Title="Reuse your styles"
+                        Subtitle="Save your favorite backgrounds, frames, and markup settings for screenshots and Studio videos in Settings → Styles." />
                     <local:GuideRow
-                        Glyph="&#xE70F;"
-                        Title="Draw with smoother ink"
-                        Subtitle="Draw freehand with smooth, tapered strokes. Adjust stroke width and opacity after drawing." />
+                        Glyph="&#xE8C6;"
+                        Title="Fine-tune videos and GIFs"
+                        Subtitle="Trim video using the audio waveform. Preview how a GIF loops and fit it to a file size limit." />
                     <local:GuideRow
-                        Glyph="&#xE72A;"
-                        Title="Make arrows your own"
-                        Subtitle="Start with Classic or Tapered, drag to bend the arrow, and fine-tune the shaft, head, fill, and outline." />
-                    <local:GuideRow
-                        Glyph="&#xE8BD;"
-                        Title="Add callouts and pointers"
-                        Subtitle="Turn text into a rectangle, oval, or thought bubble. Place editable arrow, hand, and I-beam pointers to mark the spot." />
-                    <local:GuideRow
-                        Glyph="&#xE740;"
-                        Title="Draw beyond the edge"
-                        Subtitle="The canvas can expand to fit annotations that extend past the screenshot." />
+                        Glyph="&#xE74E;"
+                        Title="Export a Demo Kit"
+                        Subtitle="In Studio, choose which files to save together: a video, subtitles, a highlight GIF, a still image, or chapter text." />
                 </StackPanel>
             </StackPanel>
         </ScrollViewer>

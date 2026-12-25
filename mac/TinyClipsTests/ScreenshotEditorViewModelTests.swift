@@ -5,6 +5,689 @@ import XCTest
 
 final class ScreenshotEditorViewModelTests: XCTestCase {
     @MainActor
+    func testReplacementRefusesBusyCaptureAndDamagedFiles() async throws {
+        let manager = CaptureManager()
+        try await manager.performAutomationCapture {
+            do {
+                _ = try await manager.captureReplacement()
+                XCTFail("An editor must not take over another capture")
+            } catch ScreenshotReplacementError.busy {
+                XCTAssertTrue(manager.isScreenshotCaptureInProgress)
+            }
+        }
+        XCTAssertFalse(manager.isAnyCaptureInProgress)
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        let truncated = try Data(contentsOf: editor.sourceURL).dropLast(12)
+        try truncated.write(to: editor.sourceURL)
+        XCTAssertThrowsError(try ScreenshotReplacement.decode(editor.sourceURL))
+    }
+
+    @MainActor
+    func testReplacementDraftMapsFullSourcePixelsAndCommitsOnce() throws {
+        let (editor, cleanup) = try makeEditor()
+        let (other, cleanupOther) = try makeEditor(width: 1200, height: 400)
+        defer { cleanup(); cleanupOther() }
+        let source = try ScreenshotReplacement(image: XCTUnwrap(other.originalImage?.cgImage(forProposedRect: nil, context: nil, hints: nil)), scale: 2)
+        let crop = CGRect(x: 100, y: 25, width: 250, height: 150)
+        XCTAssertTrue(applyCrop(editor, to: crop, sourceSize: editor.imagePixelSize))
+        let arrow = ScreenshotAnnotation(tool: .arrow, rect: CGRect(x: 0.75, y: 0.5, width: -0.25, height: 0),
+                                         color: .red, lineWidth: 1, text: "", points: [])
+        var label = ScreenshotAnnotation(tool: .callout, rect: CGRect(x: 0.3, y: 0.4, width: 0.25, height: 0.2),
+                                         color: .blue, lineWidth: 2, text: "Check", points: [CGPoint(x: 0.25, y: 0.75)])
+        label.rotation = .pi / 4
+        editor.annotations = [arrow, label]
+        editor.placeNumberAnnotation(at: CGPoint(x: 0.7, y: 0.6))
+        editor.selectedAnnotationIndex = 0
+        editor.canvasPadding = 12
+        let ids = editor.annotations.map(\.id)
+        let image = editor.originalImage
+        let draft = editor.replacementPreview(source)
+        draft.placeMarks(from: editor, placement: .pixels)
+        XCTAssertEqual(draft.appliedCropPixelRect, crop)
+        XCTAssertEqual(draft.annotations[0].rect.origin.x * 1200, 300, accuracy: 0.001)
+        draft.placeMarks(from: editor, placement: .fit)
+        XCTAssertEqual(draft.appliedCropPixelRect, CGRect(x: 400, y: 50, width: 500, height: 300))
+        XCTAssertEqual(draft.annotations[0].rect.size.width * 1200, -200, accuracy: 0.001)
+        XCTAssertEqual(draft.annotations[0].lineWidth, 2)
+        XCTAssertEqual(draft.markBounds(draft.annotations[0]).height, editor.markBounds(arrow).height * 2, accuracy: 0.001)
+        XCTAssertEqual(draft.annotations[1].points[0].x * 1200, 400, accuracy: 0.001)
+        XCTAssertEqual(draft.annotations[1].rotation, label.rotation)
+        XCTAssertEqual(draft.annotations[1].fontSize * 1200, label.fontSize * 800, accuracy: 0.001)
+        XCTAssertEqual(editor.selectedAnnotationIndex, 0)
+        XCTAssertEqual(editor.appliedCropPixelRect, crop)
+        XCTAssertTrue(editor.originalImage === image)
+        XCTAssertFalse(editor.replacementSaves.protectsInputs)
+
+        XCTAssertTrue(editor.applyReplacement(source, preview: draft))
+        XCTAssertEqual(editor.annotations.map(\.id), ids)
+        XCTAssertEqual(editor.annotations.map(\.rect), draft.annotations.map(\.rect))
+        XCTAssertEqual(editor.nextNumberLabel, 2)
+        XCTAssertEqual(editor.canvasPadding, 12)
+        XCTAssertFalse(editor.canPublishImage)
+        editor.confirmPrivacyReview()
+        editor.undo()
+        XCTAssertTrue(editor.originalImage === image)
+        XCTAssertEqual(editor.annotations[0].rect, arrow.rect)
+        XCTAssertEqual(editor.appliedCropPixelRect, crop)
+        XCTAssertFalse(editor.canPublishImage)
+        editor.confirmPrivacyReview()
+        editor.redo()
+        XCTAssertTrue(editor.originalImage === source.image)
+        XCTAssertEqual(editor.appliedCropPixelRect, draft.appliedCropPixelRect)
+        XCTAssertFalse(editor.canPublishImage)
+        editor.confirmPrivacyReview()
+        editor.annotations[1].rect.origin.x += 0.01
+        XCTAssertTrue(editor.canPublishImage)
+        XCTAssertTrue(applyCrop(editor, to: CGRect(x: 0, y: 0, width: 1200, height: 400), sourceSize: editor.imagePixelSize))
+        XCTAssertFalse(editor.canPublishImage)
+        editor.confirmPrivacyReview()
+        editor.undo()
+        XCTAssertFalse(editor.canPublishImage)
+    }
+
+    @MainActor
+    func testReplacementRejectsDisjointCropAndRecoversHiddenMarksWithoutResizing() throws {
+        let (editor, cleanup) = try makeEditor()
+        let (other, cleanupOther) = try makeEditor(width: 150, height: 100)
+        defer { cleanup(); cleanupOther() }
+        let source = try ScreenshotReplacement(image: XCTUnwrap(other.originalImage?.cgImage(forProposedRect: nil, context: nil, hints: nil)), scale: 1)
+        let mask = ScreenshotAnnotation(tool: .blur, rect: CGRect(x: 0.85, y: 0.5, width: 0.05, height: 0.1),
+                                        color: .black, lineWidth: 0, text: "", points: [])
+        let box = ScreenshotAnnotation(tool: .rectangle, rect: CGRect(x: 0.25, y: 0.1, width: 0.5, height: 0.2),
+                                       color: .red, lineWidth: 4, text: "", points: [])
+        editor.annotations = [mask, box]
+        XCTAssertTrue(applyCrop(editor, to: CGRect(x: 200, y: 0, width: 200, height: 200), sourceSize: editor.imagePixelSize))
+        let draft = editor.replacementPreview(source)
+        draft.placeMarks(from: editor, placement: .pixels)
+        XCTAssertFalse(editor.applyReplacement(source, preview: draft))
+        XCTAssertNil(editor.replacementID)
+        XCTAssertTrue(applyCrop(editor, to: CGRect(x: 50, y: 0, width: 200, height: 200), sourceSize: editor.imagePixelSize))
+        draft.placeMarks(from: editor, placement: .pixels)
+        XCTAssertTrue(draft.replacementCropClipped)
+        XCTAssertEqual(draft.marksOutsideFrame, [0, 1])
+        draft.bringIntoFrame(box.id, inPreview: true)
+        XCTAssertEqual(draft.annotations[1].rect.midX * 150, 100, accuracy: 0.001)
+        XCTAssertEqual(draft.annotations[1].rect.width * 150, 200, accuracy: 0.001)
+        XCTAssertTrue(editor.applyReplacement(source, preview: draft))
+        editor.confirmPrivacyReview()
+        editor.bringIntoFrame(mask.id)
+        XCTAssertEqual(editor.selectedAnnotationIndex, 0)
+        XCTAssertEqual(editor.marksOutsideFrame, [1])
+        XCTAssertFalse(editor.canPublishImage)
+        editor.confirmPrivacyReview()
+        editor.undo()
+        XCTAssertEqual(editor.marksOutsideFrame, [0, 1])
+        XCTAssertFalse(editor.canPublishImage)
+    }
+
+    @MainActor
+    func testLookCatalogPublishesOnlyValidatedLocalRecipes() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("Looks.json")
+        let catalog = ScreenshotLookCatalog(url: url)
+        try catalog.reload()
+        editor.selectedColor = Color(.sRGB, red: 12 / 255, green: 32 / 255, blue: 76 / 255, opacity: 210 / 255)
+        editor.wallpaperImage = editor.originalImage
+        editor.setBackgroundStyle(.wallpaper)
+        editor.annotations = [ScreenshotAnnotation(tool: .text, rect: .zero, color: .green, lineWidth: 3, text: "Not a recipe", points: [])]
+        editor.selectedAnnotationIndex = 0
+        let docs = try catalog.create(name: "  Product docs  ", style: editor.lookStyle)
+        XCTAssertEqual(docs.name, "Product docs")
+        XCTAssertEqual(docs.style.tools.badge.rawValue, 0xD20C204C)
+        XCTAssertEqual(docs.style.canvas.backdrop, .keep)
+        let good = try Data(contentsOf: url)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: good) as? [String: Any])
+        XCTAssertEqual(Set(json.keys), ["version", "looks"])
+        let entry = try XCTUnwrap((json["looks"] as? [[String: Any]])?.first)
+        XCTAssertEqual(Set(entry.keys), ["id", "name", "style"])
+        XCTAssertFalse(String(decoding: good, as: UTF8.self).contains("Not a recipe"))
+        XCTAssertFalse(String(decoding: good, as: UTF8.self).contains(editor.sourceURL.lastPathComponent))
+        for name in [" ", " product DOCS ", "Custom", "one\ntwo", "one\u{2028}two", "bad\u{0001}name"] {
+            XCTAssertThrowsError(try catalog.create(name: name, style: docs.style))
+        }
+        var invalid = docs.style
+        invalid.tools.strokes["arrow"]?.width = .nan
+        XCTAssertThrowsError(try catalog.update(docs, style: invalid))
+        XCTAssertEqual(try Data(contentsOf: url), good)
+        let other = ScreenshotLookCatalog(url: url)
+        try other.reload()
+        XCTAssertEqual(other.looks, [docs])
+        try other.rename(docs, to: "Docs")
+        XCTAssertThrowsError(try catalog.delete(docs))
+        try catalog.reload()
+        XCTAssertEqual(catalog.looks.first?.id, docs.id)
+        let renamed = try XCTUnwrap(catalog.looks.first)
+        XCTAssertEqual(renamed.name, "Docs")
+        for bad in ["{", #"{"version":3,"looks":[]}"#, #"{"version":1,"looks":[],"imagePath":"private"}"#] {
+            try Data(bad.utf8).write(to: url)
+            XCTAssertThrowsError(try catalog.reload())
+            XCTAssertThrowsError(try catalog.delete(renamed))
+            XCTAssertEqual(catalog.looks, [renamed])
+            XCTAssertEqual(try Data(contentsOf: url), Data(bad.utf8))
+        }
+        try good.write(to: url)
+        try catalog.reload()
+        if geteuid() != 0 {
+            try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+            defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
+            XCTAssertThrowsError(try catalog.delete(docs))
+            XCTAssertEqual(catalog.looks, [docs])
+            XCTAssertEqual(try Data(contentsOf: url), good)
+        }
+    }
+
+    @MainActor
+    func testLookCatalogDuplicatesWithACopyNameThatIsNotInUse() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let catalog = ScreenshotLookCatalog(url: folder.appendingPathComponent("Looks.json"))
+        let docs = try catalog.create(name: "Docs", style: ScreenshotStyleDraft.starter)
+        let copy = try catalog.duplicate(docs)
+        XCTAssertEqual(copy.name, "Docs copy")
+        XCTAssertNotEqual(copy.id, docs.id)
+        XCTAssertEqual(copy.style, docs.style)
+        XCTAssertEqual(try catalog.duplicate(docs).name, "Docs copy 2")
+        XCTAssertEqual(try catalog.duplicate(copy).name, "Docs copy copy")
+        _ = try catalog.create(name: "x copy", style: docs.style)
+        let plain = try catalog.create(name: "X", style: docs.style)
+        XCTAssertEqual(try catalog.duplicate(plain).name, "X copy 2", "names are compared ignoring case")
+        XCTAssertEqual(catalog.looks.count, 7)
+        XCTAssertThrowsError(try catalog.duplicate(ScreenshotLook(id: UUID(), name: "Gone", style: docs.style)))
+    }
+
+    @MainActor
+    func testScreenshotStyleNamesAllowJoinControlsButRejectLineSeparatorsAndControls() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let catalog = ScreenshotLookCatalog(url: folder.appendingPathComponent("Looks.json"))
+        let style = ScreenshotStyleDraft.starter
+
+        XCTAssertEqual(try catalog.create(name: "👩‍💻 design", style: style).name, "👩‍💻 design")
+        XCTAssertEqual(try catalog.create(name: "left\u{200C}right", style: style).name, "left\u{200C}right")
+        for name in ["one\u{2028}two", "bad\u{0001}name"] {
+            XCTAssertThrowsError(try catalog.create(name: name, style: style))
+        }
+    }
+
+    @MainActor
+    func testStyleSummaryNamesWhatAScreenshotStyleChanges() {
+        var style = ScreenshotStyleDraft.starter
+        XCTAssertEqual(StyleSummary.text(for: style), "Gradient backdrop · 52 px padding · 22 px corners · Shadow")
+        style.canvas.backdrop = .solid(ScreenshotLookColor(rawValue: 0xFF112233))
+        style.canvas.layout.frame = .landscapeSixteenByNine
+        style.canvas.padding = 0
+        style.canvas.corners = 0.4
+        style.canvas.shadow = 0
+        XCTAssertEqual(StyleSummary.text(for: style), "Solid backdrop · 16:9")
+        style.canvas.backdrop = .keep
+        XCTAssertEqual(StyleSummary.text(for: style), "Keeps your background · 16:9")
+        style.canvas.backdrop = .none
+        style.canvas.layout.frame = .original
+        XCTAssertEqual(StyleSummary.text(for: style), "No backdrop")
+    }
+
+    @MainActor
+    func testStyleSettingsSaveNameAndPaintTogetherWithoutEditingAnOpenScreenshot() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("ScreenshotLooks.json")
+        let catalog = ScreenshotLookCatalog(url: url)
+        var draft = ScreenshotStyleDraft()
+        draft.name = "  Product docs  "
+        draft.inspector.gradientDirectionDegrees = 42.5
+        draft.inspector.selectShapeTool(.rectangle)
+        draft.inspector.lineWidth = 4.5
+        draft.inspector.selectedFillColor = ScreenshotLookColor(rawValue: 0x33112233).color
+        draft.inspector.selectedTool = .text
+        draft.inspector.updateTextColor(.white)
+        draft.inspector.updateTextBoxBackgroundColor(.black)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+        try draft.save(to: catalog)
+        let original = try XCTUnwrap(catalog.looks.first)
+        XCTAssertEqual(original.name, "Product docs")
+        XCTAssertEqual(ScreenshotStyleDraft(original).style, draft.style)
+        let custom = editor.lookStyle
+        editor.applyLook(original)
+        let applied = editor.lookStyle
+        let saved = try Data(contentsOf: url)
+
+        var edit = ScreenshotStyleDraft(original)
+        edit.name = "Custom"
+        edit.inspector.setBackgroundStyle(.wallpaper)
+        edit.inspector.canvasPadding = 0
+        edit.inspector.selectedTool = .text
+        edit.inspector.updateTextBoxBorderColor(.blue)
+        edit.inspector.useAutomaticTextColor()
+        XCTAssertEqual(edit.style.canvas.backdrop, .keep)
+        XCTAssertEqual(catalog.looks, [original])
+        XCTAssertThrowsError(try edit.save(to: catalog))
+        edit.name = " Client demo "
+        edit.inspector.selectedEmoji = "Not a sticker"
+        XCTAssertThrowsError(try edit.save(to: catalog))
+        XCTAssertEqual(try Data(contentsOf: url), saved)
+        edit.inspector.selectedEmoji = EmojiPalette.defaultEmoji
+        try edit.save(to: catalog)
+        XCTAssertThrowsError(try catalog.saveEdit(original, name: "Stale", style: draft.style))
+        let reopened = ScreenshotLookCatalog(url: url)
+        try reopened.reload()
+        let updated = try XCTUnwrap(editor.activeLook(in: reopened))
+        XCTAssertEqual(updated, ScreenshotLook(id: original.id, name: "Client demo", style: edit.style))
+        XCTAssertEqual(ScreenshotStyleDraft(updated).style, edit.style)
+        XCTAssertTrue(editor.isModified(updated))
+        XCTAssertEqual(editor.lookStyle, applied)
+        try catalog.delete(updated)
+        XCTAssertNil(editor.activeLook(in: catalog))
+        XCTAssertEqual(editor.lookStyle, applied)
+        editor.undo()
+        XCTAssertEqual(editor.lookStyle, custom)
+        XCTAssertFalse(editor.canUndo)
+        editor.redo()
+        XCTAssertEqual(editor.lookStyle, applied)
+    }
+
+    @MainActor
+    func testStyleSettingsKeepInactiveGradientValuesOutOfSolidAndTransparentStyles() {
+        let draft = ScreenshotStyleDraft()
+        let first = ScreenshotLookColor(rawValue: 0x77446688)
+        let second = ScreenshotLookColor(rawValue: 0xBB224466)
+        draft.inspector.backgroundColor = first.color
+        draft.inspector.backgroundSecondaryColor = second.color
+        draft.inspector.gradientDirectionDegrees = 315
+        draft.inspector.setBackgroundStyle(.solid)
+        XCTAssertEqual(draft.style.canvas.backdrop, .solid(first))
+        draft.inspector.setBackgroundStyle(.transparent)
+        XCTAssertEqual(draft.style.canvas.backdrop, .none)
+        draft.inspector.setBackgroundStyle(.gradient)
+        XCTAssertEqual(draft.style.canvas.backdrop, .gradient(first, second, 315))
+    }
+
+    @MainActor
+    func testPerVariantDefaultsRoundTripAndRestyleOnlyMatchingPaint() throws {
+        let (editor, cleanup) = try makeEditor(width: 800, height: 400)
+        defer { cleanup() }
+        let draft = ScreenshotStyleDraft().inspector
+        draft.horizontalExportAlignment = .leading
+        draft.expandsCanvasForAnnotations = false
+        draft.selectedTool = .arrow
+        draft.selectedColor = .orange
+        draft.arrowShape = .tapered
+        draft.outlineWidth = 5
+        for (index, kind) in ShapeKind.allCases.enumerated() {
+            draft.selectShapeTool(kind)
+            draft.lineWidth = CGFloat(index + 2)
+        }
+        draft.selectedTool = .text
+        draft.textIsItalic = true
+        for (index, shape) in CalloutShape.allCases.enumerated() {
+            draft.setCalloutShape(shape)
+            draft.textFontSize = CGFloat(30 + index)
+            draft.updateTextBoxPadding(23)
+            draft.updateTextColor(.purple)
+        }
+        draft.updateLens(MagnifyLens(zoom: 3, glassOptics: false), sizePercent: 55)
+        draft.pointerDefault.style = .hand
+        draft.setPointerSize(88)
+        draft.chooseEmoji("👍")
+        draft.setRedactMode(.pixelate)
+        draft.redactionStrength = .heavy
+        let style = try JSONDecoder().decode(ScreenshotLookStyle.self, from: JSONEncoder().encode(draft.lookStyle))
+        XCTAssertTrue(style.tools.isValid)
+        let look = ScreenshotLook(id: UUID(), name: "Docs", style: style)
+        let bounds = CGRect(x: 0.2, y: 0.2, width: 0.3, height: 0.2)
+        editor.annotations = [
+            .init(tool: .shape, rect: bounds, color: .green, lineWidth: 1, text: "", points: [], shapeKind: .star),
+            .init(tool: .callout, rect: bounds, color: .black, lineWidth: 1, text: "Keep", points: [], fontSize: 18, calloutShape: .oval),
+            .init(tool: .blur, rect: bounds, color: .black, lineWidth: 1, text: "", points: [], isOpaqueRedaction: true)
+        ]
+        editor.selectedTool = .arrow
+        editor.selectedAnnotationIndex = 0
+        editor.applyLook(look)
+        XCTAssertEqual(editor.selectedAnnotationIndex, 0)
+        XCTAssertEqual(editor.annotations[0].lineWidth, 1)
+        XCTAssertEqual(editor.arrowShape, .tapered)
+        XCTAssertEqual(editor.outlineWidth, 5)
+        XCTAssertEqual(editor.horizontalExportAlignment, .leading)
+        XCTAssertFalse(editor.expandsCanvasForAnnotations)
+        XCTAssertEqual(editor.restyleCount, 2)
+        editor.restyleExistingMarkup()
+        XCTAssertEqual(editor.restyleCount, 0)
+        XCTAssertEqual(editor.annotations[0].lineWidth, 4)
+        XCTAssertEqual(editor.annotations[1].fontSize, 18)
+        XCTAssertEqual(editor.annotations[1].text, "Keep")
+        XCTAssertTrue(editor.annotations[2].isOpaqueRedaction)
+        editor.undo()
+        XCTAssertEqual(editor.restyleCount, 2)
+        for (index, kind) in ShapeKind.allCases.enumerated() {
+            editor.selectShapeTool(kind)
+            XCTAssertEqual(editor.lineWidth, CGFloat(index + 2))
+        }
+        editor.selectedTool = .text
+        for (index, shape) in CalloutShape.allCases.enumerated() {
+            editor.setCalloutShape(shape)
+            XCTAssertEqual(editor.textFontSize, CGFloat(30 + index))
+            XCTAssertEqual(editor.defaultTextAppearance.style.padding, 23)
+        }
+        editor.setCalloutShape(nil)
+        XCTAssertTrue(editor.textIsItalic)
+        XCTAssertEqual(editor.lensSizePercent, 55)
+        XCTAssertEqual(editor.pointerSizeForInspector, 88)
+        XCTAssertEqual(editor.redactMode, .pixelate)
+        XCTAssertEqual(editor.selectedEmoji, "👍")
+        XCTAssertFalse(editor.isModified(look))
+        editor.textFontSize = 48
+        editor.selectedTool = .arrow
+        XCTAssertTrue(editor.isModified(look))
+        XCTAssertEqual(ScreenshotLookColor(editor.selectedColor), ScreenshotLookColor(.orange))
+        editor.applyLook(look)
+        XCTAssertFalse(editor.isModified(look))
+    }
+
+    @MainActor
+    func testCatalogRejectsPaintOnlyStylesWithoutChangingTheFile() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let bytes = Data(#"{"version":1,"looks":[{"id":"C4F07974-019F-4BD1-B081-C5C0DE5E1157","name":"Old","style":{"marks":{"ink":4278190335,"width":4,"fill":0,"outline":4294967295,"outlineWidth":2,"numeral":4294967295},"canvas":{"backdrop":{"none":{}},"padding":0,"corners":4,"shadow":3}}}]}"#.utf8)
+        try bytes.write(to: url)
+        let catalog = ScreenshotLookCatalog(url: url)
+        XCTAssertThrowsError(try catalog.reload())
+        XCTAssertEqual(try Data(contentsOf: url), bytes)
+        XCTAssertThrowsError(try catalog.create(name: "New", style: ScreenshotStyleDraft().style))
+        XCTAssertEqual(try Data(contentsOf: url), bytes)
+        XCTAssertTrue(catalog.looks.isEmpty)
+    }
+
+    @MainActor
+    func testStyleSamplesRenderActualNewMarksWithoutDocumentContent() throws {
+        let window = try XCTUnwrap(ScreenshotStyleSample.window)
+        let draft = ScreenshotStyleDraft().inspector
+        draft.selectedTool = .arrow
+        draft.arrowShape = .tapered
+        draft.setRedactMode(.pixelate)
+        for tool in EditTool.toolbarTools where tool != .crop && tool != .move {
+            let sample = ScreenshotEditorViewModel(style: draft.lookStyle)
+            XCTAssertNotNil(sample.renderStyleSample(on: window, tool: tool), tool.label)
+            if tool == .arrow { XCTAssertEqual(sample.annotations.first?.arrow, .tapered) }
+            if tool == .blur { XCTAssertTrue(sample.annotations.first?.isPixelatedRedaction == true) }
+        }
+        draft.selectedTool = .text
+        draft.setCalloutShape(.oval)
+        draft.applyTextBoxPreset(.solid)
+        draft.setTextAccent(.black)
+        draft.updateTextBoxPadding(10)
+        let sample = ScreenshotEditorViewModel(style: draft.lookStyle)
+        XCTAssertNotNil(sample.renderStyleSample(on: window, tool: .text, callout: .oval))
+        let bubble = try XCTUnwrap(sample.annotations.first)
+        XCTAssertEqual(bubble.calloutShape, .oval)
+        XCTAssertEqual(ScreenshotLookColor(bubble.textBoxStyle.backgroundColor), ScreenshotLookColor(.black))
+        XCTAssertEqual(ScreenshotLookColor(bubble.color), ScreenshotLookColor(.white))
+        XCTAssertFalse(bubble.textThemeOverrides.contains(.foreground))
+        XCTAssertNil(draft.originalImage)
+        XCTAssertTrue(draft.annotations.isEmpty)
+    }
+
+    @MainActor
+    func testLookDefaultsArePerWindowAndKeepAnImageWithoutStarterPadding() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        let other = ScreenshotEditorViewModel(url: editor.sourceURL)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let catalog = ScreenshotLookCatalog(url: folder.appendingPathComponent("Looks.json"))
+        editor.selectedColor = .blue
+        editor.lineWidth = 2
+        let docs = try catalog.create(name: "Product docs", style: editor.lookStyle)
+        editor.associateLook(docs)
+        other.applyLook(docs)
+        XCTAssertFalse(editor.hasUnsavedChanges)
+        XCTAssertFalse(other.hasUnsavedChanges)
+        XCTAssertFalse(other.canUndo)
+        editor.selectedColor = .orange
+        XCTAssertTrue(editor.isModified(docs))
+        try catalog.update(docs, style: editor.lookStyle)
+        let updated = try XCTUnwrap(editor.activeLook(in: catalog))
+        XCTAssertFalse(editor.isModified(updated))
+        XCTAssertTrue(other.isModified(updated))
+        XCTAssertEqual(other.lookStyle.tools.badge, docs.style.tools.badge)
+        XCTAssertNil(ScreenshotEditorViewModel(url: editor.sourceURL).activeLook(in: catalog))
+        other.wallpaperImage = other.originalImage
+        other.setBackgroundStyle(.wallpaper)
+        XCTAssertEqual(other.canvasPadding, 48)
+        var style = updated.style
+        style.canvas.backdrop = .solid(ScreenshotLookColor(.white))
+        style.canvas.corners = 8
+        style.canvas.shadow = 7
+        let demo = try catalog.create(name: "Client demo", style: style)
+        other.applyLook(demo)
+        XCTAssertTrue(other.wallpaperImage === other.originalImage)
+        XCTAssertEqual(other.backgroundStyle, .wallpaper)
+        XCTAssertEqual(other.canvasPadding, 0)
+        XCTAssertEqual(other.canvasCornerRadius, 8)
+        XCTAssertEqual(other.canvasShadowRadius, 7)
+        XCTAssertFalse(other.isModified(demo))
+        editor.applyLook(demo)
+        let original = other.lookStyle
+        try catalog.delete(demo)
+        XCTAssertNil(editor.activeLook(in: catalog))
+        XCTAssertNil(other.activeLook(in: catalog))
+        XCTAssertEqual(other.lookStyle, original)
+        other.undo()
+        XCTAssertEqual(other.backgroundStyle, .wallpaper)
+        XCTAssertEqual(other.canvasPadding, 48)
+        XCTAssertEqual(other.lookStyle.tools.badge, docs.style.tools.badge)
+        other.redo()
+        XCTAssertEqual(other.lookStyle, original)
+        XCTAssertNil(other.activeLook(in: catalog))
+    }
+
+    @MainActor
+    func testDefaultStyleRemembersToolEditsWithoutChangingTheCanvasOrOtherStyles() throws {
+        let suite = "ScreenshotDefaultToolTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = ScreenshotDefaultToolPreferences(defaults: defaults)
+        let (fixture, cleanup) = try makeEditor(width: 800, height: 400)
+        defer { cleanup() }
+        func open() -> ScreenshotEditorViewModel {
+            ScreenshotEditorViewModel(url: fixture.sourceURL, toolPreferences: preferences)
+        }
+
+        let editor = open()
+        let other = open()
+        XCTAssertTrue(editor.usesDefaultTools)
+        let originalEmoji = editor.selectedEmoji
+        editor.associateLook(nil)
+        editor.selectedTool = .emoji
+        editor.chooseEmoji("🧪")
+        XCTAssertEqual(open().selectedEmoji, originalEmoji)
+        editor.applyDefaultTools()
+        editor.selectedTool = .rectangle
+        editor.lineWidth = 17
+        editor.selectedTool = .arrow
+        editor.lineWidth = 9
+        editor.flushDefaultTools()
+        XCTAssertFalse(editor.hasUnsavedChanges)
+        XCTAssertFalse(editor.canUndo)
+        other.selectedTool = .rectangle
+        other.selectedColor = .blue
+        other.selectedFillColor = .orange
+        other.flushDefaultTools()
+
+        let reopened = open()
+        reopened.selectedTool = .rectangle
+        XCTAssertEqual(reopened.lineWidth, 17)
+        XCTAssertEqual(ScreenshotLookColor(reopened.selectedColor), ScreenshotLookColor(.blue))
+        XCTAssertEqual(ScreenshotLookColor(reopened.selectedFillColor), ScreenshotLookColor(.orange))
+        reopened.selectedTool = .arrow
+        XCTAssertEqual(reopened.lineWidth, 9)
+
+        var style = reopened.lookStyle
+        style.canvas.padding = 24
+        style.tools.strokes["arrow"]?.width = 3
+        let named = ScreenshotLook(id: UUID(), name: "Product docs", style: style)
+        reopened.applyLook(named)
+        XCTAssertEqual(reopened.lineWidth, 3)
+        reopened.lineWidth = 20
+        reopened.flushDefaultTools()
+        reopened.associateLook(nil)
+        reopened.lineWidth = 22
+        reopened.flushDefaultTools()
+
+        reopened.applyDefaultTools()
+        XCTAssertTrue(reopened.usesDefaultTools)
+        XCTAssertEqual(reopened.lineWidth, 9)
+        XCTAssertEqual(reopened.canvasPadding, 24)
+        XCTAssertEqual(open().canvasPadding, 0)
+
+        reopened.undo()
+        XCTAssertTrue(reopened.usesDefaultTools)
+        XCTAssertEqual(reopened.canvasPadding, 0)
+        reopened.redo()
+        XCTAssertFalse(reopened.usesDefaultTools)
+        XCTAssertEqual(reopened.lineWidth, 3)
+        let final = open()
+        final.selectedTool = .arrow
+        XCTAssertEqual(final.lineWidth, 9)
+    }
+
+    @MainActor
+    func testDefaultStyleDoesNotRememberSelectedMarkEditsOrChangeUntouchedToolWidths() throws {
+        let suite = "ScreenshotDefaultToolTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let preferences = ScreenshotDefaultToolPreferences(defaults: defaults)
+        let (small, cleanSmall) = try makeEditor(width: 800, height: 400)
+        defer { cleanSmall() }
+        let (large, cleanLarge) = try makeEditor(width: 2400, height: 400)
+        defer { cleanLarge() }
+
+        let editor = ScreenshotEditorViewModel(url: small.sourceURL, toolPreferences: preferences)
+        editor.selectedTool = .rectangle
+        editor.lineWidth = 12
+        editor.flushDefaultTools()
+        editor.annotations = [.init(tool: .rectangle, rect: CGRect(x: 0.2, y: 0.2, width: 0.5, height: 0.5),
+                                    color: .red, lineWidth: 12, text: "", points: [])]
+        editor.selectedAnnotationIndex = 0
+        XCTAssertTrue(editor.updateSelectedShapeLineWidth(31))
+        editor.flushDefaultTools()
+
+        let reopened = ScreenshotEditorViewModel(url: large.sourceURL, toolPreferences: preferences)
+        reopened.selectedTool = .rectangle
+        XCTAssertEqual(reopened.lineWidth, 12)
+        reopened.selectedTool = .arrow
+        XCTAssertEqual(reopened.lineWidth, AnnotationStrokeMath.defaultWidth(forImagePixelWidth: 2400))
+        XCTAssertTrue(reopened.annotations.isEmpty)
+    }
+
+    @MainActor
+    func testLookRestyleUsesWorkingPaintWithoutReflowOrChangingUnrelatedDefaults() throws {
+        let (editor, cleanup) = try makeEditor(width: 800, height: 400)
+        defer { cleanup() }
+        editor.selectedTool = .text
+        editor.setCalloutShape(nil)
+        let rect = CGRect(x: 0.2, y: 0.2, width: 0.4, height: 0.5)
+        let label = ScreenshotAnnotation(tool: .text, rect: rect, color: .red, lineWidth: 4, text: "one\ntwo", points: [])
+        var callout = ScreenshotAnnotation(tool: .callout, rect: rect, color: .red, lineWidth: 2, text: "one\ntwo",
+                                           points: [CGPoint(x: 0.7, y: 0.9)], fontSize: 18, isBold: true,
+                                           textBoxStyle: CalloutShape.thought.theme(key: .red).style,
+                                           calloutShape: .thought, wrapsText: true, calloutPointerWidth: 36)
+        callout.rotation = 0.25
+        editor.annotations = [label, callout]
+        editor.selectedAnnotationIndex = 1
+        var style = editor.lookStyle
+        for key in ScreenshotToolStyles.labelKeys {
+            var label = style.tools.labels[key]
+            label?.accent = ScreenshotLookColor(.blue)
+            let shape = CalloutShape(rawValue: key)
+            var box = shape?.theme(key: .blue).style ?? .plain
+            if shape != nil {
+                box.backgroundColor = .white
+                box.borderColor = .purple
+                label?.box = .init(box)
+            }
+            style.tools.labels[key] = label
+        }
+        let look = ScreenshotLook(id: UUID(), name: "Docs", style: style)
+        editor.applyLook(look)
+        XCTAssertEqual(editor.selectedAnnotationIndex, 1)
+        XCTAssertEqual(editor.selectedTool, .text)
+        XCTAssertFalse(editor.hasUnsavedChanges)
+        XCTAssertTrue(ScreenshotLookColor(editor.defaultTextAppearance.style.backgroundColor).isClear)
+        XCTAssertEqual(editor.lookStyle.tools.labels, look.style.tools.labels)
+        editor.selectedColor = .orange
+        XCTAssertTrue(editor.isModified(look))
+        editor.setCalloutShape(.thought)
+        XCTAssertEqual(editor.restyleCount, 2)
+        editor.restyleExistingMarkup()
+        XCTAssertEqual(editor.restyleCount, 0)
+        XCTAssertEqual(editor.selectedAnnotationIndex, 1)
+        XCTAssertEqual(editor.annotations[0].id, label.id)
+        XCTAssertTrue(annotationColorsEqual(editor.annotations[0].color, .orange))
+        XCTAssertEqual(editor.annotations[0].textBoxStyle.backgroundColor, .clear)
+        let changed = editor.annotations[1]
+        XCTAssertEqual(changed.id, callout.id)
+        XCTAssertEqual(changed.text, callout.text)
+        XCTAssertEqual(changed.rect, callout.rect)
+        XCTAssertEqual(changed.points, callout.points)
+        XCTAssertEqual(changed.rotation, callout.rotation)
+        XCTAssertEqual(changed.fontSize, callout.fontSize)
+        XCTAssertTrue(changed.isBold && changed.wrapsText)
+        XCTAssertEqual(changed.calloutShape, callout.calloutShape)
+        XCTAssertEqual(changed.calloutPointerWidth, callout.calloutPointerWidth)
+        XCTAssertEqual(changed.textBoxStyle.borderWidth, callout.textBoxStyle.borderWidth)
+        XCTAssertEqual(changed.textBoxStyle.padding, callout.textBoxStyle.padding)
+        XCTAssertTrue(annotationColorsEqual(changed.textBoxStyle.borderColor, .purple))
+        XCTAssertTrue(annotationColorsEqual(changed.color, TextBoxStyle.ink))
+        editor.selectedColor = .green
+        editor.undo()
+        XCTAssertEqual(editor.selectedColor, .green)
+        XCTAssertEqual(editor.annotations.map(\.color), [.red, .red])
+        XCTAssertFalse(editor.canUndo)
+        editor.redo()
+        XCTAssertEqual(editor.selectedColor, .green)
+        XCTAssertTrue(annotationColorsEqual(editor.annotations[0].color, .orange))
+        editor.selectedAnnotationIndex = nil
+        editor.setCalloutShape(.thought)
+        let next = editor.defaultTextAppearance
+        XCTAssertTrue(annotationColorsEqual(next.style.borderColor, .purple))
+        XCTAssertTrue(annotationColorsEqual(next.textColor, TextBoxStyle.ink))
+    }
+
+    @MainActor
+    func testLookRestyleHonorsOpenShapesAndExcludesNonPaintTools() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        var marks = editor.lookStyle.paint(for: .stroke("rectangle"))
+        marks.ink = ScreenshotLookColor(.blue)
+        marks.width = 8
+        marks.fill = ScreenshotLookColor(.green.opacity(0.5))
+        marks.outlineWidth = 3
+        marks.outline = ScreenshotLookColor(.white)
+        let tools: [EditTool] = [.rectangle, .circle, .shape, .arrow, .line, .pencil, .blur, .pointer, .emoji, .magnify]
+        for tool in tools {
+            let mark = ScreenshotAnnotation(tool: tool, rect: .zero, color: .red, lineWidth: 4, text: "",
+                                            points: [.zero, CGPoint(x: 0.5, y: 0.7)], shapeKind: .checkmark, rotation: 0.5)
+            if [.blur, .pointer, .emoji, .magnify].contains(tool) {
+                XCTAssertNil(marks.restyled(mark, imageWidth: 400))
+                continue
+            }
+            let result = try XCTUnwrap(marks.restyled(mark, imageWidth: 400))
+            XCTAssertEqual(result.id, mark.id)
+            XCTAssertEqual(result.points, mark.points)
+            XCTAssertEqual(result.rotation, mark.rotation)
+            XCTAssertEqual(result.lineWidth, 8)
+            XCTAssertEqual(result.outlineWidth, tool == .arrow || tool == .line ? 3 : 0)
+            XCTAssertEqual(ScreenshotLookColor(result.fillColor).isClear, tool != .rectangle && tool != .circle)
+            XCTAssertNil(marks.restyled(result, imageWidth: 400))
+        }
+    }
+
+    @MainActor
     func testBrowsingImageBackgroundsDoesNotEditUntilAnImageIsChosen() throws {
         let (editor, cleanup) = try makeEditor()
         defer { cleanup() }
@@ -1267,6 +1950,113 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testGradientFollowsReversedEndpointsAndLeavesShapeFillAlone() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        let size = CGSize(width: 400, height: 200)
+        let square = ["x": 20, "y": 40, "width": 100, "height": 100]
+        for kind in ["line", "arrow"] {
+            let marks: [[String: Any]] = [
+                ["type": kind, "style": "lagoon", "color": "#80FF0000", "lineWidth": 10,
+                 "bounds": ["x": 170, "y": 80, "width": 200, "height": 0],
+                 "points": [["x": 370, "y": 80], ["x": 170, "y": 80]]],
+                ["type": "rectangle", "style": "berry", "lineWidth": 8, "fillColor": "#FFD500", "bounds": square]
+            ]
+            editor.annotations = try AutomationAnnotations.parse(marks, imagePixelSize: size)
+            editor.annotations[1].rotation = .pi / 2
+            let image = try XCTUnwrap(editor.renderFinalImage(includesExportDecorations: false))
+            func pixel(_ x: Int, _ y: Int) throws -> NSColor {
+                try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+            }
+            XCTAssertGreaterThan(try pixel(360, 80).blueComponent, try pixel(190, 80).blueComponent + 0.12)
+            XCTAssertEqual(try pixel(190, 80).redComponent, 0.51, accuracy: 0.06)
+            XCTAssertGreaterThan(try pixel(20, 130).redComponent, try pixel(120, 50).redComponent + 0.25)
+            XCTAssertEqual(try pixel(70, 90).greenComponent, 213 / 255, accuracy: 0.02)
+            XCTAssertLessThan(try pixel(70, 90).blueComponent, 0.03)
+        }
+        for (kind, style) in [("redact", "lagoon"), ("heart", "other")] {
+            XCTAssertThrowsError(try AutomationAnnotations.parse([["type": kind, "bounds": square, "style": style]], imagePixelSize: size))
+        }
+    }
+
+    @MainActor
+    func testCustomStrokeAndFillAnglesRenderIndependentlyWithAlphaAndRotation() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        let size = CGSize(width: 400, height: 200)
+        let bounds = ["x": 100, "y": 60, "width": 160, "height": 80]
+        let outline: [String: Any] = ["start": "#FF0000", "end": "#0000FF", "angle": 0]
+        let inside: [String: Any] = ["start": "#00FF00", "end": "#000000", "angle": 90]
+        var mark: [String: Any] = ["type": "rectangle", "bounds": bounds, "lineWidth": 8, "style": "lagoon",
+                                   "strokeGradient": outline, "fillGradient": inside, "fillColor": "#80000000"]
+        editor.annotations = try AutomationAnnotations.parse([mark], imagePixelSize: size)
+        editor.annotations[0].rotation = .pi / 2
+        let image = try XCTUnwrap(editor.renderFinalImage(includesExportDecorations: false))
+        func pixel(_ x: Int, _ y: Int) throws -> NSColor {
+            try XCTUnwrap(image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
+        }
+        XCTAssertGreaterThan(try pixel(180, 20).redComponent, 0.95)
+        XCTAssertGreaterThan(try pixel(180, 180).blueComponent, 0.95)
+        XCTAssertEqual(try pixel(150, 100).redComponent, 0.50, accuracy: 0.04)
+        XCTAssertGreaterThan(try pixel(210, 100).greenComponent, try pixel(150, 100).greenComponent + 0.3)
+        mark["fillColor"] = nil
+        XCTAssertEqual(NSColor(try AutomationAnnotations.parse([mark], imagePixelSize: size)[0].fillColor).alphaComponent, 1)
+        mark["type"] = "checkmark"
+        XCTAssertThrowsError(try AutomationAnnotations.parse([mark], imagePixelSize: size))
+        mark["fillGradient"] = nil
+        for bad: Any in [361, -1, true, "90"] {
+            mark["strokeGradient"] = ["start": "#ABCDEF", "end": "#FFFFFF", "angle": bad]
+            XCTAssertThrowsError(try AutomationAnnotations.parse([mark], imagePixelSize: size))
+        }
+    }
+
+    @MainActor
+    func testScreenshotGradientSelectionSolidReplacementAndUndo() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        editor.selectedTool = .arrow
+        editor.setStrokeGradient(.berry)
+        editor.handleDragEnd(start: CGPoint(x: 0.2, y: 0.5), end: CGPoint(x: 0.8, y: 0.5))
+        XCTAssertEqual(editor.annotations.first?.gradient, .berry)
+        editor.setStrokeGradient(.sunrise)
+        editor.setStrokeColor(.red.opacity(0.5), keepingGradient: true)
+        XCTAssertEqual(editor.inspectorGradient, .sunrise)
+        editor.setStrokeColor(.red.opacity(0.5))
+        XCTAssertNil(editor.inspectorGradient)
+        editor.undo()
+        XCTAssertEqual(editor.annotations.first?.gradient, .sunrise)
+        XCTAssertEqual(editor.lookStyle.tools.strokes["arrow"]?.gradient, .berry)
+    }
+
+    @MainActor
+    func testGradientFillFromNoneSurvivesOpacityAndAnUndoableAngleDrag() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        editor.selectedTool = .rectangle
+        editor.setStrokeGradient(.berry)
+        editor.setShapeFill(.clear)
+        editor.setFillGradient(.sunrise)
+        editor.handleDragEnd(start: CGPoint(x: 0.2, y: 0.1), end: CGPoint(x: 0.7, y: 0.8))
+        XCTAssertEqual(NSColor(try XCTUnwrap(editor.selectedShapeFillColor())).alphaComponent, 1)
+        editor.setShapeFill(.red.opacity(0.25), gradient: editor.inspectorFillGradient)
+        editor.setAdjustingSelectedPaint(true)
+        var gradient = MarkGradient.sunrise
+        for angle in [40.0, 51, 90] {
+            gradient.angle = angle
+            editor.setFillGradient(gradient)
+        }
+        editor.setAdjustingSelectedPaint(false)
+        XCTAssertEqual(editor.inspectorFillGradient?.angle, 90)
+        editor.undo()
+        XCTAssertEqual(editor.annotations.first?.fillGradient, .sunrise)
+        XCTAssertEqual(NSColor(try XCTUnwrap(editor.annotations.first?.fillColor)).alphaComponent, 0.25, accuracy: 0.005)
+        editor.selectedAnnotationIndex = 0
+        editor.setShapeFill(.clear)
+        XCTAssertNil(editor.annotations.first?.fillGradient)
+        XCTAssertEqual(editor.annotations.first?.gradient, .berry)
+    }
+
+    @MainActor
     func testFreshArrowBendsAndMovesEndpointsWithoutDrawingAnother() throws {
         let (editor, cleanup) = try makeEditor()
         defer { cleanup() }
@@ -1378,14 +2168,14 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         editor.selectedTool = .move
         editor.selectedAnnotationIndex = 0
 
-        editor.setAdjustingSelectedFillOpacity(true)
+        editor.setAdjustingSelectedPaint(true)
         XCTAssertTrue(editor.updateSelectedShapeFillColor(
             AnnotationColorOpacity.applying(60, to: original)
         ))
         XCTAssertTrue(editor.updateSelectedShapeFillColor(
             AnnotationColorOpacity.applying(25, to: original)
         ))
-        editor.setAdjustingSelectedFillOpacity(false)
+        editor.setAdjustingSelectedPaint(false)
 
         XCTAssertEqual(
             AnnotationColorOpacity.percent(for: editor.annotations[0].fillColor),
@@ -1575,9 +2365,14 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         editor.handleDragEnd(start: CGPoint(x: 1.2, y: 0.5), end: left, displaySize: size)
         XCTAssertEqual(editor.cropSelectionPixelRect, CGRect(x: 0, y: 50, width: 400, height: 50))
         XCTAssertTrue(editor.applyCrop())
-        let cropped = try XCTUnwrap(editor.originalImage?.representations.first)
+        let cropped = try XCTUnwrap(editor.renderFinalImage(includesExportDecorations: false))
         XCTAssertEqual(cropped.pixelsWide, 400)
         XCTAssertEqual(cropped.pixelsHigh, 50)
+        // The crop is a view of the source, which keeps every pixel.
+        let source = try XCTUnwrap(editor.originalImage?.representations.first)
+        XCTAssertEqual(source.pixelsWide, 400)
+        XCTAssertEqual(source.pixelsHigh, 200)
+        XCTAssertEqual(editor.appliedCropPixelRect, CGRect(x: 0, y: 50, width: 400, height: 50))
     }
 
     @MainActor
@@ -1697,6 +2492,240 @@ final class ScreenshotEditorViewModelTests: XCTestCase {
         XCTAssertTrue(editor.hasUnsavedChanges)
         editor.expandsCanvasForAnnotations = true
         XCTAssertFalse(editor.hasUnsavedChanges)
+    }
+
+    // MARK: - Editable crop
+
+    @MainActor
+    func testAppliedCropMapsSourcePointsIntoTheFrameAndWideningKeepsMarksEditable() throws {
+        let (editor, cleanup) = try makeEditor(width: 800, height: 600)
+        defer { cleanup() }
+        editor.canvasPadding = 0
+        editor.exportFramePreset = .original
+        editor.annotations = [ScreenshotAnnotation(tool: .rectangle, rect: CGRect(x: 160.0 / 800, y: 90.0 / 600, width: 40.0 / 800, height: 40.0 / 600),
+                                                   color: .red, lineWidth: 4, text: "", points: [])]
+
+        XCTAssertTrue(applyCrop(editor, to: CGRect(x: 100, y: 50, width: 400, height: 200), sourceSize: CGSize(width: 800, height: 600)))
+        XCTAssertEqual(editor.appliedCropPixelRect, CGRect(x: 100, y: 50, width: 400, height: 200))
+        XCTAssertEqual(framePoint(of: CGPoint(x: 160, y: 90), in: editor, sourceSize: CGSize(width: 800, height: 600)), CGPoint(x: 60, y: 40))
+        XCTAssertEqual(sourcePixelSize(of: editor), CGSize(width: 800, height: 600))
+        var output = try XCTUnwrap(editor.renderFinalImage(includesExportDecorations: false))
+        XCTAssertEqual(output.pixelsWide, 400)
+        XCTAssertEqual(output.pixelsHigh, 200)
+        XCTAssertGreaterThan(try XCTUnwrap(output.colorAt(x: 61, y: 60)?.usingColorSpace(.deviceRGB)).redComponent, 0.8)
+        XCTAssertLessThan(try XCTUnwrap(output.colorAt(x: 61, y: 60)?.usingColorSpace(.deviceRGB)).greenComponent, 0.5)
+
+        // Move the still-editable mark by (+20, +10) source pixels, then reframe wider.
+        editor.annotations[0].rect = editor.annotations[0].rect.offsetBy(dx: 20.0 / 800, dy: 10.0 / 600)
+        XCTAssertTrue(applyCrop(editor, to: CGRect(x: 40, y: 20, width: 600, height: 300), sourceSize: CGSize(width: 800, height: 600)))
+        XCTAssertEqual(framePoint(of: CGPoint(x: 180, y: 100), in: editor, sourceSize: CGSize(width: 800, height: 600)), CGPoint(x: 140, y: 80))
+        output = try XCTUnwrap(editor.renderFinalImage(includesExportDecorations: false))
+        XCTAssertEqual(output.pixelsWide, 600)
+        XCTAssertEqual(output.pixelsHigh, 300)
+        XCTAssertGreaterThan(try XCTUnwrap(output.colorAt(x: 141, y: 100)?.usingColorSpace(.deviceRGB)).redComponent, 0.8)
+        XCTAssertLessThan(try XCTUnwrap(output.colorAt(x: 141, y: 100)?.usingColorSpace(.deviceRGB)).greenComponent, 0.5)
+        XCTAssertGreaterThan(try XCTUnwrap(output.colorAt(x: 121, y: 90)?.usingColorSpace(.deviceRGB)).greenComponent, 0.9)
+        XCTAssertEqual(editor.annotations.count, 1)
+    }
+
+    @MainActor
+    func testCropAppliesAndMarkEditsShareOneChronologicalHistory() throws {
+        let (editor, cleanup) = try makeEditor(width: 800, height: 600)
+        defer { cleanup() }
+        let size = CGSize(width: 800, height: 600)
+        let first = CGRect(x: 100, y: 50, width: 400, height: 200)
+        let second = CGRect(x: 40, y: 20, width: 600, height: 300)
+        editor.annotations = [
+            ScreenshotAnnotation(tool: .rectangle, rect: CGRect(x: 0.1, y: 0.1, width: 0.2, height: 0.2),
+                                 color: .red, lineWidth: 4, text: "", points: []),
+            ScreenshotAnnotation(tool: .rectangle, rect: CGRect(x: 0.3, y: 0.2, width: 0.2, height: 0.1),
+                                 color: .blue, lineWidth: 4, text: "", points: [])
+        ]
+
+        XCTAssertTrue(applyCrop(editor, to: first, sourceSize: size))
+        editor.selectedAnnotationIndex = 0
+        XCTAssertTrue(editor.updateSelectedShapeLineWidth(8))
+        editor.selectedAnnotationIndex = 1
+        XCTAssertTrue(editor.updateSelectedShapeLineWidth(10))
+        XCTAssertTrue(applyCrop(editor, to: second, sourceSize: size))
+
+        func assertState(_ crop: CGRect?, _ widths: [CGFloat], line: UInt = #line) {
+            XCTAssertEqual(editor.appliedCropPixelRect, crop, line: line)
+            XCTAssertEqual(editor.annotations.map(\.lineWidth), widths, line: line)
+            XCTAssertEqual(sourcePixelSize(of: editor), size, line: line)
+        }
+
+        assertState(second, [8, 10])
+        editor.undo(); assertState(first, [8, 10])
+        editor.undo(); assertState(first, [8, 4])
+        editor.undo(); assertState(first, [4, 4])
+        editor.undo(); assertState(nil, [4, 4])
+        XCTAssertFalse(editor.canUndo)
+
+        editor.redo(); assertState(first, [4, 4])
+        editor.redo(); assertState(first, [8, 4])
+        editor.redo(); assertState(first, [8, 10])
+        editor.redo(); assertState(second, [8, 10])
+        XCTAssertFalse(editor.canRedo)
+
+        editor.undo()
+        XCTAssertTrue(editor.canRedo)
+        editor.selectedTool = .move
+        editor.selectedAnnotationIndex = 0
+        XCTAssertTrue(editor.updateSelectedShapeLineWidth(12))
+        XCTAssertFalse(editor.canRedo)
+        assertState(first, [12, 10])
+    }
+
+    @MainActor
+    func testUnchangedApplyOrOpeningCropMakesNoHistoryAndKeepsRedo() throws {
+        let (editor, cleanup) = try makeEditor(width: 800, height: 600)
+        defer { cleanup() }
+        let size = CGSize(width: 800, height: 600)
+        let crop = CGRect(x: 100, y: 50, width: 400, height: 200)
+        editor.annotations = [ScreenshotAnnotation(tool: .rectangle, rect: CGRect(x: 0.2, y: 0.2, width: 0.2, height: 0.2),
+                                                   color: .red, lineWidth: 4, text: "", points: [])]
+        XCTAssertTrue(applyCrop(editor, to: crop, sourceSize: size))
+        editor.selectedAnnotationIndex = 0
+        XCTAssertTrue(editor.updateSelectedShapeLineWidth(8))
+        editor.undo()
+        XCTAssertTrue(editor.canRedo)
+
+        // Opening Crop preselects the applied frame, so Apply has nothing to change.
+        editor.selectedTool = .crop
+        XCTAssertFalse(editor.hasCropDraftChanges)
+        XCTAssertFalse(editor.applyCrop())
+        editor.selectedTool = .move
+        XCTAssertFalse(applyCrop(editor, to: crop, sourceSize: size))
+        editor.selectedTool = .move
+        XCTAssertEqual(editor.appliedCropPixelRect, crop)
+        XCTAssertTrue(editor.canRedo)
+
+        editor.undo()
+        XCTAssertNil(editor.appliedCropPixelRect)
+        XCTAssertFalse(editor.canUndo)
+        editor.redo()
+        editor.redo()
+        XCTAssertEqual(editor.appliedCropPixelRect, crop)
+        XCTAssertEqual(editor.annotations.first?.lineWidth, 8)
+    }
+
+    @MainActor
+    func testSelectAllThenApplyRemovesTheCropInOneUndoStep() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        let crop = CGRect(x: 100, y: 50, width: 200, height: 100)
+        XCTAssertTrue(applyCrop(editor, to: crop, sourceSize: CGSize(width: 400, height: 200)))
+
+        editor.selectedTool = .crop
+        editor.selectEntireImageForCrop()
+        XCTAssertTrue(editor.applyCrop())
+        XCTAssertNil(editor.appliedCropPixelRect)
+        let output = try XCTUnwrap(editor.renderFinalImage(includesExportDecorations: false))
+        XCTAssertEqual(output.pixelsWide, 400)
+        XCTAssertEqual(output.pixelsHigh, 200)
+
+        editor.undo()
+        XCTAssertEqual(editor.appliedCropPixelRect, crop)
+        editor.undo()
+        XCTAssertNil(editor.appliedCropPixelRect)
+        XCTAssertFalse(editor.canUndo)
+    }
+
+    @MainActor
+    func testMarksOutsideTheCropAreHiddenNotDeleted() throws {
+        let (editor, cleanup) = try makeEditor()
+        defer { cleanup() }
+        editor.canvasPadding = 0
+        editor.exportFramePreset = .original
+        let outside = ScreenshotAnnotation(tool: .rectangle, rect: CGRect(x: 0.6, y: 0.2, width: 0.2, height: 0.4),
+                                           color: .red, lineWidth: 4, text: "", points: [])
+        let inside = ScreenshotAnnotation(tool: .rectangle, rect: CGRect(x: 0.1, y: 0.1, width: 0.2, height: 0.2),
+                                          color: .blue, lineWidth: 4, text: "", points: [])
+        editor.annotations = [outside, inside]
+        XCTAssertTrue(applyCrop(editor, to: CGRect(x: 0, y: 0, width: 200, height: 200), sourceSize: CGSize(width: 400, height: 200)))
+
+        XCTAssertTrue(editor.isAnnotationHidden(editor.annotations[0]))
+        XCTAssertFalse(editor.isAnnotationHidden(editor.annotations[1]))
+        XCTAssertEqual(editor.previewAnnotationsInDrawOrder.count, 1)
+        XCTAssertNil(editor.annotationIndex(at: CGPoint(x: 0.6, y: 0.4)))
+        editor.selectedAnnotationIndex = 0
+        XCTAssertNil(editor.editableSelectionIndex)
+        XCTAssertFalse(editor.deleteSelectedAnnotation())
+        XCTAssertEqual(editor.annotations.count, 2)
+
+        // Crop mode shows the whole source, including marks outside the applied frame.
+        editor.selectedTool = .crop
+        XCTAssertEqual(editor.previewAnnotationsInDrawOrder.count, 2)
+        editor.selectedTool = .move
+
+        editor.selectedAnnotationIndex = 1
+        XCTAssertTrue(editor.deleteSelectedAnnotation())
+        XCTAssertEqual(editor.annotations.count, 1)
+
+        editor.selectedTool = .crop
+        editor.selectEntireImageForCrop()
+        XCTAssertTrue(editor.applyCrop())
+        XCTAssertEqual(editor.annotations.count, 1)
+        XCTAssertFalse(editor.isAnnotationHidden(editor.annotations[0]))
+        XCTAssertEqual(editor.previewAnnotationsInDrawOrder.count, 1)
+        let output = try XCTUnwrap(editor.renderFinalImage(includesExportDecorations: false))
+        XCTAssertGreaterThan(try XCTUnwrap(output.colorAt(x: 241, y: 80)?.usingColorSpace(.deviceRGB)).redComponent, 0.8)
+        XCTAssertLessThan(try XCTUnwrap(output.colorAt(x: 241, y: 80)?.usingColorSpace(.deviceRGB)).greenComponent, 0.5)
+    }
+
+    @MainActor
+    func testCropOutputSizeIncludesPaddingAndScaleAndOverridesCanvasExpansion() throws {
+        let (editor, cleanup) = try makeEditor(width: 800, height: 600)
+        defer { cleanup() }
+        editor.exportFramePreset = .original
+        editor.canvasPadding = 20
+        editor.saveScale = 50
+        editor.expandsCanvasForAnnotations = true
+        editor.annotations = [ScreenshotAnnotation(tool: .rectangle, rect: CGRect(x: 0.2, y: 0.2, width: 0.2, height: 0.2),
+                                                   color: .red, lineWidth: 4, text: "", points: [])]
+        XCTAssertTrue(applyCrop(editor, to: CGRect(x: 100, y: 50, width: 400, height: 200), sourceSize: CGSize(width: 800, height: 600)))
+
+        XCTAssertEqual(editor.outputResolutionText, "220 × 120 px")
+        XCTAssertTrue(editor.expandsCanvasForAnnotations)
+        XCTAssertFalse(editor.effectiveExpandsCanvasForAnnotations)
+        let output = try XCTUnwrap(editor.renderFinalImage())
+        XCTAssertEqual(output.pixelsWide, 440)
+        XCTAssertEqual(output.pixelsHigh, 240)
+
+        editor.clearAnnotations()
+        XCTAssertTrue(editor.annotations.isEmpty)
+        XCTAssertEqual(editor.appliedCropPixelRect, CGRect(x: 100, y: 50, width: 400, height: 200))
+        editor.undo()
+        XCTAssertEqual(editor.annotations.count, 1)
+        XCTAssertEqual(editor.appliedCropPixelRect, CGRect(x: 100, y: 50, width: 400, height: 200))
+    }
+
+    /// Applies a crop given in source pixels with the keyboard path, starting from the whole image.
+    @MainActor
+    private func applyCrop(_ editor: ScreenshotEditorViewModel, to rect: CGRect, sourceSize: CGSize) -> Bool {
+        editor.selectedTool = .crop
+        editor.selectEntireImageForCrop()
+        editor.adjustCropSelection(growingBy: CGSize(width: rect.width - sourceSize.width,
+                                                     height: rect.height - sourceSize.height))
+        editor.adjustCropSelection(movingBy: CGSize(width: rect.minX, height: rect.minY))
+        let applied = editor.applyCrop()
+        editor.selectedTool = .move
+        return applied
+    }
+
+    @MainActor
+    private func sourcePixelSize(of editor: ScreenshotEditorViewModel) -> CGSize? {
+        editor.originalImage?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            .map { CGSize(width: $0.width, height: $0.height) }
+    }
+
+    /// Where a source pixel lands in the applied frame.
+    @MainActor
+    private func framePoint(of sourcePoint: CGPoint, in editor: ScreenshotEditorViewModel, sourceSize: CGSize) -> CGPoint {
+        let frame = editor.visibleNormalizedRect
+        return CGPoint(x: ((sourcePoint.x / sourceSize.width - frame.minX) * sourceSize.width).rounded(),
+                       y: ((sourcePoint.y / sourceSize.height - frame.minY) * sourceSize.height).rounded())
     }
 
     // MARK: - Helpers

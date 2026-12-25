@@ -31,11 +31,15 @@ internal sealed class SavedClipNotifications(TimeProvider clock, Action<string> 
         }
     }
 
-    public AppNotification Build(string path)
+    public AppNotification Build(string path, string? detail = null)
     {
         var builder = new AppNotificationBuilder()
             .AddText("Saved to Tiny Clips")
             .AddText(Path.GetFileName(path));
+        if (!string.IsNullOrEmpty(detail))
+        {
+            builder.AddText(detail);
+        }
 
         if (Register(path) is not { } clip) return builder.BuildNotification();
 

@@ -8,6 +8,8 @@ internal static class Discovery
 {
     internal const string LibraryQueryFeature = "library.query.v1";
     internal static readonly string[] QueryParameters = ["cursor", "query", "since", "before"];
+    internal const string VoiceCleanupFeature = "studio.voiceCleanup.v1";
+    internal static readonly string[] VoiceCleanupParameters = ["voiceCleanup", "systemCleanup"];
     internal static string Version => typeof(Discovery).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
         .InformationalVersion.Split('+')[0];
 
@@ -50,8 +52,12 @@ internal static class Discovery
     internal static async Task PreflightAsync(CliEnvironment env, string command, JsonObject arguments, CancellationToken cancellationToken)
     {
         var query = command == "library.list" && QueryParameters.Any(arguments.ContainsKey);
-        if (!query && command != "library.preview") return;
+        var cleanup = command == "studio.timeline.audio" && VoiceCleanupParameters.Any(arguments.ContainsKey);
+        if (!query && !cleanup && command != "library.preview") return;
         var hello = await HelloAsync(env, cancellationToken);
+        if (cleanup && (!Names(hello, "commands", true).Contains(command) ||
+            !Names(hello, "features", false).Contains(VoiceCleanupFeature)))
+            throw new AutomationException("not_supported", "The running app does not support Studio voice cleanup. Update Tiny Clips; the cleanup was not ignored.");
         if (!Names(hello, "commands", true).Contains(command) ||
             (query && !Names(hello, "features", false).Contains(LibraryQueryFeature)))
             throw new AutomationException("not_supported", "The running app does not support this Library workflow. Update Tiny Clips; requested filters were not ignored.");

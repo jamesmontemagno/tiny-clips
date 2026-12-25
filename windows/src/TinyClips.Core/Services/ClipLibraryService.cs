@@ -122,11 +122,6 @@ public sealed class ClipLibraryService : IClipLibraryService
         return destination;
     }
 
-    public void Delete(string path)
-    {
-        _fileSystem.DeleteFile(path);
-    }
-
     public static string SanitizeFileStem(string value)
     {
         var invalid = Path.GetInvalidFileNameChars();

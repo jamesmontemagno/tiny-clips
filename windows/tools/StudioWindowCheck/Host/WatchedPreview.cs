@@ -121,6 +121,8 @@ internal sealed class WatchedPreview(IStudioPreview inner, PlaybackRateLog log, 
         inner.SetPlaybackRate(rate);
     }
 
+    public void SetUnfadedAnnotation(StudioUnfadedAnnotation? annotation) => inner.SetUnfadedAnnotation(annotation);
+
     public ValueTask DisposeAsync() => inner.DisposeAsync();
 }
 

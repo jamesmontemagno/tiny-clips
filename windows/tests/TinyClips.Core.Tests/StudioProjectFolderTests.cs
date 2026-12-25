@@ -32,7 +32,7 @@ public abstract class StudioProjectFolderTestBase : IDisposable
 
     protected StudioProjectStore Store { get; }
 
-    /// <summary>A recorded project in the store, with a few bytes for each of its files. Returns its id.</summary>
+    /// <summary>A legacy v1 recording with a few bytes for each file. Folder tests edit its root sources.</summary>
     protected string MakeProject(bool camera, bool events = false, bool poster = false)
     {
         var paths = Store.BeginRecording();
@@ -52,16 +52,10 @@ public abstract class StudioProjectFolderTestBase : IDisposable
             File.WriteAllText(paths.PosterPath, "poster");
         }
 
-        Store.CompleteRecording(
-            paths.ProjectId,
-            new StudioProjectCreationRequest(
-                "Test",
-                new StudioRecordingSourceInfo(1920, 1080, 10),
-                camera ? new StudioCameraSourceInfo(640, 480, 10) : null,
-                StudioAnchor.BottomRight,
-                new StudioClickOverlay(),
-                false,
-                "1.0"));
+        var request = new StudioProjectCreationRequest("Test", new StudioRecordingSourceInfo(1920, 1080, 10),
+            camera ? new StudioCameraSourceInfo(640, 480, 10) : null, StudioAnchor.BottomRight,
+            new StudioClickOverlay(), false, "1.0");
+        Store.Save(StudioProjectStore.BuildDefaultProjectForRecording(paths.ProjectId, request, Time.GetUtcNow()));
         return paths.ProjectId;
     }
 
@@ -500,11 +494,11 @@ public sealed class StudioProjectFolderTests : StudioProjectFolderTestBase
         var file = Path.Combine(folder, "Later.tinyclips");
         var text = File.ReadAllText(file);
         Assert.Contains("\"schemaVersion\": 1", text);
-        File.WriteAllText(file, text.Replace("\"schemaVersion\": 1", "\"schemaVersion\": 4"));
+        File.WriteAllText(file, text.Replace("\"schemaVersion\": 1", "\"schemaVersion\": 5"));
 
         var refusal = AssertRefused(StudioProjectFolderProblem.NewerVersion, () => Open(file));
 
-        Assert.Equal(4, refusal.SchemaVersion);
+        Assert.Equal(5, refusal.SchemaVersion);
         Assert.Equal([id], Names(StoreRoot));
     }
 

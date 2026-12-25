@@ -118,7 +118,7 @@
                 Text="Behavior" />
             <StackPanel Spacing="2">
                 <controls:SettingsCard
-                    Description="Ask before permanently deleting clips."
+                    Description="Ask before moving clips to the Recycle Bin. Studio projects always ask."
                     Header="Confirm delete"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE74D;}">
                     <ToggleSwitch

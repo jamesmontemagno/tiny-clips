@@ -234,7 +234,7 @@ private struct OnboardingWizardView: View {
                 shortcutRow("Studio Recording", action: .studioRecording)
                 shortcutRow("Record GIF", action: .recordGif)
 
-                Text("Change these anytime in Settings → Shortcuts.")
+                Text("Change these anytime in Settings → Keyboard Shortcuts.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -423,7 +423,7 @@ private struct OnboardingWizardView: View {
                 )
             }
 
-            Text("Stop with the floating Stop button. More shortcuts, including an optional Stop Recording shortcut, are in Settings → Shortcuts. Changes already made remain if you skip setup.")
+            Text("Stop with the floating Stop button. More shortcuts, including an optional Stop Recording shortcut, are in Settings → Keyboard Shortcuts. Changes already made remain if you skip setup.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }

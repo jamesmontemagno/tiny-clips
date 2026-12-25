@@ -2,6 +2,7 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using System.Runtime.InteropServices;
 using System.Threading.Channels;
 using TinyClips.Core.Automation;
+using TinyClips.Core.Editing;
 using TinyClips.Core.Models;
 using TinyClips.Core.Services;
 using TinyClips.Core.Studio;
@@ -61,11 +62,19 @@ public sealed class VideoRecordingService : IVideoRecordingService
     private readonly object _studioCursorGate = new();
     private readonly List<StudioPointSample> _studioCursorSamples = [];
     private IReadOnlyList<MouseClickSample> _studioClickSamples = [];
+    private StudioShortcutMonitor? _studioShortcutMonitor;
+    private IReadOnlyList<StudioShortcutSample> _studioShortcutSamples = [];
+    private readonly List<double> _studioMoments = [];
     private int _studioCaptureOriginX;
     private int _studioCaptureOriginY;
     private double _studioCaptureScale = 1;
     private WebcamCornerPosition _studioInitialCorner;
     private StudioWindowPointer? _studioWindowPointer;
+    private StudioPointerSampler? _studioPointerSampler;
+
+    // The pointer images of a Studio recording whose video was made without the pointer; null
+    // when the video has the pointer in it.
+    private StudioCursorShape[]? _studioCursorShapes;
     private CaptureTarget? _activeTarget;
     private PixelRect? _activeRegion;
 
@@ -96,6 +105,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
     private volatile bool _audioEnding;
     private volatile bool _audioDraining;
     private RecordingTimeline? _recordingTimeline;
+    private nint _ignoredClickWindow;
     private string _encoderPath = "unknown";
     private TimeSpan _activeUserOffset;
 
@@ -122,6 +132,65 @@ public sealed class VideoRecordingService : IVideoRecordingService
     public bool IsRecording { get; private set; }
 
     public bool IsPaused { get; private set; }
+
+    public TimeSpan? PlayableRecordingTime
+    {
+        get
+        {
+            // Frames carry this timeline's time, so the saved video shows each one at that moment.
+            var timeline = _recordingTimeline;
+            return RecordingMoments.PlayableTime(
+                IsRecording && timeline is not null,
+                IsPaused || timeline?.IsPaused == true,
+                _encoderWrites.HasWrittenVideo,
+                timeline?.Elapsed ?? TimeSpan.Zero);
+        }
+    }
+
+    public RecordingMomentMarkResult MarkRecordingMoment()
+    {
+        // Never queue a mark across a pause, restart or automatic stop.
+        if (!TryAcquireMarkGate(_gate)) return new(RecordingMomentMarkStatus.Busy, null);
+        try
+        {
+            var timeline = _recordingTimeline;
+            if (!IsRecording || timeline is null)
+                return new(RecordingMomentMarkStatus.NotRecording, null);
+            if (IsPaused || timeline.IsPaused)
+                return new(RecordingMomentMarkStatus.Paused, null);
+            if (!_encoderWrites.HasWrittenVideo)
+                return new(RecordingMomentMarkStatus.AwaitingFrame, null);
+
+            var time = timeline.Elapsed;
+            if (time < TimeSpan.Zero)
+                return new(RecordingMomentMarkStatus.AwaitingFrame, null);
+            if (_activeOptions.RecordForStudio)
+                _studioMoments.Add(time.TotalSeconds);
+            return new(RecordingMomentMarkStatus.Marked, time);
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    internal static bool TryAcquireMarkGate(SemaphoreSlim gate)
+    {
+        for (var attempt = 0; attempt < 4; attempt++)
+        {
+            if (gate.Wait(0))
+            {
+                return true;
+            }
+
+            if (attempt < 3)
+            {
+                Thread.Yield();
+            }
+        }
+
+        return false;
+    }
 
     public bool CanMuteSystemAudio => _audio?.CanMuteSystemAudio == true;
 
@@ -393,7 +462,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
     {
         var perf = _perf ?? throw new InvalidOperationException("Performance monitor has not been initialized.");
         perf.Pipeline = "cpu";
-        _capture = new ContinuousCaptureSession(captureTarget, region, fps, includeCursor: true, perf, processBorrowedFrame: OnFrameReady);
+        _capture = new ContinuousCaptureSession(captureTarget, region, fps, includeCursor: !_activeOptions.RecordForStudio, perf, processBorrowedFrame: OnFrameReady);
         _capture.Start();
         perf.Width = _capture.OutputWidth;
         perf.Height = _capture.OutputHeight;
@@ -619,6 +688,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
         _perf?.Start();
         _capture?.BeginEmitting(_recordingTimeline);
         _gpuCapture?.BeginEmitting(_recordingTimeline);
+        StartStudioPointerSampler(_recordingTimeline);
 
         var writes = _encoderWrites;
         if (prepared.Transcode is { } transcode)
@@ -631,6 +701,19 @@ public sealed class VideoRecordingService : IVideoRecordingService
         }
 
         IsRecording = true;
+        if (_activeOptions.RecordForStudio && _activeOptions.RecordStudioShortcuts && _activeOptions.ValidateDeviceAccess is null)
+        {
+            var monitor = new StudioShortcutMonitor(() =>
+            {
+                var emitted = _gpuCapture?.LastEmittedPts ?? _capture?.LastEmittedPts ?? TimeSpan.MinValue;
+                return emitted >= TimeSpan.Zero && _recordingTimeline is { } timeline &&
+                    timeline.TryNormalizeActive(RecordingTimeline.SystemRelativeNow(), out var time)
+                    ? time.TotalSeconds : null;
+            });
+            _studioShortcutMonitor = monitor;
+            if (!await monitor.StartAsync().ConfigureAwait(false))
+                _activeOptions.ReportShortcutCaptureUnavailable?.Invoke();
+        }
         CaptureFlowTrace.Mark($"video: recording started (emitting, pipeline={_perf?.Pipeline ?? "cpu"}, encoder={_encoderPath})");
 
         var limitMinutes = timeLimitMinutesOverride ?? _settings.VideoRecordingTimeLimitMinutes;
@@ -664,7 +747,6 @@ public sealed class VideoRecordingService : IVideoRecordingService
         var compose = RecordingPerformanceMonitor.Begin();
         if (_activeOptions.RecordForStudio)
         {
-            CollectStudioCursorSample(pts);
             _perf?.End(RecordingStage.Composite, compose);
             WriteCpuFrame(frame, pts);
             return;
@@ -837,7 +919,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
         GpuOverlayCompositor? overlay = null;
         try
         {
-            session = new GpuCaptureSession(captureTarget, region, fps, includeCursor: true, perf);
+            session = new GpuCaptureSession(captureTarget, region, fps, includeCursor: !_activeOptions.RecordForStudio, perf);
             session.Initialize();
             overlay = new GpuOverlayCompositor(session.D3DDevice);
 
@@ -993,11 +1075,6 @@ public sealed class VideoRecordingService : IVideoRecordingService
             return;
         }
 
-        if (_activeOptions.RecordForStudio)
-        {
-            CollectStudioCursorSample(frame.Pts);
-        }
-
         if (_sinkWriter is { } sink)
         {
             // Push model: write on the pump thread, then drop our reference — Media Foundation
@@ -1089,8 +1166,11 @@ public sealed class VideoRecordingService : IVideoRecordingService
         _studioCaptureScale = monitor.ScaleFactor;
     }
 
+    public void IgnoreClicksOnWindow(nint hwnd) => Volatile.Write(ref _ignoredClickWindow, hwnd);
+
     private void StartMouseClickOverlay(CaptureTarget target)
     {
+        Volatile.Write(ref _ignoredClickWindow, 0);
         if (!StudioRecordingBuilder.ShouldMonitorClicks(target, _activeOptions.RecordForStudio,
             _settings.ShouldShowMouseClickVisuals(CaptureType.Video)))
         {
@@ -1101,7 +1181,11 @@ public sealed class VideoRecordingService : IVideoRecordingService
         {
             // Studio data collection is independent of whether the editor initially shows rings.
             var pointer = _studioWindowPointer ?? throw new InvalidOperationException("Window pointer geometry has not been initialized.");
-            _clickMonitor = new MouseClickMonitor { TransformSample = pointer.CaptureClick };
+            _clickMonitor = new MouseClickMonitor
+            {
+                TransformSample = pointer.CaptureClick,
+                IgnoredWindow = () => Volatile.Read(ref _ignoredClickWindow),
+            };
             _clickMonitor.Start();
             return;
         }
@@ -1116,7 +1200,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
         var geometry = _perf?.Geometry ?? throw new InvalidOperationException("Capture geometry has not been initialized.");
         (_clickOriginX, _clickOriginY) = geometry.GetDesktopOrigin(monitor.X, monitor.Y);
         _clickStyle = _settings.MouseClickOverlayStyleFor(CaptureType.Video);
-        _clickMonitor = new MouseClickMonitor();
+        _clickMonitor = new MouseClickMonitor { IgnoredWindow = () => Volatile.Read(ref _ignoredClickWindow) };
         _clickMonitor.Start();
     }
 
@@ -1277,6 +1361,9 @@ public sealed class VideoRecordingService : IVideoRecordingService
         _limitTimer = null;
         _clickMonitor?.Dispose();
         _clickMonitor = null;
+        _studioShortcutMonitor?.Dispose();
+        _studioShortcutMonitor = null;
+        _studioShortcutSamples = [];
         _branding = null;
         await StopWebcamOverlayAsync().ConfigureAwait(false);
         _capture?.Dispose();
@@ -1637,6 +1724,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
                         var sample = MediaStreamSample.CreateFromBuffer(frame.Pixels, frame.Pts);
                         sample.Duration = _frameDuration;
                         args.Request.Sample = sample;
+                        _encoderWrites.VideoWritten();
                     }
                     catch (Exception ex)
                     {
@@ -1700,6 +1788,7 @@ public sealed class VideoRecordingService : IVideoRecordingService
                         };
                         args.Request.Sample = sample;
                         handedOff = true;
+                        _encoderWrites.VideoWritten();
                     }
                     catch (Exception ex)
                     {
@@ -2186,6 +2275,11 @@ public sealed class VideoRecordingService : IVideoRecordingService
 
             _limitTimer?.Dispose();
             _limitTimer = null;
+            if (_studioShortcutMonitor is { } shortcuts)
+            {
+                _studioShortcutSamples = shortcuts.Stop();
+                _studioShortcutMonitor = null;
+            }
             IsPaused = false;
 
             // A stop that failed part of the way comes through here a second time, and the click
@@ -2194,6 +2288,8 @@ public sealed class VideoRecordingService : IVideoRecordingService
             {
                 _studioClickSamples = clickMonitor.GetClicks();
             }
+
+            StopStudioPointerSampler();
 
             _clickMonitor?.Dispose();
             _clickMonitor = null;
@@ -2490,12 +2586,19 @@ public sealed class VideoRecordingService : IVideoRecordingService
                 camera,
                 _studioInitialCorner,
                 clickStyle,
-                _settings.ShouldShowMouseClickVisuals(CaptureType.Video),
+                _settings.StudioShowClickHighlights,
                 _settings.ShowBrandingOverlay,
                 _activeOptions.AppVersion ?? typeof(VideoRecordingService).Assembly.GetName().Version?.ToString() ?? string.Empty,
-                _activeOptions.Look,
-                cameraCorners);
+                _activeOptions.Style,
+                cameraCorners) with
+            {
+                Annotations = StudioShortcutMonitor.BuildAnnotations(_studioShortcutSamples, screen.Duration),
+                Moments = _studioMoments.ToArray(),
+            };
 
+            // A named timeline event file is required on reopen. Publish only layers we saved.
+            SaveStudioEvents(paths.ProjectId, screen, timeline, cameraCorners);
+            CaptureFlowTrace.Mark("studio save: events written");
             _studioProjects.CompleteRecording(paths.ProjectId, request);
             if (camera is null)
             {
@@ -2503,8 +2606,6 @@ public sealed class VideoRecordingService : IVideoRecordingService
                 DeleteOutputFileIfPresent(paths.CameraPath);
             }
             CaptureFlowTrace.Mark("studio save: project file written");
-            SaveStudioEvents(paths.ProjectId, screen, timeline, cameraCorners);
-            CaptureFlowTrace.Mark("studio save: events written");
             return paths.ProjectId;
         }
         catch (Exception ex)
@@ -2633,9 +2734,11 @@ public sealed class VideoRecordingService : IVideoRecordingService
                 Height = screen.Height,
                 Scale = _studioCaptureScale,
                 Kind = _activeTarget is null ? StudioCaptureKind.Display : StudioRecordingBuilder.ToCaptureKind(_activeTarget, _activeRegion),
+                CursorInVideo = _studioCursorShapes is null ? null : false,
             },
             Clicks = StudioRecordingBuilder.BuildClickEvents(_studioClickSamples, timeline, _studioCaptureOriginX, _studioCaptureOriginY, screen.Width, screen.Height),
             Cursor = StudioRecordingBuilder.BuildCursorSamples(cursorSamples, _studioCaptureOriginX, _studioCaptureOriginY, screen.Width, screen.Height),
+            CursorShapes = _studioCursorShapes,
             CameraCorners = cameraCorners,
         };
     }
@@ -2669,12 +2772,16 @@ public sealed class VideoRecordingService : IVideoRecordingService
         }
 
         _studioPaths = null;
+        StopStudioPointerSampler();
+        _studioCursorShapes = null;
         lock (_studioCursorGate)
         {
             _studioCursorSamples.Clear();
         }
 
         _studioClickSamples = [];
+        _studioShortcutSamples = [];
+        _studioMoments.Clear();
         _studioWindowPointer = null;
     }
 
@@ -2713,62 +2820,69 @@ public sealed class VideoRecordingService : IVideoRecordingService
         }
     }
 
-    private void CollectStudioCursorSample(TimeSpan pts)
+    /// <summary>
+    /// Starts sampling the pointer of a Studio recording on its own clock. When the capture
+    /// session left the pointer out of the video, the sampler also records the pointer's images,
+    /// so Studio can draw it (section 6.11 of the project format).
+    /// </summary>
+    private void StartStudioPointerSampler(RecordingTimeline timeline)
     {
-        if (!_activeOptions.RecordForStudio || IsPaused || pts < TimeSpan.Zero)
+        StopStudioPointerSampler();
+        _studioCursorShapes = null;
+        if (!_activeOptions.RecordForStudio)
         {
             return;
         }
 
-        if (!GetCursorPos(out var point))
+        var cursorExcluded = _gpuCapture?.CursorExcluded ?? _capture?.CursorExcluded ?? false;
+        CaptureFlowTrace.Mark($"studio pointer: {(cursorExcluded ? "left out of the video, drawn by Studio" : "in the video")}");
+        var windowPointer = _studioWindowPointer;
+        var sampler = new StudioPointerSampler(
+            timeline,
+            () => IsPaused,
+            (time, x, y) => windowPointer is not null ? windowPointer.CaptureCursor(time, x, y) : new StudioPointSample(time, x, y),
+            AddStudioCursorSample,
+            recordShapes: cursorExcluded,
+            _studioCaptureScale);
+        _studioPointerSampler = sampler;
+        if (cursorExcluded)
+        {
+            _studioCursorShapes = [];
+        }
+
+        sampler.Start();
+    }
+
+    /// <summary>Stops the pointer sampler and keeps the pointer images it saw.</summary>
+    private void StopStudioPointerSampler()
+    {
+        if (Interlocked.Exchange(ref _studioPointerSampler, null) is not { } sampler)
         {
             return;
         }
 
-        StudioPointSample sample;
-        if (_studioWindowPointer is { } windowPointer)
+        sampler.Dispose();
+        if (_studioCursorShapes is not null)
         {
-            if (windowPointer.CaptureCursor(pts, point.X, point.Y) is not { } windowSample)
+            _studioCursorShapes = sampler.Shapes;
+            if (_studioCursorShapes.Length == 0)
             {
-                return;
+                // The video still has no pointer, so the file says so; Studio just has none to draw.
+                CaptureFlowTrace.Mark("studio pointer: the video has no pointer and no pointer image was recorded");
             }
-
-            sample = windowSample;
         }
-        else
-        {
-            sample = new StudioPointSample(pts, point.X, point.Y);
-        }
+    }
 
+    private void AddStudioCursorSample(StudioPointSample sample)
+    {
         lock (_studioCursorGate)
         {
-            // A resting pointer adds nothing: samples are steps, so the last one still applies.
-            if (_studioCursorSamples.Count > 0 &&
-                _studioCursorSamples[^1] is var last &&
-                last.X == sample.X &&
-                last.Y == sample.Y &&
-                last.CapturePoint == sample.CapturePoint)
-            {
-                return;
-            }
-
             _studioCursorSamples.Add(sample);
         }
     }
 
-    [StructLayout(LayoutKind.Sequential)]
-    private struct POINT
-    {
-        public int X;
-        public int Y;
-    }
-
     [DllImport("user32.dll")]
     private static extern uint GetDpiForWindow(nint hwnd);
-
-    [DllImport("user32.dll")]
-    [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool GetCursorPos(out POINT point);
 
     private readonly record struct TimestampedFrame(IBuffer Pixels, TimeSpan Pts);
 }

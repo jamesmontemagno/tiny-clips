@@ -160,6 +160,7 @@ struct AutomationSetting {
         .bool("webcamEnabled", \.webcamEnabled),
         .bool("showMouseClickVisualsInVideo", \.showMouseClickVisualsInVideo),
         .bool("showMouseClickVisualsInGif", \.showMouseClickVisualsInGif),
+        .bool("studioShowClickHighlights", \.studioShowClickHighlights),
         .bool("showRegionIndicator", \.showRegionIndicator),
         .bool("includeTinyClipsInCapture", \.includeTinyClipsInCapture),
         .bool("teleprompterEnabled", \.teleprompterEnabled),

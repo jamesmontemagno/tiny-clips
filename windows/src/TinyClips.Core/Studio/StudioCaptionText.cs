@@ -16,13 +16,13 @@ public static class StudioCaptionText
     public const string GenerateHint = "Generate captions from the recording's sound, or import an SRT or WebVTT file.";
 
     /// <summary>What the panel says about what an export leaves out.</summary>
-    public const string ExportNote = "Exports are timed to the edited video. Captions in cut or sped-up parts are left out.";
+    public const string ExportNote = "SRT and WebVTT use this edited clip. Cuts and speed changes skip captions; mutes don’t.";
 
     /// <summary>What the checks say when they find nothing.</summary>
     public const string NoProblems = "No problems found.";
 
     /// <summary>Said about drawing captions into the picture.</summary>
-    public const string DrawnNote = "Drawn captions are part of the picture, so viewers cannot turn them off. Export a file as well for players that can.";
+    public const string DrawnNote = "Shown in preview and in the exported video. Viewers can’t turn them off.";
 
     /// <summary>Said when a file has no cues in it.</summary>
     public const string NothingToImport = "No captions could be read from that file.";

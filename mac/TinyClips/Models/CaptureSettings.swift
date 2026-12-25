@@ -55,9 +55,16 @@ struct CaptureRegion: Sendable {
         withScaleFactor(CGFloat(filter.pointPixelScale)).pixelAligned()
     }
 
-    func makeStreamConfig() -> SCStreamConfiguration {
+    func makeStreamConfig(windowOnly: Bool = false) -> SCStreamConfiguration {
         let config = SCStreamConfiguration()
-        config.sourceRect = sourceRect
+        if windowOnly {
+            // Leave sourceRect unset: the filter follows the whole window, not a display crop.
+            config.ignoreShadowsSingleWindow = true
+            config.ignoreGlobalClipSingleWindow = true
+            config.includeChildWindows = false
+        } else {
+            config.sourceRect = sourceRect
+        }
         config.width = pixelWidth
         config.height = pixelHeight
         config.scalesToFit = true
@@ -67,31 +74,47 @@ struct CaptureRegion: Sendable {
 
     func makeFilter(
         excludingApplicationBundleIdentifiers bundleIdentifiers: Set<String> = [],
-        alwaysExcluding windows: [SCWindow] = []
+        alwaysExcluding windows: [SCWindow] = [],
+        forStream: Bool = false
     ) async throws -> SCContentFilter {
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-        return try makeFilter(
-            content: content, excludingApplicationBundleIdentifiers: bundleIdentifiers, alwaysExcluding: windows
+        return try await makeFilter(
+            content: content, excludingApplicationBundleIdentifiers: bundleIdentifiers,
+            alwaysExcluding: windows, forStream: forStream
         )
     }
 
+    @MainActor
     func makeFilter(
         content: SCShareableContent,
         excludingApplicationBundleIdentifiers bundleIdentifiers: Set<String>,
-        alwaysExcluding windows: [SCWindow] = []
+        alwaysExcluding windows: [SCWindow] = [],
+        forStream: Bool = false
     ) throws -> SCContentFilter {
         guard let display = content.displays.first(where: { $0.displayID == self.displayID }) else {
             throw CaptureError.displayNotFound
         }
         let includeTinyClips = CaptureSettings.shared.includeTinyClipsInCapture
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        let privateOverlayIDs = ScreenshotPins.shared.windowIDs.union(ScreenshotPreviewStack.shared.windowIDs)
+        let excludedWindowIDs = privateOverlayIDs.union(windows.map(\.windowID))
+        // Streams keep their original filter, so allow only existing non-overlay Tiny Clips windows.
+        let excludeOwnWindows = !includeTinyClips || forStream
+            || (!excludedWindowIDs.isEmpty && !bundleIdentifiers.isEmpty)
         let excludedApps: [SCRunningApplication] = content.applications.filter {
-            (!includeTinyClips && $0.bundleIdentifier == Bundle.main.bundleIdentifier)
+            (excludeOwnWindows && $0.processID == ownPID)
                 || bundleIdentifiers.contains($0.bundleIdentifier)
         }
         if excludedApps.isEmpty {
-            return SCContentFilter(display: display, excludingWindows: windows)
+            return SCContentFilter(display: display, excludingWindows: content.windows.filter {
+                excludedWindowIDs.contains($0.windowID)
+            })
         }
-        return SCContentFilter(display: display, excludingApplications: excludedApps, exceptingWindows: [])
+        let exceptions = content.windows.filter { window in
+            guard includeTinyClips, let app = window.owningApplication, app.processID == ownPID else { return false }
+            return !bundleIdentifiers.contains(app.bundleIdentifier) && !excludedWindowIDs.contains(window.windowID)
+        }
+        return SCContentFilter(display: display, excludingApplications: excludedApps, exceptingWindows: exceptions)
     }
 }
 
@@ -99,6 +122,9 @@ struct CaptureTarget {
     let region: CaptureRegion
     let studioCaptureKind: StudioCaptureKind
     let windowAreaSelection: WindowAreaCaptureSelection?
+    let window: SCWindow?
+
+    var showsRegionOutline: Bool { window == nil && studioCaptureKind != .display }
 
     init(
         region: CaptureRegion,
@@ -108,14 +134,47 @@ struct CaptureTarget {
         self.region = region
         self.studioCaptureKind = studioCaptureKind
         self.windowAreaSelection = windowAreaSelection
+        window = nil
     }
 
+    @MainActor
+    init?(window: SCWindow) {
+        guard let area = WindowAreaCaptureResolver.resolve(window: window) else { return nil }
+        let displayID = area.region.displayID
+        let display = CGDisplayBounds(displayID)
+        region = CaptureRegion(
+            sourceRect: window.frame.offsetBy(dx: -display.minX, dy: -display.minY),
+            displayID: displayID,
+            scaleFactor: ScreenshotCapture.pixelScale(for: window)
+        ).pixelAligned()
+        studioCaptureKind = .window
+        windowAreaSelection = nil
+        self.window = window
+    }
+
+    @MainActor
     func prepare(alwaysExcluding windows: [SCWindow] = []) async throws -> PreparedCaptureTarget {
-        let filter = try await region.makeFilter(alwaysExcluding: windows)
-        let region = self.region.resolvingPixelScale(from: filter)
+        let filter: SCContentFilter
+        let region: CaptureRegion
+        if let window {
+            // Revalidate after setup/countdown and on restart. Never substitute display pixels.
+            let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+            guard let current = content.windows.first(where: { $0.windowID == window.windowID }),
+                  let pid = current.owningApplication?.processID, pid == window.owningApplication?.processID,
+                  pid != ProcessInfo.processInfo.processIdentifier || CaptureSettings.shared.includeTinyClipsInCapture,
+                  !ScreenshotPins.shared.windowIDs.contains(current.windowID),
+                  !ScreenshotPreviewStack.shared.windowIDs.contains(current.windowID),
+                  !windows.contains(where: { $0.windowID == current.windowID }),
+                  let target = CaptureTarget(window: current) else { throw CaptureError.windowUnavailable }
+            filter = SCContentFilter(desktopIndependentWindow: current)
+            region = target.region
+        } else {
+            filter = try await self.region.makeFilter(alwaysExcluding: windows, forStream: true)
+            region = self.region.resolvingPixelScale(from: filter)
+        }
         return PreparedCaptureTarget(
             filter: filter,
-            config: region.makeStreamConfig(),
+            config: region.makeStreamConfig(windowOnly: window != nil),
             region: region,
             pixelWidth: region.pixelWidth,
             pixelHeight: region.pixelHeight
@@ -189,6 +248,7 @@ enum CapturePickerIntent: Equatable {
 
 enum CaptureError: LocalizedError {
     case displayNotFound
+    case windowUnavailable
     case regionCropFailed
     case saveFailed
     case noFrames
@@ -204,6 +264,7 @@ enum CaptureError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .displayNotFound: return "Could not find the selected display."
+        case .windowUnavailable: return "The selected window is no longer available. Select a window again."
         case .regionCropFailed: return "Could not crop the selected region from the capture."
         case .saveFailed: return "Failed to save the capture."
         case .noFrames: return "No frames were captured."
@@ -346,6 +407,8 @@ private enum CaptureSettingsDefaultsKey {
     static let warnAboutCloudSyncedFolders = "warnAboutCloudSyncedFolders"
     static let studioExportResolution = "studioExportResolution"
     static let studioExportQuality = "studioExportQuality"
+    static let studioExportAudioFormat = "studioExportAudioFormat"
+    static let studioExportAudioQuality = "studioExportAudioQuality"
 }
 
 extension NSColor {
@@ -425,6 +488,14 @@ struct CapturePreference<Value> {
     }
 }
 
+enum ScreenshotPreviewMode: String {
+    case whenNoEditor, always, never
+
+    func shouldShow(editorOpened: Bool) -> Bool {
+        self == .always || (self == .whenNoEditor && !editorOpened)
+    }
+}
+
 class CaptureSettings: ObservableObject {
     enum ScreenshotOutput: CaseIterable, Equatable {
         case saveToDisk
@@ -436,7 +507,7 @@ class CaptureSettings: ObservableObject {
     static let shared = CaptureSettings()
     static let defaultTeleprompterScrollSpeed: Double = 20
     // Bump when release highlights change, independently of the app version.
-    static let whatsNewContentRevision = 4
+    static let whatsNewContentRevision = 5
     static let lastSeenWhatsNewRevisionKey = "lastSeenWhatsNewRevision"
 
     static func shouldShowWhatsNew(in defaults: UserDefaults = .standard) -> Bool {
@@ -520,6 +591,16 @@ class CaptureSettings: ObservableObject {
     @CapturePreference(CaptureSettingsDefaultsKey.videoCodec) var videoCodec: VideoCodec = .h264
     @CapturePreference("showMouseClickVisualsInVideo") var showMouseClickVisualsInVideo: Bool = false
     @CapturePreference("showMouseClickVisualsInGif") var showMouseClickVisualsInGif: Bool = false
+    /// Whether a new Studio project starts with click highlights on: Studio recording setup's
+    /// Click highlights toggle. Until it is set, it follows `showMouseClickVisualsInVideo`.
+    var studioShowClickHighlights: Bool {
+        get { defaults.object(forKey: Self.studioShowClickHighlightsKey) as? Bool ?? showMouseClickVisualsInVideo }
+        set {
+            defaults.set(newValue, forKey: Self.studioShowClickHighlightsKey)
+            objectWillChange.send()
+        }
+    }
+    static let studioShowClickHighlightsKey = "studioShowClickHighlights"
     @CapturePreference("gifMouseClicksUseVideoSettings") var gifMouseClicksUseVideoSettings: Bool = false
     @CapturePreference("videoMouseClickColorHex") var videoMouseClickColorHex: String = "#0A84FF"
     @CapturePreference("videoMouseClickSize") var videoMouseClickSize: Double = 40
@@ -532,12 +613,11 @@ class CaptureSettings: ObservableObject {
     @CapturePreference("gifMouseClickOpacity") var gifMouseClickOpacity: Double = 0.85
     @CapturePreference("gifMouseClickDuration") var gifMouseClickDuration: Double = 0.45
     @CapturePreference("showTrimmer") var showTrimmer: Bool = true
-    @CapturePreference("studioDefaultLook") private var storedStudioDefaultLook: String = ""
-    /// The look new Studio recordings start with, or nil for the built-in one.
-    var studioDefaultLook: StudioLook? {
-        get { StudioLook(settingsText: storedStudioDefaultLook) }
-        set { storedStudioDefaultLook = newValue?.settingsText() ?? "" }
-    }
+    /// The id of the saved Studio style new recordings start with, or empty for the built-in look.
+    @CapturePreference("studioDefaultStyleId") var studioDefaultStyleID: String = ""
+    /// The single default look earlier releases kept here as JSON. `StudioLegacyLook` moves it into a
+    /// saved style once and clears it.
+    @CapturePreference("studioDefaultLook") var legacyStudioDefaultLook: String = ""
     /// Days an exported Studio project is kept after it was last opened. Zero keeps it until deleted.
     @CapturePreference("studioSourceRetentionDays") var studioSourceRetentionDays: Int = 30
     /// The most disk space the Studio projects that cleanup may remove can use before the ones
@@ -563,6 +643,22 @@ class CaptureSettings: ObservableObject {
         set {
             studioExportResolution = newValue.resolution.rawValue
             studioExportQuality = newValue.quality.rawValue
+        }
+    }
+    @CapturePreference(CaptureSettingsDefaultsKey.studioExportAudioFormat) var studioExportAudioFormat: String = StudioAudioExportChoice.default.format.rawValue
+    @CapturePreference(CaptureSettingsDefaultsKey.studioExportAudioQuality) var studioExportAudioQuality: String = StudioAudioExportChoice.default.quality.rawValue
+
+    /// What the Export Audio popover offers first: the last choice made there.
+    var studioAudioExportChoice: StudioAudioExportChoice {
+        get {
+            StudioAudioExportChoice(
+                format: StudioAudioExportFormat(stored: studioExportAudioFormat),
+                quality: StudioAudioExportChoice.quality(stored: studioExportAudioQuality)
+            )
+        }
+        set {
+            studioExportAudioFormat = newValue.format.rawValue
+            studioExportAudioQuality = newValue.quality.rawValue
         }
     }
     var studioCleanupOptions: StudioCleanupOptions {
@@ -640,6 +736,8 @@ class CaptureSettings: ObservableObject {
     }
     @CapturePreference("screenshotFormat") var screenshotFormat: String = ImageFormat.jpeg.rawValue
     @CapturePreference("screenshotScale") var screenshotScale: Int = 100
+    @CapturePreference("screenshotPreviewMode") var screenshotPreviewMode: ScreenshotPreviewMode = .whenNoEditor
+    @CapturePreference("screenshotPreviewTimeout") var screenshotPreviewTimeout: Int = 10
     @CapturePreference("excludeClickLightFromScreenshots") var excludeClickLightFromScreenshots: Bool = false
     var screenshotExcludedApplicationBundleIdentifiers: Set<String> {
         excludeClickLightFromScreenshots ? ["com.aurorascharff.ClickLight"] : []
@@ -851,6 +949,8 @@ class CaptureSettings: ObservableObject {
             return ("gifHotKeyCode", "gifHotKeyModifiers")
         case .copyTextFromRegion:
             return ("copyTextFromRegionHotKeyCode", "copyTextFromRegionHotKeyModifiers")
+        case .pickScreenColor:
+            return ("pickScreenColorHotKeyCode", "pickScreenColorHotKeyModifiers")
         case .screenshotRegion:
             return ("screenshotRegionHotKeyCode", "screenshotRegionHotKeyModifiers")
         case .screenshotWindow:
@@ -1074,22 +1174,26 @@ class CaptureSettings: ObservableObject {
         "clipsManagerLastViewMode", "clipsManagerLastSortOption", "clipsManagerLastFilterType", "clipsManagerLastDateFilter",
         "clipsManagerLastSmartCollection", "clipsManagerLastSearchText", "clipsManagerLastSelectedTag", "clipsManagerLastSelectedCollection",
         "gifFrameRate", "gifMaxWidth", "videoFrameRate", videoCodecKey, "showMouseClickVisualsInVideo", "showMouseClickVisualsInGif",
+        studioShowClickHighlightsKey,
         "gifMouseClicksUseVideoSettings",
         "videoMouseClickColorHex", "videoMouseClickSize", "videoMouseClickStrokeWidth", "videoMouseClickOpacity", "videoMouseClickDuration",
         "gifMouseClickColorHex", "gifMouseClickSize", "gifMouseClickStrokeWidth", "gifMouseClickOpacity", "gifMouseClickDuration",
-        "showTrimmer", "studioPreviewEnabled", "videoAfterRecording", "studioDefaultLook",
+        "showTrimmer", "studioPreviewEnabled", "videoAfterRecording", "studioDefaultStyleId", "studioDefaultLook",
         "studioSourceRetentionDays", "studioStorageCapGigabytes", StudioProjectSaveLocation.settingsKey, studioCaptionLanguageKey,
         "studioRevealAfterFirstSave", "studioAskHowToStart", "preventDisplaySleepWhileRecording",
         studioExportResolutionKey, CaptureSettingsDefaultsKey.studioExportQuality,
+        CaptureSettingsDefaultsKey.studioExportAudioFormat, CaptureSettingsDefaultsKey.studioExportAudioQuality,
         "recordAudio", "recordMicrophone", "audioOffsetMs", "microphoneLimiterEnabled", "windNoiseRemovalEnabled", "selectedMicrophoneID",
         "webcamEnabled", "selectedWebcamID", "webcamShape", "webcamSize", "webcamCorner", "webcamCornerRadius",
         "showScreenshotEditor", screenshotEditorNativeSizeKey, screenshotEditorDefaultToolKey,
+        ScreenshotDefaultToolPreferences.key,
         screenshotEditorExpandCanvasForAnnotationsKey, confirmEditorEscapeKey, "showGifTrimmer",
         saveScreenshotToDiskKey, legacySaveImmediatelyScreenshotKey, "saveImmediatelyVideo", "saveImmediatelyGif",
         "showScreenshotCapturePicker", "showScreenshotCapturePickerAfterCapture",
         "showVideoCapturePicker", "showVideoCapturePickerAfterCapture",
         "showGifCapturePicker", "showGifCapturePickerAfterCapture",
         "screenshotFormat", "screenshotScale", "excludeClickLightFromScreenshots", "jpegQuality",
+        "showScreenshotPreview", "screenshotPreviewMode", "screenshotPreviewTimeout",
         "videoCountdownEnabled", "videoCountdownDuration",
         "videoRecordingTimeLimitMinutes",
         "gifCountdownEnabled", "gifCountdownDuration",
@@ -1110,6 +1214,7 @@ class CaptureSettings: ObservableObject {
         "gifHotKeyCode", "gifHotKeyModifiers",
         "stopRecordingHotKeyCode", "stopRecordingHotKeyModifiers",
         "copyTextFromRegionHotKeyCode", "copyTextFromRegionHotKeyModifiers",
+        "pickScreenColorHotKeyCode", "pickScreenColorHotKeyModifiers",
         "screenshotRegionHotKeyCode", "screenshotRegionHotKeyModifiers",
         "screenshotWindowHotKeyCode", "screenshotWindowHotKeyModifiers",
         "screenshotScreenHotKeyCode", "screenshotScreenHotKeyModifiers"
@@ -1141,6 +1246,13 @@ class CaptureSettings: ObservableObject {
             defaults.set(0, forKey: "studioSourceRetentionDays")
             defaults.set(0, forKey: "studioStorageCapGigabytes")
             defaults.removeObject(forKey: "studioPreviewEnabled")
+        }
+
+        if let enabled = defaults.object(forKey: "showScreenshotPreview") as? Bool {
+            if defaults.object(forKey: "screenshotPreviewMode") == nil {
+                screenshotPreviewMode = enabled ? .always : .never
+            }
+            defaults.removeObject(forKey: "showScreenshotPreview")
         }
 
         Self.migrateSaveDirectorySettings(in: defaults)

@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Preview;
 using TinyClips.Core.Studio.Rendering;
+using TinyClips.Core.Studio.Transcription;
 using Vortice.Direct3D11;
 
 namespace TinyClips.Tools.StudioRenderCheck;
@@ -20,6 +21,9 @@ internal static class TimelineChecks
         await harness.Check("timeline", "timeline: dissolve with software rendering and encoding", context => Joins(context, StudioClipTransition.CrossDissolve, warp: true));
         await harness.Check("timeline", "timeline: slow fade preparation and seeking between fades", SeekBetweenFades);
         await harness.Check("timeline", "timeline: overlapping narration, original silences and a muted incoming clip", Narration);
+        await harness.Check("timeline", "timeline: voice cleanup in edited PCM, caption review and decoded export", VoiceCleanup);
+        await harness.Check("timeline", "timeline: finished captions in preview and decoded MP4", FinishedCaptions);
+        await harness.Check("timeline", "timeline: reopen and export a new native recording without finished captions", NativeRecording);
         await harness.Check("timeline", "timeline: native camera offset and rotated Mac test card", NativeAndRotated);
         await harness.Check("timeline", "timeline: cancellation preserves destination and releases media", Cancellation);
     }
@@ -326,6 +330,205 @@ internal static class TimelineChecks
         var previewLevel = Tones.Rms(MemoryMarshal.Cast<byte, short>(pcm).ToArray());
         context.Expect(Math.Abs(previewLevel / level - 1.5) < 0.05, "Preview PCM agrees with decoded export after seeking");
         context.Note($"Original silence RMS {Rms(0.95, 1.08):0.0}; overlap / single {Rms(1.65, 1.85) / level:0.000}; preview / single {previewLevel / level:0.000}");
+    }
+
+    private static async Task VoiceCleanup(CheckContext context)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        var folder = context.Folder();
+        var input = Path.Combine(folder, "noise.mp4");
+        var random = new Random(855);
+        var samples = new short[3 * Media.AudioRate * 2];
+        for (var i = 0; i < samples.Length / 2; i++)
+        {
+            var noise = (random.NextDouble() * 2 - 1) * 0.05;
+            double Tone(int hz) => Math.Sin(2 * Math.PI * hz * i / Media.AudioRate);
+            var voice = i >= 2 * Media.AudioRate ? 0.085 * Tone(440) + 0.035 * Tone(880) + 0.025 * Tone(1320) : 0;
+            samples[2 * i] = samples[2 * i + 1] = (short)((noise + voice) * short.MaxValue);
+        }
+        Media.WriteClip(input, ClipSpec.Screen(640, 480), 30, 1, 90, samples);
+        var before = File.ReadAllBytes(input);
+        var single = new StudioProject
+        {
+            Id = "voice-cleanup",
+            Sources = new() { Screen = new() { File = "noise.mp4", Duration = 3, Width = 640, Height = 480, FrameRate = 30 } },
+            Edits = new() { Cuts = [new() { Start = 0.5, End = 0.75 }] },
+        };
+        var project = StudioTimelineEditing.ToTimelineProject(single);
+        var clipId = project.Timeline!.Clips[0].Id;
+        project = StudioTimelineSound.Edit(project, clipId, silences: [new() { Start = 1.75, End = 2 }]);
+        var paths = new StudioProjectPaths(project.Id, folder, "", input, null, "", "");
+        var plain = StudioCaptionGenerator.ReadFinishedSound(project, paths, null, timeout.Token);
+        project = StudioTimelineSound.EditWithCleanup(project, clipId,
+            systemCleanup: new() { ReduceNoise = true, NoiseStrength = 1 });
+        var review = StudioCaptionGenerator.ReadFinishedSound(project, paths, null, timeout.Token);
+        var output = Path.Combine(folder, "cleaned.mp4");
+        await new StudioExporter().ExportAsync(project, new StudioEvents(), paths, output,
+            new StudioExportOptions(LongSideLimit: 640), cancellationToken: timeout.Token);
+        var sound = Media.ReadAudio(output)!;
+        using var startup = StudioMediaFoundation.Startup();
+        using var mix = new StudioTimelineAudio(project, paths, timeout.Token);
+        var preview = new List<short>();
+        while (mix.TryRead(out _, out var pcm))
+        {
+            var interleaved = MemoryMarshal.Cast<byte, short>(pcm);
+            for (var i = 0; i < interleaved.Length; i += 2) preview.Add(interleaved[i]);
+        }
+        static double Rms(float[] values, int rate, double from, double to) =>
+            Math.Sqrt(values[(int)(rate * from)..(int)(rate * to)].Average(value => value * value));
+        var rendered = Array.ConvertAll(sound.Left, value => value / 32768f);
+        var playing = preview.Select(value => value / 32768f).ToArray();
+        var noiseBefore = Rms(plain, 16000, 0.85, 1.35);
+        foreach (var (audio, rate) in new[] { (review, 16000), (rendered, sound.SampleRate), (playing, mix.Format.SampleRate) })
+        {
+            context.Expect(Rms(audio, rate, 0.85, 1.35) < noiseBefore * 0.4, "Cleanup attenuates the background after the cut");
+            context.Expect(Rms(audio, rate, 1.55, 1.70) < 0.001, "Cleanup does not leak into the silence");
+            context.Expect(Math.Abs(Rms(audio, rate, 2.25, 2.55) - Rms(review, 16000, 2.25, 2.55)) < 0.006,
+                "Voice level agrees in preview PCM, caption review and exported audio");
+        }
+        var plainVoice = Rms(plain, 16000, 2.25, 2.55);
+        var cleanedVoice = Rms(review, 16000, 2.25, 2.55);
+        context.Expect(cleanedVoice > Math.Max(0.045, plainVoice * 0.7),
+            $"Cleanup preserves the voice immediately after a silence (RMS {plainVoice:F4} → {cleanedVoice:F4})");
+        context.Expect(before.AsSpan().SequenceEqual(File.ReadAllBytes(input)), "Cleanup never writes the original recording");
+
+        single = single with { Audio = project.Timeline!.Clips[0].Audio! };
+        single = single with { Audio = single.Audio with { Silences = null } };
+        foreach (var manifest in new[] { single, project })
+        {
+            await using var player = await new StudioPreviewFactory(new StudioPreviewOptions { ZeroVolume = true })
+                .OpenAsync(manifest, new StudioEvents(), paths, timeout.Token);
+            var failure = new TaskCompletionSource<StudioPreviewFailedEventArgs>();
+            player.Failed += (_, e) => failure.TrySetResult(e);
+            foreach (var start in new[] { 0.8, 2.15 })
+            {
+                player.Seek(start);
+                player.Play();
+                await Wait(() => player.Position >= start + 0.15 || failure.Task.IsCompleted, timeout.Token);
+                if (failure.Task.IsCompleted)
+                    throw new InvalidOperationException(failure.Task.Result.Message, failure.Task.Result.Exception);
+                player.Pause();
+            }
+        }
+    }
+
+    private static async Task FinishedCaptions(CheckContext context)
+    {
+        using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(2));
+        var folder = context.Folder();
+        var manifest = Path.Combine(AppContext.BaseDirectory, "TimelineFixture", "finished-captions.json");
+        var fixture = StudioProjectJson.ReadProject(File.ReadAllText(manifest));
+        var screen = Path.Combine(folder, "screen.mp4");
+        var paths = new StudioProjectPaths(fixture.Id, folder, manifest, screen, null, "", "");
+        Media.WriteClip(screen, ClipSpec.Screen(640, 480), 30, 1, 180, Tones.Synthesize(6, Media.AudioRate));
+        using (var voice = new NAudio.Wave.WaveFileWriter(Path.Combine(folder, "narration-test.wav"), new NAudio.Wave.WaveFormat(48000, 16, 2)))
+            voice.Write(new byte[5 * 48000 * 4]);
+        var source = fixture.MediaSources![0];
+        var project = fixture with
+        {
+            Sources = fixture.Sources with { Screen = fixture.Sources.Screen with { Height = 480 } },
+            MediaSources = [source with { Sources = source.Sources with { Screen = source.Sources.Screen with { Height = 480 } } }],
+            Canvas = new StudioCanvas { Padding = 0, Background = new StudioBackground { Style = StudioBackgroundStyle.None } },
+        };
+        var track = project.Timeline!.FinishedCaptions!;
+        var output = Path.Combine(folder, "finished.mp4");
+        var result = await new StudioExporter().ExportAsync(project, new StudioEvents(), paths, output,
+            new StudioExportOptions(LongSideLimit: 640), cancellationToken: timeout.Token);
+        context.Expect(result.FrameCount == 120 && result.HasAudio, "narration must stop with the four-second picture");
+        var expected = new Dictionary<int, string?> { [45] = "Click Save", [60] = null, [78] = "Next", [87] = "Next", [112] = "Done" };
+        var decoded = new Dictionary<int, Picture>();
+        Media.ReadFrames(output, true, frame =>
+        {
+            if (expected.ContainsKey(frame.Index)) decoded.Add(frame.Index, frame.Picture);
+            return true;
+        });
+
+        // Draw the expected words once on a caption-free frame. Compare both text regions, so
+        // an original at the top, a faded second copy or a shifted cue at the bottom fails.
+        var plain = project with
+        {
+            SchemaVersion = 3, Captions = new(),
+            Timeline = project.Timeline with { FinishedCaptions = null, Clips = [.. project.Timeline.Clips.Select(clip => clip with { Captions = new() })] },
+        };
+        using var graphics = StudioGraphicsDevice.CreateWarp();
+        using var target = graphics.CreateRenderTexture(640, 480);
+        using var renderer = new StudioTimelineRenderer(plain, paths, graphics);
+        using var lettering = new StudioSceneRenderer(graphics.Device);
+        Picture Reference(int index, string? text)
+        {
+            lock (graphics.Gate)
+            {
+                renderer.Render((index + .5) / 30, target, 640, 480, StudioRenderQuality.Preview, timeout.Token);
+                if (text is not null) lettering.DrawFinishedCaption(target, 640, 480, track, text);
+                return Picture.FromBgra(graphics.ReadTexture(target), 640, 480);
+            }
+        }
+        void Compare(Picture actual, Picture reference, string description)
+        {
+            var differences = 0;
+            for (var y = 0; y < 480; y++)
+            {
+                if (y is > 90 and < 390) continue;
+                for (var x = 170; x < 470; x++)
+                    if (Math.Abs(actual.Luma(x, y) - reference.Luma(x, y)) > 30) differences++;
+            }
+            context.Expect(differences < 40, $"{description}: {differences} caption pixels differ from the expected words");
+        }
+        await using var preview = await StudioTimelinePreview.OpenAsync(project, paths,
+            new StudioPreviewOptions { ForceMuted = true, SoftwareDevice = true }, timeout.Token);
+        var surface = new Surface();
+        preview.AttachSurface(surface);
+        await Wait(() => surface.Count > 0, timeout.Token);
+        foreach (var (index, text) in expected)
+        {
+            var before = surface.Count;
+            preview.Seek(index / 30d);
+            await Wait(() => surface.Count > before, timeout.Token);
+            var reference = Reference(index, text);
+            if (text is not null)
+                context.Expect(Picture.MaxDifference(reference, Reference(index, null), 170, 390, 470, 480).Difference > 100,
+                    $"reference text '{text}' is visible");
+            Compare(surface.Picture!, reference, $"preview {index}");
+            Compare(decoded[index], reference, $"decoded movie {index}");
+        }
+        var stale = StudioTimelineSound.Edit(project, "first", muted: true);
+        var count = surface.Count;
+        preview.UpdateProject(stale);
+        await Wait(() => surface.Count > count, timeout.Token);
+        Compare(surface.Picture!, Reference(112, null), "stale preview");
+        preview.DetachSurface(surface);
+        var omitted = Path.Combine(folder, "omitted.mp4");
+        await new StudioExporter().ExportAsync(StudioFinishedCaptionTrack.OmitForMovie(stale), new StudioEvents(), paths, omitted,
+            new StudioExportOptions(LongSideLimit: 640), cancellationToken: timeout.Token);
+        var without = Reference(45, null);
+        Media.ReadFrames(omitted, true, frame =>
+        {
+            if (frame.Index == 45) Compare(frame.Picture, without, "omitted movie");
+            return frame.Index < 45;
+        });
+    }
+
+    private static async Task NativeRecording(CheckContext context)
+    {
+        var folder = context.Folder();
+        var store = new StudioProjectStore(folder);
+        var paths = store.BeginRecording();
+        var card = Path.Combine(AppContext.BaseDirectory, "TimelineFixture", "native.mp4");
+        File.Copy(card, paths.ScreenPath);
+        File.Copy(card, paths.CameraPath!);
+        store.SaveEvents(paths.ProjectId, new StudioEvents());
+        var recording = store.CompleteRecording(paths.ProjectId, new StudioProjectCreationRequest(
+            "Native", new(64, 48, 1, 24), new(64, 48, 1, 0.125), StudioAnchor.BottomRight, new(), false, "test"));
+        var editor = new StudioEditorModel(recording);
+        editor.SetTrimEnd(0.75);
+        store.Save(editor.Manifest);
+        var reopened = new StudioProjectStore(folder).Load(recording.Id);
+        context.Expect(reopened is { SchemaVersion: 4, Timeline.FinishedCaptions: null }, "a trackless native timeline survives editing");
+        var output = Path.Combine(folder, "native-trimmed.mp4");
+        var result = await new StudioExporter().ExportAsync(reopened, new StudioEvents(), paths, output,
+            new StudioExportOptions(LongSideLimit: 640));
+        context.Expect(result.FrameCount == 15, $"expected [0.125, 0.75) at 24 fps, got {result.FrameCount} frames");
+        context.Expect(Media.ReadAudio(output) is { } audio && Tones.Rms(audio.Left) > 100, "the screen soundtrack survived export");
     }
 
     private static async Task NativeAndRotated(CheckContext context)

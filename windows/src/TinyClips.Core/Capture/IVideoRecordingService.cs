@@ -2,6 +2,17 @@ using TinyClips.Core.Models;
 
 namespace TinyClips.Core.Capture;
 
+public enum RecordingMomentMarkStatus
+{
+    Marked,
+    NotRecording,
+    Paused,
+    AwaitingFrame,
+    Busy,
+}
+
+public readonly record struct RecordingMomentMarkResult(RecordingMomentMarkStatus Status, TimeSpan? Time);
+
 public sealed record VideoRecordingFailure(bool WriteFailed, string? UnfinishedPath, bool IsTemporary, string? TemporaryCameraPath)
 {
     public string? FallbackScreenPath { get; init; }
@@ -52,6 +63,22 @@ public interface IVideoRecordingService
     string? ActiveStudioProjectId { get; }
 
     bool IsPaused { get; }
+
+    /// <summary>
+    /// Where the recording is now, on the clock of the saved video: time since the recording
+    /// started, without pauses. Null when not recording, while paused, or before the first frame
+    /// was produced, so a mark made then has nothing to point at.
+    /// </summary>
+    TimeSpan? PlayableRecordingTime { get; }
+
+    /// <summary>Returns an explicit outcome so a contended recording gate is not reported as an unstarted recording.</summary>
+    RecordingMomentMarkResult MarkRecordingMoment();
+
+    /// <summary>
+    /// Leaves presses on this window out of the click rings of the current recording, for
+    /// recording controls that are not in the picture. Zero clears it; a new recording starts clear.
+    /// </summary>
+    void IgnoreClicksOnWindow(nint hwnd);
 
     bool CanMuteSystemAudio { get; }
 

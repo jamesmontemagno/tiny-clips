@@ -23,6 +23,43 @@ internal static partial class RendererChecks
         context.Expect(picture.Pixel(px, py).Distance(plain.Pixel(px, py)) <= AnnotationColorTolerance, $"{what}: the picture changed at ({x:0.#}, {y:0.#})");
     }
 
+    private static void AnnotationGradients(CheckContext context, RenderBench bench)
+    {
+        // 1920 × 1080. Deliberately conflicting solid and style. Rotation turns the horizontal
+        // stroke vertical, and the vertical fill runs from the right side to the left.
+        var project = bench.Base(StudioLayout.Screen);
+        var shape = new StudioAnnotation
+        {
+            Kind = StudioAnnotationKinds.Rectangle, Attach = StudioAnnotationAttach.Frame,
+            Start = 0, End = 9, X = 0.5, Y = 0.5, Width = 0.2, Height = 0.2, Rotation = 90,
+            Fill = "#00FF00", Style = StudioAnnotationStyle.Berry, StrokeGradient = new("#FF0000", "#0000FF", 0),
+            ShapeFill = "#0000FF", FillGradient = new("#00FF00", "#000000", 90), ShapeFillOpacity = 1,
+        };
+        foreach (var kind in new[] { StudioAnnotationKinds.Rectangle, StudioAnnotationKinds.Ellipse, StudioAnnotationKinds.Diamond })
+        {
+            var scene = WithAnnotations(project, shape with { Kind = kind });
+            var preview = bench.Render(scene, time: 1, quality: StudioRenderQuality.Preview);
+            var export = bench.Render(scene, time: 1, quality: StudioRenderQuality.Export);
+            context.Expect(preview.Pixel(960, 348).R > 230 && preview.Pixel(960, 732).B > 230, kind + " rotated stroke");
+            context.Expect(preview.Pixel(1040, 540).G > preview.Pixel(880, 540).G + 110, kind + " rotated fill");
+            foreach (var (x, y) in new[] { (960, 348), (960, 732), (1040, 540), (880, 540) })
+                ExpectUnchanged(context, export, preview, x, y, kind + " preview/export paint");
+        }
+
+        foreach (var kind in new[] { StudioAnnotationKinds.Line, StudioAnnotationKinds.Arrow })
+        {
+            var level = new StudioAnnotation
+            {
+                Kind = kind, Attach = StudioAnnotationAttach.Frame, Start = 0, End = 9,
+                X = 0.5, Y = 0.5, OffsetX = 0.2, OffsetY = 0, StrokeGradient = new("#FF0000", "#0000FF"),
+            };
+            var auto = bench.Render(WithAnnotations(project, level), time: 1);
+            context.Expect(auto.Pixel(1165, 540).R > auto.Pixel(980, 540).R + 110, kind + " Auto follows tail to tip");
+            var across = bench.Render(WithAnnotations(project, level with { StrokeGradient = new("#FF0000", "#0000FF", 90) }), time: 1);
+            context.Expect(across.Pixel(1060, 537).R > across.Pixel(1060, 542).R + 50, kind + " vertical gradient across thickness");
+        }
+    }
+
     private static void AnnotationMagnify(CheckContext context, RenderBench bench)
     {
         const int width = 1280, height = 720;
@@ -152,6 +189,146 @@ internal static partial class RendererChecks
         for (var x = 100; x < 1820; x += 40)
         {
             ExpectUnchanged(context, zoomed, plain, x, 540, "an arrow whose point is out of view");
+        }
+    }
+
+    /// <summary>
+    /// An oval is the ellipse that holds the callout's text, with a tail; a thought bubble is a cloud with a
+    /// trail of dots toward the tip. Both keep the box's colors and text, and both keep their size and place through a zoom.
+    /// </summary>
+    private static void AnnotationCalloutShapes(CheckContext context, RenderBench bench)
+    {
+        const string Fill = "#FFD60A";
+        var yellow = Rgb.FromHex(Fill);
+        var baseProject = bench.Base(StudioLayout.Screen);
+        var plain = bench.Render(baseProject, time: 1);
+        var callout = new StudioAnnotation
+        {
+            Kind = StudioAnnotationKinds.Callout, Attach = StudioAnnotationAttach.Frame, Start = 0, End = 9,
+            X = 0.5, Y = 0.25, OffsetX = 0, OffsetY = 0.25, Text = "IIIII IIIII IIIII", Style = StudioAnnotationStyle.Yellow,
+        };
+        const int CenterY = 540;
+
+        static bool IsFill(Picture picture, Rgb fill, int x, int y) => picture.Pixel(x, y).Distance(fill) <= 12;
+
+        static (int Left, int Right) Across(Picture picture, Rgb fill, int y)
+        {
+            int left = -1, right = -1;
+            for (var x = 300; x < 1620; x++)
+            {
+                if (IsFill(picture, fill, x, y))
+                {
+                    left = left < 0 ? x : left;
+                    right = x;
+                }
+            }
+
+            return (left, right);
+        }
+
+        static int Runs(Picture picture, Rgb fill, int x, int from, int to)
+        {
+            var runs = 0;
+            var inside = false;
+            for (var y = from; y < to; y++)
+            {
+                var now = IsFill(picture, fill, x, y);
+                runs += now && !inside ? 1 : 0;
+                inside = now;
+            }
+
+            return runs;
+        }
+
+        var shapes = new Dictionary<StudioCalloutShape, (Picture Picture, int Left, int Right, int HalfHeight)>();
+        foreach (var shape in Enum.GetValues<StudioCalloutShape>())
+        {
+            var picture = bench.Render(WithAnnotations(baseProject, callout with { CalloutShape = shape }), time: 1);
+            picture.SavePng(Path.Combine(context.Folder(), $"callout-{shape.ToString().ToLowerInvariant()}.png"));
+            var (left, right) = Across(picture, yellow, CenterY);
+            var bottom = CenterY;
+            for (var x = left; x <= right; x += 4)
+            {
+                for (var y = 800; y > bottom; y--)
+                {
+                    if (IsFill(picture, yellow, x, y))
+                    {
+                        bottom = y;
+                        break;
+                    }
+                }
+            }
+
+            shapes[shape] = (picture, left, right, bottom - CenterY);
+        }
+
+        var rectangle = shapes[StudioCalloutShape.Rectangle];
+        var oval = shapes[StudioCalloutShape.Oval];
+        var thought = shapes[StudioCalloutShape.Thought];
+        double Wide(StudioCalloutShape shape) => (double)(shapes[shape].Right - shapes[shape].Left) / (rectangle.Right - rectangle.Left);
+        double Tall(StudioCalloutShape shape) => (double)shapes[shape].HalfHeight / rectangle.HalfHeight;
+        context.Expect(rectangle.Left > 0 && rectangle.HalfHeight > 20, $"the rectangle callout was not found: {rectangle.Left}..{rectangle.Right}, half height {rectangle.HalfHeight}");
+
+        // The box that holds the text is 1/sqrt(2) of the oval's width and 0.56 of the thought bubble's, both ways.
+        context.Expect(Math.Abs(Wide(StudioCalloutShape.Oval) - Math.Sqrt(2)) < 0.06 && Math.Abs(Tall(StudioCalloutShape.Oval) - Math.Sqrt(2)) < 0.08,
+            $"the oval is {Wide(StudioCalloutShape.Oval):0.00} as wide and {Tall(StudioCalloutShape.Oval):0.00} as tall as the rectangle, expected 1.41");
+        context.Expect(Wide(StudioCalloutShape.Thought) is > 1.6 and < 1.95 && Tall(StudioCalloutShape.Thought) is > 1.6 and < 1.95,
+            $"the thought bubble is {Wide(StudioCalloutShape.Thought):0.00} as wide and {Tall(StudioCalloutShape.Thought):0.00} as tall as the rectangle, expected about 1.79");
+
+        // An ellipse has no corners, and a rectangle's box does; the oval is full through the middle and has its text.
+        var (corner, inside) = ((oval.Left + 4, CenterY - oval.HalfHeight + 4), (960 + (int)(0.6 * (oval.Right - oval.Left) / 2), CenterY + (int)(0.6 * oval.HalfHeight)));
+        ExpectUnchanged(context, oval.Picture, plain, corner.Item1, corner.Item2, "the corner of the oval's box");
+        ExpectColor(context, oval.Picture, inside.Item1, inside.Item2, Fill, "inside the oval, below its text");
+        ExpectColor(context, rectangle.Picture, rectangle.Left + 6, CenterY - rectangle.HalfHeight + 8, Fill, "the corner of the rectangle's box");
+        foreach (var (shape, found) in shapes)
+        {
+            var dark = 0;
+            for (var x = found.Left; x < found.Right; x++)
+            {
+                dark += found.Picture.Pixel(x, CenterY).Distance(Rgb.FromHex("#1C1C1E")) <= 60 ? 1 : 0;
+            }
+
+            context.Expect(dark > 20, $"the {shape} callout's text was not drawn in its color: {dark} dark pixels across it");
+        }
+
+        // The oval's tail is one piece up to the tip; the thought bubble's is a trail of dots, each apart from the next.
+        // Looked at from the tip down to the top of the tallest of the three bodies, which is about 90 px above its middle.
+        var tails = new Dictionary<StudioCalloutShape, int>();
+        foreach (var (shape, found) in shapes)
+        {
+            tails[shape] = Runs(found.Picture, yellow, 960, 268, CenterY - 90);
+        }
+
+        context.Expect(tails[StudioCalloutShape.Rectangle] == 1 && tails[StudioCalloutShape.Oval] == 1 && tails[StudioCalloutShape.Thought] == 3,
+            $"the tails are made of {tails[StudioCalloutShape.Rectangle]} piece for a rectangle, {tails[StudioCalloutShape.Oval]} for an oval and {tails[StudioCalloutShape.Thought]} dots for a thought bubble, expected 1, 1 and 3");
+
+        // Turned a quarter, the oval's long side is up and down; the picture beyond it does not change.
+        var turned = bench.Render(WithAnnotations(baseProject, callout with { CalloutShape = StudioCalloutShape.Oval, Rotation = 90 }), time: 1);
+        turned.SavePng(Path.Combine(context.Folder(), "callout-oval-turned.png"));
+        var (turnedLeft, turnedRight) = Across(turned, yellow, CenterY);
+        context.Expect(turnedLeft < 0 || (turnedRight - turnedLeft) < (oval.Right - oval.Left) * 0.8, $"a turned oval is still {turnedRight - turnedLeft} px wide at its middle, from {oval.Right - oval.Left}");
+
+        // On a zoom the tip stays where it is in the recording and the bubble keeps its size.
+        var zoom = new StudioZoom { Start = 5, End = 15, Scale = 2, Focus = new StudioZoomFocus { X = 0.5, Y = 0.5 }, EaseIn = 0, EaseOut = 0 };
+        var zoomable = baseProject with { Zooms = [zoom] };
+        foreach (var shape in new[] { StudioCalloutShape.Oval, StudioCalloutShape.Thought })
+        {
+            var attached = callout with { Attach = StudioAnnotationAttach.Screen, End = 20, X = 0.4, Y = 0.3, OffsetX = 0, OffsetY = 0.2, CalloutShape = shape };
+            var widths = new List<int>();
+            foreach (var time in new[] { 1.0, 10.0 })
+            {
+                var frame = StudioLayoutResolver.Resolve(zoomable, time, 1920, 1080);
+                var screen = frame.Screen!.Value;
+                var x = screen.Rect.X + ((0.4 - screen.Source.X) / screen.Source.Width * screen.Rect.Width);
+                var y = screen.Rect.Y + ((0.3 - screen.Source.Y) / screen.Source.Height * screen.Rect.Height) + (0.2 * 1080);
+                var picture = bench.Render(WithAnnotations(zoomable, attached), time: time);
+                picture.SavePng(Path.Combine(context.Folder(), $"callout-{shape.ToString().ToLowerInvariant()}-zoom-{time:0}.png"));
+                var (left, right) = Across(picture, yellow, (int)Math.Round(y));
+                context.Expect(left > 0 && Math.Abs(((left + right) / 2.0) - x) < 4, $"the {shape} at {time} s is {left}..{right}, expected centered on x {x:0.#}");
+                widths.Add(right - left);
+            }
+
+            context.Expect(Math.Abs(widths[0] - widths[1]) <= 3, $"the {shape} is {widths[0]} px wide unzoomed and {widths[1]} px zoomed, expected the same");
         }
     }
 
@@ -487,6 +664,95 @@ internal static partial class RendererChecks
         }
 
         context.Expect(differing == 0, $"an emoji and its shadow among others differ from it alone in {differing} pixels");
+    }
+
+    /// <summary>
+    /// A line is an arrow without a head. A mouse pointer is the cursor of the screenshot editor,
+    /// at the size, outline and hotspot the format gives it, and it turns about its hotspot.
+    /// </summary>
+    private static void AnnotationPointerAndLine(CheckContext context, RenderBench bench)
+    {
+        const double Short = 1080;
+        var project = bench.Base(StudioLayout.Screen);
+        var plain = bench.Render(project, time: 1);
+        var line = new StudioAnnotation
+        {
+            Kind = StudioAnnotationKinds.Line, Attach = StudioAnnotationAttach.Frame,
+            Start = 0, End = 9, X = 0.5, Y = 0.5, OffsetX = 0.2, OffsetY = 0, Fill = "#FFFFFF",
+        };
+        var stroke = Short * 0.009;
+        var tailX = 960 + (0.2 * Short);
+        var level = bench.Render(WithAnnotations(project, line), time: 1);
+        ExpectColor(context, level, 1060, 540, "#FFFFFF", "the stroke of a level line");
+        ExpectColor(context, level, tailX - 4, 540, "#FFFFFF", "the far end of a line");
+        ExpectColor(context, level, 960 - 3, 540, "#FFFFFF", "the round cap behind a line's first end");
+        ExpectUnchanged(context, level, plain, 960 - (stroke / 2) - 4, 540, "past a line's round cap");
+        ExpectUnchanged(context, level, plain, tailX + (stroke / 2) + 4, 540, "past a line's far end");
+        ExpectUnchanged(context, level, plain, 985, 549, "where an arrow's head would be, a line has none");
+
+        var turned = bench.Render(WithAnnotations(project, line with { Rotation = 90 }), time: 1);
+        ExpectColor(context, turned, 960, 640, "#FFFFFF", "a line turned a quarter about its first end");
+        ExpectUnchanged(context, turned, plain, 1060, 540, "where a line was before it turned");
+
+        var half = bench.Render(WithAnnotations(project, line with { FillOpacity = 0.5 }), time: 1);
+        var (was, now) = (plain.Pixel(1060, 540), half.Pixel(1060, 540));
+        context.Expect(Math.Abs(now.R - ((was.R + 255) / 2)) <= 3 && Math.Abs(now.G - ((was.G + 255) / 2)) <= 3 && Math.Abs(now.B - ((was.B + 255) / 2)) <= 3,
+            $"a line at half opacity is {now} over {was}");
+
+        // The arrow cursor, large: its side is 7.5% of the canvas's shorter side, drawn from its hotspot.
+        const double Side = Short * 0.075;
+        var pointer = new StudioAnnotation
+        {
+            Kind = StudioAnnotationKinds.Pointer, Attach = StudioAnnotationAttach.Frame,
+            Start = 0, End = 9, X = 0.5, Y = 0.5, Size = StudioAnnotationSize.Large,
+        };
+        (double X, double Y) At(double u, double v, double hotU, double hotV) => (960 + ((u - hotU) * Side), 540 + ((v - hotV) * Side));
+        var arrow = bench.Render(WithAnnotations(project, pointer), time: 1);
+        var inside = At(0.35, 0.4, 0.08, 0.04);
+        var edge = At(0.08, 0.4, 0.08, 0.04);
+        ExpectColor(context, arrow, inside.X, inside.Y, "#FFFFFF", "inside the arrow cursor");
+        ExpectColor(context, arrow, edge.X, edge.Y, "#000000", "the outline of the arrow cursor, on its left edge");
+        ExpectUnchanged(context, arrow, plain, edge.X - 6, edge.Y, "left of the arrow cursor");
+        var outside = At(0.6, 0.35, 0.08, 0.04);
+        ExpectUnchanged(context, arrow, plain, outside.X, outside.Y, "beside the arrow cursor's slanted edge");
+
+        var colored = bench.Render(WithAnnotations(project, pointer with { Fill = "#FF0000", TextColor = "#0000FF" }), time: 1);
+        ExpectColor(context, colored, inside.X, inside.Y, "#FF0000", "the fill of a colored cursor");
+        ExpectColor(context, colored, edge.X, edge.Y, "#0000FF", "the outline of a colored cursor");
+
+        var gone = bench.Render(WithAnnotations(project, pointer with { FillOpacity = 0 }), time: 1);
+        ExpectUnchanged(context, gone, plain, inside.X, inside.Y, "a cursor at no opacity");
+
+        var spun = bench.Render(WithAnnotations(project, pointer with { Rotation = 90 }), time: 1);
+        var (dx, dy) = (inside.X - 960, inside.Y - 540);
+        ExpectColor(context, spun, 960 - dy, 540 + dx, "#FFFFFF", "the arrow cursor turned a quarter about its hotspot");
+        ExpectUnchanged(context, spun, plain, inside.X, inside.Y, "where the arrow cursor was before it turned");
+
+        var hand = bench.Render(WithAnnotations(project, pointer with { PointerStyle = StudioPointerStyle.Hand }), time: 1);
+        var finger = At(0.41, 0.2, 0.36, 0.04);
+        ExpectColor(context, hand, finger.X, finger.Y, "#FFFFFF", "the pointing finger of the hand cursor");
+
+        var text = bench.Render(WithAnnotations(project, pointer with { PointerStyle = StudioPointerStyle.Text }), time: 1);
+        var bar = At(0.5, 0.5, 0.5, 0.5);
+        var serif = At(0.3, 0.1, 0.5, 0.5);
+        var between = At(0.3, 0.5, 0.5, 0.5);
+        ExpectColor(context, text, bar.X, bar.Y, "#FFFFFF", "the stem of the text cursor, on its hotspot");
+        ExpectColor(context, text, serif.X, serif.Y, "#FFFFFF", "the top serif of the text cursor");
+        ExpectUnchanged(context, text, plain, between.X, between.Y, "beside the stem of the text cursor");
+
+        var shadowed = bench.Render(WithAnnotations(project, pointer with { Shadow = true }), time: 1);
+        var (darker, lighter) = (0, 0);
+        for (var y = 520; y < 640; y++)
+        {
+            for (var x = 940; x < 1060; x++)
+            {
+                var change = (shadowed.Pixel(x, y).R + shadowed.Pixel(x, y).G + shadowed.Pixel(x, y).B) - (arrow.Pixel(x, y).R + arrow.Pixel(x, y).G + arrow.Pixel(x, y).B);
+                darker += change < -15 ? 1 : 0;
+                lighter += change > 15 ? 1 : 0;
+            }
+        }
+
+        context.Expect(darker > 20 && lighter == 0, $"a cursor's shadow darkened {darker} pixels and lightened {lighter}");
     }
 
     private static void AnnotationManyEmoji(CheckContext context, RenderBench bench)

@@ -109,6 +109,33 @@ enum StudioZoomOrigin: String, StudioStringEnum {
     static let defaultValue: StudioZoomOrigin = .manual
 }
 
+/// How a click is drawn (section 6.7 of the project format).
+enum StudioClickStyle: String, StudioStringEnum, CaseIterable {
+    case ring
+    case ripple
+    case pulse
+    case target
+    case burst
+    case confetti
+
+    static let defaultValue: StudioClickStyle = .ring
+
+    /// Whether the stroke width changes how the highlight looks: pulse is a filled disc and
+    /// confetti is filled chips.
+    var usesStrokeWidth: Bool {
+        self != .pulse && self != .confetti
+    }
+}
+
+/// How the pointer reacts to a click (section 6.8 of the project format).
+enum StudioClickBounceStyle: String, StudioStringEnum, CaseIterable {
+    case pop
+    case press
+    case spring
+
+    static let defaultValue: StudioClickBounceStyle = .pop
+}
+
 // MARK: - Root
 
 struct StudioProject: Codable, Equatable, Sendable {
@@ -122,6 +149,7 @@ struct StudioProject: Codable, Equatable, Sendable {
     var keepSources: Bool
     var sources: StudioSources
     var mediaSources: [StudioMediaSource]?
+    var overlaySources: [StudioOverlaySource]?
     var timeline: StudioTimeline?
     /// The segments of a planned project (section 17). Nil for an unplanned one.
     var plan: StudioPlan?
@@ -135,6 +163,8 @@ struct StudioProject: Codable, Equatable, Sendable {
     var overlays: StudioOverlays
     var captions: StudioCaptions
     var exports: [StudioExport]
+    /// Named ranges of the finished video (section 20). Version 4 only; never written when empty.
+    var highlights: [StudioProjectHighlight]
     var extra: [String: StudioJSONValue]
 
     init(
@@ -147,6 +177,7 @@ struct StudioProject: Codable, Equatable, Sendable {
         app: StudioAppInfo = StudioAppInfo(),
         keepSources: Bool = false,
         sources: StudioSources,
+        overlaySources: [StudioOverlaySource]? = nil,
         canvas: StudioCanvas = StudioCanvas(),
         screen: StudioScreenStyle = StudioScreenStyle(),
         camera: StudioCameraStyle = StudioCameraStyle(),
@@ -169,6 +200,7 @@ struct StudioProject: Codable, Equatable, Sendable {
         self.keepSources = keepSources
         self.sources = sources
         self.mediaSources = nil
+        self.overlaySources = overlaySources
         self.timeline = nil
         self.plan = nil
         self.canvas = canvas
@@ -181,6 +213,7 @@ struct StudioProject: Codable, Equatable, Sendable {
         self.overlays = overlays
         self.captions = captions
         self.exports = exports
+        self.highlights = []
         self.extra = extra
     }
 
@@ -213,6 +246,9 @@ struct StudioProject: Codable, Equatable, Sendable {
             plan = nil
         }
         timeline = try container.decodeIfPresent(StudioTimeline.self, forKey: StudioJSONKey("timeline"))
+        if schemaVersion == 4, timeline == nil {
+            throw StudioProjectError.invalidProject("Studio project version 4 requires a timeline.")
+        }
         if plan != nil, timeline?.clips.isEmpty ?? true {
             // An empty plan need not have root source metadata yet (section 17.3).
             sources = (try? container.decodeIfPresent(StudioSources.self, forKey: StudioJSONKey("sources"))) ?? StudioSources()
@@ -226,6 +262,11 @@ struct StudioProject: Codable, Equatable, Sendable {
             mediaSources = try container.decodeCompactArray("mediaSources", default: [])
         } else {
             mediaSources = plan == nil ? nil : []
+        }
+        if container.contains(StudioJSONKey("overlaySources")) {
+            overlaySources = try container.decodeCompactArray("overlaySources", default: [])
+        } else {
+            overlaySources = nil
         }
         if plan != nil, timeline == nil {
             timeline = StudioTimeline()
@@ -241,6 +282,7 @@ struct StudioProject: Codable, Equatable, Sendable {
         overlays = try container.decodeIfPresent(StudioOverlays.self, forKey: StudioJSONKey("overlays")) ?? StudioOverlays()
         captions = try container.decodeIfPresent(StudioCaptions.self, forKey: StudioJSONKey("captions")) ?? StudioCaptions()
         exports = try container.decodeCompactArray("exports", default: [])
+        highlights = try container.decodeIfPresent([StudioProjectHighlight].self, forKey: StudioJSONKey("highlights")) ?? []
         extra = try StudioJSON.decodeExtra(from: container, excluding: Self.knownKeys)
         try validateTimeline()
         if plan != nil {
@@ -249,6 +291,9 @@ struct StudioProject: Codable, Equatable, Sendable {
     }
 
     func encode(to encoder: Encoder) throws {
+        if schemaVersion == 4, timeline == nil {
+            throw StudioProjectError.invalidProject("Studio project version 4 requires a timeline.")
+        }
         let value = plan == nil ? self : StudioPlanReconciler.reconcile(self)
         try value.validateTimeline()
         var container = encoder.container(keyedBy: StudioJSONKey.self)
@@ -263,6 +308,8 @@ struct StudioProject: Codable, Equatable, Sendable {
         try container.encode(value.keepSources, forKey: StudioJSONKey("keepSources"))
         try container.encode(value.sources, forKey: StudioJSONKey("sources"))
         try container.encodeIfPresent(value.mediaSources, forKey: StudioJSONKey("mediaSources"))
+        try container.encodeIfPresent(value.overlaySources?.isEmpty == true ? nil : value.overlaySources,
+                                       forKey: StudioJSONKey("overlaySources"))
         try container.encodeIfPresent(value.timeline, forKey: StudioJSONKey("timeline"))
         try container.encodeIfPresent(value.plan, forKey: StudioJSONKey("plan"))
         try container.encode(value.canvas, forKey: StudioJSONKey("canvas"))
@@ -275,14 +322,55 @@ struct StudioProject: Codable, Equatable, Sendable {
         try container.encode(value.overlays, forKey: StudioJSONKey("overlays"))
         try container.encode(value.captions, forKey: StudioJSONKey("captions"))
         try container.encode(value.exports, forKey: StudioJSONKey("exports"))
+        if !value.highlights.isEmpty {
+            try container.encode(value.highlights, forKey: StudioJSONKey("highlights"))
+        }
+    }
+
+    private func validateOverlaySources() throws {
+        let sources = overlaySources ?? []
+        let ids = sources.map(\.id)
+        guard Set(ids).count == ids.count,
+              sources.allSatisfy({
+                  !$0.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                      && StudioJSON.isPlainFileName($0.file)
+                      && $0.width > 0 && $0.height > 0
+              }) else {
+            throw StudioProjectError.invalidProject("Overlay sources require unique IDs, plain file names, and positive dimensions.")
+        }
+        guard sources.allSatisfy({ $0.kind == .image || $0.playableDuration != nil }) else {
+            throw StudioProjectError.invalidProject("An overlay source must be an image, or a video with a positive duration.")
+        }
+        let sourcesByID = Dictionary(uniqueKeysWithValues: sources.map { ($0.id, $0) })
+        // A stashed take keeps its clips' annotations while it is off the timeline (section 17).
+        let clips = (timeline?.clips ?? []) + (plan?.segments ?? []).flatMap(\.takes).flatMap { $0.clips ?? [] }
+        let media = (overlays.annotations + clips.flatMap { $0.overlays?.annotations ?? [] })
+            .filter { StudioAnnotationKind.isMedia($0.kind) }
+        guard sources.isEmpty && media.isEmpty || schemaVersion >= StudioOverlaySource.minimumSchemaVersion else {
+            throw StudioProjectError.invalidProject("Image and video overlays require Studio project version 4.")
+        }
+        for annotation in media {
+            guard let source = annotation.mediaSourceId.flatMap({ sourcesByID[$0] }),
+                  source.kind?.rawValue == annotation.kind else {
+                throw StudioProjectError.invalidProject("Image and video annotations must reference a registered overlay source of their kind.")
+            }
+            if annotation.kind == StudioAnnotationKind.video, let duration = source.playableDuration,
+               !(annotation.mediaStart.isFinite && annotation.mediaStart >= 0 && annotation.mediaStart < duration) {
+                throw StudioProjectError.invalidProject("A video annotation must start inside its video.")
+            }
+        }
     }
 
     private func validateTimeline() throws {
+        try validateOverlaySources()
+        try StudioProjectHighlight.validate(self)
         try StudioTimelineSound.validate(self)
+        try StudioFinishedCaptionTrack.validate(self)
         guard schemaVersion >= 2 else {
             if plan != nil {
                 throw StudioProjectError.invalidProject("A plan requires schema version 2.")
             }
+
             return
         }
         guard let plan else {
@@ -316,6 +404,10 @@ struct StudioProject: Codable, Equatable, Sendable {
             guard planIDs.insert(segment.id).inserted else {
                 throw StudioProjectError.invalidProject("Plan segment and take IDs must be unique across the project.")
             }
+            guard segment.highlights.allSatisfy(\.isValid),
+                  Set(segment.highlights.map(\.id)).count == segment.highlights.count else {
+                throw StudioProjectError.invalidProject("Highlights require distinct IDs and valid source boundaries.")
+            }
             for take in segment.takes {
                 guard planIDs.insert(take.id).inserted else {
                     throw StudioProjectError.invalidProject("Plan segment and take IDs must be unique across the project.")
@@ -331,8 +423,8 @@ struct StudioProject: Codable, Equatable, Sendable {
 
     private static let knownKeys: Set<String> = [
         "schemaVersion", "id", "name", "createdAt", "modifiedAt", "lastOpenedAt", "app",
-        "keepSources", "sources", "mediaSources", "timeline", "plan", "canvas", "screen", "camera", "scenes", "zooms",
-        "edits", "audio", "overlays", "captions", "exports"
+        "keepSources", "sources", "mediaSources", "overlaySources", "timeline", "plan", "canvas", "screen", "camera", "scenes", "zooms",
+        "edits", "audio", "overlays", "captions", "exports", "highlights"
     ]
 }
 
@@ -392,10 +484,82 @@ struct StudioMediaSource: Codable, Equatable, Sendable {
     }
 }
 
+struct StudioOverlaySource: Codable, Equatable, Sendable {
+    /// The first project version that may hold image and video overlays (section 6.10 of the project format).
+    static let minimumSchemaVersion = 4
+
+    /// What the file is. `image` is the default and is not written.
+    enum Kind: String, Codable, Sendable {
+        case image
+        case video
+    }
+
+    var id: String
+    /// The written kind, kept as found so that a reader can refuse one it does not know.
+    var kindName: String
+    var file: String
+    var width: Int
+    var height: Int
+    /// A video's playable seconds. Nil for an image.
+    var duration: Double?
+    /// Whether a video has a sound track. Reserved for overlay sound: nothing plays it yet.
+    var hasAudio: Bool
+    var extra: [String: StudioJSONValue]
+
+    var kind: Kind? { Kind(rawValue: kindName) }
+
+    init(id: String, kind: Kind = .image, file: String, width: Int, height: Int,
+         duration: Double? = nil, hasAudio: Bool = false, extra: [String: StudioJSONValue] = [:]) {
+        self.id = id
+        kindName = kind.rawValue
+        self.file = file
+        self.width = width
+        self.height = height
+        self.duration = duration
+        self.hasAudio = hasAudio
+        self.extra = extra
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: StudioJSONKey.self)
+        id = try container.decodeString("id", default: "")
+        kindName = try container.decodeString("kind", default: Kind.image.rawValue)
+        file = try container.decodeString("file", default: "")
+        width = try container.decodeInt("width", default: 0)
+        height = try container.decodeInt("height", default: 0)
+        duration = try container.decodeIfPresent(Double.self, forKey: StudioJSONKey("duration"))
+        hasAudio = (try? container.decodeIfPresent(Bool.self, forKey: StudioJSONKey("hasAudio"))) == true
+        extra = try StudioJSON.decodeExtra(from: container, excluding: ["id", "kind", "file", "width", "height", "duration", "hasAudio"])
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: StudioJSONKey.self)
+        try StudioJSON.encodeExtra(extra, to: &container)
+        try container.encode(id, forKey: StudioJSONKey("id"))
+        if kindName != Kind.image.rawValue {
+            try container.encode(kindName, forKey: StudioJSONKey("kind"))
+        }
+        try container.encode(file, forKey: StudioJSONKey("file"))
+        try container.encode(width, forKey: StudioJSONKey("width"))
+        try container.encode(height, forKey: StudioJSONKey("height"))
+        try container.encodeIfPresent(duration, forKey: StudioJSONKey("duration"))
+        if hasAudio {
+            try container.encode(true, forKey: StudioJSONKey("hasAudio"))
+        }
+    }
+
+    /// A video's length when it can be played: finite and above zero.
+    var playableDuration: Double? {
+        guard kind == .video, let duration, duration.isFinite, duration > 0 else { return nil }
+        return duration
+    }
+}
+
 struct StudioTimeline: Codable, Equatable, Sendable {
     var clips: [StudioTimelineClip]
     var audioSources: [StudioAudioSource] = []
     var audioClips: [StudioAudioClip] = []
+    var finishedCaptions: StudioFinishedCaptions?
     var extra: [String: StudioJSONValue]
 
     init(clips: [StudioTimelineClip] = [], extra: [String: StudioJSONValue] = [:]) {
@@ -408,7 +572,8 @@ struct StudioTimeline: Codable, Equatable, Sendable {
         clips = try container.decodeCompactArray("clips", default: [])
         audioSources = try container.decodeCompactArray("audioSources", default: [])
         audioClips = try container.decodeCompactArray("audioClips", default: [])
-        extra = try StudioJSON.decodeExtra(from: container, excluding: ["clips", "audioSources", "audioClips"])
+        finishedCaptions = try container.decodeIfPresent(StudioFinishedCaptions.self, forKey: StudioJSONKey("finishedCaptions"))
+        extra = try StudioJSON.decodeExtra(from: container, excluding: ["clips", "audioSources", "audioClips", "finishedCaptions"])
     }
 
     func encode(to encoder: Encoder) throws {
@@ -417,6 +582,7 @@ struct StudioTimeline: Codable, Equatable, Sendable {
         try container.encode(clips, forKey: StudioJSONKey("clips"))
         if !audioSources.isEmpty { try container.encode(audioSources, forKey: StudioJSONKey("audioSources")) }
         if !audioClips.isEmpty { try container.encode(audioClips, forKey: StudioJSONKey("audioClips")) }
+        try container.encodeIfPresent(finishedCaptions, forKey: StudioJSONKey("finishedCaptions"))
     }
 }
 
@@ -638,6 +804,7 @@ struct StudioScreenSource: Codable, Equatable, Sendable {
     /// What each sound track of the file holds, in the file's order: `system`, `microphone` or
     /// `mixed` (see `StudioAudioTrackKind`). Nil when it is not known.
     var audioTracks: [String]?
+    var moments: [Double]?
     var extra: [String: StudioJSONValue]
 
     init(
@@ -649,6 +816,7 @@ struct StudioScreenSource: Codable, Equatable, Sendable {
         external: Bool = false,
         rotationDegrees: Double? = nil,
         audioTracks: [String]? = nil,
+        moments: [Double]? = nil,
         extra: [String: StudioJSONValue] = [:]
     ) {
         self.file = file
@@ -659,6 +827,7 @@ struct StudioScreenSource: Codable, Equatable, Sendable {
         self.external = external
         self.rotationDegrees = rotationDegrees
         self.audioTracks = audioTracks
+        self.moments = moments
         self.extra = extra
     }
 
@@ -675,9 +844,10 @@ struct StudioScreenSource: Codable, Equatable, Sendable {
             file = try StudioJSON.requirePlainFileName(file, "sources.screen.file")
         }
         audioTracks = try container.decodeIfPresent([String?].self, forKey: StudioJSONKey("audioTracks"))?.compactMap { $0 }
+        moments = try container.decodeIfPresent([Double?].self, forKey: StudioJSONKey("moments"))?.compactMap { $0 }
         extra = try StudioJSON.decodeExtra(
             from: container,
-            excluding: ["file", "width", "height", "frameRate", "duration", "external", "rotationDegrees", "audioTracks"]
+            excluding: ["file", "width", "height", "frameRate", "duration", "external", "rotationDegrees", "audioTracks", "moments"]
         )
     }
 
@@ -691,6 +861,7 @@ struct StudioScreenSource: Codable, Equatable, Sendable {
         try container.encode(duration, forKey: StudioJSONKey("duration"))
         try container.encode(external, forKey: StudioJSONKey("external"))
         try container.encodeIfPresent(rotationDegrees, forKey: StudioJSONKey("rotationDegrees"))
+        try container.encodeIfPresent(moments, forKey: StudioJSONKey("moments"))
         if let audioTracks {
             try container.encode(audioTracks, forKey: StudioJSONKey("audioTracks"))
         }
@@ -786,6 +957,8 @@ struct StudioCanvas: Codable, Equatable, Sendable {
     var aspect: StudioCanvasAspect
     var padding: Double
     var background: StudioBackground
+    /// Colors the Annotate tools give a new annotation. Empty is the built-in styles.
+    var markDefaults: StudioMarkDefaults
     var extra: [String: StudioJSONValue]
 
     init(
@@ -793,12 +966,14 @@ struct StudioCanvas: Codable, Equatable, Sendable {
         aspect: StudioCanvasAspect = .auto,
         padding: Double = 0.06,
         background: StudioBackground = StudioBackground(),
+        markDefaults: StudioMarkDefaults = StudioMarkDefaults(),
         extra: [String: StudioJSONValue] = [:]
     ) {
         self.size = size
         self.aspect = aspect
         self.padding = padding
         self.background = background
+        self.markDefaults = markDefaults
         self.extra = extra
     }
 
@@ -808,7 +983,8 @@ struct StudioCanvas: Codable, Equatable, Sendable {
         aspect = try container.decodeEnum("aspect", default: .auto)
         padding = try container.decodeDouble("padding", default: 0.06)
         background = try container.decodeIfPresent(StudioBackground.self, forKey: StudioJSONKey("background")) ?? StudioBackground()
-        extra = try StudioJSON.decodeExtra(from: container, excluding: ["size", "aspect", "padding", "background"])
+        markDefaults = (try? container.decodeIfPresent(StudioMarkDefaults.self, forKey: StudioJSONKey("markDefaults"))) ?? StudioMarkDefaults()
+        extra = try StudioJSON.decodeExtra(from: container, excluding: ["size", "aspect", "padding", "background", "markDefaults"])
     }
 
     func encode(to encoder: Encoder) throws {
@@ -818,6 +994,278 @@ struct StudioCanvas: Codable, Equatable, Sendable {
         try container.encode(aspect, forKey: StudioJSONKey("aspect"))
         try container.encode(padding, forKey: StudioJSONKey("padding"))
         try container.encode(background, forKey: StudioJSONKey("background"))
+        if !markDefaults.isEmpty { try container.encode(markDefaults, forKey: StudioJSONKey("markDefaults")) }
+    }
+}
+
+/// `canvas.markDefaults` (docs/studio-style-format.md): the colors a new annotation starts with,
+/// and the fades every new annotation but a redaction starts with.
+/// Every value is optional; colors are `#RRGGBB` and anything else reads as not set.
+struct StudioMarkDefaults: Codable, Equatable, Sendable {
+    var arrow = Arrow()
+    var line = Line()
+    var pointer = Pointer()
+    var shape = Shape()
+    var callout = Callout()
+    var text = Text()
+    /// Seconds, more than 0 and at most `StudioAnnotationFade.maximum`; nil for no fade.
+    var fadeIn: Double?
+    var fadeOut: Double?
+    var extra: [String: StudioJSONValue] = [:]
+
+    var isEmpty: Bool {
+        arrow.isEmpty && line.isEmpty && pointer.isEmpty && shape.isEmpty && callout.isEmpty && text.isEmpty
+            && Self.clampedFade(fadeIn) == nil && Self.clampedFade(fadeOut) == nil && extra.isEmpty
+    }
+
+    struct Arrow: Codable, Equatable, Sendable {
+        var fill: String?
+        var style: StrokeGradient?
+        var strokeGradient: MarkGradient?
+        var extra: [String: StudioJSONValue] = [:]
+
+        var isEmpty: Bool { fill == nil && style == nil && strokeGradient == nil && extra.isEmpty }
+
+        init(fill: String? = nil, style: StrokeGradient? = nil, strokeGradient: MarkGradient? = nil, extra: [String: StudioJSONValue] = [:]) {
+            self.fill = StudioMarkDefaults.normalizedColor(fill)
+            self.style = style
+            self.strokeGradient = strokeGradient
+            self.extra = extra
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: StudioJSONKey.self)
+            fill = StudioMarkDefaults.color(container, "fill")
+            style = try? container.decodeIfPresent(StrokeGradient.self, forKey: StudioJSONKey("style"))
+            strokeGradient = try? container.decodeIfPresent(MarkGradient.self, forKey: StudioJSONKey("strokeGradient"))
+            extra = try StudioJSON.decodeExtra(from: container, excluding: ["fill", "style", "strokeGradient"])
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: StudioJSONKey.self)
+            try StudioJSON.encodeExtra(extra, to: &container)
+            try container.encodeIfPresent(StudioMarkDefaults.normalizedColor(fill), forKey: StudioJSONKey("fill"))
+            try container.encodeIfPresent(style, forKey: StudioJSONKey("style"))
+            try container.encodeIfPresent(strokeGradient, forKey: StudioJSONKey("strokeGradient"))
+        }
+    }
+
+    /// A line has no head, so it has its own color; with none it takes the arrow's.
+    typealias Line = Arrow
+
+    /// A pointer's fill is its ink, and its opacity the share of it that shows.
+    struct Pointer: Codable, Equatable, Sendable {
+        var fill: String?
+        var fillOpacity: Double?
+        var extra: [String: StudioJSONValue] = [:]
+
+        var isEmpty: Bool { fill == nil && fillOpacity == nil && extra.isEmpty }
+
+        init(fill: String? = nil, fillOpacity: Double? = nil, extra: [String: StudioJSONValue] = [:]) {
+            self.fill = StudioMarkDefaults.normalizedColor(fill)
+            self.fillOpacity = StudioMarkDefaults.clampedOpacity(fillOpacity)
+            self.extra = extra
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: StudioJSONKey.self)
+            fill = StudioMarkDefaults.color(container, "fill")
+            fillOpacity = StudioMarkDefaults.opacity(container, "fillOpacity")
+            extra = try StudioJSON.decodeExtra(from: container, excluding: ["fill", "fillOpacity"])
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: StudioJSONKey.self)
+            try StudioJSON.encodeExtra(extra, to: &container)
+            try container.encodeIfPresent(StudioMarkDefaults.normalizedColor(fill), forKey: StudioJSONKey("fill"))
+            try container.encodeIfPresent(StudioMarkDefaults.clampedOpacity(fillOpacity), forKey: StudioJSONKey("fillOpacity"))
+        }
+    }
+
+    struct Shape: Codable, Equatable, Sendable {
+        var fill: String?
+        var style: StrokeGradient?
+        var strokeGradient: MarkGradient?
+        var shapeFill: String?
+        var fillGradient: MarkGradient?
+        var shapeFillOpacity: Double?
+        var extra: [String: StudioJSONValue] = [:]
+
+        var isEmpty: Bool { fill == nil && style == nil && strokeGradient == nil && shapeFill == nil && fillGradient == nil && shapeFillOpacity == nil && extra.isEmpty }
+
+        init(fill: String? = nil, style: StrokeGradient? = nil, strokeGradient: MarkGradient? = nil, shapeFill: String? = nil, fillGradient: MarkGradient? = nil, shapeFillOpacity: Double? = nil, extra: [String: StudioJSONValue] = [:]) {
+            self.fill = StudioMarkDefaults.normalizedColor(fill)
+            self.style = style
+            self.strokeGradient = strokeGradient
+            self.shapeFill = StudioMarkDefaults.normalizedColor(shapeFill)
+            self.fillGradient = fillGradient
+            self.shapeFillOpacity = StudioMarkDefaults.clampedOpacity(shapeFillOpacity)
+            self.extra = extra
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: StudioJSONKey.self)
+            fill = StudioMarkDefaults.color(container, "fill")
+            style = try? container.decodeIfPresent(StrokeGradient.self, forKey: StudioJSONKey("style"))
+            strokeGradient = try? container.decodeIfPresent(MarkGradient.self, forKey: StudioJSONKey("strokeGradient"))
+            shapeFill = StudioMarkDefaults.color(container, "shapeFill")
+            fillGradient = try? container.decodeIfPresent(MarkGradient.self, forKey: StudioJSONKey("fillGradient"))
+            shapeFillOpacity = StudioMarkDefaults.opacity(container, "shapeFillOpacity")
+            extra = try StudioJSON.decodeExtra(from: container, excluding: ["fill", "style", "strokeGradient", "shapeFill", "fillGradient", "shapeFillOpacity"])
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: StudioJSONKey.self)
+            try StudioJSON.encodeExtra(extra, to: &container)
+            try container.encodeIfPresent(StudioMarkDefaults.normalizedColor(fill), forKey: StudioJSONKey("fill"))
+            try container.encodeIfPresent(style, forKey: StudioJSONKey("style"))
+            try container.encodeIfPresent(strokeGradient, forKey: StudioJSONKey("strokeGradient"))
+            try container.encodeIfPresent(StudioMarkDefaults.normalizedColor(shapeFill), forKey: StudioJSONKey("shapeFill"))
+            try container.encodeIfPresent(fillGradient, forKey: StudioJSONKey("fillGradient"))
+            try container.encodeIfPresent(StudioMarkDefaults.clampedOpacity(shapeFillOpacity), forKey: StudioJSONKey("shapeFillOpacity"))
+        }
+    }
+
+    struct Callout: Codable, Equatable, Sendable {
+        var fill: String?
+        var textColor: String?
+        /// The shape a new callout starts with. Anything but rectangle, oval or thought reads as not set.
+        var calloutShape: CalloutShape?
+        var extra: [String: StudioJSONValue] = [:]
+
+        var isEmpty: Bool { fill == nil && textColor == nil && calloutShape == nil && extra.isEmpty }
+
+        init(fill: String? = nil, textColor: String? = nil, calloutShape: CalloutShape? = nil, extra: [String: StudioJSONValue] = [:]) {
+            self.fill = StudioMarkDefaults.normalizedColor(fill)
+            self.textColor = StudioMarkDefaults.normalizedColor(textColor)
+            self.calloutShape = calloutShape
+            self.extra = extra
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: StudioJSONKey.self)
+            fill = StudioMarkDefaults.color(container, "fill")
+            textColor = StudioMarkDefaults.color(container, "textColor")
+            let shape = try? container.decodeIfPresent(String.self, forKey: StudioJSONKey("calloutShape"))
+            calloutShape = shape.flatMap { CalloutShape(rawValue: $0) }
+            extra = try StudioJSON.decodeExtra(from: container, excluding: ["fill", "textColor", "calloutShape"])
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: StudioJSONKey.self)
+            try StudioJSON.encodeExtra(extra, to: &container)
+            try container.encodeIfPresent(StudioMarkDefaults.normalizedColor(fill), forKey: StudioJSONKey("fill"))
+            try container.encodeIfPresent(StudioMarkDefaults.normalizedColor(textColor), forKey: StudioJSONKey("textColor"))
+            try container.encodeIfPresent(calloutShape?.rawValue, forKey: StudioJSONKey("calloutShape"))
+        }
+    }
+
+    struct Text: Codable, Equatable, Sendable {
+        var fill: String?
+        var textColor: String?
+        var fillOpacity: Double?
+        var extra: [String: StudioJSONValue] = [:]
+
+        var isEmpty: Bool { fill == nil && textColor == nil && fillOpacity == nil && extra.isEmpty }
+
+        init(fill: String? = nil, textColor: String? = nil, fillOpacity: Double? = nil, extra: [String: StudioJSONValue] = [:]) {
+            self.fill = StudioMarkDefaults.normalizedColor(fill)
+            self.textColor = StudioMarkDefaults.normalizedColor(textColor)
+            self.fillOpacity = StudioMarkDefaults.clampedOpacity(fillOpacity)
+            self.extra = extra
+        }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: StudioJSONKey.self)
+            fill = StudioMarkDefaults.color(container, "fill")
+            textColor = StudioMarkDefaults.color(container, "textColor")
+            fillOpacity = StudioMarkDefaults.opacity(container, "fillOpacity")
+            extra = try StudioJSON.decodeExtra(from: container, excluding: ["fill", "textColor", "fillOpacity"])
+        }
+
+        func encode(to encoder: Encoder) throws {
+            var container = encoder.container(keyedBy: StudioJSONKey.self)
+            try StudioJSON.encodeExtra(extra, to: &container)
+            try container.encodeIfPresent(StudioMarkDefaults.normalizedColor(fill), forKey: StudioJSONKey("fill"))
+            try container.encodeIfPresent(StudioMarkDefaults.normalizedColor(textColor), forKey: StudioJSONKey("textColor"))
+            try container.encodeIfPresent(StudioMarkDefaults.clampedOpacity(fillOpacity), forKey: StudioJSONKey("fillOpacity"))
+        }
+    }
+
+    init(
+        arrow: Arrow = Arrow(),
+        line: Line = Line(),
+        pointer: Pointer = Pointer(),
+        shape: Shape = Shape(),
+        callout: Callout = Callout(),
+        text: Text = Text(),
+        fadeIn: Double? = nil,
+        fadeOut: Double? = nil,
+        extra: [String: StudioJSONValue] = [:]
+    ) {
+        self.arrow = arrow
+        self.line = line
+        self.pointer = pointer
+        self.shape = shape
+        self.callout = callout
+        self.text = text
+        self.fadeIn = Self.clampedFade(fadeIn)
+        self.fadeOut = Self.clampedFade(fadeOut)
+        self.extra = extra
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: StudioJSONKey.self)
+        arrow = (try? container.decodeIfPresent(Arrow.self, forKey: StudioJSONKey("arrow"))) ?? Arrow()
+        line = (try? container.decodeIfPresent(Line.self, forKey: StudioJSONKey("line"))) ?? Line()
+        pointer = (try? container.decodeIfPresent(Pointer.self, forKey: StudioJSONKey("pointer"))) ?? Pointer()
+        shape = (try? container.decodeIfPresent(Shape.self, forKey: StudioJSONKey("shape"))) ?? Shape()
+        callout = (try? container.decodeIfPresent(Callout.self, forKey: StudioJSONKey("callout"))) ?? Callout()
+        text = (try? container.decodeIfPresent(Text.self, forKey: StudioJSONKey("text"))) ?? Text()
+        fadeIn = Self.clampedFade(try? container.decodeIfPresent(Double.self, forKey: StudioJSONKey("fadeIn")))
+        fadeOut = Self.clampedFade(try? container.decodeIfPresent(Double.self, forKey: StudioJSONKey("fadeOut")))
+        extra = try StudioJSON.decodeExtra(from: container, excluding: ["arrow", "line", "pointer", "shape", "callout", "text", "fadeIn", "fadeOut"])
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: StudioJSONKey.self)
+        try StudioJSON.encodeExtra(extra, to: &container)
+        if !arrow.isEmpty { try container.encode(arrow, forKey: StudioJSONKey("arrow")) }
+        if !line.isEmpty { try container.encode(line, forKey: StudioJSONKey("line")) }
+        if !pointer.isEmpty { try container.encode(pointer, forKey: StudioJSONKey("pointer")) }
+        if !shape.isEmpty { try container.encode(shape, forKey: StudioJSONKey("shape")) }
+        if !callout.isEmpty { try container.encode(callout, forKey: StudioJSONKey("callout")) }
+        if !text.isEmpty { try container.encode(text, forKey: StudioJSONKey("text")) }
+        try container.encodeIfPresent(Self.clampedFade(fadeIn), forKey: StudioJSONKey("fadeIn"))
+        try container.encodeIfPresent(Self.clampedFade(fadeOut), forKey: StudioJSONKey("fadeOut"))
+    }
+
+    /// A fade in seconds as markDefaults holds it: nil for none (0, a negative number, or one that
+    /// is not finite), and at most `StudioAnnotationFade.maximum`.
+    static func clampedFade(_ value: Double?) -> Double? {
+        guard let value else { return nil }
+        let seconds = StudioAnnotationFade.clamped(value)
+        return seconds > 0 ? seconds : nil
+    }
+
+    /// `#RRGGBB` in uppercase, or nil for anything else, including a color with alpha.
+    static func normalizedColor(_ value: String?) -> String? {
+        guard let value, value.utf8.count == 7, value.hasPrefix("#"),
+              value.dropFirst().allSatisfy({ $0.isASCII && $0.isHexDigit }) else { return nil }
+        return value.uppercased()
+    }
+
+    static func clampedOpacity(_ value: Double?) -> Double? {
+        guard let value, value.isFinite else { return nil }
+        return min(max(value, 0), 1)
+    }
+
+    fileprivate static func color(_ container: KeyedDecodingContainer<StudioJSONKey>, _ key: String) -> String? {
+        normalizedColor(try? container.decodeIfPresent(String.self, forKey: StudioJSONKey(key)))
+    }
+
+    fileprivate static func opacity(_ container: KeyedDecodingContainer<StudioJSONKey>, _ key: String) -> Double? {
+        clampedOpacity(try? container.decodeIfPresent(Double.self, forKey: StudioJSONKey(key)))
     }
 }
 
@@ -1262,6 +1710,8 @@ struct StudioAudio: Codable, Equatable, Sendable {
     var silences: [StudioTimeRange] = []
     /// How loud the video's sound is as a whole, whatever its tracks hold.
     var volume: Double
+    /// Voice cleanup in the mix (section 18.1). Absent until it is first set.
+    var cleanup: StudioAudioCleanup?
     var extra: [String: StudioJSONValue]
 
     init(muted: Bool = false, systemVolume: Double = 1, microphoneVolume: Double = 1, volume: Double = 1, extra: [String: StudioJSONValue] = [:]) {
@@ -1279,13 +1729,15 @@ struct StudioAudio: Codable, Equatable, Sendable {
         microphoneVolume = try container.decodeDouble("microphoneVolume", default: 1)
         volume = try container.decodeDouble("volume", default: 1)
         silences = try container.decodeCompactArray("silences", default: [])
-        extra = try StudioJSON.decodeExtra(from: container, excluding: ["muted", "systemVolume", "microphoneVolume", "volume", "silences"])
+        cleanup = try container.decodeIfPresent(StudioAudioCleanup.self, forKey: StudioJSONKey("cleanup"))
+        extra = try StudioJSON.decodeExtra(from: container, excluding: ["muted", "systemVolume", "microphoneVolume", "volume", "silences", "cleanup"])
     }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: StudioJSONKey.self)
         try StudioJSON.encodeExtra(extra, to: &container)
         if !silences.isEmpty { try container.encode(silences, forKey: StudioJSONKey("silences")) }
+        try container.encodeIfPresent(cleanup, forKey: StudioJSONKey("cleanup"))
         try container.encode(muted, forKey: StudioJSONKey("muted"))
         try container.encode(systemVolume, forKey: StudioJSONKey("systemVolume"))
         try container.encode(microphoneVolume, forKey: StudioJSONKey("microphoneVolume"))
@@ -1295,6 +1747,8 @@ struct StudioAudio: Codable, Equatable, Sendable {
 
 struct StudioOverlays: Codable, Equatable, Sendable {
     var clicks: StudioClickOverlay
+    /// The pointer Studio draws over a recording made without it (section 6.11).
+    var cursor: StudioCursorOverlay
     var branding: Bool
     /// What is drawn over the picture, bottom first within each group (section 6.10).
     var annotations: [StudioAnnotation]
@@ -1303,12 +1757,14 @@ struct StudioOverlays: Codable, Equatable, Sendable {
 
     init(
         clicks: StudioClickOverlay = StudioClickOverlay(),
+        cursor: StudioCursorOverlay = StudioCursorOverlay(),
         branding: Bool = false,
         annotations: [StudioAnnotation] = [],
         captions: StudioCaptionOverlay = StudioCaptionOverlay(),
         extra: [String: StudioJSONValue] = [:]
     ) {
         self.clicks = clicks
+        self.cursor = cursor
         self.branding = branding
         self.annotations = annotations
         self.captions = captions
@@ -1318,16 +1774,18 @@ struct StudioOverlays: Codable, Equatable, Sendable {
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: StudioJSONKey.self)
         clicks = try container.decodeIfPresent(StudioClickOverlay.self, forKey: StudioJSONKey("clicks")) ?? StudioClickOverlay()
+        cursor = try container.decodeIfPresent(StudioCursorOverlay.self, forKey: StudioJSONKey("cursor")) ?? StudioCursorOverlay()
         branding = try container.decodeBool("branding", default: false)
         annotations = try container.decodeCompactArray("annotations", default: [])
         captions = try container.decodeIfPresent(StudioCaptionOverlay.self, forKey: StudioJSONKey("captions")) ?? StudioCaptionOverlay()
-        extra = try StudioJSON.decodeExtra(from: container, excluding: ["clicks", "branding", "annotations", "captions"])
+        extra = try StudioJSON.decodeExtra(from: container, excluding: ["clicks", "cursor", "branding", "annotations", "captions"])
     }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: StudioJSONKey.self)
         try StudioJSON.encodeExtra(extra, to: &container)
         try container.encode(clicks, forKey: StudioJSONKey("clicks"))
+        try container.encode(cursor, forKey: StudioJSONKey("cursor"))
         try container.encode(branding, forKey: StudioJSONKey("branding"))
         try container.encode(annotations, forKey: StudioJSONKey("annotations"))
         try container.encode(captions, forKey: StudioJSONKey("captions"))
@@ -1491,15 +1949,17 @@ struct StudioClickOverlay: Codable, Equatable, Sendable {
     var strokeWidth: Double
     var opacity: Double
     var duration: Double
+    var style: StudioClickStyle
     var extra: [String: StudioJSONValue]
 
-    init(enabled: Bool = true, color: String = "#0A84FF", size: Double = 40, strokeWidth: Double = 3, opacity: Double = 0.85, duration: Double = 0.45, extra: [String: StudioJSONValue] = [:]) {
+    init(enabled: Bool = true, color: String = "#0A84FF", size: Double = 40, strokeWidth: Double = 3, opacity: Double = 0.85, duration: Double = 0.45, style: StudioClickStyle = .ring, extra: [String: StudioJSONValue] = [:]) {
         self.enabled = enabled
         self.color = color
         self.size = size
         self.strokeWidth = strokeWidth
         self.opacity = opacity
         self.duration = duration
+        self.style = style
         self.extra = extra
     }
 
@@ -1511,7 +1971,10 @@ struct StudioClickOverlay: Codable, Equatable, Sendable {
         strokeWidth = try container.decodeDouble("strokeWidth", default: 3)
         opacity = try container.decodeDouble("opacity", default: 0.85)
         duration = try container.decodeDouble("duration", default: 0.45)
-        extra = try StudioJSON.decodeExtra(from: container, excluding: ["enabled", "color", "size", "strokeWidth", "opacity", "duration"])
+        // A style that is not a known name, or not text at all, reads as the ring.
+        let styleName = try? container.decodeIfPresent(String.self, forKey: StudioJSONKey("style"))
+        style = styleName.flatMap { StudioClickStyle(rawValue: $0) } ?? .ring
+        extra = try StudioJSON.decodeExtra(from: container, excluding: ["enabled", "color", "size", "strokeWidth", "opacity", "duration", "style"])
     }
 
     func encode(to encoder: Encoder) throws {
@@ -1523,6 +1986,63 @@ struct StudioClickOverlay: Codable, Equatable, Sendable {
         try container.encode(strokeWidth, forKey: StudioJSONKey("strokeWidth"))
         try container.encode(opacity, forKey: StudioJSONKey("opacity"))
         try container.encode(duration, forKey: StudioJSONKey("duration"))
+        if style != .ring { try container.encode(style, forKey: StudioJSONKey("style")) }
+    }
+}
+
+/// How Studio draws the pointer of a recording made without it (section 6.11 of the project
+/// format). The values are stored as written and clamped where they are used.
+struct StudioCursorOverlay: Codable, Equatable, Sendable {
+    static let defaultClickBounceAmount = 0.35
+
+    var enabled: Bool
+    var size: Double
+    var clickBounce: Bool
+    var clickBounceStyle: StudioClickBounceStyle
+    var clickBounceAmount: Double
+    var smoothing: Double
+    var hideWhenIdle: Bool
+    var idleDelay: Double
+    var extra: [String: StudioJSONValue]
+
+    init(enabled: Bool = true, size: Double = 1, clickBounce: Bool = false, clickBounceStyle: StudioClickBounceStyle = .pop, clickBounceAmount: Double = StudioCursorOverlay.defaultClickBounceAmount, smoothing: Double = 0.5, hideWhenIdle: Bool = false, idleDelay: Double = 2, extra: [String: StudioJSONValue] = [:]) {
+        self.enabled = enabled
+        self.size = size
+        self.clickBounce = clickBounce
+        self.clickBounceStyle = clickBounceStyle
+        self.clickBounceAmount = clickBounceAmount
+        self.smoothing = smoothing
+        self.hideWhenIdle = hideWhenIdle
+        self.idleDelay = idleDelay
+        self.extra = extra
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: StudioJSONKey.self)
+        enabled = try container.decodeBool("enabled", default: true)
+        size = try container.decodeDouble("size", default: 1)
+        clickBounce = try container.decodeBool("clickBounce", default: false)
+        // A style that is not a known name, or not text at all, reads as the pop.
+        let styleName = try? container.decodeIfPresent(String.self, forKey: StudioJSONKey("clickBounceStyle"))
+        clickBounceStyle = styleName.flatMap { StudioClickBounceStyle(rawValue: $0) } ?? .pop
+        clickBounceAmount = (try? container.decodeIfPresent(Double.self, forKey: StudioJSONKey("clickBounceAmount"))) ?? Self.defaultClickBounceAmount
+        smoothing = try container.decodeDouble("smoothing", default: 0.5)
+        hideWhenIdle = try container.decodeBool("hideWhenIdle", default: false)
+        idleDelay = try container.decodeDouble("idleDelay", default: 2)
+        extra = try StudioJSON.decodeExtra(from: container, excluding: ["enabled", "size", "clickBounce", "clickBounceStyle", "clickBounceAmount", "smoothing", "hideWhenIdle", "idleDelay"])
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: StudioJSONKey.self)
+        try StudioJSON.encodeExtra(extra, to: &container)
+        try container.encode(enabled, forKey: StudioJSONKey("enabled"))
+        try container.encode(size, forKey: StudioJSONKey("size"))
+        try container.encode(smoothing, forKey: StudioJSONKey("smoothing"))
+        if clickBounce { try container.encode(true, forKey: StudioJSONKey("clickBounce")) }
+        if clickBounceStyle != .pop { try container.encode(clickBounceStyle, forKey: StudioJSONKey("clickBounceStyle")) }
+        if clickBounceAmount != Self.defaultClickBounceAmount { try container.encode(clickBounceAmount, forKey: StudioJSONKey("clickBounceAmount")) }
+        try container.encode(hideWhenIdle, forKey: StudioJSONKey("hideWhenIdle"))
+        try container.encode(idleDelay, forKey: StudioJSONKey("idleDelay"))
     }
 }
 

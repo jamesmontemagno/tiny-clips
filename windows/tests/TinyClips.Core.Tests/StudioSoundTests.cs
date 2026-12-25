@@ -277,12 +277,12 @@ public sealed class StudioSoundTests : StudioEditorSessionTestBase
     }
 
     [Fact]
-    public void TheVolume_IsNotPartOfALook()
+    public void TheVolume_IsNotPartOfAStyle()
     {
         var model = new StudioEditorModel(Read($$"""{ {{Minimal}} }"""));
         model.SetVolume(0.4);
 
-        model.ApplyLook(new StudioLook(new StudioCanvas { Padding = 0.2 }, new StudioScreenStyle(), new StudioCameraStyle()));
+        model.ApplyStyle(new StudioStyle { Canvas = new StudioStyleCanvas { Padding = 0.2 } }, [StudioStyleSection.Frame]);
 
         Assert.Equal(0.2, model.Project.Canvas.Padding);
         Assert.Equal(0.4, model.Project.Audio.Volume);

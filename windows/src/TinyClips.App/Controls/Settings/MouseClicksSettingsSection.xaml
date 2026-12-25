@@ -26,7 +26,7 @@
                 Text="Video" />
 
             <controls:SettingsExpander
-                Description="Draw an animated highlight at each mouse click while recording video."
+                Description="Draw an animated highlight at each mouse click while recording video. A Studio recording keeps clicks as a layer instead, and starts with it on or off to match this."
                 Header="Show clicks in video"
                 HeaderIcon="{ui:FontIcon Glyph=&#xE7C9;}"
                 IsExpanded="True">

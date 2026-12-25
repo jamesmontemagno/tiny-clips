@@ -18,7 +18,8 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   before any capture. When the picker asks which display to capture, it shows a snapshot of each screen
   before you choose. These previews aren't saved. Window area records a fixed crop of the selected window's visible screen bounds,
   including overlays within them; it can be clipped to one display and does not follow the window.
-  Video/GIF captures then show a pre-record setup panel before countdown.
+  Video/GIF captures then show a pre-record setup panel before countdown. During the interactive
+  recording countdown, press **Esc** or choose **Cancel** on the badge to return without starting a take.
 - **Screenshot** (PNG/JPEG/WebP, scale, JPEG/WebP quality) — full screen, a specific window, or a drag-selected **region**.
   The region selector shows a frozen snapshot and dims only outside the selection. Use the arrow
   keys to move its virtual crosshair one capture pixel (Shift+Arrow moves ten); press **Space**
@@ -35,12 +36,19 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   **Up**/**Down** to pick a larger or smaller area, then click or press **Enter** to capture it.
   A chosen area stays selected while it remains available and the pointer stays inside it.
   Snapping turns off when the region selector closes.
-- **Screenshot region** — assign this optional shortcut in **Settings → Keyboard shortcuts**.
+- **Screenshot region** — assign this optional shortcut in **Settings → Keyboard Shortcuts**.
   With the countdown off, hover over a menu or tooltip and press the shortcut. All displays allowed
   by your monitor preference freeze before selection starts. **S** uses current window or pane
   boundaries, but the crop and magnifier always use the frozen image. With the countdown on,
   selection normally comes first, then the countdown and capture. These interactive options
   do not change Agent Control captures.
+- **Floating screenshot preview** — drag the thumbnail into another app, or copy, annotate, pin, or close it.
+  Show a saved screenshot in File Explorer or use **Save As** to export an unsaved copy without adding it
+  to Library or Recent. Choose a thumbnail under **Focus screenshot preview** in the tray for keyboard access.
+  Under **Settings → Screenshot**, set the timeout and choose **When no editor opens** (default),
+  **Always**, or **Never**. Scrolling screenshots above the
+  Windows editor's 16,384-pixel dimension limit can still be shared from the preview after a successful
+  save or copy, but cannot be annotated there.
 - **Freeze before selecting** — an off-by-default Screenshot setting that runs the countdown first,
   then freezes the displays before Region, Screen, or Window area selection. Toggle it in the
   countdown flyout or Screenshot settings. Window only, Scrolling, video, and GIF captures are unchanged.
@@ -60,12 +68,42 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   quiet; permission and device failures turn the bar red with a separate message. Preview audio is never saved or played back,
   and monitoring stops before recording or when setup closes. This local feedback is UI-only;
   Agent Control continues to bypass interactive setup.
-- **GIF recording** → animated GIF (frame rate, max-width downscale, infinite loop).
+- **GIF recording** → animated GIF (frame rate, max-width downscale, infinite loop). The setup offers
+  **5 s**, **10 s**, or **Manual · up to N s**; presets that don't fit the area at the current frame rate
+  are unavailable with the reason shown. Takes end on their own at the preset or limit, excluding pauses,
+  and each frame keeps its real timing.
+- **GIF editor** — Set In and Out below the preview, using the trim handles or `Ctrl`/`Shift` +
+  left/right arrow on the trim bar. **Crop** enlarges the preview and applies to the whole loop.
+  Arrows move the crop, `Shift` + arrows resize, `Enter` applies, and `Esc` cancels. The **Frame**
+  menu acts on the displayed **Edited** or **Fitted** image: **Annotate this frame** opens it in the
+  screenshot editor and returns to the GIF when you close it, **Copy frame** (`Ctrl+C`) copies it
+  without saving a file, and **Save frame as PNG** saves it. All use the applied crop at image
+  resolution, ignoring zoom and pan.
+  **Output speed** changes playback and the saved GIF. **Preview loop join** plays the end into
+  the start once without moving In or Out. **Final frame hold** adds time after output speed,
+  including for a single frame, and remeasures any active file size limit.
+  **Save a copy** writes a new GIF even with every frame selected. Open **Original** (the file
+  icon when space is tight) to **Keep original** and close without saving edits, or **Delete
+  original…** after confirmation. For a video selection, **Save GIF** returns to the video with
+  a new GIF; **Cancel** or `Esc` returns without saving.
+  **File size limit** offers 1, 2, 5, or 10 MB or custom decimal KB/MB. **Sharp text** tries fewer
+  frames first; **Smooth motion** tries smaller dimensions first. Once a GIF fits, **Preview only**
+  switches between **Edited** and **Fitted**. **Zoom** fits the picture to the window or shows
+  **1:1** pixels (drag to pan). Neither control changes what you save. The trim bar counts selected
+  source frames. Check the fitted dimensions, frame count, duration and **File size** beside
+  **Save fitted copy**. Hover over the size for the exact byte count. Save writes that file,
+  strictly under the limit. If none fit, use **Adjust** to crop, shorten the selection, raise
+  the limit, or turn it off. Fitting and frame copying are UI-only. [Timing and fitting](../docs/macos-gif-timing.md)
 - **Recording indicator** — a floating always-on-top panel shows the elapsed time and a Stop button
-  (with the stop hotkey) while recording.
+  (with the stop hotkey) while recording. For Studio or an ordinary video that opens in the trimmer,
+  **Mark moment** (or `M` while the panel has focus) notes the playable recording time without
+  pausing or taking focus; the panel then stays out of the recording. In Studio, marks persist
+  in the project and appear in the flag menu, never in exports; an ordinary video's marks reach
+  Studio through the trimmer's **Continue in Studio**. GIF limits round down to whole
+  seconds and count down with the elapsed clock; a fractional tail shows **&lt;1 s**.
 - **Screenshot outputs** — independently save to disk, copy to the clipboard, or open the editor
   for normal and scrolling screenshots. At least one output must stay enabled. Saving is on by
-  default; when it is off, use the editor's **Save** or **Save a copy** to keep a file. Temporary
+  default; when it is off, use **Save → Save** or **Save As** to keep a file. Temporary
   files live in the app-private local-data `TinyClips\Temp\Screenshots` folder and are deleted
   when the editor closes and pending outputs finish. Startup also sweeps files older than one day.
   Temporary screenshots copy bitmap bytes, not file references, so pasting still works after cleanup.
@@ -76,15 +114,69 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   with short, non-blocking waits (50, 100, 200, and 400 ms). If the clipboard stays busy,
   Tiny Clips still reports the failure; use **Copy** again or save the screenshot.
   Delayed retries stop if a newer copy replaces the content.
+- **Pin to screen** — keep screenshots from the editor, Recent captures, or Clips Library above
+  other windows. Drag to move, Shift-drag to resize with the aspect ratio locked, or right-click
+  (Space from the keyboard) for size, 1:1 pixels, opacity, click-through, and other actions.
+  Press **Esc** to close a focused pin. Choose the pin icon beside the tray popup title to restore
+  interaction with a click-through pin. Pins don't appear in Tiny Clips captures, aren't kept
+  after quitting, and aren't exposed through Agent Control.
 - **Editor & trimmers** — an optional post-capture **screenshot editor** (crop, copy, save / save-a-copy),
   a **video trimmer**, and a **GIF trimmer**, each openable automatically after capture. `Esc`
   closes each of them, asking first unless **Confirm before closing editors with Esc** is turned
   off in General settings; in the editor it clears a crop or annotation selection first.
+  The screenshot editor's **More** menu includes Open Folder, Pin to screen, Replace image
+  and Delete screenshot. Use the **Save** dropdown or `Ctrl+S` / `Ctrl+Shift+S` for Save / Save As.
+  Create, edit, rename or delete **[Styles](../README.md#screenshot-styles)** in
+  **Settings → Styles → Screenshot**. New starts from built-in defaults, not your screenshot.
+  Pick a tool to edit its defaults on a live sample; each of the nine shapes and four text
+  variants has its own settings. You can also set the frame and canvas, arrow, line, pen,
+  number, pointer, emoji, lens and redaction. **Save style** commits the name and all options;
+  **Cancel** discards them. Styles never store screenshots, markup content or background images.
+  Each editor starts at **Default**, which remembers changes to future annotations when no mark
+  is selected. Canvas changes and edits to selected marks don't update Default. Named styles
+  apply to the canvas and future marks; edits to them stay local to the window. Reapply a
+  **Modified** style, choose **Custom** to keep the values without remembering changes, or use
+  **Manage styles…** to return to Settings. **Restyle existing markup (N)** repaints eligible marks by variant in one Undo
+  step without changing their layout. It skips pointers, emoji, lenses and every redaction.
+  Blur and pixelation can leave text readable; use Solid for sensitive information.
+
+  **Redact → Find sensitive text** suggests regions for emails, formatted phone numbers, IP
+  addresses, likely payment card numbers, and common API keys or tokens using local OCR.
+  Approve one at a time or choose **Approve all remaining** after dismissing unwanted
+  matches. **Apply approved redactions** covers those regions in solid black in one undoable
+  step. Review the entire image before sharing; matching can miss text.
+
+  **Replace image** keeps the marks, crop and canvas style in the open edit. **Choose file…**
+  reads a still PNG, JPEG or WebP (up to 128 MB and 32 megapixels, subject to the graphics
+  device’s size limit). **Capture replacement…** hides this editor and offers Region, Screen,
+  Window only or Window area, even if the usual picker is off. The frame goes straight to this
+  edit without saving, copying, uploading, adding to Recent, or opening another editor.
+
+  Preview **Scale to fit and center** or **Keep pixel sizes and positions** (from the top left).
+  Check the crop; a clipped crop is flagged and an empty crop cannot be applied. Use **Bring
+  into frame** on individual marks now or under **Outside frame…** after Apply. Marks too big
+  to fit are centered, not shrunk. Cancel or `Esc` leaves the edit alone; one Undo reverses Apply.
+
+  Sensitive information can move even when the image size stays the same. **Review privacy…**
+  shows the entire output, including magnifiers. Adjust redactions and optionally run **Find
+  sensitive text…** again. Confirm **I reviewed this image** before Copy, Save or Save As, even
+  if no masks or matches are present. Changing the source, applied crop, masks or magnifiers
+  (including Undo/Redo) requires a fresh review. The first Save after a source change asks
+  for a new filename. Save updates that copy; Save As always needs another new filename.
+  Neither input is overwritten or deleted. This is editor-only: exports are flattened, not
+  editable projects, and reopening a saved image does not recover its marks.
+
   In **Crop** (`C`), drag a corner or side to trim the screenshot without scaling it, or draw a
   selection starting inside the image or in the margin. Drag inside a selection to move it.
   With the canvas focused, `Alt+Left` or `Alt+Up` trims the right or bottom edge. Use `Alt+Right`
   or `Alt+Down` to expand, arrows to move, and `Shift` for ten-pixel steps. Press `Enter` or
   choose **Apply crop** to commit. The initial handles alone do not change the image.
+  Crops never discard pixels while the editor is open: choosing **Crop** again shows the whole
+  original dimmed with the handles on the applied crop, so you can widen it again. **Select all**
+  then **Apply crop** removes the crop, and `Esc` resets the selection without uncropping.
+  Annotations stay editable; marks outside the crop are hidden and kept, and reappear when the
+  crop is widened. Each applied crop is one undo step. **Copy** and **Save** use the last applied
+  crop, and **Expand canvas to fit annotations** is paused while a crop is applied.
   In **Magnify** (`M`), click a detail to add a lens, or focus the canvas and press `Enter` to place it at the image center. Drag the lens to
   refocus or its rim handle to resize. **Zoom** ranges from 1× to 5× (default 2×); **Size** is
   5–100% of the image’s shorter side (default 30%). Turn off **Glass optics** to remove the
@@ -125,13 +217,48 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   pixels. Agent callouts keep the supplied width and minimum height, with a fixed red (`#E5342E`)
   as their style key unless colors are supplied. A legacy `screenshotEditorDefaultTool` of
   `callout` opens **Text** with **Rectangle**.
-  The video trimmer's **Copy frame** copies the selected frame at source resolution without
-  saving a file; **Export frame** still saves a PNG.
+- **Video trimmer** — Press `I` / `O` to set In and Out at the playhead (Out is not included),
+  `Space` to play or pause, `Left` / `Right` to step frames, and `Up` / `Down` (or **Previous
+  moment** / **Next moment**) to jump between moments marked while recording; a jump moves only
+  the playhead. Play resumes inside the
+  selection or starts at In. A compact waveform shows the recorded sound. **Remove audio**
+  mutes the preview and leaves sound out of the copy. **No audio** appears instead only if
+  the recording has no audio track. **Preview speed** changes playback only; the MP4 is always 1x.
+  The footer shows what you'll get: **Done** for an unchanged recording, or **Save a copy** for
+  a new MP4 that leaves the original intact. If a save fails, the trimmer keeps your selection
+  and offers **Retry**. **X** keeps the original without applying edits. For a new recording,
+  your usual clipboard, Explorer and notification settings still apply. **Delete original…** is
+  separate on the toolbar and asks for confirmation. Above the picture, **Frame → Annotate this
+  frame** opens the frame at the playhead in the screenshot editor at source resolution, even
+  outside the selection. Copy or save there to keep the image. The same menu also offers
+  **Copy frame** without saving a file and **Save frame as PNG**.
+  **Selection → Make GIF from selection** opens the silent interval from In up to (but not
+  including) Out at 1x in the GIF editor. Select up to 30 seconds (900 frames). Tiny Clips uses
+  your GIF frame rate (up to 30 fps) and maximum width, without upscaling. Both actions are
+  UI-only. Choose **Cancel** or press `Esc` during preparation. Closing either editor returns
+  to the paused video with its marks, preview speed and audio choice unchanged.
+  **Continue in Studio** saves the edits as an editable draft, not another MP4. It opens a single
+  video layer at 1x, paused at the playhead or the nearest frame in the selection. You can extend
+  the trim and unmute the original in **Audio**. Moments marked while recording come along to
+  Studio's flag menu; one outside the trim shows again when you extend it. Keep the source file in place. If the video
+  already has a draft or is a Studio export, choose **New draft
+  from this video** to copy the full video into a separate project, or **Open existing project
+  unchanged** to leave the trimmer open and return to that project's own edits and layers.
 - **Tiny Clips Studio** — records the screen and the camera as
   separate layers and opens a compositing editor when the recording ends: background and padding,
   a rounded screen card, camera shape and four layouts, a draggable camera bubble, scenes that
   change the layout partway through, zooms (added by hand or suggested from your clicks), crops
   for the screen and the camera, cuts, speed changes, trim, and MP4 export.
+  **Studio styles** in **Settings → Styles → Studio** save a video's look (background, frame,
+  screen card, camera, click rings, captions and new-annotation colors); apply one from the
+  **Styles** menu in the editor's top toolbar in one undo, or start one from a screenshot style in Settings.
+  **Pointer** controls cursor sizing, bounce on click and click highlights. **Export → Demo Kit**
+  saves a selection of outputs, **Export → Export audio…** saves only the sound (narration
+  and every edit) as M4A, MP3 or WAV, and **Export → Make GIF…** opens a highlight of the finished video in
+  the GIF editor. **Highlights** are named ranges on a lane above the trim bar. **Frame** beside the frame steps annotates, copies or saves the finished frame.
+  Use **Open folders → Open Studio Folder** for saved projects.
+  Video and Studio recording settings include microphone selection, and Studio adds an opt-in
+  **Show keyboard shortcuts** switch for this take.
   The project stays editable afterward. See [Tiny Clips Studio](#tiny-clips-studio).
 - **Region outline** — a red outline frames the selected region during the countdown.
 - **Onboarding & Guide** — a first-run welcome wizard with six quick preferences: launch at
@@ -163,12 +290,22 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   Keyboard: `Ctrl+F` search, `Ctrl+A` select all, `Enter` open, `F2` rename, `Delete`, `Ctrl+C`,
   `Ctrl+Shift+G`/`L` grid/list, `Ctrl+Shift+D` details, `Ctrl+Shift+E` select mode, `Ctrl+R` refresh.
   Preferences live in **Settings → Clips Library** (defaults, density, quick actions, confirm delete,
-  auto-refresh, archive-old-clips). Metadata is stored in `clip-metadata.json` in the app's local
+  auto-refresh, archive-old-clips). Deleting moves clips to the Recycle Bin; the confirmation's
+  **Don't ask again** box turns off Confirm delete, and Studio projects always ask. Metadata is stored in `clip-metadata.json` in the app's local
   data folder; the files themselves are never modified.
+- **Precision tools** — select the icon left of Recognize Text, then **Pick color**. Click a highlighted pixel, or
+  use the arrow keys and Enter, to copy HEX. Select a nearby shade, copy HEX, RGB or HSL individually,
+  or choose **Copy all**. After aiming with the arrows, clicking without
+  moving the pointer copies the same highlighted pixel. Drag an area to measure its width, height,
+  area and diagonal in capture pixels and DIPs; use **S** to snap to an existing target.
+  Scan a selected region to read QR codes and barcodes locally with ZXing.Net; exact barcode format
+  support can differ from macOS, which uses Apple Vision. Review the decoded text
+  before copying it or confirming a web link. These tools do not save clips or expose results
+  through Agent Control.
 - **Global hotkeys** — only Screenshot (`Ctrl+Shift+5`) is assigned by default. Record video, Studio recording,
-  Record GIF, Stop recording, Recognize Text (OCR), and direct Screenshot region, screen, and
+  Record GIF, Stop recording, Recognize Text (OCR), Pick screen color (HEX), and direct Screenshot region, screen, and
   window shortcuts start unassigned. All can be edited, cleared, or reset in
-  **Settings → Keyboard shortcuts**, grouped into Screenshots, Recording, and Text recognition.
+  **Settings → Keyboard Shortcuts**, grouped into Screenshots, Recording, and Precision tools and text recognition.
   Existing saved choices are preserved. An assigned Stop recording shortcut is registered only
   during recording and released afterward; it never reserves a key while idle. The floating
   Stop button and tray remain available without a shortcut. Record video always makes an ordinary
@@ -196,7 +333,8 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   The teleprompter and live webcam preview always stay excluded, while the separately recorded
   camera is unchanged. This is independent of the branding watermark. Windows window-level
   exclusion also affects capture by other apps.
-- **System-tray** Fluent menu (rounded/acrylic), light/dark/system theming, full **Settings** window.
+- **System-tray** Fluent menu (rounded/acrylic), light/dark/system theming, full **Settings** window
+  with a search box (Ctrl+F) that finds any setting by keyword and jumps to it.
   Store builds include **Rate Tiny Clips**, which opens the review and feedback window on demand.
   A completed Store review suppresses the later automatic prompt; dismissing the window or sending
   feedback does not. This interactive action is not exposed to Agent Control.
@@ -425,9 +563,9 @@ recordings. Settings › Studio contains project storage, retention, saved-proje
 controls. On upgrade, a legacy opt-out disables automatic cleanup by setting both cleanup limits
 to zero, preserving existing projects and recordings; users can choose new limits there.
 
-Existing users see What's New once per content revision; it introduces Agent Control, not
-Studio. New installs get the onboarding tour instead. Bump `WhatsNewViewModel.ContentRevision`,
-not the package version, when replacing the highlights.
+Existing users see What's New once per content revision. New installs get the onboarding
+tour instead. Bump `WhatsNewViewModel.ContentRevision`, not the package version, when
+replacing the release highlights in `Views/WhatsNewWindow.xaml`.
 
 - **The tray menu** has a fourth capture button, **Studio**: Screenshot, Video, Studio, GIF.
   It is the Studio recording command: it starts a video recording that is saved as a project
@@ -441,24 +579,33 @@ not the package version, when replacing the highlights.
   A capture picker that comes back after a Studio recording is for another one, until a
   recording is asked for again. A Studio recording that cannot be saved as a project is kept
   as an ordinary video, which then opens the trimmer or is saved, as the trimmer switch says.
-- **Captions** can be generated from a recording's sound with **Generate** in the Captions
-  panel. It runs on this computer with [Whisper.net](https://github.com/sandrohanea/whisper.net),
-  on the CPU, in the language it detects; the sound does not leave it. The flyout chooses a
-  speech model and says its size. A model is downloaded the first time it is used, and
-  **Settings > Studio > Speech models for captions** says how much room they take and deletes
-  them. Generating replaces the captions as one step that Undo reverses; the editor stays usable
-  while it runs, except Export and saving a project copy. **Draw captions on the video** puts them
-  into the preview and the picture of an export, in a choice of look, size, and position. It is off
-  by default, and SRT and WebVTT files can be exported either way.
+- In **Captions → Generate**, **Selected recording** (default) hears the original before edits.
+  **Finished video** hears the whole cut as exported, including silence, fades between clips and
+  overlapping narration. [Whisper.net](https://github.com/sandrohanea/whisper.net) runs locally.
+  Choose a model and approve its download if needed. Multilingual models detect the language;
+  English models only understand English. Manage downloads in **Settings > Studio > Speech models for captions**.
+  **Subtitles → Import for finished video** reads SRT or WebVTT on the edited clock with no model.
+- **Review finished captions** lets you compare, replay and edit a draft before **Apply**.
+  **Keep current** discards it. New Studio recordings start in [project format v4](../docs/studio-project-format.md#19-finished-captions-v4)
+  without a finished track, so the first **Apply** needs no upgrade. Apps that support only v3
+  or earlier cannot open these recordings. On older projects, Studio asks before upgrading and
+  copying any referenced original. Undo restores the previous version and track. The finished track has its
+  own **Caption style** and **Show in video** setting (initially off). The active track and
+  checkbox appear above the transcript. Turning it on shows captions in preview and permanently
+  in the movie. The finished track hides clip captions even between cues. The **Subtitles**
+  menu can export a separate SRT or WebVTT file either way. If the audio changes, check the captions
+  and **Mark reviewed**, regenerate, or **Export without captions** for this movie only.
 - **The editor** has a live preview, an inspector, a scene lane, a zoom lane, a cut lane, and a
   speed lane above a trim bar, a Project menu, undo and redo, and Export. A recording without a
   camera has no scenes.
   **Canvas size** sets the project's base frame (1920 × 1080 by default). Choose a preset, enter a custom width and height, or match the source. For an older camera-first project, choose **Full HD** and export again to keep a later HD screen take at HD output. The original recordings and previous exports are not changed.
   The inspector shows one panel at a time, chosen on the rail down its outer edge: **Scene**,
-  **Background**, **Screen**, **Camera**, **Zoom**, **Cut**, **Speed**, **Audio**,
-  **Captions**, and **Project** (no Scene and no Camera without a camera). The rail is one stop for `Tab`, and
-  `Up`/`Down`/`Home`/`End` choose a panel; `Space` plays and pauses from its chosen item as it
-  does from a slider. Selecting or adding a zoom, a cut, or a speed change,
+  **Background**, **Screen**, **Camera**, **Zoom**, **Annotate**, **Cut**, **Speed**,
+  **Captions**, **Audio**, and **Project** (no Scene and no Camera without a camera). In a
+  narrow planned window, choose **Plan** or a panel on the rail to switch between them.
+  **Both panes** keeps both open. Widening the window restores the panes you left open.
+  The rail is one stop for `Tab`; `Up`/`Down`/`Home`/`End` choose a panel. `Enter` reopens
+  the selected panel when folded. `Space` plays and pauses from that item or a slider. Selecting or adding a zoom, a cut, or a speed change,
   splitting or going to a scene, and dragging the camera in the preview show that panel by
   themselves; undo, redo, the layout keys, playing, and scrubbing leave the panel alone. The
   crop sliders of the screen and of the camera are in a **Crop** group that is closed while
@@ -509,22 +656,21 @@ not the package version, when replacing the highlights.
   These take controls are UI-only; existing saved takes are untouched.
   Importing a spoken WAV, M4A, AAC or MP3 places it at the playhead without a countdown. Narrations can
   overlap, move and trim independently and have their own volume and mute. The picture sets
-  the end of playback. A silence or narration upgrades the project to v3; older builds cannot
-  open it. **Generate captions** listens to the selected clip's original tracks, not the edited
-  mix or narration. Portable copies still contain original media and mutes do not redact captions.
+  the end of playback. A silence or narration requires at least v3; older builds cannot
+  open it. Portable copies still contain original media. Mutes do not redact clip captions.
   The timeline shows up to three narration and clip-edit lanes. Hover over an icon on the left
   for the lane name. Scroll to reach the other lanes; the clip strip, playhead and trim stay put.
   Drag an annotation or silence to see its timing, then release to apply it. Silence edits snap
   to tenths of a second.
-  Use **−**, the slider and **+** beside the clip strip or **Ctrl+minus/plus** to zoom the
-  timeline down to two seconds of detail. Pinch or Ctrl-scroll over a lane to zoom at the pointer.
+  Use **Timeline zoom** beside the clip strip or **Ctrl+minus/plus** to zoom the timeline
+  down to two seconds of detail. Pinch or Ctrl-scroll over a lane to zoom at the pointer.
   When zoomed in, roll the wheel over the bottom trim bar to pan without seeking. Over the lanes,
-  scroll vertically to switch rows or Shift-scroll to pan. Horizontal scrolling and the arrows above
-  the slider also pan. Drag the playhead to scrub; hold at either edge to keep moving through the video.
+  scroll vertically to switch rows or Shift-scroll to pan. Horizontal scrolling and the arrows by
+  **Timeline zoom** also pan. Drag the playhead to scrub; hold at either edge to keep moving through the video.
   Playback follows the playhead until you pan away; play or seek to resume following.
   The **Fit timeline** icon (Ctrl+0) restores the full view. Narration follows edited project time; the other
   lanes and trim follow the selected source. Clip tiles and the project scrubber stay at overview
-  scale. Unlike **Add zoom**, this changes only the editor view, never the project or export.
+  scale. Unlike **Zoom**, this changes only the editor view, never the project or export.
   **Keep this project**, in the Project panel, pins a project against the storage
   cleanup; it is written at once and is not undone by `Ctrl+Z`.
   A project the editor cannot show says why, and where its screen recording is still there,
@@ -552,18 +698,47 @@ not the package version, when replacing the highlights.
   The picker starts inside the saved project folder, or the configured video-save folder before a project is saved.
   Existing videos require overwrite confirmation and stay intact if rendering fails or is cancelled.
   Saving the project again preserves exported videos and unrelated content beside it.
+  **Export → Export audio…** saves only the sound, mixed and timed as the video's own track
+  (narration, volume, mutes, cuts, speed changes and transitions), as M4A (AAC), MP3 or 16-bit
+  WAV at 48 kHz stereo. Choose the format and, for M4A and MP3, the bitrate (Best, High, Standard or
+  Small, starting at High) with its estimated size; the last choice is offered next time. It always
+  writes a new file, is not added to the project's exports, the Clips Library or Recent captures,
+  and is unavailable when nothing can be heard. Agents use `studio.export.audio`.
+  **Frame** beside the frame steps (also in the collapsed timeline bar) acts on the finished frame
+  at the playhead, drawn as the export draws it: **Annotate this frame** opens it in the screenshot
+  editor and returns to Studio when you close it, **Copy frame** copies it, and **Save frame as PNG**
+  writes a new PNG to the screenshot folder. Agents use `studio.export.frame`, which saves to the
+  video-save folder.
+  **Highlights** are named ranges of the finished video, shown as lettered bands on the Highlights lane
+  above the trim bar. Drag across the lane, press **Shift+I** and **Shift+O** at the playhead, or use
+  **+** (at the playhead, from the trim range, a chapter or a moment); a new one covers the scene at the
+  playhead, up to 30 seconds. Bands and their ends snap to the playhead, trim edges, cuts, scene changes,
+  moments, chapters and other highlights; hold Alt to drag freely. The highlight bar under the transport renames
+  the selected one, sets exact In and Out, plays it once or on a loop (**L**), and makes a GIF or video of
+  it. Lane keys: Left and Right select, Enter jumps to the In, F2 renames, Delete removes. A plan step's
+  highlights carry its number and say **Needs review** with **Fix** when a retake moves their bounds. The
+  first highlight upgrades the project to v4 after asking. Agents use studio.highlight.*.
+  **Export → Make GIF…** opens the selected highlight, or a new one for the scene at the playhead, in the
+  GIF editor at your GIF frame rate and maximum width, up to 30 seconds; **Export highlight video…** saves
+  one of any length as an MP4. Studio can't be closed or its project deleted while that GIF editor is
+  open; saving or cancelling the GIF returns to Studio.
   While idle, Tiny Clips does not reserve a Stop recording shortcut; `Ctrl+Shift+S` reaches
   Save as in Studio or the foreground app normally.
-- **Multi-clip timelines**: **Add clip** at the left of the clip strip adds video files, a video from the
+- **Clip strip**: A single recording shows its name, trim bar, waveform and populated lanes.
+  Choose **Show track** for the full strip and the project playhead. A plan, narration or multiple
+  clips always use the full strip. Hiding the timeline keeps playback, frame steps and time.
+  Pane and track visibility are editor-only choices, not project edits or Agent Control commands.
+  **Add clip** at the left of the clip strip adds video files, a video from the
   Clips Library, or **Record another segment** (the editor is hidden while the take is recorded
   and comes back with it). Additions go at the end, or at the playhead with **Insert at
   playhead**; video files dropped on the strip go where they are dropped. The first addition
-  turns a single recording into a timeline. A Library video exported from a single-recording
-  project brings that recording's camera, events and current edits; other videos are flat
+  turns a legacy v1 recording into a timeline. A Library video linked to a single recording
+  brings its camera, events and current edits. Projects with timeline-only edits such as
+  narration, silences or finished captions come in as rendered videos. Other videos are flat
   clips. Added media is copied into the project, and the originals are never changed. Each
   join has a transition button: Cut, Fade Through Black, Fade Through White, or
   Cross-Dissolve. Selecting a clip edits it in the inspectors in its own time, while the
-  playhead and transport follow the whole project. **Clip** beside **Add zoom** splits the selected
+  playhead and transport follow the whole project. **Clip** beside **Add clip** splits the selected
   clip at the playhead, moves it (`Alt+Shift+Left`/`Alt+Shift+Right`) or removes it (`Delete`).
   If the editing buttons show only icons, hover to see what they do or widen the window
   to restore their labels.
@@ -600,11 +775,12 @@ preview and window tools are not in the solution.
 
 ### Timeline media transactions
 
-`StudioProjectStore` implements `IStudioTimelineMediaStore` for the v2 format's owned media.
+`StudioProjectStore` implements `IStudioTimelineMediaStore` for the owned media in v2–v4 timelines.
 Call `StageTimelineAsync(destination, imports, cancellationToken)` with the flushed destination
 manifest and an ordered list of `StudioTimelineImport(VideoPath, Recording?, ExpectedVideoIdentity?)`.
-A linked `Recording` is a v1 snapshot, including unsaved source-local edits; its native screen,
-camera, events and background are copied rather than importing its rendered export. A portable
+Pass the full linked `Recording` snapshot, including unsaved edits. For v1 and eligible single-recording
+v4 projects, staging resolves the clip's edits and copies the screen, camera, events and background
+instead of importing the rendered export. Never save that clip view over the manifest. A portable
 flat recording marked with `sources.mediaKind = "flatVideo"` remains flat. An empty batch prepares
 conversion only; opening a v1 project never converts it.
 
@@ -663,6 +839,14 @@ Before shipping a Windows release, complete the manual [accessibility release-ga
 against the packaged candidate. It covers keyboard-only and Narrator behavior for the tray,
 settings, capture flows, indicators, editor, trimmers, onboarding, and guide. A build or static
 automation review does not replace the documented hands-on results.
+
+For screenshot replacement, use two open editors and displays with different scaling. Check
+Region, Screen, Window only and Window area with the normal picker off, including countdown,
+freeze, cancellation and a busy recorder. Only the requesting editor should hide and regain
+focus; no file, clipboard change, Recent entry or second editor should appear. With the keyboard
+and Narrator, verify placement, crop and spill warnings, per-mark recovery, Esc, Undo/Redo and
+review at actual size. Move a mask and check that export is blocked without shifting the canvas
+mid-drag. Confirm review and save twice; check the flattened copy and both unchanged inputs.
 
 ## Distribution
 

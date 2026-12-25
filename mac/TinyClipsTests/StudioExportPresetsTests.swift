@@ -163,6 +163,133 @@ final class StudioExportPresetsTests: XCTestCase {
         XCTAssertEqual(CaptureSettings.studioExportResolutionKey, "studioExportResolution")
     }
 
+    // MARK: Audio
+
+    func testAudioBitratesMatchEachQuality() {
+        XCTAssertEqual(StudioExportQuality.allCases.map(StudioAudioExportPresets.bitrate), [192_000, 160_000, 128_000, 96_000])
+        XCTAssertEqual(StudioAudioExportPresets.bitrateText(160_000), "160 kbps")
+        XCTAssertEqual(StudioAudioExportChoice.default, StudioAudioExportChoice(format: .m4a, quality: .high))
+    }
+
+    func testAudioSizeEstimates() {
+        XCTAssertEqual(StudioAudioExportPresets.estimatedBytes(format: .m4a, quality: .high, duration: 60), 1_200_000)
+        XCTAssertEqual(StudioAudioExportPresets.estimatedBytes(format: .m4a, quality: .small, duration: 10), 120_000)
+        // A WAV has no quality: 48 kHz × 2 channels × 2 bytes, plus its 44-byte header.
+        XCTAssertEqual(StudioAudioExportPresets.estimatedBytes(format: .wav, quality: .small, duration: 60), 11_520_044)
+        XCTAssertEqual(StudioAudioExportPresets.estimatedBytes(format: .wav, quality: .best, duration: 60), 11_520_044)
+        XCTAssertEqual(StudioAudioExportPresets.estimatedBytes(format: .m4a, quality: .high, duration: -.infinity), 0)
+        XCTAssertEqual(StudioAudioExportPresets.estimatedBytes(format: .wav, quality: .high, duration: .nan), 44)
+    }
+
+    func testAWavPastFourGigabytesIsTooLarge() {
+        XCTAssertFalse(StudioAudioExportPresets.wavIsTooLarge(duration: 22_000))
+        XCTAssertTrue(StudioAudioExportPresets.wavIsTooLarge(duration: 22_400))
+
+        var options = StudioAudioExportOptionsModel(duration: 30_000, saved: .default)
+        XCTAssertFalse(options.isTooLarge)
+        options.choice.format = .wav
+        XCTAssertTrue(options.isTooLarge)
+    }
+
+    func testAudioOptionsOfferEveryBitrateFromBestToSmallest() {
+        let options = StudioAudioExportOptionsModel(duration: 60, saved: StudioAudioExportChoice(format: .wav, quality: .standard))
+
+        XCTAssertEqual(options.qualities.map(\.quality), [.best, .high, .standard, .small])
+        XCTAssertEqual(options.qualities.map(\.estimatedBytes), [1_440_000, 1_200_000, 960_000, 720_000])
+        XCTAssertEqual(options.estimatedBytes, 11_520_044)
+    }
+
+    func testAudioFormatComesFromTheExtensionAndMP3IsLeftToWindows() {
+        XCTAssertEqual(StudioAudioExportFileKind(pathExtension: "m4a"), .format(.m4a))
+        XCTAssertEqual(StudioAudioExportFileKind(pathExtension: "WAV"), .format(.wav))
+        XCTAssertEqual(StudioAudioExportFileKind(pathExtension: "Mp3"), .mp3)
+        XCTAssertEqual(StudioAudioExportFileKind(pathExtension: "mp4"), .unsupported)
+        XCTAssertEqual(StudioAudioExportFileKind(pathExtension: ""), .unsupported)
+        XCTAssertEqual(StudioAudioExportFormat.m4a.fileExtension, "m4a")
+        XCTAssertFalse(StudioAudioExportFormat.wav.hasQuality)
+    }
+
+    func testAStoredAudioChoiceThatIsNotKnownCountsAsTheDefault() {
+        XCTAssertEqual(StudioAudioExportFormat(stored: "wav"), .wav)
+        XCTAssertEqual(StudioAudioExportFormat(stored: "mp3"), .m4a)
+        XCTAssertEqual(StudioAudioExportChoice.quality(stored: "best"), .best)
+        XCTAssertEqual(StudioAudioExportChoice.quality(stored: "loud"), .high)
+    }
+
+    func testAProjectHasSoundUnlessItIsMutedOrRecordedWithout() {
+        func project(audio: StudioAudio = StudioAudio(), tracks: [String]?) -> StudioProject {
+            StudioProject(
+                id: "sound",
+                sources: StudioSources(screen: StudioScreenSource(width: 64, height: 48, duration: 60, audioTracks: tracks)),
+                audio: audio
+            )
+        }
+
+        XCTAssertTrue(StudioAudioExportPresets.hasSound(project(tracks: nil)))
+        XCTAssertTrue(StudioAudioExportPresets.hasSound(project(tracks: ["system"])))
+        XCTAssertFalse(StudioAudioExportPresets.hasSound(project(tracks: [])))
+        XCTAssertFalse(StudioAudioExportPresets.hasSound(project(audio: StudioAudio(muted: true), tracks: ["system"])))
+
+        let options = StudioAudioExportOptionsModel(project: project(tracks: nil), timelineMap: nil, saved: .default)
+        XCTAssertEqual(options.duration, 60)
+        XCTAssertEqual(options.estimatedBytes, 1_200_000)
+    }
+
+    @MainActor
+    func testAnAgentsAudioExportNeedsAnM4AOrWavAndAKnownQuality() throws {
+        let folder = URL(fileURLWithPath: "/Users/someone/Movies", isDirectory: true)
+        XCTAssertEqual(try AutomationCommandRouter.studioAudioExportFormat(outputURL: folder.appendingPathComponent("a.M4A")), .m4a)
+        XCTAssertEqual(try AutomationCommandRouter.studioAudioExportFormat(outputURL: folder.appendingPathComponent("a.wav")), .wav)
+        XCTAssertThrowsError(try AutomationCommandRouter.studioAudioExportFormat(outputURL: folder.appendingPathComponent("a.mp3"))) { error in
+            XCTAssertEqual((error as? AutomationError)?.code, .notSupported)
+            XCTAssertTrue((error as? AutomationError)?.message.contains("Windows") == true)
+        }
+        XCTAssertThrowsError(try AutomationCommandRouter.studioAudioExportFormat(outputURL: folder.appendingPathComponent("a.mp4"))) { error in
+            XCTAssertEqual((error as? AutomationError)?.code, .invalidParams)
+        }
+
+        XCTAssertEqual(try AutomationCommandRouter.studioAudioExportQuality([:], saved: .small), .small)
+        XCTAssertEqual(try AutomationCommandRouter.studioAudioExportQuality(["quality": NSNull()], saved: .small), .small)
+        XCTAssertEqual(try AutomationCommandRouter.studioAudioExportQuality(["quality": "best"], saved: .small), .best)
+        XCTAssertThrowsError(try AutomationCommandRouter.studioAudioExportQuality(["quality": "loud"], saved: .small)) { error in
+            XCTAssertEqual((error as? AutomationError)?.code, .invalidParams)
+        }
+        XCTAssertThrowsError(try AutomationCommandRouter.studioAudioExportQuality(["quality": 3], saved: .small))
+    }
+
+    @MainActor
+    func testAnAgentsFrameExportNeedsANewPngInTheVideoFolderAndATimeInsideTheVideo() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let existing = folder.appendingPathComponent("taken.png")
+        try Data([0]).write(to: existing)
+
+        let fresh = folder.appendingPathComponent("Frame.PNG")
+        XCTAssertEqual(try AutomationCommandRouter.studioFrameOutputURL(rawPath: fresh.path, videoFolder: folder).lastPathComponent, "Frame.PNG")
+        for path in [folder.appendingPathComponent("Frame.jpg").path, folder.appendingPathComponent("Nested/Frame.png").path] {
+            XCTAssertThrowsError(try AutomationCommandRouter.studioFrameOutputURL(rawPath: path, videoFolder: folder)) { error in
+                XCTAssertEqual((error as? AutomationError)?.code, .invalidParams)
+                XCTAssertTrue((error as? AutomationError)?.message.contains("PNG directly inside") == true)
+            }
+        }
+        XCTAssertThrowsError(try AutomationCommandRouter.studioFrameOutputURL(rawPath: existing.path, videoFolder: folder)) { error in
+            XCTAssertEqual((error as? AutomationError)?.code, .invalidParams)
+            XCTAssertTrue((error as? AutomationError)?.message.contains("already exists") == true)
+        }
+
+        XCTAssertEqual(try AutomationCommandRouter.studioFrameTime(0, duration: 12), 0)
+        XCTAssertEqual(try AutomationCommandRouter.studioFrameTime(4.5, duration: 12), 4.5)
+        XCTAssertEqual(try AutomationCommandRouter.studioFrameTime(12, duration: 12), 12, "The length draws the last frame.")
+        let badTimes: [Any?] = [-0.1, 12.01, Double.nan, Double.infinity, "3", true, nil]
+        for time in badTimes {
+            XCTAssertThrowsError(try AutomationCommandRouter.studioFrameTime(time, duration: 12)) { error in
+                XCTAssertEqual((error as? AutomationError)?.code, .invalidParams)
+                XCTAssertEqual((error as? AutomationError)?.message, "time must be from 0 up to the video's length (12.0 s).")
+            }
+        }
+    }
+
     private func model(width: Double, height: Double, saved: StudioExportChoice) -> StudioExportOptionsModel {
         StudioExportOptionsModel(
             naturalWidth: width,

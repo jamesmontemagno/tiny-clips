@@ -7,11 +7,21 @@ See [docs/agent-integration.md](../../docs/agent-integration.md) for the protoco
 The optional root `features` list defines parameter-extension identifiers; apps advertise only
 implemented extensions in `session.hello.features`. `library.query.v1` covers Library filename/date
 filters and best-effort keyset pagination. The bridge preflights those new arguments and
-`library.preview` without adding a readiness dependency to legacy commands.
+`library.preview` without adding a readiness dependency to legacy commands. `studio.voiceCleanup.v1`
+covers the `voiceCleanup` and `systemCleanup` arguments of `studio.timeline.audio` on macOS and Windows.
 
 The root `resultSchemas` map describes verified core result shapes by command name, including
 `session.hello`. The CLI catalog and modern MCP tools publish success-or-error output schemas;
 legacy protocols retain text-only results. Native parsers tolerate this additive metadata.
+The root `lifecycles` map describes the stateful flows agents poll: `recording` (`recording.status`),
+`scrollingCapture` (`capture.scrolling.status`), and `studioExport` (`studio.export.status`). Each
+lifecycle names its status command, its `initial`, `states` and optional `terminal` states, the error
+a command returns from any other state (`rejectedWith`), and its `transitions`. A transition is moved
+by a `command` or by an app `event` such as a countdown elapsing, and an optional `platforms` limits it.
+Its `to` lists the states status can report once the command returns or the event happens. For example,
+`recording.stop` returns during `processing` on macOS; Windows can already be `idle` if saving finished.
+Both apps drive their recording phase through one lifecycle type whose tests check it against this map, and the
+CLI tests check that each lifecycle's states, commands, and status schema agree with the rest of the contract.
 For preview, the MCP bridge projects metadata from the wire schema by removing `data`, and sends
 the bounded PNG as one image block instead. `library.preview` requires `export`, reads only a
 saved allowed screenshot (64 MiB/64 megapixels maximum), never mutates it, never upscales, and
@@ -33,6 +43,12 @@ bindings. An unassigned Stop Recording shortcut does not disable `recording.stop
 Studio Recording has a separate optional UI shortcut, unassigned by default. Agents continue
 to start editable recordings with `recording.startVideo studio=true`; no shortcut is required.
 
+New native Studio recordings use v4. As with v1, `studio.project.get` exposes the recording's
+effective settings at the top level, `studio.project.edit` accepts source edits, and zoom and
+caption commands target that recording. Keep the returned revision: it covers the whole
+manifest, not the mirrored settings. See [single-recording limits](../../docs/agent-integration.md#assemble-a-studio-timeline)
+before using these commands on an edited timeline.
+
 On single-source Studio projects, `studio.project.edit` accepts `kind: "magnify"` in `patch.overlays.annotations`. Preserve the rest of the array, use clip-source seconds and normalized positions, and give `diameter` as a share of the shorter frame side, not screenshot pixels. Existing scope and revision checks apply. Global annotation edits remain unsupported on multi-clip timelines.
 
 On macOS and Windows, `studio.timeline.*` assembles a sequential lane without driving its editor.
@@ -43,8 +59,20 @@ the import command to read arbitrary files. Import and recording recheck access 
 concurrency tokens at commit. Removing a clip never deletes source media. See the
 [timeline command reference](../../docs/agent-integration.md#assemble-a-studio-timeline).
 `studio.timeline.audio` needs `edit` and both tokens. It edits original clip mutes, gain and silences,
-or moves, trims, mutes, adjusts or removes an existing narration. Recording and importing
+or moves, trims, mutes, adjusts or removes an existing narration, and with `studio.voiceCleanup.v1`
+sets on-device voice cleanup without changing media. Recording and importing
 narration are UI-only. Discovery returns narration IDs and timing without offering access to input devices or files.
+Finished-video caption generation, import, review and output selection are also UI-only. Existing
+`studio.captions.*` operations remain source-scoped. `studio.export` respects the selected track
+and returns `conflict` if it would draw finished captions that need review after an audio change.
+`studio.annotation.media.add` needs `edit` and both tokens. It copies an image or video, under the
+same path rules as `studio.timeline.import`, into the project as a muted, timed annotation on one clip,
+and rechecks access, both tokens and the file before it commits. Wrong formats are refused, not converted.
+Audible overlays are not available to agents. See the
+[overlay command reference](../../docs/agent-integration.md#add-an-image-or-video-overlay).
+On a single-source project, `studio.project.edit` can later change or remove the annotation while
+preserving the whole `overlays.annotations` array and its `mediaSourceId`; multi-clip media
+annotations are edited in Studio.
 
 `studio.plan.*` plans a Studio video as an ordered list of segments, each recorded or imported as
 takes, on macOS and Windows. Reading a plan or its templates needs `read`; planning, choosing a
@@ -68,9 +96,11 @@ Omission preserves the current selection, or defaults to Capture for a new windo
 Guide results retain `opened: "guide"` and add `guideTopic` with the selected topic.
 This read-scoped navigation does not start captures or change settings.
 
-Autonomous capture commands use ephemeral target IDs from `capture.targets`; refresh them after app restarts. Region rectangles are display-local physical pixels with a top-left origin. For screenshots and video/GIF recordings, `mode=windowArea` opts into a fixed crop of the selected window's visible bounds on the display with the largest overlap. The crop is clipped to that display and does not follow the window; unrelated windows and overlays inside the bounds may appear. `mode=window` captures window-only content for screenshots on both platforms and for Windows recordings; macOS `mode=window` recordings still use the window's display region and can include overlays. On Windows, if a window area's display changes before a recording starts, the start fails with `conflict` instead of recording a shifted region. `windowArea` is not accepted for OCR or scrolling capture. Window-area results report `windowArea: {displayId, region, fixed, clipped}`, with `region` in display-local physical pixels. Annotation bounds and point lists are source-image pixels from the top left. `editor.annotate`, `editor.trim`, and `editor.saveFrame` always save a new library item and must not overwrite or delete their source. Media times are seconds from the start; GIF frame indexes are zero-based. Optimistic Studio edits that lose a race return `conflict`, not `busy`.
+Autonomous capture commands use ephemeral target IDs from `capture.targets`; refresh them after app restarts. Region rectangles are display-local physical pixels with a top-left origin. For screenshots and video/GIF recordings, `mode=windowArea` opts into a fixed crop of the selected window's visible bounds on the display with the largest overlap. The crop is clipped to that display and does not follow the window; unrelated windows and overlays inside the bounds may appear. `mode=window` captures only the selected window for screenshots and recordings on both platforms. Separate dialogs or menus may be omitted. On Windows, if a window area's display changes before a recording starts, the start fails with `conflict` instead of recording a shifted region. `windowArea` is not accepted for OCR or scrolling capture. Window-area results report `windowArea: {displayId, region, fixed, clipped}`, with `region` in display-local physical pixels. Annotation bounds and point lists are source-image pixels from the top left. `editor.annotate`, `editor.trim`, and `editor.saveFrame` always save a new library item and must not overwrite or delete their source. Media times are seconds from the start; GIF frame indexes are zero-based. Optimistic Studio edits that lose a race return `conflict`, not `busy`.
 
 For `editor.annotate`, shapes (`rectangle`, `ellipse`, `star`, `triangle`, `diamond`, `polygon`, `heart`, `checkmark`, `xmark`) fill their `bounds`. `starPoints` (4–12, default 5) and `starInnerRatio` (0.2–0.9, default 0.45) are exclusive to `star`, `polygonSides` (5–12, default 6) to `polygon`, and `cornerRadius` rounds a rectangle (default 0, clamped to half its shorter side). `checkmark` and `xmark` are open strokes and ignore `fillColor`. Outlines match [`shared/screenshot/fixtures/shapes`](../screenshot/fixtures/shapes/shapes.json).
+
+For shapes, arrows and lines, `editor.annotate`, `screenshot.style.save`/`.get` (`marks`), Studio annotations and `canvas.markDefaults` (`arrow`, `line`, `shape`) accept `strokeGradient`. Closed shapes also accept `fillGradient`. Both take `start` and `end` (`#RRGGBB`) and optional `angle` (0–360 degrees clockwise before mark rotation). Omit the angle to follow the diagonal or tail to tip. Explicit gradients override the corresponding solid RGB and stroke preset, not opacity. `style` (`lagoon`, `berry`, `sunrise`) remains a shortcut for stroke gradients. Studio `fill` overrides that preset, not an explicit `strokeGradient`. Use `null` to remove an override in a defaults patch.
 
 For `editor.annotate`, `magnify` uses square in-image `bounds` at least one pixel wide. Their center is the focus. Optional `zoom` (1–5, default 2) and `glassOptics` (boolean, default `true`) are exclusive to `magnify`. The lens samples the source, not other annotations, and masks all redactions before sampling. No additional scope is required.
 
@@ -82,6 +112,17 @@ The interactive screenshot save preference is UI-only. `capture.screenshot` and
 `capture.scrolling.stop` always produce persistent files. Changes to the existing screenshot
 clipboard or editor settings return `conflict` if they would disable the last screenshot output.
 
+Tiny Clips 3 adds interactive features that are intentionally not Agent commands or settings,
+on both platforms: Precision Tools (Pick Color, Measure, QR and barcode results), Pin to Screen,
+Freeze before selecting, the recording setup's microphone and GIF length menus, Mark moment and
+Clear all marks, chapter review, Demo Kit, and the trimmer's Continue in Studio,
+Annotate This Frame and Make GIF from Selection. The GIF editor's Fit to size and crop controls,
+and the video editor's Sharp text and Smooth motion quality modes, are also UI-only. `editor.trim`
+can choose a video's or GIF's output time range with `start` and `end`, but does not apply those
+editor adjustments. Marked moments stay readable in `studio.project.get`; Studio highlights have
+their own `studio.highlight.*` commands. See the [integration guide](../../docs/agent-integration.md)
+for the agent alternatives before adding coverage for any of them.
+
 Video/Studio starts on macOS and Windows additionally accept optional `microphone` and `camera` booleans. Omitted values use saved preferences; `false` prevents device capture for this recording only. `true` requires both the saved device opt-in and existing OS permission, otherwise `permission_required`; no permission prompt or preference write occurs. Choices survive countdown, Studio fallback, and restart, with authorization rechecked before capture starts again. `recording.status` reports effective capture as `microphone` and `camera`; Windows also returns these fields in the start response. macOS schedules startup/countdown asynchronously, so poll status; its optional `error: {code, message}` reports startup/device failures and clears at the next recording setup or restart. It also reports an agent-started take that stopped by itself because its file stopped accepting frames. Its device booleans reflect running sessions, so are false during countdown and startup until a session runs. While a take is paused, `camera` is false until its session runs again, but `microphone` stays true: the microphone stays on and its audio is discarded until the take resumes. System audio is unchanged. GIFs use neither device.
 
 On macOS, resume and restart recheck device opt-ins and OS access for agent-controlled video takes, whether requested from the panel or an agent. If this check fails, the take is preserved and a paused take stays paused.
@@ -90,4 +131,17 @@ On macOS, resume and restart recheck device opt-ins and OS access for agent-cont
 
 On macOS, `editor.open` reuses an already open screenshot editor for the same file. `editor.list` (`read`) lists screenshot sessions with `id`, `path`, `canCloseSafely`, and an optional `reason`. `editor.closeAll` (`edit`) closes only safe screenshot sessions, returning `closed` IDs and `remaining` session objects. Reasons are `unsavedChanges`, `unsavedCapture`, `saving`, `notReady`, and `busy`. No force-discard option exists; Studio and video/GIF trimmers are excluded. Both new commands are macOS-only, omitted from Windows capability/tool lists, and return `not_supported` on Windows.
 
-Studio automation uses `studio.projects.list` and `studio.project.get` for discovery, `studio.project.open` to open a project by ID, `studio.project.edit` for validated atomic patches to editable fields, including `overlays.captions` to draw captions into the picture, `studio.zoom.suggest` for read-only proposals, `studio.captions.check`, `studio.captions.fix`, and `studio.captions.import` for captions, `studio.captions.export` for new SRT and WebVTT files, `studio.captions.models` and `studio.captions.generate` for making captions on the device, `studio.export.options` for the resolutions and qualities on offer, and `studio.export` for unattended MP4 rendering. On macOS and Windows, `studio.project.saveCopy` uses export scope to create a portable, unlinked project snapshot in a new folder directly inside the configured video folder, copying imported videos without changing their originals. Project edits use an `expectedModifiedAt` concurrency check, preserve source/identity/bookkeeping fields, and apply to an open editor through its undo history. Studio exports must target a new MP4 directly in the configured video folder. Their `resolution` and `quality` default to the choices last made in Studio's Export popup, which agents can read and set as the `studioExportResolution` and `studioExportQuality` settings. The read-only `studioProjectFolder` setting reports where Studio's Save Project and Save Project As start: a folder chosen in Settings, or `Studio` inside the video folder when default folders are enabled or no custom folder is chosen. Turning default folders off restores the saved custom choice. It does not move drafts, source recordings, exports, or `studio.project.saveCopy` snapshots.
+Style command scopes are consistent across the local Studio and screenshot style catalogs:
+
+| Commands | Scope | Behavior |
+|---|---|---|
+| `studio.style.list`, `studio.style.get`, `screenshot.style.list`, `screenshot.style.get` | `read` | List or read saved styles. |
+| `studio.style.save`, `screenshot.style.save`, `studio.style.apply` | `edit` | Create or replace a style, or apply a Studio style to a project. |
+| `studio.style.delete`, `screenshot.style.delete` | `delete` | Delete a style; each deletion requires in-app approval. |
+
+Saving under an existing name returns `conflict` unless `replace: true` is supplied. Replacing a
+customized screenshot style also replaces its per-tool settings with the palette. Applying a Studio
+style is a project edit; it does not require a separate in-app approval. See the [style command
+reference](../../docs/agent-integration.md#styles) for parameters and behavior.
+
+Studio automation uses `studio.projects.list` and `studio.project.get` for discovery, `studio.project.open` to open a project by ID, `studio.project.edit` for validated atomic patches to editable fields, including `overlays.captions` to draw captions into the picture, `studio.zoom.suggest` for read-only proposals, `studio.captions.check`, `studio.captions.fix`, and `studio.captions.import` for captions, `studio.captions.export` for new SRT and WebVTT files, `studio.captions.models` and `studio.captions.generate` for making captions on the device, `studio.export.options` for the resolutions and qualities on offer, `studio.export` for unattended MP4 rendering, `studio.export.audio` for the project's sound alone as a new M4A or WAV file (MP3 on Windows only), and `studio.export.frame` for one finished frame as a new PNG. `studio.highlight.list`, `studio.highlight.set` and `studio.highlight.delete` read and change highlights, named ranges of the finished video in finished-video seconds, and `studio.highlight.export` renders one as a new MP4, or as a GIF of up to 30 seconds fitted under a byte limit. On macOS and Windows, `studio.project.saveCopy` uses export scope to create a portable, unlinked project snapshot in a new folder directly inside the configured video folder, copying imported videos without changing their originals. Project edits use an `expectedModifiedAt` concurrency check, preserve source/identity/bookkeeping fields, and apply to an open editor through its undo history. Studio exports must target a new MP4 directly in the configured video folder. Their `resolution` and `quality` default to the choices last made in Studio's Export popup, which agents can read and set as the `studioExportResolution` and `studioExportQuality` settings. The read-only `studioProjectFolder` setting reports where Studio's Save Project and Save Project As start: a folder chosen in Settings, or `Studio` inside the video folder when default folders are enabled or no custom folder is chosen. Turning default folders off restores the saved custom choice. It does not move drafts, source recordings, exports, or `studio.project.saveCopy` snapshots.

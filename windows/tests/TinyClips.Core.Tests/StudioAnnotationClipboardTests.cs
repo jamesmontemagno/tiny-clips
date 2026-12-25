@@ -22,17 +22,68 @@ public sealed class StudioAnnotationClipboardTests
     [InlineData("redact")]
     [InlineData("emoji")]
     [InlineData("magnify")]
+    [InlineData("line")]
+    [InlineData("pointer")]
     public void AllKinds_RoundtripAllFieldsIncludingExtensions(string kind)
     {
         var node = JsonNode.Parse(FixtureBytes())!;
         node["annotation"]!["kind"] = kind;
         node["annotation"]!["text"] = "Editable 👋";
+        node["annotation"]!["pointerStyle"] = "hand";
         var bytes = Encoding.UTF8.GetBytes(node.ToJsonString());
         var decoded = StudioAnnotationClipboard.Decode(bytes);
         using var expected = JsonDocument.Parse(bytes);
         using var actual = JsonDocument.Parse(StudioAnnotationClipboard.Encode(decoded));
         Assert.True(JsonElement.DeepEquals(expected.RootElement, actual.RootElement));
         Assert.True(decoded.Annotation.ExtensionData["futureField"].GetProperty("keep").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData("image")]
+    [InlineData("video")]
+    public void ImageAndVideoAnnotationsCannotBeTransferredWithoutTheirProjectMedia(string kind)
+    {
+        var node = JsonNode.Parse(FixtureBytes())!;
+        node["annotation"]!["kind"] = kind;
+        node["annotation"]!["mediaSourceId"] = "source";
+        Assert.Throws<InvalidDataException>(() =>
+            StudioAnnotationClipboard.Decode(Encoding.UTF8.GetBytes(node.ToJsonString())));
+    }
+
+    [Theory]
+    [InlineData("oval")]
+    [InlineData("thought")]
+    public void ACalloutShape_SurvivesTheClipboard_AndAnOlderTransferHasNone(string shape)
+    {
+        var node = JsonNode.Parse(FixtureBytes())!;
+        node["annotation"]!["kind"] = "callout";
+        node["annotation"]!["calloutShape"] = shape;
+        var bytes = Encoding.UTF8.GetBytes(node.ToJsonString());
+
+        var decoded = StudioAnnotationClipboard.Decode(bytes);
+        Assert.Equal(shape, decoded.Annotation.CalloutShape.ToString().ToLowerInvariant());
+        using var expected = JsonDocument.Parse(bytes);
+        using var actual = JsonDocument.Parse(StudioAnnotationClipboard.Encode(decoded));
+        Assert.True(JsonElement.DeepEquals(expected.RootElement, actual.RootElement));
+
+        Assert.Equal(StudioCalloutShape.Rectangle, Fixture().Annotation.CalloutShape);
+    }
+
+    [Fact]
+    public void Fades_SurviveTheClipboard_AndAnOlderTransferHasNone()
+    {
+        var node = JsonNode.Parse(FixtureBytes())!;
+        node["annotation"]!["fadeIn"] = 0.5;
+        node["annotation"]!["fadeOut"] = 4;
+        var bytes = Encoding.UTF8.GetBytes(node.ToJsonString());
+
+        var decoded = StudioAnnotationClipboard.Decode(bytes);
+        Assert.Equal((0.5, 4d), (decoded.Annotation.FadeIn, decoded.Annotation.FadeOut));
+        using var expected = JsonDocument.Parse(bytes);
+        using var actual = JsonDocument.Parse(StudioAnnotationClipboard.Encode(decoded));
+        Assert.True(JsonElement.DeepEquals(expected.RootElement, actual.RootElement));
+
+        Assert.Equal((0d, 0d), (Fixture().Annotation.FadeIn, Fixture().Annotation.FadeOut));
     }
 
     [Fact]
@@ -64,6 +115,12 @@ public sealed class StudioAnnotationClipboardTests
     [InlineData("redactLevel", "\"future\"")]
     [InlineData("text", "5")]
     [InlineData("shadow", "\"true\"")]
+    [InlineData("pointerStyle", "\"future\"")]
+    [InlineData("pointerStyle", "1")]
+    [InlineData("pointerStyle", "null")]
+    [InlineData("calloutShape", "\"hexagon\"")]
+    [InlineData("calloutShape", "1")]
+    [InlineData("calloutShape", "null")]
     [InlineData("x", "\"1.01\"")]
     [InlineData("y", "\"-0.01\"")]
     [InlineData("offsetX", "\"-1.01\"")]
@@ -76,6 +133,8 @@ public sealed class StudioAnnotationClipboardTests
     [InlineData("start", "\"-1\"")]
     [InlineData("end", "1")]
     [InlineData("rotation", "\"NaN\"")]
+    [InlineData("fadeIn", "\"slow\"")]
+    [InlineData("fadeOut", "null")]
     public void InvalidFieldsAreExplicitErrors(string field, string json)
     {
         var node = JsonNode.Parse(FixtureBytes())!;

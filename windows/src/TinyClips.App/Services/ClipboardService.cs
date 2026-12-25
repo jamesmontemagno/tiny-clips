@@ -67,12 +67,26 @@ internal static class ClipboardService
         await SetContentAsync(package, request);
     }
 
-    public static Task CopyTextAsync(string text)
+    public static Task CopyTextAsync(string text) => CopyTextAsync(text, null);
+
+    internal static Task CopyTextAsync(string text, Action? ensureCurrent)
     {
         var request = BeginCopy();
         var package = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
         package.SetText(text);
-        return SetContentAsync(package, request);
+        return SetContentAsync(package, request, ensureCurrent: ensureCurrent);
+    }
+
+    internal static Task CopyPrivateTextAsync(string text)
+    {
+        var request = BeginCopy();
+        var package = new DataPackage { RequestedOperation = DataPackageOperation.Copy };
+        package.SetText(text);
+        return SetContentAsync(package, request, options: new ClipboardContentOptions
+        {
+            IsAllowedInHistory = false,
+            IsRoamable = false,
+        });
     }
 
     public static async Task CopyBitmapAsync(SoftwareBitmap bitmap)
@@ -119,11 +133,19 @@ internal static class ClipboardService
 
     internal static async Task SetContentAsync(
         DataPackage package, long request, CancellationToken cancellationToken = default,
-        Action? ensureCurrent = null)
+        Action? ensureCurrent = null, ClipboardContentOptions? options = null)
     {
         using var identity = await ClipboardPublicationIdentity.AttachAsync(package);
-        await Publisher.PublishAsync(request, () => Clipboard.SetContent(package), identity.IsCurrentAsync,
+        await Publisher.PublishAsync(request, Publish, identity.IsCurrentAsync,
             cancellationToken, ensureCurrent);
+
+        void Publish()
+        {
+            if (options is null)
+                Clipboard.SetContent(package);
+            else if (!Clipboard.SetContentWithOptions(package, options))
+                throw new InvalidOperationException("Windows rejected the private clipboard copy.");
+        }
     }
 
     [DllImport("user32.dll")]

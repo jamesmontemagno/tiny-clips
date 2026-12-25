@@ -1,10 +1,146 @@
 import AVFoundation
+import CoreImage.CIFilterBuiltins
 import CoreMedia
 import SwiftUI
 import XCTest
 @testable import TinyClips
 
 final class CaptureMathTests: XCTestCase {
+    func testSwatchesIncludeSampleAndDistinctColorsAtChannelLimits() {
+        for sample in [SampledColor(red: 0, green: 0, blue: 0), SampledColor(red: 255, green: 255, blue: 255),
+                       SampledColor(red: 255, green: 0, blue: 12), SampledColor(red: 35, green: 87, blue: 220)] {
+            let colors = sample.swatches
+            XCTAssertEqual(Set(colors).count, 7)
+            XCTAssertTrue(colors.contains(sample))
+            for (a, b) in zip(colors, colors.dropFirst()) {
+                XCTAssertTrue(a.red <= b.red && a.green <= b.green && a.blue <= b.blue)
+            }
+        }
+    }
+
+    func testPrecisionColorFormatsIncludeSrgbChannelsAndWrappedHue() {
+        XCTAssertEqual(PrecisionColorFormat.hex.string(red: 1, green: 15, blue: 255), "#010FFF")
+        XCTAssertEqual(PrecisionColorFormat.rgb.string(red: 1, green: 15, blue: 255), "rgb(1, 15, 255)")
+        XCTAssertEqual(PrecisionColorFormat.hsl.string(red: 255, green: 0, blue: 1), "hsl(0, 100%, 50%)")
+        XCTAssertEqual(PrecisionColorFormat.hsl.string(red: 0, green: 0, blue: 0), "hsl(0, 0%, 0%)")
+    }
+
+    func testCaptureBarRestoresMovedPositionUntilLargerControlsNeedRoom() {
+        let work = NSRect(x: -1280, y: 120, width: 1280, height: 700)
+        let moved = NSPoint(x: -300, y: 760)
+        let live = NSSize(width: 250, height: 44)
+        XCTAssertEqual(CaptureBarPanel.fittingOrigin(moved, size: live, in: work), moved)
+        XCTAssertEqual(CaptureBarPanel.fittingOrigin(moved, size: NSSize(width: 640, height: 80), in: work),
+                       NSPoint(x: -640, y: 740))
+        XCTAssertEqual(CaptureBarPanel.fittingOrigin(moved, size: live, in: NSRect(x: 0, y: 0, width: 1440, height: 900)),
+                       NSPoint(x: 0, y: 760))
+    }
+
+    func testWindowRecordingUsesWholeBackingSurfaceInsteadOfDisplayOffset() {
+        let region = CaptureRegion(sourceRect: CGRect(x: -150, y: 98, width: 800, height: 400), displayID: 1, scaleFactor: 2)
+        let window = region.makeStreamConfig(windowOnly: true)
+        XCTAssertTrue(window.sourceRect.isEmpty)
+        XCTAssertEqual(window.width, 1600)
+        XCTAssertEqual(window.height, 800)
+        XCTAssertTrue(window.ignoreGlobalClipSingleWindow)
+        XCTAssertFalse(window.includeChildWindows)
+        XCTAssertEqual(region.makeStreamConfig().sourceRect, region.sourceRect)
+    }
+
+    func testWindowPointerFollowsMovedAndResizedWindowInsteadOfOriginalScreenArea() {
+        let size = CGSize(width: 800, height: 400)
+        let moved = CGRect(x: -960, y: 150, width: 400, height: 200)
+        XCTAssertEqual(RecordingWindowGeometry.point(CGPoint(x: -860, y: 300), in: moved, outputSize: size),
+                       CGPoint(x: 200, y: 100))
+        let narrow = CGRect(x: -960, y: 150, width: 200, height: 200)
+        XCTAssertEqual(RecordingWindowGeometry.point(CGPoint(x: narrow.midX, y: narrow.midY), in: narrow, outputSize: size),
+                       CGPoint(x: 200, y: 200))
+        XCTAssertNil(RecordingWindowGeometry.point(CGPoint(x: 100, y: 300), in: moved, outputSize: size))
+    }
+
+    func testPrecisionMeasurementLocatesRegionInFrozenPixelsAndListsEveryValue() throws {
+        let region = CaptureRegion(sourceRect: CGRect(x: 10, y: 10, width: 3, height: 4), displayID: 7, scaleFactor: 2)
+        let measurement = region.precisionMeasurement(contentOrigin: CGPoint(x: 4, y: 6))
+        XCTAssertEqual(measurement, PrecisionMeasurement(x: 12, y: 8, width: 6, height: 8, scale: 2))
+        XCTAssertEqual(measurement.size, "6 × 8")
+        XCTAssertEqual(measurement.aspectCaption, "3:4 aspect ratio")
+        XCTAssertEqual(measurement.scaleCaption, "3 × 4 pt at 2×")
+        XCTAssertEqual(measurement.rows.map(\.label), [
+            "Width", "Height", "Size", "Size in points", "Aspect ratio", "Area", "Diagonal",
+            "Position", "Region", "Edges",
+        ])
+        XCTAssertEqual(measurement.copyAll(), """
+            Width: 6 px
+            Height: 8 px
+            Size: 6 × 8 px
+            Size in points at 2×: 3 × 4
+            Aspect ratio: 3:4 (0.75)
+            Area: 48 px²
+            Diagonal: 10 px
+            Position (x, y): 12, 8 px
+            Region (x, y, width, height): 12, 8, 6, 8 px
+            Edges (left, top, right, bottom): 12, 8, 18, 16 px
+            """)
+        let edges = try XCTUnwrap(measurement.rows.first { $0.label == "Edges" })
+        XCTAssertEqual(edges.copyText, "12, 8, 18, 16")
+        XCTAssertEqual(edges.accessibilityLabel, "Copy edges, left 12, top 8, right 18, bottom 16 pixels")
+    }
+
+    func testPrecisionMeasurementHidesPointsAtOneTimesAndNamesEachCopyButton() throws {
+        let measurement = PrecisionMeasurement(x: 0, y: 0, width: 1280, height: 720, scale: 1)
+        XCTAssertNil(measurement.scaleCaption)
+        XCTAssertFalse(measurement.rows.contains { $0.label == "Size in points" })
+        XCTAssertEqual(measurement.rows.count, 9)
+        let width = try XCTUnwrap(measurement.rows.first { $0.label == "Width" })
+        XCTAssertEqual(width.accessibilityLabel, "Copy width, 1280 pixels")
+        let ratio = try XCTUnwrap(measurement.rows.first { $0.label == "Aspect ratio" })
+        XCTAssertEqual(ratio.value, "16:9")
+        XCTAssertEqual(ratio.unit, "1.78")
+        let area = try XCTUnwrap(measurement.rows.first { $0.label == "Area" })
+        XCTAssertEqual(area.value, "921,600")
+        XCTAssertEqual(area.copyText, "921600")
+        let diagonal = try XCTUnwrap(measurement.rows.first { $0.label == "Diagonal" })
+        XCTAssertEqual(diagonal.copyText, "1468.6")
+    }
+
+    func testPrecisionMeasurementReducesAspectRatioOrFallsBackToDecimal() {
+        for (width, height, expected) in [(1920, 1080, "16:9"), (1080, 1920, "9:16"), (1000, 1000, "1:1"),
+                                         (1366, 768, "1.78:1"), (768, 1366, "1:1.78")] {
+            let measurement = PrecisionMeasurement(x: 0, y: 0, width: width, height: height, scale: 1)
+            XCTAssertEqual(measurement.aspectRatio, expected, "\(width) × \(height)")
+        }
+        let fallback = PrecisionMeasurement(x: 0, y: 0, width: 1366, height: 768, scale: 1)
+        XCTAssertEqual(fallback.rows.first { $0.label == "Aspect ratio" }?.unit, "approx.")
+    }
+
+    func testPrecisionBarcodeReadsQRAndLinearCodes() throws {
+        let qr = CIFilter.qrCodeGenerator()
+        qr.message = Data("https://example.com/".utf8)
+        let linear = CIFilter.code128BarcodeGenerator()
+        linear.message = Data("Tiny Clips".utf8)
+        linear.quietSpace = 12
+        let context = CIContext()
+
+        for (output, expected) in [(qr.outputImage, "https://example.com/"), (linear.outputImage, "Tiny Clips")] {
+            let code = try XCTUnwrap(output).transformed(by: CGAffineTransform(scaleX: 4, y: 4))
+            let bounds = code.extent.insetBy(dx: -16, dy: -16)
+            let background = CIImage(color: CIColor(red: 1, green: 1, blue: 1)).cropped(to: bounds)
+            let blank = try XCTUnwrap(context.createCGImage(background, from: bounds))
+            let image = try XCTUnwrap(context.createCGImage(code.composited(over: background), from: bounds))
+            XCTAssertEqual(try PrecisionBarcode.read(from: blank), [])
+            XCTAssertEqual(try PrecisionBarcode.read(from: image), [expected])
+        }
+    }
+
+    func testPrecisionBarcodeOffersOnlyCredentialFreeWebLinks() {
+        for text in ["https://example.com/path", "http://example.org/"] {
+            XCTAssertEqual(PrecisionBarcode.webLink(in: text)?.absoluteString, text)
+        }
+        for text in ["example.com", "https:///path", "https://user:password@example.com", "file:///tmp/test", "mailto:hello@example.com"] {
+            XCTAssertNil(PrecisionBarcode.webLink(in: text), text)
+        }
+    }
+
     func testFrozenCropUsesOriginalRetinaPixelsAndRejectsStaleSelection() throws {
         let context = try XCTUnwrap(CGContext(
             data: nil, width: 8, height: 4, bitsPerComponent: 8, bytesPerRow: 0,
@@ -29,6 +165,7 @@ final class CaptureMathTests: XCTestCase {
         XCTAssertEqual(crop.width, 1)
         XCTAssertEqual(crop.height, 1)
         XCTAssertEqual(redValue(in: crop, x: 0, y: 0), 255)
+        XCTAssertEqual(try PrecisionColorFormat.hex.string(from: crop), "#FF0000")
         XCTAssertThrowsError(try frame.crop(region.withScaleFactor(1), currentScreenFrame: screen))
         XCTAssertThrowsError(try frame.crop(CaptureRegion(
             sourceRect: region.sourceRect, displayID: 8, scaleFactor: 2
@@ -130,6 +267,19 @@ final class CaptureMathTests: XCTestCase {
         selection.aim(at: start)
         XCTAssertEqual(selection.region, .init(x: 20, y: 20, width: 179, height: 79))
         XCTAssertEqual(selection.previewRegion, selection.region)
+    }
+
+    func testColorKeyboardAimStartsOnHighlightedPixelInsteadOfNearestRegionEdge() {
+        let geometry = RegionMagnifierGeometry(
+            screenFrame: CGRect(x: -100, y: 0, width: 100, height: 50),
+            contentRect: CGRect(x: 2, y: 3, width: 96, height: 44),
+            scale: 2
+        )
+        let pointer = CGPoint(x: 10.4, y: 39.6)
+
+        XCTAssertEqual(geometry.imagePixel(forViewPoint: pointer), CGPoint(x: 16, y: 14))
+        XCTAssertEqual(geometry.selectionPoint(forViewPoint: pointer, picksPixel: true), RegionPixelPoint(x: 20, y: 20))
+        XCTAssertEqual(geometry.selectionPoint(forViewPoint: pointer), RegionPixelPoint(x: 21, y: 21))
     }
 
     func testMagnifierSamplesKeyboardEdgeWithoutPointerEdgeSnapping() {
@@ -512,6 +662,31 @@ final class CaptureMathTests: XCTestCase {
         fill(CGRect(x: 190, y: 120, width: 6, height: 10), 0)
         fill(CGRect(x: 120, y: 255, width: 260, height: 35), 255, cornerRadius: 10)
         return RegionSnapPixelAnalysis(image: context.makeImage()!, scale: CGFloat(scale))!
+    }
+
+    func testRestoringPinPreservesSecondaryDisplayAndRecoversOffscreenFrames() {
+        let work = NSRect(x: -1440, y: -240, width: 1440, height: 900)
+        let visible = NSRect(x: -1200, y: -220, width: 800, height: 600)
+        XCTAssertEqual(ScreenshotPinNativeLayout.restoredFrame(visible, in: work), visible)
+        let partial = NSRect(x: -5, y: -600, width: 480, height: 400)
+        XCTAssertEqual(ScreenshotPinNativeLayout.restoredFrame(partial, in: work),
+                       NSRect(x: -480, y: -240, width: 480, height: 400))
+        let disconnected = NSRect(x: 2400, y: 1200, width: 3200, height: 1600)
+        XCTAssertEqual(ScreenshotPinNativeLayout.restoredFrame(disconnected, in: work),
+                       NSRect(x: -1440, y: -60, width: 1440, height: 720))
+    }
+
+    func testPinNativeZoomClampsViewportWithoutResamplingOversizedImage() {
+        let work = NSRect(x: -1440, y: 24, width: 1440, height: 876)
+        let pixels = NSSize(width: 3200, height: 1400)
+        let anchor = NSPoint(x: -200, y: 780)
+        let retina = ScreenshotPinNativeLayout(pixels: pixels, scale: 2, workArea: work, anchor: anchor)
+        XCTAssertEqual(retina.imageSize, NSSize(width: 1600, height: 700))
+        XCTAssertEqual(retina.frame, NSRect(x: -1440, y: 80, width: 1440, height: 700))
+
+        let standard = ScreenshotPinNativeLayout(pixels: pixels, scale: 1, workArea: work, anchor: anchor)
+        XCTAssertEqual(standard.imageSize, pixels)
+        XCTAssertEqual(standard.frame, work)
     }
 
     func testRegionMagnifierExcludesPickersAndScreenshotAppsWhenIncludingTinyClips() {

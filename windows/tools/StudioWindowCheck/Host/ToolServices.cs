@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml;
 using TinyClips.App.Services.ClipsLibrary;
 using TinyClips.App.Services.Studio;
 using TinyClips.Core.Capture;
+using TinyClips.Core.Editing;
 using TinyClips.Core.Models;
 using TinyClips.Core.Services;
 using TinyClips.Core.Services.ClipsLibrary;
@@ -66,9 +67,10 @@ internal sealed class ToolServices : IDisposable
             Storage,
             Tracker,
             cleanup,
-            new StudioCaptionGenerator(new StudioCaptionModelStore(new HttpClient())))
+            new StudioCaptionGenerator(new StudioCaptionModelStore(Path.Combine(root, "SpeechModels"), new HttpClient())))
         {
             ActivateWindow = Show,
+            StyleCatalog = new StudioStyleCatalog(Path.Combine(root, "StudioStyles.json"), Settings),
 
             // The app asks whether the model that finds people is next to it. No such file is
             // next to the tool, and none is put there: the tool says what the answer is.
@@ -99,6 +101,7 @@ internal sealed class ToolServices : IDisposable
 
         _appServices = new ServiceCollection()
             .AddSingleton<ICaptureSettings>(Settings)
+            .AddSingleton(new ScreenshotLookCatalog(Path.Combine(root, "ScreenshotLooks.json")))
             .AddSingleton<IMonitorService, MonitorService>()
             .AddSingleton<IClipStorageService>(Storage)
             .AddSingleton<IStudioProjectStore>(Store)

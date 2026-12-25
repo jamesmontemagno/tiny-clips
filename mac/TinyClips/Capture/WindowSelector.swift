@@ -36,6 +36,7 @@ class WindowSelector {
         do {
             let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
             let includeTinyClips = CaptureSettings.shared.includeTinyClipsInCapture
+            let pinIDs = ScreenshotPins.shared.windowIDs
             let candidates = content.windows.filter { w in
                 guard let bundleIdentifier = w.owningApplication?.bundleIdentifier else { return false }
                 let isTinyClipsWindow = bundleIdentifier == Bundle.main.bundleIdentifier
@@ -43,6 +44,7 @@ class WindowSelector {
                 return w.frame.width >= 50 && w.frame.height >= 50
                     && w.windowLayer == 0
                     && (includeTinyClips || !isTinyClipsWindow)
+                    && !pinIDs.contains(w.windowID)
                     && !isSystemChrome
                     && w.isOnScreen
             }

@@ -23,6 +23,11 @@ internal sealed record ClipSpec(
     /// <summary>Frames per second. Every clip the checks use has <see cref="TestMedia.Fps"/>; one made for an experiment may have another.</summary>
     public int Fps { get; init; } = TestMedia.Fps;
 
+    /// <summary>Frames between keyframes; a two second GOP, as the recorder writes, when 0.</summary>
+    public int Gop { get; init; }
+
+    public int KeyframeInterval => Gop > 0 ? Gop : Fps * 2;
+
     /// <summary>
     /// The clip's length in seconds as its file says it, for a clip written by the app's own
     /// writers (<see cref="RecordedMedia"/>), which does not last a whole number of seconds.
@@ -67,6 +72,9 @@ internal static class TestMedia
 
     /// <summary>The screen clip at 60 frames a second, the most Tiny Clips records. Not one of <see cref="All"/>: it is made when something asks for it (<see cref="EnsureClip"/>).</summary>
     public static readonly ClipSpec Screen60 = Screen with { FileName = "screen-60.mp4", Fps = 60 };
+
+    /// <summary>The screen clip for 20 s with a keyframe every 250 frames, as a hardware encoder with a long GOP writes it: a backward seek decodes up to 8 s of video. Made when something asks for it (<see cref="EnsureClip"/>).</summary>
+    public static readonly ClipSpec ScreenLongGop = Screen with { FileName = "screen-gop250.mp4", Seconds = 20, Gop = 250 };
 
     public static readonly ClipSpec[] All = [Screen, Camera, ShortCamera];
 
@@ -197,7 +205,7 @@ internal static class TestMedia
         (string[])[
             "-c:v", "libx264", "-profile:v", "high", "-preset", "veryfast", "-pix_fmt", "yuv420p",
             "-b:v", bitrate.ToString(c), "-maxrate", bitrate.ToString(c), "-bufsize", (bitrate * 2).ToString(c),
-            "-g", (clip.Fps * 2).ToString(c), "-keyint_min", (clip.Fps * 2).ToString(c), "-sc_threshold", "0", "-bf", "0",
+            "-g", clip.KeyframeInterval.ToString(c), "-keyint_min", clip.KeyframeInterval.ToString(c), "-sc_threshold", "0", "-bf", "0",
             "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
             "-r", clip.Fps.ToString(c), "-movflags", "+faststart",
             path,

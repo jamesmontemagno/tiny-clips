@@ -66,6 +66,65 @@ public sealed partial class StudioViewModel
 
     public string NarrationVolumeText => StudioEditorText.GetPercentText(NarrationVolume);
 
+    private static readonly StudioVoiceCleanup DefaultCleanup = new();
+    private string?[]? CleanupTracks
+    {
+        get
+        {
+            if (Project is not { } project || OriginalAudioPeaks is { TrackCount: 0 }) return [];
+            var labels = StudioSound.RegisteredTrackLabels(project.Sources.Screen);
+            return OriginalAudioPeaks is { } peaks && labels?.Length != peaks.TrackCount ? null : labels;
+        }
+    }
+    public bool ShowVoiceCleanup => SelectedNarration is not null || CleanupTracks?.Contains("microphone") == true;
+    public bool ShowComputerCleanup => SelectedNarration is null && (CleanupTracks?.Any(track => track != "microphone") ?? true);
+    public bool IsCleanupEnabled => IsEditable && !(SelectedNarration?.Muted ?? IsMuted);
+    public string VoiceCleanupLabel => SelectedNarration is null ? "Microphone" : "Narration";
+    public string ComputerCleanupLabel => CleanupTracks?.Contains("system") == true ? "Also clean computer audio" : "Clean recording audio";
+    public bool ShowMixedCleanupNote => CleanupTracks?.Any(track => track is not ("microphone" or "system")) ?? true;
+    public bool ShowCleanup => ShowVoiceCleanup || ShowComputerCleanup;
+    public string VoiceNoiseName => $"{VoiceCleanupLabel} noise reduction strength";
+    public string VoiceLevelName => $"{VoiceCleanupLabel} leveling strength";
+
+    private StudioVoiceCleanup VoiceCleanup(bool system) =>
+        (system ? Project?.Audio.Cleanup?.System
+            : SelectedNarration is { } narration ? narration.Cleanup : Project?.Audio.Cleanup?.Microphone) ?? DefaultCleanup;
+
+    public bool VoiceReduceNoise { get => VoiceCleanup(false).ReduceNoise; set => EditCleanup(false, current => current with { ReduceNoise = value }); }
+    public bool VoiceLevel { get => VoiceCleanup(false).LevelVoice; set => EditCleanup(false, current => current with { LevelVoice = value }); }
+    public double VoiceNoiseStrength { get => VoiceCleanup(false).NoiseStrength; set => EditCleanup(false, current => current with { NoiseStrength = value }); }
+    public double VoiceLevelStrength { get => VoiceCleanup(false).LevelStrength; set => EditCleanup(false, current => current with { LevelStrength = value }); }
+    public string VoiceNoiseStrengthText => StudioEditorText.GetPercentText(VoiceNoiseStrength);
+    public string VoiceLevelStrengthText => StudioEditorText.GetPercentText(VoiceLevelStrength);
+    public bool ComputerReduceNoise { get => VoiceCleanup(true).ReduceNoise; set => EditCleanup(true, current => current with { ReduceNoise = value }); }
+    public bool ComputerLevel { get => VoiceCleanup(true).LevelVoice; set => EditCleanup(true, current => current with { LevelVoice = value }); }
+    public double ComputerNoiseStrength { get => VoiceCleanup(true).NoiseStrength; set => EditCleanup(true, current => current with { NoiseStrength = value }); }
+    public double ComputerLevelStrength { get => VoiceCleanup(true).LevelStrength; set => EditCleanup(true, current => current with { LevelStrength = value }); }
+    public string ComputerNoiseStrengthText => StudioEditorText.GetPercentText(ComputerNoiseStrength);
+    public string ComputerLevelStrengthText => StudioEditorText.GetPercentText(ComputerLevelStrength);
+
+    private void EditCleanup(bool system, Func<StudioVoiceCleanup, StudioVoiceCleanup> edit)
+    {
+        if (!IsCleanupEnabled || !(system ? ShowComputerCleanup : ShowVoiceCleanup)) return;
+        var current = VoiceCleanup(system);
+        var next = edit(current);
+        if (next == current) return;
+        try { _session.SetVoiceCleanup(system, SelectedNarration?.Id, next); }
+        catch (StudioProjectInvalidException ex) { ShowError(ex.Message); }
+    }
+
+    private void RaiseVoiceCleanupChanges()
+    {
+        OnPropertyChanged(nameof(VoiceNoiseStrength));
+        OnPropertyChanged(nameof(VoiceLevelStrength));
+        OnPropertyChanged(nameof(VoiceNoiseStrengthText));
+        OnPropertyChanged(nameof(VoiceLevelStrengthText));
+        OnPropertyChanged(nameof(ComputerNoiseStrength));
+        OnPropertyChanged(nameof(ComputerLevelStrength));
+        OnPropertyChanged(nameof(ComputerNoiseStrengthText));
+        OnPropertyChanged(nameof(ComputerLevelStrengthText));
+    }
+
     internal void EditVoice(string id, bool? muted = null, double? volume = null, double? start = null,
         double? audioIn = null, double? audioOut = null, bool remove = false)
     {
@@ -291,6 +350,7 @@ public sealed partial class StudioViewModel
         _originalAudioKey = key;
         _originalAudioCancel?.Cancel();
         OriginalAudioPeaks = null;
+        RaiseCleanupTrackChanges();
         if (key is null) return;
         var cancel = new CancellationTokenSource();
         _originalAudioCancel = cancel;
@@ -305,6 +365,7 @@ public sealed partial class StudioViewModel
             if (cancel.IsCancellationRequested || _session.IsClosed || _originalAudioKey != key) return;
             OriginalAudioPeaks = peaks;
             OnPropertyChanged(nameof(OriginalAudioPeaks));
+            RaiseCleanupTrackChanges();
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested || _session.IsClosed) { }
         catch (Exception ex) when (IsAudioError(ex))
@@ -317,6 +378,15 @@ public sealed partial class StudioViewModel
             if (ReferenceEquals(_originalAudioCancel, cancel)) _originalAudioCancel = null;
             cancel.Dispose();
         }
+    }
+
+    private void RaiseCleanupTrackChanges()
+    {
+        OnPropertyChanged(nameof(ShowCleanup));
+        OnPropertyChanged(nameof(ShowVoiceCleanup));
+        OnPropertyChanged(nameof(ShowComputerCleanup));
+        OnPropertyChanged(nameof(ComputerCleanupLabel));
+        OnPropertyChanged(nameof(ShowMixedCleanupNote));
     }
 
     private bool _loadingPeaks;

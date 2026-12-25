@@ -12,15 +12,19 @@ internal sealed class StudioAudioMixSource : IStudioPcmSource, IDisposable
     private readonly long _totalSamples;
     private readonly int[] _sum;
     private readonly short[] _output;
+    private float[]? _cleaned;
+    private readonly string?[]? _labels;
     private long _cursor;
 
-    internal StudioAudioMixSource(IEnumerable<IStudioPcmSource> sources, StudioAudioFormat format, long totalSamples, double[]? gains = null)
+    internal StudioAudioMixSource(IEnumerable<IStudioPcmSource> sources, StudioAudioFormat format, long totalSamples,
+        double[]? gains = null, string?[]? labels = null)
     {
         Format = format;
         _tracks = sources.Select((source, index) => new Track(source, gains?[index] ?? 1, BlockSamples * format.Channels)).ToArray();
         _totalSamples = totalSamples;
         _sum = new int[BlockSamples * format.Channels];
         _output = new short[_sum.Length];
+        _labels = labels;
     }
 
     public StudioAudioFormat Format { get; }
@@ -72,7 +76,8 @@ internal sealed class StudioAudioMixSource : IStudioPcmSource, IDisposable
             {
                 gains = StudioSound.TrackGains(screen, audio, streams.Count);
             }
-            return new StudioAudioMixSource(sources, format!, (long)Math.Ceiling(duration * format!.SampleRate), gains);
+            return new StudioAudioMixSource(sources, format!, (long)Math.Ceiling(duration * format!.SampleRate), gains,
+                screen is null ? null : StudioSound.TrackLabels(screen, streams.Count));
         }
         catch
         {
@@ -93,6 +98,8 @@ internal sealed class StudioAudioMixSource : IStudioPcmSource, IDisposable
             track.Samples = [];
             track.SampleCount = 0;
             track.Ended = false;
+            track.Processor?.Reset();
+            track.NextSample = -1;
         }
     }
 
@@ -111,19 +118,27 @@ internal sealed class StudioAudioMixSource : IStudioPcmSource, IDisposable
         return true;
     }
 
-    internal bool TryReadWide(out long startSample, out ReadOnlySpan<int> samples)
+    internal bool TryReadWide(out long startSample, out ReadOnlySpan<int> samples, int maxFrames = BlockSamples,
+        StudioAudioCleanup? cleanup = null, StudioVoiceCleanup? narration = null)
     {
         startSample = _cursor;
         samples = default;
-        var count = (int)Math.Min(BlockSamples, _totalSamples - _cursor);
+        var count = (int)Math.Min(Math.Min(BlockSamples, maxFrames), _totalSamples - _cursor);
         if (count <= 0)
         {
             return false;
         }
         Array.Clear(_sum);
         var end = _cursor + count;
-        foreach (var track in _tracks)
+        for (var index = 0; index < _tracks.Length; index++)
         {
+            var track = _tracks[index];
+            var settings = _labels is null ? narration : _labels[index] == "microphone" ? cleanup?.Microphone : cleanup?.System;
+            if (settings?.IsActive != true && track.Processor is not null)
+            {
+                track.Processor.Reset();
+                track.NextSample = -1;
+            }
             while (!track.Ended)
             {
                 var blockEnd = track.Start + track.SampleCount / Format.Channels;
@@ -151,10 +166,19 @@ internal sealed class StudioAudioMixSource : IStudioPcmSource, IDisposable
                 var sourceOffset = checked((int)((from - track.Start) * Format.Channels));
                 var targetOffset = checked((int)((from - _cursor) * Format.Channels));
                 var values = checked((int)((to - from) * Format.Channels));
-                for (var i = 0; i < values; i++)
+                if (settings is { IsActive: true })
                 {
-                    _sum[targetOffset + i] += (int)Math.Round(track.Samples[sourceOffset + i] * track.Gain);
+                    var processor = track.Processor ??= new StudioVoiceCleanupProcessor(Format.SampleRate, Format.Channels);
+                    if (track.NextSample != from) processor.Reset();
+                    var cleaned = _cleaned ??= new float[_sum.Length];
+                    processor.Process(track.Samples.AsSpan(sourceOffset, values), cleaned.AsSpan(0, values), settings);
+                    track.NextSample = to;
+                    for (var i = 0; i < values; i++)
+                        _sum[targetOffset + i] += (int)Math.Round(cleaned[i] * 32768 * track.Gain);
                 }
+                else
+                    for (var i = 0; i < values; i++)
+                        _sum[targetOffset + i] += (int)Math.Round(track.Samples[sourceOffset + i] * track.Gain);
                 if (blockEnd >= end)
                 {
                     break;
@@ -178,6 +202,8 @@ internal sealed class StudioAudioMixSource : IStudioPcmSource, IDisposable
 
     private sealed class Track(IStudioPcmSource source, double gain, int bufferSamples)
     {
+        public StudioVoiceCleanupProcessor? Processor;
+        public long NextSample = -1;
         public IStudioPcmSource Source { get; } = source;
         public double Gain { get; } = gain;
         public short[] Buffer { get; } = new short[bufferSamples];

@@ -7,7 +7,7 @@ enum StudioLibraryActionError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .inUse: return "This project is in use. Finish recording or close its Studio editor before deleting it."
+        case .inUse: return "This project is in use. Finish recording or exporting it, or close its Studio editor, before deleting it."
         case .cannotOpenFolder: return "Finder could not open the project folder."
         }
     }

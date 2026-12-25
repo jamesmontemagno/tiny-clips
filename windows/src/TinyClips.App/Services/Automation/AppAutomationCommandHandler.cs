@@ -58,6 +58,7 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
         "studio.timeline.audio",
         "studio.timeline.remove",
         "studio.timeline.record",
+        "studio.annotation.media.add",
         "studio.plan.get",
         "studio.plan.next",
         "studio.plan.create",
@@ -72,9 +73,27 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
         "studio.plan.template.import",
         "studio.plan.template.export",
         "studio.plan.template.delete",
+        "studio.style.list",
+        "studio.style.get",
+        "studio.style.save",
+        "studio.style.apply",
+        "studio.style.delete",
+        "screenshot.style.list",
+        "screenshot.style.get",
+        "screenshot.style.save",
+        "screenshot.style.delete",
         "studio.zoom.suggest",
         "studio.export.options",
         "studio.export",
+        "studio.export.start",
+        "studio.export.status",
+        "studio.export.cancel",
+        "studio.export.audio",
+        "studio.export.frame",
+        "studio.highlight.list",
+        "studio.highlight.set",
+        "studio.highlight.delete",
+        "studio.highlight.export",
         "studio.captions.check",
         "studio.captions.import",
         "studio.captions.fix",
@@ -107,7 +126,7 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
     public string BuildFlavor => TinyClips.App.BuildFlavor.IsStoreBuild ? "store" : "direct";
 
     public IReadOnlyCollection<string> SupportedCommands => Supported;
-    public IReadOnlyCollection<string> SupportedFeatures { get; } = new[] { AutomationLibraryQuery.Feature };
+    public IReadOnlyCollection<string> SupportedFeatures { get; } = new[] { AutomationLibraryQuery.Feature, AutomationStudioTimeline.VoiceCleanupFeature };
 
     public async Task<JsonNode?> ExecuteAsync(AutomationCommandContext context, CancellationToken cancellationToken)
     {
@@ -138,14 +157,20 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
             "editor.open" => await OpenEditorAsync(context, cancellationToken),
             "studio.timeline.get" or "studio.timeline.import" or "studio.timeline.insert" or "studio.timeline.move"
                 or "studio.timeline.split" or "studio.timeline.trim" or "studio.timeline.transition" or "studio.timeline.remove" or "studio.timeline.audio"
+                or "studio.annotation.media.add"
+                or "studio.highlight.list" or "studio.highlight.set" or "studio.highlight.delete"
                 or "studio.plan.get" or "studio.plan.next" or "studio.plan.create" or "studio.plan.edit"
                 or "studio.plan.take.select" or "studio.plan.take.delete" or "studio.plan.segment.import"
                 or "studio.plan.template.list" or "studio.plan.template.get" or "studio.plan.template.save"
                 or "studio.plan.template.import" or "studio.plan.template.export" or "studio.plan.template.delete"
+                or "studio.style.list" or "studio.style.get" or "studio.style.save" or "studio.style.delete"
+                or "screenshot.style.list" or "screenshot.style.get" or "screenshot.style.save" or "screenshot.style.delete"
                 => await OnUiAsync(() => _app.ExecuteTimelineCommandAsync(context, cancellationToken), cancellationToken),
             "studio.projects.list" or "studio.project.open" or "studio.project.get" or "studio.project.saveCopy" or "studio.project.edit"
-                or "studio.project.openFolder" or "studio.project.delete"
-                or "studio.zoom.suggest" or "studio.export.options" or "studio.export"
+                or "studio.project.openFolder" or "studio.project.delete" or "studio.style.apply"
+                or "studio.zoom.suggest" or "studio.export.options" or "studio.export" or "studio.export.audio" or "studio.export.frame"
+                or "studio.export.start" or "studio.export.status" or "studio.export.cancel"
+                or "studio.highlight.export"
                 or "studio.captions.check" or "studio.captions.import" or "studio.captions.fix" or "studio.captions.export"
                 or "studio.captions.models" or "studio.captions.generate"
                 => await OnUiAsync(() => _app.ExecuteStudioAutomationCommandAsync(context, cancellationToken), cancellationToken),
@@ -316,6 +341,7 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
         var snapshot = _app.GetScrollingSnapshot();
         return new JsonObject
         {
+            ["state"] = snapshot.State,
             ["active"] = snapshot.Active,
             ["stopping"] = snapshot.Stopping,
             ["frameCount"] = snapshot.FrameCount,

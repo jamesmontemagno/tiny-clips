@@ -1,10 +1,111 @@
 using System.Runtime.InteropServices;
+using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Rendering;
 
 namespace TinyClips.Core.Tests;
 
 public sealed class StudioAudioMixSourceTests
 {
+    [Fact]
+    public void CleanupTargetsOnlyTheRequestedTrackAndDoesNotCarryHistoryAcrossSeeks()
+    {
+        var audio = new StudioAudioCleanup { Microphone = new() { ReduceNoise = true, NoiseStrength = 1 } };
+        var voice = Enumerable.Repeat((short)3000, 2048).ToArray();
+        var computer = Enumerable.Repeat((short)1234, voice.Length).ToArray();
+        using var mixer = new StudioAudioMixSource([new Source((0, voice)), new Source((0, computer))],
+            new(48000, 1), voice.Length, labels: ["microphone", "system"]);
+        Assert.True(mixer.TryReadWide(out _, out var first, 800, audio));
+        Assert.Equal(1234, first[0]);
+        var initial = first.ToArray();
+        Assert.True(mixer.TryReadWide(out _, out _, 800, audio));
+        mixer.Seek(0);
+        Assert.True(mixer.TryReadWide(out _, out var restarted, 800, audio));
+        Assert.Equal(initial, restarted.ToArray());
+        mixer.Seek(0);
+        Assert.True(mixer.TryReadWide(out _, out var bypass, 800));
+        Assert.All(bypass.ToArray(), sample => Assert.Equal(4234, sample));
+        Assert.All(voice, sample => Assert.Equal(3000, sample));
+    }
+
+    [Fact]
+    public void StreamingCleanupReducesNoiseAndKeepsTheVoiceRegardlessOfBlockSize()
+    {
+        const int rate = 48000;
+        var random = new Random(855);
+        var noiseAndTone = Enumerable.Range(0, 3 * rate).Select(i =>
+            (short)Math.Round((random.NextDouble() * 2 - 1) * 1638
+                + (i >= 2 * rate ? 3277 * Math.Sin(2 * Math.PI * 1000 * i / rate) : 0))).ToArray();
+        var settings = new StudioVoiceCleanup { ReduceNoise = true, NoiseStrength = 1 };
+        var output = Process(noiseAndTone, settings, 1024);
+        Assert.Equal(output, Process(noiseAndTone, settings, 317));
+        var originalNoise = Rms(noiseAndTone[rate..(2 * rate)].Select(value => value / 32768f));
+        Assert.True(20 * Math.Log10(Rms(output[rate..(2 * rate)]) / originalNoise) < -12);
+        Assert.InRange(Rms(output[(2 * rate + rate / 4)..]), 0.0557, 0.0857);
+    }
+
+    [Fact]
+    public void CleanupLearnsTonalNoiseAfterDigitalSilenceWithoutSuppressingVoicedStarts()
+    {
+        const int rate = 48000;
+        var noise = new short[3 * rate];
+        var voice = new short[3 * rate];
+        for (var i = 0; i < voice.Length; i++)
+        {
+            double Tone(int hz) => Math.Sin(2 * Math.PI * hz * i / rate);
+            if (i >= rate / 2) noise[i] = (short)(1000 * Tone(700));
+            voice[i] = (short)(2800 * Tone(440) + 1150 * Tone(880) + 820 * Tone(1320));
+        }
+        var settings = new StudioVoiceCleanup { ReduceNoise = true, NoiseStrength = 1 };
+        var cleaned = Process(noise, settings, 317);
+        Assert.All(cleaned[..(rate / 2)], value => Assert.Equal(0, value));
+        Assert.True(Rms(cleaned[rate..(3 * rate)]) < Rms(noise[rate..].Select(value => value / 32768f)) * 0.25);
+        var voiced = Process(voice, settings, 317);
+        foreach (var start in new[] { rate / 20, rate, 2 * rate })
+            Assert.True(Rms(voiced[start..(start + rate / 5)]) > Rms(voice[start..(start + rate / 5)].Select(value => value / 32768f)) * 0.75);
+    }
+
+    [Fact]
+    public void LevelingLearnsAudibleRoomNoiseBeforeBoosting()
+    {
+        const int rate = 48000;
+        var random = new Random(855);
+        var input = Enumerable.Range(0, 4 * rate)
+            .Select(i => i < rate / 2 ? (short)0 : (short)((random.NextDouble() * 2 - 1) * 255)).ToArray();
+        var output = Process(input, new() { LevelVoice = true, LevelStrength = 1 }, 317);
+        var original = Rms(input[rate..].Select(value => value / 32768f));
+        Assert.InRange(Rms(output[rate..]) / original, 0.98, 1.02);
+    }
+
+    [Fact]
+    public void LevelingKeepsTheRoomQuietAndLimitsPeaks()
+    {
+        const int rate = 48000;
+        var voice = Enumerable.Range(0, 3 * rate).Select(i =>
+            (short)((i < rate ? 20 : 327) * Math.Sin(2 * Math.PI * 300 * i / rate))).ToArray();
+        var settings = new StudioVoiceCleanup { LevelVoice = true, LevelStrength = 1 };
+        var output = Process(voice, settings, 301);
+        Assert.Equal(output, Process(voice, settings, 1024));
+        Assert.InRange(Rms(output[(rate / 4)..rate]), 0.0003, 0.0005);
+        var before = Rms(voice[(5 * rate / 2)..].Select(value => value / 32768f));
+        Assert.InRange(20 * Math.Log10(Rms(output[(5 * rate / 2)..]) / before), 16, 20);
+        var loud = Process(Enumerable.Repeat(short.MaxValue, 128).ToArray(), settings, 67);
+        Assert.InRange(loud.Max(), 0.88, 0.892);
+    }
+
+    private static double Rms(IEnumerable<float> samples) => Math.Sqrt(samples.Average(sample => sample * sample));
+
+    private static float[] Process(short[] input, StudioVoiceCleanup settings, int block)
+    {
+        var output = new float[input.Length];
+        var processor = new StudioVoiceCleanupProcessor(48000, 1);
+        for (var start = 0; start < input.Length; start += block)
+        {
+            var count = Math.Min(block, input.Length - start);
+            processor.Process(input.AsSpan(start, count), output.AsSpan(start, count), settings);
+        }
+        return output;
+    }
+
     [Fact]
     public void MixesEveryTrackAtItsTimestampAndClampsClipping()
     {

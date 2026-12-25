@@ -8,7 +8,8 @@ public sealed class CaptureSettings : ICaptureSettings
 {
     public const double DefaultTeleprompterScrollSpeed = 20.0;
 
-    private const string StudioDefaultLookKey = "studioDefaultLook";
+    private const string StudioDefaultStyleIdKey = "studioDefaultStyleId";
+    private const string LegacyStudioDefaultLookKey = "studioDefaultLook";
     private const string ScreenshotEditorDefaultToolKey = "screenshotEditorDefaultTool";
     private const string ScreenshotEditorDefaultToolMigrationKey = "screenshotEditorDefaultToolBackgroundMigration";
 
@@ -25,6 +26,12 @@ public sealed class CaptureSettings : ICaptureSettings
             _settings.Set("studioSourceRetentionDays", 0);
             _settings.Set("studioStorageCapGigabytes", 0);
             _settings.Set("studioPreviewEnabled", true);
+        }
+
+        if (_settings.Get("screenshotPreviewMode", string.Empty).Length == 0 &&
+            _settings.Get<bool?>("showScreenshotPreview", null) is { } enabled)
+        {
+            ScreenshotPreviewMode = enabled ? ScreenshotPreviewMode.Always : ScreenshotPreviewMode.Never;
         }
 
         MigrateLegacySaveDirectory();
@@ -252,6 +259,39 @@ public sealed class CaptureSettings : ICaptureSettings
         set => _settings.Set("studioExportQuality", StudioExportPresets.Id(value));
     }
 
+    public StudioAudioExportFormat StudioAudioExportFormat
+    {
+        get => StudioAudioExportPresets.TryParseFormat(_settings.Get("studioAudioExportFormat", string.Empty), out var format)
+            ? format
+            : StudioAudioExportFormat.M4a;
+        set => _settings.Set("studioAudioExportFormat", StudioAudioExportPresets.Id(value));
+    }
+
+    public StudioExportQuality StudioAudioExportQuality
+    {
+        get => StudioExportPresets.TryParseQuality(_settings.Get("studioAudioExportQuality", string.Empty), out var quality)
+            ? quality
+            : StudioExportQuality.High;
+        set => _settings.Set("studioAudioExportQuality", StudioExportPresets.Id(value));
+    }
+
+    public StudioDemoKitPreset DemoKitPreset
+    {
+        get => new StudioDemoKitPreset(
+            (StudioDemoKitOutputs)_settings.Get("demoKitOutputs", (int)StudioDemoKitPreset.Default.Outputs),
+            _settings.Get("demoKitLimitMb", StudioDemoKitPreset.Default.LimitMb),
+            (TinyClips.Core.Editing.GifFitPriority)_settings.Get("demoKitFit", (int)StudioDemoKitPreset.Default.FitPriority),
+            (StudioCaptionFormat)_settings.Get("demoKitCaptionFormat", (int)StudioDemoKitPreset.Default.CaptionFormat)).Normalize();
+        set
+        {
+            var preset = value.Normalize();
+            _settings.Set("demoKitOutputs", (int)preset.Outputs);
+            _settings.Set("demoKitLimitMb", preset.LimitMb);
+            _settings.Set("demoKitFit", (int)preset.FitPriority);
+            _settings.Set("demoKitCaptionFormat", (int)preset.CaptionFormat);
+        }
+    }
+
     /// <summary>Version string (e.g. "1.8.0.0") of the last "What's new" the user has seen; empty if never.</summary>
     public string LastSeenWhatsNewVersion
     {
@@ -275,6 +315,12 @@ public sealed class CaptureSettings : ICaptureSettings
     {
         get => _settings.Get("showMouseClickVisualsInGif", false);
         set => _settings.Set("showMouseClickVisualsInGif", value);
+    }
+
+    public bool StudioShowClickHighlights
+    {
+        get => _settings.Get("studioShowClickHighlights", ShowMouseClickVisualsInVideo);
+        set => _settings.Set("studioShowClickHighlights", value);
     }
 
     public bool GifMouseClicksUseVideoSettings
@@ -386,10 +432,16 @@ public sealed class CaptureSettings : ICaptureSettings
             Math.Clamp(value, MinStudioStorageCapGigabytes, MaxStudioStorageCapGigabytes));
     }
 
-    public StudioLook? StudioDefaultLook
+    public string? StudioDefaultStyleId
     {
-        get => StudioLookText.Read(_settings.Get(StudioDefaultLookKey, string.Empty));
-        set => _settings.Set(StudioDefaultLookKey, value is null ? string.Empty : StudioLookText.Write(value));
+        get => _settings.Get(StudioDefaultStyleIdKey, string.Empty).Trim() is { Length: > 0 } id ? id : null;
+        set => _settings.Set(StudioDefaultStyleIdKey, value?.Trim() ?? string.Empty);
+    }
+
+    public string? LegacyStudioDefaultLook
+    {
+        get => _settings.Get(LegacyStudioDefaultLookKey, string.Empty) is { Length: > 0 } text ? text : null;
+        set => _settings.Set(LegacyStudioDefaultLookKey, value ?? string.Empty);
     }
 
     public string StudioProjectFolder
@@ -552,6 +604,28 @@ public sealed class CaptureSettings : ICaptureSettings
         }
     }
 
+    private const string ScreenshotEditorToolDefaultsKey = "screenshotEditorToolDefaults";
+
+    public ScreenshotLookTools ReadScreenshotEditorToolDefaults()
+    {
+        var text = _settings is ILargeTextSettingsService large
+            ? large.GetLargeTextForEditing(ScreenshotEditorToolDefaultsKey, string.Empty)
+            : _settings.Get(ScreenshotEditorToolDefaultsKey, string.Empty);
+        if (text.Length > 0) return ScreenshotLookCatalog.DecodeToolDefaults(text);
+        var shapes = ScreenshotEditorShapeDefaults;
+        return ScreenshotLookTools.Default with { Shapes = shapes.Options, Radius = shapes.CornerRadius };
+    }
+
+    public void RememberScreenshotEditorToolDefaults(ScreenshotLookTools before, ScreenshotLookTools after)
+    {
+        var saved = ReadScreenshotEditorToolDefaults();
+        var next = saved.RememberChanges(before, after);
+        if (saved == next) return;
+        var text = ScreenshotLookCatalog.EncodeToolDefaults(next);
+        if (_settings is ILargeTextSettingsService large) large.SetLargeTextForEditing(ScreenshotEditorToolDefaultsKey, text);
+        else _settings.Set(ScreenshotEditorToolDefaultsKey, text);
+    }
+
     public bool ConfirmEditorEscape
     {
         get => _settings.Get("confirmEditorEscape", true);
@@ -649,6 +723,18 @@ public sealed class CaptureSettings : ICaptureSettings
     {
         get => _settings.Get("screenshotScale", 100);
         set => _settings.Set("screenshotScale", value);
+    }
+
+    public ScreenshotPreviewMode ScreenshotPreviewMode
+    {
+        get => _settings.Get("screenshotPreviewMode", ScreenshotPreviewMode.WhenNoEditor);
+        set => _settings.Set("screenshotPreviewMode", value.ToString());
+    }
+
+    public int ScreenshotPreviewTimeout
+    {
+        get => Math.Clamp(_settings.Get("screenshotPreviewTimeout", 10), 5, 60);
+        set => _settings.Set("screenshotPreviewTimeout", Math.Clamp(value, 5, 60));
     }
 
     public double JpegQuality
@@ -902,6 +988,18 @@ public sealed class CaptureSettings : ICaptureSettings
         set => _settings.Set("ocrHotKeyModifiers", value);
     }
 
+    public int PickScreenColorHotKeyCode
+    {
+        get => _settings.Get("pickScreenColorHotKeyCode", 0);
+        set => _settings.Set("pickScreenColorHotKeyCode", value);
+    }
+
+    public int PickScreenColorHotKeyModifiers
+    {
+        get => _settings.Get("pickScreenColorHotKeyModifiers", 0);
+        set => _settings.Set("pickScreenColorHotKeyModifiers", value);
+    }
+
     public int ScreenshotRegionHotKeyCode
     {
         get => _settings.Get("screenshotRegionHotKeyCode", 0);
@@ -1057,9 +1155,13 @@ public sealed class CaptureSettings : ICaptureSettings
         VideoCodec = VideoCodec.H264;
         StudioExportResolution = StudioExportChoice.Default.Resolution;
         StudioExportQuality = StudioExportChoice.Default.Quality;
+        StudioAudioExportFormat = StudioAudioExportFormat.M4a;
+        StudioAudioExportQuality = StudioExportQuality.High;
+        DemoKitPreset = StudioDemoKitPreset.Default;
         KeepDisplayAwakeWhileRecording = true;
         ShowMouseClickVisualsInVideo = false;
         ShowMouseClickVisualsInGif = false;
+        StudioShowClickHighlights = false;
         GifMouseClicksUseVideoSettings = false;
         VideoMouseClickColorHex = "#0A84FF";
         VideoMouseClickSize = 40.0;
@@ -1075,7 +1177,8 @@ public sealed class CaptureSettings : ICaptureSettings
         StudioSourceRetentionDays = DefaultStudioSourceRetentionDays;
         StudioCaptionModelId = TinyClips.Core.Studio.Transcription.StudioCaptionModels.Default.Id;
         StudioStorageCapGigabytes = DefaultStudioStorageCapGigabytes;
-        StudioDefaultLook = null;
+        StudioDefaultStyleId = null;
+        LegacyStudioDefaultLook = null;
         StudioProjectFolder = string.Empty;
         StudioRevealAfterFirstSave = false;
         StudioAskHowToStart = true;
@@ -1097,6 +1200,8 @@ public sealed class CaptureSettings : ICaptureSettings
         // Stored, so finishing onboarding again can't make the migration treat this as an upgrade.
         ScreenshotEditorDefaultTool = EditTool.Background;
         ScreenshotEditorShapeDefaults = ScreenshotShapeDefaults.Default;
+        if (_settings is ILargeTextSettingsService large) large.SetLargeText(ScreenshotEditorToolDefaultsKey, string.Empty);
+        else _settings.Set(ScreenshotEditorToolDefaultsKey, string.Empty);
         ConfirmEditorEscape = true;
         ShowGifTrimmer = true;
         SaveImmediatelyScreenshot = true;
@@ -1110,6 +1215,8 @@ public sealed class CaptureSettings : ICaptureSettings
         ShowGifCapturePickerAfterCapture = false;
         ScreenshotFormat = "jpg";
         ScreenshotScale = 100;
+        ScreenshotPreviewMode = ScreenshotPreviewMode.WhenNoEditor;
+        ScreenshotPreviewTimeout = 10;
         JpegQuality = 0.85;
         VideoCountdownEnabled = true;
         VideoCountdownDuration = 3;
@@ -1147,6 +1254,8 @@ public sealed class CaptureSettings : ICaptureSettings
         StopRecordingHotKeyModifiers = 0;
         OcrHotKeyCode = 0;
         OcrHotKeyModifiers = 0;
+        PickScreenColorHotKeyCode = 0;
+        PickScreenColorHotKeyModifiers = 0;
         ScreenshotRegionHotKeyCode = 0;
         ScreenshotRegionHotKeyModifiers = 0;
         ScreenshotWindowHotKeyCode = 0;

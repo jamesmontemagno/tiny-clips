@@ -273,6 +273,7 @@ struct StudioZoomInspectorSection: View {
             .disabled(!viewModel.canSuggestZooms)
             .help("Add zooms where you clicked")
         }
+        .labelStyle(.titleOnly)
     }
 
     @ViewBuilder

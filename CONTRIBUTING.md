@@ -96,11 +96,13 @@ detection so checks can report a successful skip without leaving required checks
 pending. Platform build/test jobs only allocate macOS or Windows runners when their
 inputs change:
 
-- macOS: files under `mac/`, shared Studio fixtures, shared automation contracts/fixtures,
+- macOS: files under `mac/`, shared Studio and screenshot fixtures, screenshot sensitive-text
+  rules, shared automation contracts/fixtures,
   or `.github/workflows/build.yml`.
 - Windows: files under `windows/src/` or `windows/tests/`, top-level Windows MSBuild
   properties/targets and solutions, the direct-package validation script, shared
-  Studio fixtures, shared automation contracts/fixtures, root .NET/NuGet/MSBuild
+  Studio and screenshot fixtures, screenshot sensitive-text rules, shared automation
+  contracts/fixtures, root .NET/NuGet/MSBuild
   configuration, or `.github/workflows/windows-build.yml`.
 
 Markdown-only changes do not trigger either platform's builds. Documentation,
@@ -277,7 +279,7 @@ Accessibility is treated as a release gate. When adding or changing UI:
 ### Tiny Clips Studio
 
 - Studio is available to everyone. Record Video and its shortcut remain ordinary recordings; use **Studio Recording…** explicitly. On upgrade, users who had switched Studio off get automatic cleanup disabled by setting both retention limits to zero, preserving their existing projects and recordings.
-- Existing users see What's New once per content revision; it introduces Agent Control, not Studio. New installs get onboarding instead. Bump `CaptureSettings.whatsNewContentRevision` when replacing the content of `Views/WhatsNewWindow.swift`; app version changes alone do not replay it.
+- Existing users see What's New once per content revision. New installs get onboarding instead. Bump `CaptureSettings.whatsNewContentRevision` when replacing the release highlights in `Views/WhatsNewWindow.swift`; app version changes alone do not replay them.
 - The project format is shared with the Windows app and specified in [docs/studio-project-format.md](docs/studio-project-format.md). The fixtures in `shared/studio/fixtures/` are run by both platforms' tests, so change the spec, the fixtures, and both implementations together.
 - Files directly inside `Studio/` use Foundation only (no AppKit, AVFoundation, or SwiftUI) so their logic is covered by plain unit tests. Rendering lives in `Studio/Rendering/` and UI in `Views/Studio/`.
 - The editor's inspector shows one panel at a time, chosen from a rail. `Studio/StudioInspectorPanel.swift` lists the panels; a control that edits something new goes in the panel it belongs to, and whatever selects that thing calls `StudioViewModel.showInspectorPanel(_:)`. The Windows brief for the same arrangement is [windows/docs/studio-inspector-rail.md](windows/docs/studio-inspector-rail.md).

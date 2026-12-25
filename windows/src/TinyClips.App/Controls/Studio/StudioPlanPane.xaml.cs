@@ -235,6 +235,7 @@ public sealed partial class StudioPlanPane : UserControl
         }
 
         CommitText();
+        ViewModel.EndChapterReview();
         _isAttached = false;
         ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
     }
@@ -378,6 +379,8 @@ public sealed partial class StudioPlanPane : UserControl
         return -1;
     }
 
+    internal bool HasFocus => HasFocusWithin(this, out _);
+
     private bool HasFocusWithin(DependencyObject root, out FocusState state)
     {
         state = FocusState.Unfocused;
@@ -423,6 +426,12 @@ public sealed partial class StudioPlanPane : UserControl
         SegmentSection.Visibility = Visibility.Visible;
         SegmentHeading.Text = $"Segment {item.NumberText} of {item.Count}";
         SegmentDetailText.Text = item.Detail;
+        var highlights = segment.Highlights ?? [];
+        var needsReview = highlights.Count(highlight => ViewModel.HighlightRange(segment.Id, highlight) is null);
+        HighlightsButton.Content = needsReview > 0 ? $"Highlights · {needsReview} need review"
+            : highlights.Length > 0 ? $"Highlights ({highlights.Length})" : "Highlights";
+        HighlightsButton.Visibility = highlights.Length > 0 || segment.Status == StudioSegmentStatus.Recorded
+            ? Visibility.Visible : Visibility.Collapsed;
 
         var again = item.HasTakes || item.Status == StudioSegmentStatus.Recorded;
         RecordSegmentText.Text = again ? "Record again" : "Record";
@@ -514,6 +523,7 @@ public sealed partial class StudioPlanPane : UserControl
         TemplatesButton.IsEnabled = ViewModel.IsPlanned;
         NextSegmentButton.IsEnabled = canEdit && ViewModel.Plan is { OpenSegmentCount: > 0 };
         SegmentMoreButton.IsEnabled = canEdit;
+        HighlightsButton.IsEnabled = canEdit;
         RecordSegmentButton.IsEnabled = canAddTake && CanRecord?.Invoke() == true;
         ImportSegmentButton.IsEnabled = canAddTake;
         TitleBox.IsReadOnly = !canEdit;
@@ -523,6 +533,32 @@ public sealed partial class StudioPlanPane : UserControl
         LayoutChoice.IsEnabled = canEdit;
         SegmentList.CanDragItems = canEdit;
         SegmentList.CanReorderItems = canEdit;
+    }
+
+    // A step's highlights are adjusted on the timeline's Highlights lane: this menu adds one there,
+    // goes to one, exports one, or removes it.
+    private void OnHighlightsMenuOpening(object sender, object e)
+    {
+        HighlightsMenu.Items.Clear();
+        if (ViewModel.SelectedSegment is not { } segment) return;
+        var canReview = ViewModel.CanExportSegment(segment.Id);
+        HighlightsMenu.Items.Add(MenuItem("New highlight", StudioGlyphs.Highlight, "StudioPlanAddHighlight",
+            canReview && ViewModel.CanAddHighlight, () => ViewModel.AddStepHighlight(segment.Id)));
+        foreach (var highlight in segment.Highlights ?? [])
+        {
+            var stale = ViewModel.HighlightRange(segment.Id, highlight) is null;
+            var actions = new MenuFlyoutSubItem { Text = stale ? $"{highlight.Name} — Needs review" : highlight.Name };
+            actions.Items.Add(MenuItem(stale ? "Fix on timeline" : "Show on timeline", TakeGlyph,
+                "StudioPlanShowHighlight", ViewModel.IsReady, () => ViewModel.ShowStepHighlight(segment.Id, highlight.Id)));
+            actions.Items.Add(MenuItem("Export highlight…", ExportGlyph, "StudioPlanExportHighlight", canReview && !stale, () =>
+            {
+                Later(() => ShowStepExport(segment.Id, highlight, anchor: HighlightsButton));
+                return true;
+            }));
+            actions.Items.Add(MenuItem("Remove highlight", "\uE74D", "StudioPlanRemoveHighlight", ViewModel.CanEditPlan,
+                () => ViewModel.RemoveHighlight(segment.Id, highlight.Id)));
+            HighlightsMenu.Items.Add(actions);
+        }
     }
 
     // Typed text
@@ -808,6 +844,14 @@ public sealed partial class StudioPlanPane : UserControl
         }
 
         var takes = segment.Takes.OrderByDescending(take => take.CreatedAt).ToArray();
+        var exportStep = MenuItem("Export step…", ExportGlyph, "StudioPlanExportStepItem", ViewModel.CanExportSegment(id), () =>
+        {
+            Later(() => ShowStepExport(id));
+            return true;
+        });
+        ToolTipService.SetToolTip(exportStep, "Preview and export this step as its own video");
+        SegmentMenu.Items.Add(new MenuFlyoutSeparator());
+        SegmentMenu.Items.Add(exportStep);
         if (takes.Length > 0)
         {
             SegmentMenu.Items.Add(new MenuFlyoutSeparator());
@@ -910,6 +954,140 @@ public sealed partial class StudioPlanPane : UserControl
     }
 
     private static FontIcon Glyph(string glyph) => new() { Glyph = glyph };
+
+    private void OnReviewChaptersClick(object sender, RoutedEventArgs e)
+    {
+        if (_prompt is not null) return;
+        ViewModel.BeginChapterReview();
+        var rowsPanel = new StackPanel { Spacing = 8 };
+        var scroller = new ScrollViewer { Content = rowsPanel, MaxHeight = 245, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+        var preview = new TextBox { Header = "Clipboard preview", IsReadOnly = true, AcceptsReturn = true, MaxHeight = 120 };
+        AutomationProperties.SetName(preview, "Clipboard preview");
+        preview.TextWrapping = TextWrapping.Wrap;
+        var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        var copy = new Button { Content = "Copy chapters" };
+        var close = new Button { Content = "Close" };
+        var panel = new StackPanel
+        {
+            Width = 384,
+            Spacing = 12,
+            Children =
+            {
+                new TextBlock { Text = "Review chapters", Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"] },
+                new TextBlock { Text = "Review and copy timestamps and public titles. Chapters are not embedded in the video.", TextWrapping = TextWrapping.Wrap },
+                scroller,
+                preview,
+                status,
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { copy, close } },
+            },
+        };
+        var flyout = new Flyout { Content = panel, Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
+        var controls = new List<(StudioPlanChapter Chapter, TextBox Title, CheckBox Include)>();
+        StudioPlanChapters? review = null;
+        var copying = false;
+        var open = true;
+
+        (StudioPlanChapter Chapter, string Title, bool Included)[] Draft() =>
+            controls.Select(row => (row.Chapter, row.Title.Text, row.Include.IsChecked == true)).ToArray();
+
+        void SetStatus(string text)
+        {
+            if (status.Text == text) return;
+            status.Text = text;
+            (FrameworkElementAutomationPeer.FromElement(status) ?? FrameworkElementAutomationPeer.CreatePeerForElement(status))
+                ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        }
+
+        void UpdatePreview(string? notice = null)
+        {
+            (string text, string? message) = review switch
+            {
+                null => ("", "Chapter times are unavailable. Reopen the project and try again."),
+                { Rows.Count: 0 } => ("", "Include a recorded step to review chapters."),
+                _ => StudioPlanChapters.Preview(Draft()),
+            };
+            preview.Text = text;
+            copy.IsEnabled = !copying && message is null;
+            SetStatus(notice is null || message is null ? notice ?? message ?? "" : $"{notice} {message}");
+        }
+
+        void BuildRows(string? notice = null)
+        {
+            review = ViewModel.ChapterReview;
+            controls.Clear();
+            rowsPanel.Children.Clear();
+            if (review is { } current)
+            {
+                foreach (var chapter in current.Rows)
+                {
+                    var number = controls.Count + 1;
+                    var jump = new Button { Content = chapter.TimeText, MinWidth = 72 };
+                    AutomationProperties.SetName(jump, $"Jump to chapter {number} at {chapter.TimeText}");
+                    var title = new TextBox { Text = chapter.SuggestedTitle, PlaceholderText = "Public title" };
+                    AutomationProperties.SetName(title, $"Public title for chapter {number}");
+                    var include = new CheckBox { Content = "Include in copy", IsChecked = true, MinWidth = 0 };
+                    AutomationProperties.SetName(include, $"Include chapter {number} in copy");
+                    var row = new Grid { ColumnSpacing = 8 };
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = new(1, GridUnitType.Star) });
+                    row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                    Grid.SetColumn(title, 1);
+                    Grid.SetColumn(include, 2);
+                    row.Children.Add(jump);
+                    row.Children.Add(title);
+                    row.Children.Add(include);
+                    rowsPanel.Children.Add(row);
+                    controls.Add((chapter, title, include));
+                    jump.Click += (_, _) =>
+                    {
+                        if (!ViewModel.JumpToChapter(current, chapter)) SetStatus("Could not jump to that chapter.");
+                    };
+                    title.TextChanged += (_, _) => UpdatePreview();
+                    include.Checked += (_, _) => UpdatePreview();
+                    include.Unchecked += (_, _) => UpdatePreview();
+                }
+            }
+            UpdatePreview(notice);
+        }
+
+        void ReviewChanged(object? _, PropertyChangedEventArgs args)
+        {
+            if (args.PropertyName == nameof(StudioViewModel.ChapterReview))
+                BuildRows("The cut or plan changed. Review the refreshed chapters before copying.");
+        }
+
+        BuildRows();
+        close.Click += (_, _) => flyout.Hide();
+        copy.Click += async (_, _) =>
+        {
+            if (copying || review is not { } current) return;
+            copying = true;
+            scroller.IsEnabled = false;
+            var draft = Draft();
+            UpdatePreview();
+            var result = await ViewModel.CopyChaptersAsync(current, draft);
+            if (!open) return;
+            copying = false;
+            scroller.IsEnabled = true;
+            UpdatePreview(result);
+            // The status line below is announced already.
+            if (result == StudioViewModel.ChaptersCopied) CopyFeedback.Show(copy, announce: false);
+        };
+        if (ShowPrompt(flyout, ReviewChaptersButton, controls.FirstOrDefault().Title ?? (Control)close, () =>
+            {
+                open = false;
+                ViewModel.PropertyChanged -= ReviewChanged;
+                ViewModel.EndChapterReview();
+            }))
+        {
+            ViewModel.PropertyChanged += ReviewChanged;
+        }
+        else
+        {
+            ViewModel.EndChapterReview();
+        }
+    }
 
     // Templates
 

@@ -10,6 +10,23 @@ public static class StudioTimelineProjection
     public static double Duration(StudioProject project) =>
         project.SchemaVersion >= 2 ? Map(project).Duration : StudioTimeMap.FromProject(project).OutputDuration;
 
+    /// <summary>A source view only when a single recording can represent every edit. Never save it over the manifest.</summary>
+    public static StudioProject? SingleRecording(StudioProject project)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        if (project.SchemaVersion == 1) return project;
+        if (project.SchemaVersion != 4 || project.Plan is not null || project.Sources.Screen.External
+            || project.MediaSources is not [{ Kind: StudioMediaSourceKind.NativeRecording, Sources.Screen.External: false } source]
+            || project.Timeline is not { Clips: [var clip], FinishedCaptions: null } timeline
+            || timeline.AudioSources is { Length: > 0 } || timeline.AudioClips is { Length: > 0 }
+            || clip.SourceId != source.Id || clip.SourceStart != 0 || clip.SourceEnd != source.Sources.Screen.Duration
+            || (clip.Audio ?? project.Audio).Silences is { Length: > 0 })
+            return null;
+
+        // The full source range adds no trim. Preserve an open-ended trim as such.
+        return ProjectForClip(project, clip.Id) with { Edits = clip.Edits };
+    }
+
     public static StudioProject ProjectForClip(StudioProject project, string clipId)
     {
         ArgumentNullException.ThrowIfNull(project);
@@ -24,6 +41,8 @@ public static class StudioTimelineProjection
             SchemaVersion = 1,
             Timeline = null,
             MediaSources = null,
+            // A range of the finished video belongs to the whole project, never to a clip's view of it.
+            Highlights = null,
             Sources = flat ? source.Sources with { Camera = null, Events = null } : source.Sources,
             Screen = clip.Screen ?? project.Screen,
             Camera = clip.Camera ?? project.Camera,

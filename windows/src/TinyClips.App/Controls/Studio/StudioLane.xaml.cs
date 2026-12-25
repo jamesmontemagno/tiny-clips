@@ -129,10 +129,42 @@ public abstract partial class StudioLane : UserControl
 
     private protected virtual bool UsesProjectTime => false;
 
-    private void Scrub(double time)
+    /// <summary>Where a lane that makes something by a drag across it draws what it would make.</summary>
+    private protected Canvas DraftCanvas => DraftLayer;
+
+    /// <summary>The width of the lane that times are laid along.</summary>
+    private protected double LaneWidth => Root.ActualWidth;
+
+    /// <summary>How many seconds of the lane's clock a number of pixels along it is.</summary>
+    private protected double SecondsPerPixel(double pixels) =>
+        pixels / Math.Max(1, StudioTimelineMetrics.GetUsableWidth(Root.ActualWidth)) * _window.Span;
+
+    private protected void Scrub(double time)
     {
         if (UsesProjectTime) ViewModel.ScrubProject(time);
         else ViewModel.Scrub(time);
+    }
+
+    /// <summary>
+    /// The time a drag asks for, which a lane that snaps moves onto what is near. The draft, and
+    /// the edit on release, are both made from what this returns.
+    /// </summary>
+    private protected virtual double AdjustDragTime(StudioLanePress press, int index, double time) => time;
+
+    /// <summary>Called each time a drag shows a new draft, for a lane that follows it with the preview.</summary>
+    private protected virtual void OnDraftShown(StudioLanePress press, (double Start, double End) draft)
+    {
+    }
+
+    /// <summary>
+    /// A press on the empty lane moved to a place along it. True when the lane draws something
+    /// for that itself; false leaves it moving the playhead, as on every other lane.
+    /// </summary>
+    private protected virtual bool DragAcrossLane(StudioLanePress press, double x) => false;
+
+    /// <summary>A drag across the empty lane that <see cref="DragAcrossLane"/> took ended, after the gesture.</summary>
+    private protected virtual void EndDragAcrossLane(StudioLanePress press, bool cancel)
+    {
     }
 
     // What the lane's blocks stand for
@@ -257,7 +289,7 @@ public abstract partial class StudioLane : UserControl
 
         if (press.Index is not { } index)
         {
-            Scrub(GetTime(x));
+            if (!DragAcrossLane(press, x)) Scrub(GetTime(x));
             return;
         }
         if (index >= ItemCount || !ReferenceEquals(press.OriginalItems, Items))
@@ -274,12 +306,13 @@ public abstract partial class StudioLane : UserControl
         }
 
         var seconds = (x - press.X) / StudioTimelineMetrics.GetUsableWidth(Root.ActualWidth) * _window.Span;
-        var time = (press.Part == StudioLaneBlockPart.End ? press.End : press.Start) + seconds;
+        var time = AdjustDragTime(press, index, (press.Part == StudioLaneBlockPart.End ? press.End : press.Start) + seconds);
         if (PreviewTiming(index, press.Part, time) is not { } draft) return;
         press.DraftTime = time;
         if (press.Draft == draft) return;
         press.Draft = draft;
         ShowDraft(index, press.Part, draft);
+        OnDraftShown(press, draft);
     }
 
     private void ShowDraft(int index, StudioLaneBlockPart part, (double Start, double End) draft)
@@ -314,6 +347,13 @@ public abstract partial class StudioLane : UserControl
         if (_press is not { } press) return;
         _press = null;
         if (!press.HasMoved) return;
+        if (press.Index is null)
+        {
+            ViewModel.EndGesture();
+            EndDragAcrossLane(press, cancel);
+            return;
+        }
+
         if (press.Draft is { } draft)
         {
             DragTiming.Visibility = Visibility.Collapsed;

@@ -74,6 +74,7 @@ public sealed class AutomationSettingsCatalog
             Bool("webcamEnabled", () => s.WebcamEnabled, v => s.WebcamEnabled = v),
             Bool("showMouseClickVisualsInVideo", () => s.ShowMouseClickVisualsInVideo, v => s.ShowMouseClickVisualsInVideo = v),
             Bool("showMouseClickVisualsInGif", () => s.ShowMouseClickVisualsInGif, v => s.ShowMouseClickVisualsInGif = v),
+            Bool("studioShowClickHighlights", () => s.StudioShowClickHighlights, v => s.StudioShowClickHighlights = v),
             Bool("showRegionIndicator", () => s.ShowRegionIndicator, v => s.ShowRegionIndicator = v),
             Bool("includeTinyClipsInCapture", () => s.IncludeTinyClipsInCapture, v => s.IncludeTinyClipsInCapture = v),
             Bool("teleprompterEnabled", () => s.TeleprompterEnabled, v => s.TeleprompterEnabled = v),

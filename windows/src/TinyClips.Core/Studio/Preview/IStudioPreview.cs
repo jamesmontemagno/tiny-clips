@@ -1,5 +1,27 @@
 namespace TinyClips.Core.Studio.Preview;
 
+/// <summary>A flat preview that can confirm the picture, not just the requested position.</summary>
+internal interface IStudioInitialSeek
+{
+    Task SeekAndConfirmAsync(double sourceTime, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// A timeline preview that can show a clip at a time of its own recording, outside what the
+/// project plays, without rebuilding anything. A trim handle that is being dragged needs it: the
+/// frames it uncovers are not on the project's clock yet.
+/// </summary>
+internal interface IStudioSourceSeek
+{
+    /// <summary>
+    /// Shows the frame of clip <paramref name="clipId"/> at <paramref name="sourceTime"/> until the
+    /// next <see cref="IStudioPreview.Seek"/> or <see cref="IStudioPreview.UpdateProject"/>. Newer
+    /// requests replace those not yet drawn. False, with nothing changed, when the preview is
+    /// playing or has no such clip; the caller then seeks the project clock instead.
+    /// </summary>
+    bool SeekSource(string clipId, double sourceTime);
+}
+
 /// <summary>
 /// The live preview of one Studio project: it decodes the recording, draws the scene for the
 /// current project, and shows it. V1 times are source seconds; v2 times are project seconds.
@@ -86,6 +108,17 @@ public interface IStudioPreview : IAsyncDisposable
     /// at the recording's own speed.
     /// </remarks>
     void SetPlaybackRate(double rate)
+    {
+    }
+
+    /// <summary>
+    /// Draws one annotation without its fades (section 6.10), or every annotation with them when
+    /// <paramref name="annotation"/> is null, and redraws the current frame. The editor names the
+    /// selected annotation while it is paused, so it can be seen while it is edited. It never
+    /// changes what plays or what is exported, and it does not stop the sound.
+    /// </summary>
+    /// <remarks>A preview without one draws every annotation with its fades.</remarks>
+    void SetUnfadedAnnotation(StudioUnfadedAnnotation? annotation)
     {
     }
 }

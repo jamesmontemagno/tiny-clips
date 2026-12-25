@@ -11,6 +11,7 @@ struct CaptureBehaviorSettingsSection: View {
                 }
             }
             .help("Choose whether TinyClips asks for a display or captures one automatically when multiple monitors are connected.")
+            .settingsSearchAnchor("When capturing a display")
 
             SettingsToggleRow(
                 title: "Show region capture instructions",
@@ -31,6 +32,13 @@ struct CaptureBehaviorSettingsSection: View {
                 description: "For demos and development. TinyClips windows can appear in captures and in window selection.",
                 isOn: $settings.includeTinyClipsInCapture,
                 help: "For developer/demo use. When enabled, TinyClips windows can appear in screenshots, recordings, and window selection."
+            )
+
+            SettingsToggleRow(
+                title: "Show watermark",
+                description: "Adds 'Captured on Tiny Clips' to the bottom-right corner of screenshots, recordings, and GIFs.",
+                isOn: $settings.showBrandingOverlay,
+                help: "Adds a 'Captured on Tiny Clips' watermark to the bottom-right corner of screenshots, recordings, and GIFs."
             )
         }
     }

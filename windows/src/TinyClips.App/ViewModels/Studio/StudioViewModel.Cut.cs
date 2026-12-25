@@ -53,7 +53,7 @@ public sealed partial class StudioViewModel
     public bool CanAddCutAtPlayhead => _session.CanAddCutAtPlayhead;
 
     /// <summary>The stretches of the recording the video keeps, in time order: what is left of the trimmed range once the cuts are out.</summary>
-    public IReadOnlyList<StudioTimeSegment> KeptSegments => _session.Model?.TimeMap.Segments ?? NoSegments;
+    public IReadOnlyList<StudioTimeSegment> KeptSegments => TrimDraft?.Map.Segments ?? _session.Model?.TimeMap.Segments ?? NoSegments;
 
     private StudioTimeRange? SelectedCut => _session.SelectedCut;
 

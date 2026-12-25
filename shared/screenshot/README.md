@@ -1,5 +1,13 @@
 # Tiny Clips screenshot editor shared fixtures
 
+Both editors load `sensitive-text-patterns.json` for the on-device OCR review. Rules are in priority
+order; `valueGroup`, when present, selects the value without the label. IP, phone and payment
+card candidates also pass platform validators (including Luhn for cards). Both matcher suites
+read the hand-written `sensitive-text-cases.json` for exact text and category expectations.
+The card rules try a four-by-four number before a separate expiry or security-code field.
+The phone rule skips dates and the standard 4–6–5 Amex layout, but other card-shaped
+numbers that fail Luhn may still be formatted phone numbers.
+
 `shared/screenshot/fixtures/` contains JSON golden files for the annotation geometry the screenshot editors share. The same files are loaded by `mac/TinyClipsTests` and `windows/tests/TinyClips.Core.Tests` so the Swift and C# implementations draw the same shapes. The design notes are in [`docs/screenshot-annotation-strokes-research.md`](../../docs/screenshot-annotation-strokes-research.md).
 
 ## Formats

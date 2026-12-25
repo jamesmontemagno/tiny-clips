@@ -57,6 +57,16 @@ public interface ICaptureSettings
     /// <summary>The quality Studio's Export popup offers first: the last one chosen there.</summary>
     StudioExportQuality StudioExportQuality { get; set; }
 
+    /// <summary>The format Studio's Export audio popup offers first: the last one chosen there.</summary>
+    StudioAudioExportFormat StudioAudioExportFormat { get; set; }
+
+    /// <summary>
+    /// The bitrate preset Studio's Export audio popup offers first, and what an agent's
+    /// <c>studio.export.audio</c> uses when it names none.
+    /// </summary>
+    StudioExportQuality StudioAudioExportQuality { get; set; }
+    StudioDemoKitPreset DemoKitPreset { get => StudioDemoKitPreset.Default; set { } }
+
     /// <summary>
     /// Marker for the last "What's new" the user dismissed: <c>rev{N};{version}</c>, where N is the
     /// window's content revision. Empty = never shown.
@@ -65,6 +75,11 @@ public interface ICaptureSettings
     bool KeepDisplayAwakeWhileRecording { get; set; }
     bool ShowMouseClickVisualsInVideo { get; set; }
     bool ShowMouseClickVisualsInGif { get; set; }
+    /// <summary>
+    /// Whether a new Studio project starts with click highlights on. Studio recording setup's
+    /// Click highlights toggle; until set, it follows <see cref="ShowMouseClickVisualsInVideo"/>.
+    /// </summary>
+    bool StudioShowClickHighlights { get; set; }
     bool GifMouseClicksUseVideoSettings { get; set; }
     string VideoMouseClickColorHex { get; set; }
     double VideoMouseClickSize { get; set; }
@@ -95,10 +110,19 @@ public interface ICaptureSettings
     int StudioStorageCapGigabytes { get; set; }
 
     /// <summary>
-    /// The look (canvas, screen style, camera style) new Studio projects start with, or null for the
-    /// built-in default. A look never carries a crop, because a crop belongs to one recording.
+    /// The id of the Studio style new Studio projects start from (a lowercase <c>D</c> format GUID),
+    /// or null for the built-in look. It can name a style that no longer exists, which also means the
+    /// built-in look. See <c>StudioStyleCatalog.DefaultStyle</c>, which resolves it and clears it
+    /// when the style is deleted.
     /// </summary>
-    StudioLook? StudioDefaultLook { get; set; }
+    string? StudioDefaultStyleId { get; set; }
+
+    /// <summary>
+    /// The text of the single default look that releases before Studio styles kept in settings, or
+    /// null. <see cref="StudioLegacyLook"/> moves a valid one into the saved styles once and clears it.
+    /// Nothing else reads or writes it.
+    /// </summary>
+    string? LegacyStudioDefaultLook { get; set; }
 
     /// <summary>
     /// The folder Save project and Save project as start in, chosen in Settings. Empty for the
@@ -151,6 +175,8 @@ public interface ICaptureSettings
     EditTool ScreenshotEditorDefaultTool { get; set; }
     /// <summary>The screenshot editor's last shape kind, star and polygon options, and rectangle corner radius.</summary>
     ScreenshotShapeDefaults ScreenshotEditorShapeDefaults { get; set; }
+    ScreenshotLookTools ReadScreenshotEditorToolDefaults();
+    void RememberScreenshotEditorToolDefaults(ScreenshotLookTools before, ScreenshotLookTools after);
 
     /// <summary>
     /// Ask before Esc closes the screenshot editor, video trimmer, or GIF trimmer. When false, Esc
@@ -170,6 +196,8 @@ public interface ICaptureSettings
     bool ShowGifCapturePickerAfterCapture { get; set; }
     string ScreenshotFormat { get; set; }
     int ScreenshotScale { get; set; }
+    ScreenshotPreviewMode ScreenshotPreviewMode { get; set; }
+    int ScreenshotPreviewTimeout { get; set; }
     double JpegQuality { get; set; }
     bool VideoCountdownEnabled { get; set; }
     int VideoCountdownDuration { get; set; }
@@ -224,6 +252,8 @@ public interface ICaptureSettings
     int GifHotKeyModifiers { get; set; }
     int OcrHotKeyCode { get; set; }
     int OcrHotKeyModifiers { get; set; }
+    int PickScreenColorHotKeyCode { get; set; }
+    int PickScreenColorHotKeyModifiers { get; set; }
     int ScreenshotRegionHotKeyCode { get; set; }
     int ScreenshotRegionHotKeyModifiers { get; set; }
     int ScreenshotWindowHotKeyCode { get; set; }

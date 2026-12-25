@@ -39,8 +39,8 @@ struct StudioLibraryVideoSelection {
         }.value
         guard let stored else { return Self(url: url, recording: nil) }
         let current = try openManifest(stored.id) ?? stored
-        // This action imports a single editable recording, not an entire timeline.
-        return Self(url: url, recording: current.timeline == nil ? current : nil)
+        // Keep the full manifest until the store stages a single recording's layers.
+        return Self(url: url, recording: StudioTimelineEditing.singleRecording(from: current) == nil ? nil : current)
     }
 }
 
@@ -244,6 +244,72 @@ final class StudioWindowRegistry {
         NSApp.orderedWindows.compactMap { ($0 as? StudioWindow)?.projectID }.first
     }
 
+    /// Only a new draft whose preview has landed takes over from the trimmer.
+    func continueTrimmer(_ handoff: StudioTrimmerHandoff, from trimmer: VideoTrimmerWindow) async throws -> String? {
+        let store = StudioProjectStore.shared
+        var draft = trimmer.committedDraft.flatMap {
+            $0.matches(handoff) && store.exists(id: $0.project.id) ? $0 : nil
+        }
+        if draft == nil {
+            var request = try await Self.flatProjectRequest(for: handoff.url)
+            guard request.identityBeforeReadingMetadata == handoff.source else {
+                throw StudioEditorInputError("The video changed since it was opened. Reopen it before continuing.")
+            }
+            while draft == nil {
+                try Task.checkCancellation()
+                guard trimmer.isContinuing else { return nil }
+                let match = try store.trimmerMatch(request: request, preferredID: frontmostStudioID)
+                let choice = await trimmer.chooseStudioDraft(for: handoff, match: match)
+                guard trimmer.isContinuing else { return nil }
+                switch choice {
+                case .back:
+                    return nil
+                case .openExisting:
+                    guard let match,
+                          try store.trimmerMatch(request: request, preferredID: frontmostStudioID)?.id == match.id
+                    else { continue }
+                    open(projectID: match.id)
+                    return nil
+                case .newDraft(let useSpeed):
+                    request.copyVideo = !handoff.plan.sourceIsSaved || match != nil || StudioVideoFile.needsOwnedSource
+                    let copyRequest = request
+                    let prepared = try await Task.detached(priority: .userInitiated) {
+                        try StudioProjectStore.shared.prepareFlatVideo(request: copyRequest, forTrimmer: true)
+                    }.value
+                    guard trimmer.isContinuing else { return nil }
+                    draft = try store.commitTrimmerDraft(prepared, handoff: handoff, useSelectedSpeed: useSpeed,
+                                                         expectedMatchID: match?.id, preferredID: frontmostStudioID)
+                    if let draft { trimmer.committedDraft = draft }
+                }
+            }
+        }
+
+        guard let draft else { return nil }
+        let id = draft.project.id
+        if windows[id] != nil {
+            open(projectID: id)
+            return nil
+        }
+        let window = showEditor(projectID: id, loadsOnAppear: false)
+        let model = window.automationViewModel
+        await model.load(from: (draft, handoff.initialSourceTime))
+        guard windows[id] === window else {
+            throw StudioEditorInputError("The Studio window closed before the preview was ready.")
+        }
+        guard model.isReady, model.player?.currentItem?.status == .readyToPlay else {
+            window.close()
+            if case .unavailable(let message) = model.state { throw StudioEditorInputError(message) }
+            throw StudioEditorInputError("The Studio preview didn't open.")
+        }
+        guard trimmer.isContinuing else { return nil }
+        // The host removes the disposable take on completion. Never discard a replacement.
+        if !handoff.plan.sourceIsSaved, try store.videoSourceIdentity(at: handoff.url) != handoff.source {
+            throw StudioEditorInputError("The temporary recording changed while Studio was opening.")
+        }
+        WindowPresenter.shared.present(window)
+        return id
+    }
+
     private static func flatProjectRequest(for url: URL) async throws -> StudioFlatProjectRequest {
         let source = try StudioProjectStore.shared.videoSourceIdentity(at: url)
         let asset = AVURLAsset(url: url)
@@ -277,6 +343,17 @@ final class StudioWindowRegistry {
     /// Opens the editor for a project, or brings its window forward when it is already open.
     /// `onClose` runs once after that window has closed.
     func open(projectID: String, onClose: (@MainActor () -> Void)? = nil) {
+        _ = showEditor(projectID: projectID, loadsOnAppear: true)
+        if let onClose { afterClose(projectID: projectID, perform: onClose) }
+    }
+
+    func afterClose(projectID: String, perform: @escaping @MainActor () -> Void) {
+        guard windows[projectID] != nil else { perform(); return }
+        let previous = closeHandlers[projectID]
+        closeHandlers[projectID] = { previous?(); perform() }
+    }
+
+    private func showEditor(projectID: String, loadsOnAppear: Bool) -> StudioWindow {
         let window: StudioWindow
         if let existing = windows[projectID] {
             window = existing
@@ -284,7 +361,7 @@ final class StudioWindowRegistry {
             // Said before the window reads its project, so that a storage cleanup that is
             // under way cannot take the project's folder from under it.
             StudioProjectStore.shared.beginUse(id: projectID)
-            window = StudioWindow(projectID: projectID) { [weak self] id in
+            window = StudioWindow(projectID: projectID, loadsOnAppear: loadsOnAppear) { [weak self] id in
                 self?.windowDidClose(projectID: id)
             }
             windows[projectID] = window
@@ -292,15 +369,12 @@ final class StudioWindowRegistry {
             TinyClipsActivationPolicy.applyCurrent()
             NotificationCenter.default.post(name: .studioProjectsDidChange, object: nil)
         }
-        if let onClose {
-            closeHandlers[projectID] = onClose
-        }
-
         // Shown on the next run loop turn so it does not fight menu tracking or a closing panel.
         DispatchQueue.main.async { [weak self] in
-            guard self?.editorHiddenForRecording !== window else { return }
+            guard self?.windows[projectID] === window, self?.editorHiddenForRecording !== window else { return }
             WindowPresenter.shared.present(window)
         }
+        return window
     }
 
     // MARK: Project files
@@ -421,7 +495,7 @@ final class StudioWindowRegistry {
 /// responder chain and are disabled while another window is in front.
 ///
 /// Only Export has a key equivalent here. The other shortcuts are single keys (Space, arrows, I, O,
-/// S, X, R, Z, Delete, and 1 to 4), which as menu key equivalents would be taken from text fields in every
+/// S, X, R, Z, L, Shift-I, Shift-O, Delete, and 1 to 4), which as menu key equivalents would be taken from text fields in every
 /// window, so `StudioWindow` handles them itself. That also keeps them working while Tiny Clips
 /// runs without a Dock icon and its menu bar is not shown.
 @MainActor
@@ -453,6 +527,8 @@ enum StudioMenuCommands {
         exportItem.keyEquivalent = "e"
         exportItem.keyEquivalentModifierMask = [.command]
         menu.addItem(exportItem)
+        menu.addItem(menuItem("Make GIF…", action: "studioMakeGif:"))
+        menu.addItem(menuItem("Export Highlight Video…", action: "studioExportHighlightVideo:"))
         menu.addItem(menuItem("Delete Project…", action: "studioDeleteProject:"))
         menu.addItem(.separator())
         menu.addItem(menuItem("Undo", action: "studioUndo:"))
@@ -475,8 +551,18 @@ enum StudioMenuCommands {
         menu.addItem(menuItem("Go to Start", action: "studioGoToStart:"))
         menu.addItem(menuItem("Go to End", action: "studioGoToEnd:"))
         menu.addItem(.separator())
+        menu.addItem(menuItem("Annotate This Frame", action: "studioAnnotateFrame:"))
+        menu.addItem(menuItem("Copy Frame", action: "studioCopyFrame:"))
+        menu.addItem(menuItem("Save Frame as Image", action: "studioSaveFrame:"))
+        menu.addItem(.separator())
         menu.addItem(menuItem("Start Here", action: "studioMarkIn:"))
         menu.addItem(menuItem("End Here", action: "studioMarkOut:"))
+        menu.addItem(.separator())
+        menu.addItem(menuItem("Add Highlight at Playhead", action: "studioAddHighlight:"))
+        menu.addItem(menuItem("Set Highlight In", action: "studioHighlightIn:"))
+        menu.addItem(menuItem("Set Highlight Out", action: "studioHighlightOut:"))
+        menu.addItem(menuItem("Loop Highlight", action: "studioLoopHighlight:"))
+        menu.addItem(menuItem("Remove Highlight", action: "studioRemoveHighlight:"))
         menu.addItem(.separator())
         menu.addItem(menuItem("Add Zoom", action: "studioAddZoom:"))
         menu.addItem(menuItem("Delete Zoom", action: "studioDeleteZoom:"))
@@ -603,7 +689,7 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
     private var onClose: ((String) -> Void)?
     var automationViewModel: StudioViewModel { viewModel }
 
-    init(projectID: String, onClose: @escaping (String) -> Void) {
+    init(projectID: String, loadsOnAppear: Bool = true, onClose: @escaping (String) -> Void) {
         self.projectID = projectID
         self.onClose = onClose
         self.viewModel = StudioViewModel(projectID: projectID)
@@ -625,11 +711,15 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
         viewModel.requestClose = { [weak self] in
             self?.close()
         }
+        viewModel.presentWindow = { [weak self] in
+            guard let self else { return }
+            WindowPresenter.shared.present(self)
+        }
         viewModel.isWindowInFront = { [weak self] in
             guard let self else { return false }
             return NSApp.isActive && (isKeyWindow || isMainWindow)
         }
-        contentView = NSHostingView(rootView: StudioRootView(viewModel: viewModel))
+        contentView = NSHostingView(rootView: StudioRootView(viewModel: viewModel, loadsOnAppear: loadsOnAppear))
     }
 
     // MARK: NSWindowDelegate
@@ -647,6 +737,7 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
 
     func windowWillClose(_ notification: Notification) {
         viewModel.requestClose = nil
+        viewModel.presentWindow = nil
         viewModel.isWindowInFront = nil
         viewModel.tearDown()
         // Cleared before it is called, so a second close cannot report twice.
@@ -672,6 +763,18 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
     @objc func studioDeleteProject(_ sender: Any?) { viewModel.deleteProject() }
 
     @objc func studioExport(_ sender: Any?) { viewModel.export() }
+    @objc func studioMakeGif(_ sender: Any?) { viewModel.makeGif() }
+    @objc func studioExportHighlightVideo(_ sender: Any?) { viewModel.exportHighlightVideo() }
+    @objc func studioAddHighlight(_ sender: Any?) { viewModel.addHighlightAtPlayhead() }
+    @objc func studioHighlightIn(_ sender: Any?) { viewModel.setHighlightInAtPlayhead() }
+    @objc func studioHighlightOut(_ sender: Any?) { viewModel.setHighlightOutAtPlayhead() }
+    @objc func studioLoopHighlight(_ sender: Any?) { viewModel.toggleHighlightLoop() }
+    @objc func studioRemoveHighlight(_ sender: Any?) {
+        if let item = viewModel.selectedHighlight { viewModel.removeHighlight(item) }
+    }
+    @objc func studioAnnotateFrame(_ sender: Any?) { viewModel.annotateFrame() }
+    @objc func studioCopyFrame(_ sender: Any?) { viewModel.copyFrame() }
+    @objc func studioSaveFrame(_ sender: Any?) { viewModel.saveFrame() }
     @objc func studioUndo(_ sender: Any?) { viewModel.undo() }
     @objc func studioRedo(_ sender: Any?) { viewModel.redo() }
     @objc func studioAddVideo(_ sender: Any?) { viewModel.addClip(.file, at: nil) }
@@ -760,6 +863,23 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
             return viewModel.canDeleteProject
         case #selector(studioExport(_:)):
             return viewModel.canExport
+        case #selector(studioExportHighlightVideo(_:)):
+            return viewModel.canExportHighlightVideo && attachedSheet == nil
+        case #selector(studioAddHighlight(_:)), #selector(studioHighlightIn(_:)), #selector(studioHighlightOut(_:)):
+            if let item = viewModel.selectedHighlight, menuItem.action != #selector(studioAddHighlight(_:)) {
+                return viewModel.canEdit(item)
+            }
+            return viewModel.canEditHighlights
+        case #selector(studioRemoveHighlight(_:)):
+            return viewModel.selectedHighlight.map { viewModel.canEdit($0) } ?? false
+        case #selector(studioLoopHighlight(_:)):
+            menuItem.title = viewModel.isLoopingHighlight ? "Stop Looping Highlight" : "Loop Highlight"
+            return viewModel.isLoopingHighlight || viewModel.selectedHighlight?.needsReview == false
+        case #selector(studioMakeGif(_:)),
+            #selector(studioAnnotateFrame(_:)),
+            #selector(studioCopyFrame(_:)),
+            #selector(studioSaveFrame(_:)):
+            return viewModel.canUseFrame && attachedSheet == nil
         case #selector(studioUndo(_:)):
             return viewModel.canUndo
         case #selector(studioRedo(_:)):
@@ -912,7 +1032,15 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
             viewModel.cancelExportOptions()
             return
         }
+        if viewModel.isChoosingAudioExportOptions {
+            viewModel.cancelAudioExportOptions()
+            return
+        }
         if let event = NSApp.currentEvent, event.type == .keyDown, event.isARepeat {
+            return
+        }
+        if viewModel.isPreparingGif {
+            viewModel.cancelGifPreparation()
             return
         }
         if viewModel.isExporting {
@@ -1011,7 +1139,9 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
     private func handleKey(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
         guard attachedSheet == nil else { return false }
-        guard viewModel.isReady, !viewModel.isExporting, !viewModel.isChoosingExportOptions else { return false }
+        guard viewModel.isReady, !viewModel.isExporting, !viewModel.isChoosingExportOptions,
+              !viewModel.isChoosingAudioExportOptions,
+              !viewModel.isPreparingGif else { return false }
         let keyCode = Int(event.keyCode)
 
         if viewModel.isBusy {
@@ -1030,6 +1160,17 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
                 return true
             case kVK_RightArrow:
                 viewModel.stepSeconds(by: 1)
+                return true
+            default:
+                break
+            }
+            // Shift-I and Shift-O set the selected highlight's In and Out; I and O stay the trim.
+            switch event.charactersIgnoringModifiers?.lowercased() {
+            case "i":
+                if !event.isARepeat, !isMouseButtonHeld { viewModel.setHighlightInAtPlayhead() }
+                return true
+            case "o":
+                if !event.isARepeat, !isMouseButtonHeld { viewModel.setHighlightOutAtPlayhead() }
                 return true
             default:
                 return false
@@ -1109,6 +1250,12 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
         case "o":
             if changesProject { viewModel.setTrimEndAtPlayhead() }
             return true
+        case "l":
+            if isFirstPress, viewModel.selectedHighlight != nil || viewModel.isLoopingHighlight {
+                viewModel.toggleHighlightLoop()
+                return true
+            }
+            return false
         case "s":
             if changesProject { viewModel.splitSceneAtPlayhead() }
             return true

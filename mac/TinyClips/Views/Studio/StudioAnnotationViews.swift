@@ -202,7 +202,7 @@ struct StudioAnnotationLane: View {
         let foreground = isSelected ? Color.black : Color.primary
 
         return RoundedRectangle(cornerRadius: 4)
-            .fill(Color.teal.opacity(isSelected ? 0.9 : 0.35))
+            .fill(Self.fill(for: annotation, opacity: isSelected ? 0.9 : 0.35))
             .overlay {
                 if isSelected {
                     RoundedRectangle(cornerRadius: 4)
@@ -259,9 +259,33 @@ struct StudioAnnotationLane: View {
             }
     }
 
+    /// A block's color, fainter toward an end where its annotation fades in or out.
+    private static func fill(for annotation: StudioAnnotation, opacity: Double) -> LinearGradient {
+        let full = Color.teal.opacity(opacity)
+        let duration = annotation.end - annotation.start
+        guard annotation.kind != StudioAnnotationKind.redact, duration > 0 else {
+            return LinearGradient(colors: [full, full], startPoint: .leading, endPoint: .trailing)
+        }
+        let fades = StudioAnnotationFade.lengths(fadeIn: annotation.fadeIn, fadeOut: annotation.fadeOut,
+                                                 start: annotation.start, end: annotation.end)
+        let faint = Color.teal.opacity(opacity * 0.3)
+        return LinearGradient(
+            stops: [
+                Gradient.Stop(color: fades.fadeIn > 0 ? faint : full, location: 0),
+                Gradient.Stop(color: full, location: CGFloat(fades.fadeIn / duration)),
+                Gradient.Stop(color: full, location: CGFloat(1 - fades.fadeOut / duration)),
+                Gradient.Stop(color: fades.fadeOut > 0 ? faint : full, location: 1),
+            ],
+            startPoint: .leading,
+            endPoint: .trailing
+        )
+    }
+
     static func symbol(for kind: String) -> String {
         switch kind {
         case StudioAnnotationKind.arrow: return StudioSymbol.addArrow
+        case StudioAnnotationKind.line: return "line.diagonal"
+        case StudioAnnotationKind.pointer: return "cursorarrow"
         case StudioAnnotationKind.callout: return StudioSymbol.addCallout
         case StudioAnnotationKind.text: return StudioSymbol.addText
         case StudioAnnotationKind.rectangle: return StudioSymbol.addRectangle
@@ -269,6 +293,8 @@ struct StudioAnnotationLane: View {
         case StudioAnnotationKind.redact: return StudioSymbol.addRedaction
         case StudioAnnotationKind.emoji: return StudioSymbol.addEmoji
         case StudioAnnotationKind.magnify: return StudioSymbol.addMagnify
+        case StudioAnnotationKind.image: return "photo"
+        case StudioAnnotationKind.video: return "film"
         default: return StudioAnnotationKind.shapeKind(kind)?.symbolName ?? StudioInspectorPanel.annotate.symbolName
         }
     }
@@ -383,6 +409,20 @@ struct StudioAnnotationOverlapList: View {
 
 // MARK: - Annotation Inspector
 
+/// The inspector's Copy button. It shows a checkmark after a copy from itself, the menu or ⌘C.
+private struct StudioAnnotationCopyButton: View {
+    @ObservedObject var feedback: CopyFeedback
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            CopyFeedbackLabel("Copy", isCopied: feedback.isCopied())
+        }
+        .accessibilityLabel("Copy annotation")
+        .help("Copy the selected annotation (⌘C)")
+    }
+}
+
 /// The Annotate panel of the inspector: the tools that add an annotation, the list they are drawn
 /// in, and the selected one's look. What is rarely changed is under Advanced.
 struct StudioAnnotationInspectorSection: View {
@@ -395,10 +435,10 @@ struct StudioAnnotationInspectorSection: View {
     var body: some View {
         toolGrid
         HStack(spacing: 8) {
-            Button("Copy", systemImage: "doc.on.doc") { viewModel.copySelectedAnnotation() }
-                .disabled(!viewModel.canCopySelectedAnnotation)
-                .accessibilityLabel("Copy annotation")
-                .help("Copy the selected annotation (⌘C)")
+            StudioAnnotationCopyButton(feedback: viewModel.annotationCopyFeedback) {
+                viewModel.copySelectedAnnotation()
+            }
+            .disabled(!viewModel.canCopySelectedAnnotation)
             Button("Paste", systemImage: "doc.on.clipboard") { viewModel.pasteAnnotation() }
                 .disabled(!viewModel.canPasteAnnotation)
                 .accessibilityLabel("Paste annotation")
@@ -426,11 +466,14 @@ struct StudioAnnotationInspectorSection: View {
             StudioAnnotationToolTile(title: "Arrow", name: "Add arrow", help: "Add an arrow at the playhead (A)", symbol: StudioSymbol.addArrow) {
                 viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.arrow)
             }
-            StudioAnnotationToolTile(title: "Callout", name: "Add callout", help: "Add a callout at the playhead (C)", symbol: StudioSymbol.addCallout) {
-                viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.callout)
+            StudioAnnotationToolTile(title: "Line", name: "Add line", help: "Add a line at the playhead", symbol: "line.diagonal") {
+                viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.line)
             }
-            StudioAnnotationToolTile(title: "Text", name: "Add text", help: "Add text at the playhead (T)", symbol: StudioSymbol.addText) {
-                viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.text)
+            StudioAnnotationTextTile { kind in
+                viewModel.addAnnotationAtPlayhead(kind: kind)
+            }
+            StudioAnnotationPointerTile { style in
+                viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.pointer, pointerStyle: style)
             }
             StudioAnnotationShapeTile { kind in
                 viewModel.addAnnotationAtPlayhead(kind: kind)
@@ -443,6 +486,12 @@ struct StudioAnnotationInspectorSection: View {
             }
             StudioAnnotationToolTile(title: "Magnify", name: "Add magnifying lens", help: "Magnify a detail at the playhead", symbol: StudioSymbol.addMagnify) {
                 viewModel.addAnnotationAtPlayhead(kind: StudioAnnotationKind.magnify)
+            }
+            StudioAnnotationToolTile(title: "Image", name: "Add image overlay", help: "Add an image overlay at the playhead", symbol: "photo") {
+                viewModel.chooseAnnotationImage()
+            }
+            StudioAnnotationToolTile(title: "Video", name: "Add video overlay", help: "Add a muted video overlay at the playhead", symbol: "film") {
+                viewModel.chooseAnnotationVideo()
             }
         }
         .disabled(!viewModel.canAddAnnotation)
@@ -565,6 +614,7 @@ struct StudioAnnotationInspectorSection: View {
                 note(StudioEditorModel.annotationNotDrawnNote)
             }
             if annotation.kind == StudioAnnotationKind.callout || annotation.kind == StudioAnnotationKind.text {
+                calloutStyle(annotation)
                 textField
             }
             if annotation.kind == StudioAnnotationKind.redact {
@@ -573,17 +623,37 @@ struct StudioAnnotationInspectorSection: View {
             } else if StudioAnnotationKind.isShape(annotation.kind) {
                 shapeAppearance(annotation)
                 areaSize(annotation)
+            } else if StudioAnnotationKind.isMedia(annotation.kind) {
+                imageAppearance(annotation)
+                areaSize(annotation)
+                if annotation.kind == StudioAnnotationKind.video {
+                    videoPlayback(annotation)
+                }
             } else if annotation.kind == StudioAnnotationKind.emoji {
                 emojiAppearance(annotation)
             } else if annotation.kind == StudioAnnotationKind.magnify {
                 lensAppearance(annotation)
+            } else if annotation.kind == StudioAnnotationKind.pointer {
+                pointerAppearance(annotation)
+            } else if annotation.kind == StudioAnnotationKind.line {
+                lineAppearance(annotation)
             } else if isKnown {
                 appearance(annotation)
             }
             if isKnown, annotation.kind != StudioAnnotationKind.magnify {
-                slider("Rotation", StudioAnnotationGeometry.normalizeRotation(annotation.rotation), -180...180, step: 1, accessibilityTitle: "Annotation rotation") {
+                if annotation.kind == StudioAnnotationKind.arrow {
+                    slider("Curve", annotation.resolvedArrowBend, -1...1, accessibilityTitle: "Arrow curve") {
+                        viewModel.setSelectedAnnotationArrowBend($0)
+                    }
+                    .help("Bend the arrow or drag its middle handle. Set to zero for a straight arrow.")
+                }
+                let rotation = StudioAnnotationGeometry.normalizeRotation(annotation.rotation)
+                slider("Rotation", rotation, -180...180, step: 1, accessibilityTitle: "Annotation rotation", valueText: "\(Int(rotation.rounded()))°") {
                     viewModel.setSelectedAnnotationRotation($0)
                 }
+            }
+            if isKnown, annotation.kind != StudioAnnotationKind.redact {
+                fades(annotation)
             }
             advanced(annotation, isKnown: isKnown)
             Button("Delete Annotation", systemImage: StudioSymbol.delete, role: .destructive) {
@@ -623,6 +693,21 @@ struct StudioAnnotationInspectorSection: View {
         )
     }
 
+    private func gradientBinding(_ annotation: StudioAnnotation, inside: Bool = false) -> Binding<MarkGradient?>? {
+        guard annotation.hasGradientStroke else { return nil }
+        return Binding(
+            get: { inside ? viewModel.selectedAnnotation?.fillGradient : viewModel.selectedAnnotation?.inkGradient },
+            set: { paint in
+                guard annotation.id == viewModel.selectedAnnotation?.id else { return }
+                viewModel.setSelectedAnnotationGradient(paint, inside: inside)
+            }
+        )
+    }
+
+    private func editingGradient(_ editing: Bool) {
+        if editing { viewModel.beginGesture() } else { viewModel.endGesture() }
+    }
+
     private func appearance(_ annotation: StudioAnnotation) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             styleChips(annotation)
@@ -631,6 +716,7 @@ struct StudioAnnotationInspectorSection: View {
                 label: annotation.kind == StudioAnnotationKind.arrow ? "Color" : "Fill",
                 color: Binding(get: { Self.color(colors.fill) }, set: { viewModel.setSelectedAnnotationFill($0) }),
                 supportsOpacity: false,
+                gradient: gradientBinding(annotation), onGradientEditing: editingGradient,
                 colorName: Self.styleName(colors.fill),
                 onClosed: { viewModel.endAnnotationColorChoice() }
             )
@@ -655,10 +741,97 @@ struct StudioAnnotationInspectorSection: View {
         }
     }
 
+    /// Whether a text box has a pointer to what it is about, and the shape of its box if so: the
+    /// same four choices as the screenshot editor's "Callout style".
+    private func calloutStyle(_ annotation: StudioAnnotation) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text("Callout style")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            Picker("Callout style", selection: Binding(
+                get: { StudioCalloutStyle(kind: annotation.kind, shape: annotation.calloutShape) },
+                set: { viewModel.setSelectedAnnotationCalloutStyle($0) }
+            )) {
+                ForEach(StudioCalloutStyle.allCases) { style in
+                    Image(systemName: style == .plain ? "textformat" : style.shape.symbolName)
+                        .accessibilityLabel(style.label)
+                        .help(style == .plain ? "No callout" : style.label)
+                        .tag(style)
+                }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .accessibilityLabel("Callout style")
+            .help("A callout has a pointer from its box to what it is about. Rectangle, oval and thought are the shapes of its box.")
+        }
+    }
+
+    /// A mouse pointer: which one, how large, its colors, how see-through it is, and its shadow.
+    private func pointerAppearance(_ annotation: StudioAnnotation) -> some View {
+        let colors = StudioAnnotationGeometry.effectiveColors(annotation)
+        return VStack(alignment: .leading, spacing: 10) {
+            Picker("Pointer", selection: Binding(
+                get: { annotation.pointerStyle },
+                set: { viewModel.setSelectedAnnotationPointerStyle($0) }
+            )) {
+                ForEach(PointerAnnotationStyle.allCases) { style in
+                    Text(style.label).tag(style)
+                }
+            }
+            .pickerStyle(.segmented)
+            .accessibilityLabel("Pointer style")
+            slider("Size", annotation.scale, StudioAnnotationGeometry.minimumScale...StudioAnnotationGeometry.maximumScale, step: 0.05, accessibilityTitle: "Pointer size") {
+                viewModel.setSelectedAnnotationScale($0)
+            }
+            SwatchColorPicker(
+                label: "Fill",
+                color: Binding(get: { Self.color(colors.fill) }, set: { viewModel.setSelectedAnnotationFill($0) }),
+                supportsOpacity: false,
+                colorName: Self.styleName(colors.fill),
+                onClosed: { viewModel.endAnnotationColorChoice() }
+            )
+            SwatchColorPicker(
+                label: "Outline",
+                color: Binding(get: { Self.color(colors.text) }, set: { viewModel.setSelectedAnnotationTextColor($0) }),
+                supportsOpacity: false,
+                colorName: Self.styleName(colors.text),
+                onClosed: { viewModel.endAnnotationColorChoice() }
+            )
+            slider("Opacity", annotation.resolvedFillOpacity, 0...1, accessibilityTitle: "Pointer opacity") {
+                viewModel.setSelectedAnnotationFillOpacity($0)
+            }
+            Toggle("Shadow", isOn: Binding(get: { annotation.shadow }, set: { viewModel.setSelectedAnnotationShadow($0) }))
+                .help("A soft shadow under the pointer")
+                .accessibilityLabel("Pointer shadow")
+        }
+    }
+
+    /// A line: its color, how thick and how see-through it is.
+    private func lineAppearance(_ annotation: StudioAnnotation) -> some View {
+        let colors = StudioAnnotationGeometry.effectiveColors(annotation)
+        return VStack(alignment: .leading, spacing: 10) {
+            styleChips(annotation)
+            SwatchColorPicker(
+                label: "Color",
+                color: Binding(get: { Self.color(colors.fill) }, set: { viewModel.setSelectedAnnotationFill($0) }),
+                supportsOpacity: false,
+                gradient: gradientBinding(annotation), onGradientEditing: editingGradient,
+                colorName: Self.styleName(colors.fill),
+                onClosed: { viewModel.endAnnotationColorChoice() }
+            )
+            slider("Thickness", annotation.scale, StudioAnnotationGeometry.minimumScale...StudioAnnotationGeometry.maximumScale, step: 0.05, accessibilityTitle: "Line thickness") {
+                viewModel.setSelectedAnnotationScale($0)
+            }
+            slider("Opacity", annotation.resolvedFillOpacity, 0...1, accessibilityTitle: "Line opacity") {
+                viewModel.setSelectedAnnotationFillOpacity($0)
+            }
+        }
+    }
+
     /// A rectangle, an ellipse, or another shape: its outline, its own options, and what fills its inside.
     private func shapeAppearance(_ annotation: StudioAnnotation) -> some View {
         let colors = StudioAnnotationGeometry.effectiveColors(annotation)
-        let insideFill = StudioAnnotationGeometry.customColor(annotation.shapeFill)
+        let insideFill = annotation.fillGradient?.start ?? StudioAnnotationGeometry.customColor(annotation.shapeFill)
         let isFillable = StudioAnnotationKind.isFillable(annotation.kind)
         let starPoints = Double(ShapeGeometry.clampedStarPoints(annotation.starPoints))
         let starInnerRatio = Double(ShapeGeometry.clampedStarInnerRatio(annotation.starInnerRatio))
@@ -672,6 +845,7 @@ struct StudioAnnotationInspectorSection: View {
                 label: isFillable ? "Outline" : "Color",
                 color: Binding(get: { Self.color(colors.fill) }, set: { viewModel.setSelectedAnnotationFill($0) }),
                 supportsOpacity: false,
+                gradient: gradientBinding(annotation), onGradientEditing: editingGradient,
                 colorName: Self.styleName(colors.fill),
                 onClosed: { viewModel.endAnnotationColorChoice() }
             )
@@ -707,6 +881,7 @@ struct StudioAnnotationInspectorSection: View {
                     label: "Fill color",
                     color: Binding(get: { Self.color(insideFill) }, set: { viewModel.setSelectedAnnotationShapeFill($0) }),
                     supportsOpacity: false,
+                    gradient: gradientBinding(annotation, inside: true), onGradientEditing: editingGradient,
                     colorName: Self.styleName(insideFill),
                     onClosed: { viewModel.endAnnotationColorChoice() }
                 )
@@ -728,14 +903,17 @@ struct StudioAnnotationInspectorSection: View {
     private func redactAppearance(_ annotation: StudioAnnotation) -> some View {
         let colors = StudioAnnotationGeometry.effectiveColors(annotation)
         return VStack(alignment: .leading, spacing: 10) {
-            Picker("Style", selection: Binding(get: { annotation.redactStyle }, set: { viewModel.setSelectedAnnotationRedactStyle($0) })) {
-                Text("Blur").tag(StudioRedactStyle.blur)
-                Text("Pixelate").tag(StudioRedactStyle.pixelate)
-                Text("Solid").tag(StudioRedactStyle.solid)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Style").accessibilityHidden(true)
+                Picker("Redaction style", selection: Binding(get: { annotation.redactStyle }, set: { viewModel.setSelectedAnnotationRedactStyle($0) })) {
+                    Text("Blur").tag(StudioRedactStyle.blur)
+                    Text("Pixelate").tag(StudioRedactStyle.pixelate)
+                    Text("Solid").tag(StudioRedactStyle.solid)
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .help("How the redaction hides what is under it")
             }
-            .pickerStyle(.segmented)
-            .help("How the redaction hides what is under it")
-            .accessibilityLabel("Redaction style")
             if annotation.redactStyle == .solid {
                 SwatchColorPicker(
                     label: "Color",
@@ -745,14 +923,17 @@ struct StudioAnnotationInspectorSection: View {
                     onClosed: { viewModel.endAnnotationColorChoice() }
                 )
             } else {
-                Picker("Strength", selection: Binding(get: { annotation.redactLevel }, set: { viewModel.setSelectedAnnotationRedactLevel($0) })) {
-                    Text("Light").tag(StudioRedactLevel.light)
-                    Text("Medium").tag(StudioRedactLevel.medium)
-                    Text("Heavy").tag(StudioRedactLevel.heavy)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Strength").accessibilityHidden(true)
+                    Picker("Redaction strength", selection: Binding(get: { annotation.redactLevel }, set: { viewModel.setSelectedAnnotationRedactLevel($0) })) {
+                        Text("Light").tag(StudioRedactLevel.light)
+                        Text("Medium").tag(StudioRedactLevel.medium)
+                        Text("Heavy").tag(StudioRedactLevel.heavy)
+                    }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .help("How strongly the redaction hides what is under it")
                 }
-                .pickerStyle(.segmented)
-                .help("How strongly the redaction hides what is under it")
-                .accessibilityLabel("Redaction strength")
             }
             note(Self.redactionNote)
         }
@@ -841,18 +1022,79 @@ struct StudioAnnotationInspectorSection: View {
     /// The width and height of an area, for changing it without dragging.
     private func areaSize(_ annotation: StudioAnnotation) -> some View {
         StudioInspectorSection(title: "Size") {
-            slider("Width", annotation.width, StudioEditorModel.minimumAreaSize...1, accessibilityTitle: "Area width") {
-                viewModel.setSelectedAnnotationSize(width: $0, height: annotation.height)
+            if StudioAnnotationKind.isMedia(annotation.kind), let aspectRatio = viewModel.selectedImageNormalizedHeightPerWidth {
+                let noun = annotation.kind == StudioAnnotationKind.video ? "video" : "image"
+                let maximumWidth = StudioEditorModel.mediaWidthMaximum(aspectRatio)
+                slider("Width", annotation.width, StudioEditorModel.minimumAreaSize...maximumWidth, accessibilityTitle: "\(noun.capitalized) overlay width") {
+                    viewModel.setSelectedImageWidth($0)
+                }
+                Text("Height stays proportional to the \(noun).")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                slider("Width", annotation.width, StudioEditorModel.minimumAreaSize...1, accessibilityTitle: "Area width") {
+                    viewModel.setSelectedAnnotationSize(width: $0, height: annotation.height)
+                }
+                slider("Height", annotation.height, StudioEditorModel.minimumAreaSize...1, accessibilityTitle: "Area height") {
+                    viewModel.setSelectedAnnotationSize(width: annotation.width, height: $0)
+                }
             }
-            slider("Height", annotation.height, StudioEditorModel.minimumAreaSize...1, accessibilityTitle: "Area height") {
-                viewModel.setSelectedAnnotationSize(width: annotation.width, height: $0)
+        }
+    }
+
+    private func imageAppearance(_ annotation: StudioAnnotation) -> some View {
+        let noun = annotation.kind == StudioAnnotationKind.video ? "Video" : "Image"
+        return StudioInspectorSection(title: noun) {
+            slider("Opacity", annotation.mediaOpacity, 0...1, accessibilityTitle: "\(noun) overlay opacity") {
+                viewModel.setSelectedAnnotationMediaOpacity($0)
             }
+            slider("Corner radius", annotation.cornerRadius, 0...StudioAnnotationGeometry.maximumCornerRadius, accessibilityTitle: "\(noun) overlay corner radius") {
+                viewModel.setSelectedAnnotationCornerRadius($0)
+            }
+            Toggle("Drop shadow", isOn: Binding(
+                get: { annotation.shadow },
+                set: { viewModel.setSelectedAnnotationShadow($0) }
+            ))
+            .toggleStyle(.switch)
+        }
+    }
+
+    /// Where a muted video starts in its file, and what it does when it ends (section 6.10).
+    private func videoPlayback(_ annotation: StudioAnnotation) -> some View {
+        StudioInspectorSection(title: "Playback") {
+            if let duration = viewModel.selectedVideoDuration {
+                let latest = max(0, duration - StudioEditorModel.minimumAnnotationDuration)
+                slider("Start in video", min(annotation.mediaStart, latest), 0...max(latest, 0.01), step: 0.1,
+                       accessibilityTitle: "Video start in file", valueText: StudioEditorModel.formattedTime(annotation.mediaStart)) {
+                    viewModel.setSelectedAnnotationMediaStart($0)
+                }
+                .disabled(latest <= 0)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text("When the video ends")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Picker("When the video ends", selection: Binding(
+                    get: { annotation.mediaLoop },
+                    set: { viewModel.setSelectedAnnotationMediaLoop($0) }
+                )) {
+                    Text("Hold last frame").tag(false)
+                    Text("Loop").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .accessibilityLabel("When the video ends")
+                .help("Hold the last frame, or play again from the start point, until the overlay ends")
+            }
+            Text("Video overlays play without sound.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 
     /// The looks to start from, each showing what it gives. Choosing one takes back chosen colors.
     private func styleChips(_ annotation: StudioAnnotation) -> some View {
-        let isCustom = StudioAnnotationGeometry.customColor(annotation.fill) != nil
+        let isCustom = annotation.strokeGradient != nil || StudioAnnotationGeometry.customColor(annotation.fill) != nil
             || StudioAnnotationGeometry.customColor(annotation.textColor) != nil
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
@@ -866,27 +1108,34 @@ struct StudioAnnotationInspectorSection: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            HStack(spacing: 6) {
-                ForEach(Self.styles, id: \.style) { entry in
-                    styleChip(entry.style, name: entry.name, kind: annotation.kind, isSelected: !isCustom && annotation.style == entry.style)
+            Grid(horizontalSpacing: 6, verticalSpacing: 6) {
+                ForEach(0..<(annotation.kind == StudioAnnotationKind.redact ? 1 : 2), id: \.self) { row in
+                    GridRow {
+                        ForEach(StudioAnnotationStyle.allCases.dropFirst(row * 5).prefix(5), id: \.self) { style in
+                            styleChip(style, kind: annotation.kind, isSelected: !isCustom && annotation.style == style)
+                        }
+                    }
                 }
             }
         }
     }
 
-    private static let styles: [(style: StudioAnnotationStyle, name: String)] = [
-        (.red, "Red"), (.blue, "Blue"), (.yellow, "Yellow"), (.white, "White"), (.dark, "Dark"),
-    ]
-
-    private func styleChip(_ style: StudioAnnotationStyle, name: String, kind: String, isSelected: Bool) -> some View {
+    private func styleChip(_ style: StudioAnnotationStyle, kind: String, isSelected: Bool) -> some View {
         let colors = StudioAnnotationGeometry.colors(style)
+        let name = style.rawValue.capitalized + (style.gradientEnd != nil ? " gradient" : style.outline != nil ? " outline" : "")
         return Button {
             viewModel.setSelectedAnnotationStyle(style)
         } label: {
             ZStack {
-                RoundedRectangle(cornerRadius: 6).fill(Self.color(colors.fill))
-                if kind == StudioAnnotationKind.arrow || StudioAnnotationKind.isShape(kind) {
-                    Image(systemName: kind == StudioAnnotationKind.arrow ? "arrow.up.right" : StudioAnnotationLane.symbol(for: kind))
+                RoundedRectangle(cornerRadius: 6).fill(LinearGradient(
+                    colors: [Self.color(colors.fill), Self.color(style.gradientEnd ?? colors.fill)],
+                    startPoint: .topLeading, endPoint: .bottomTrailing
+                ))
+                if let outline = style.outline {
+                    RoundedRectangle(cornerRadius: 6).strokeBorder(Self.color(outline), lineWidth: 4)
+                }
+                if kind == StudioAnnotationKind.arrow || kind == StudioAnnotationKind.line || StudioAnnotationKind.isShape(kind) {
+                    Image(systemName: kind == StudioAnnotationKind.arrow ? "arrow.up.right" : (kind == StudioAnnotationKind.line ? "line.diagonal" : StudioAnnotationLane.symbol(for: kind)))
                         .font(.system(size: 11, weight: .bold))
                         .foregroundStyle(Self.color(colors.text))
                 } else {
@@ -932,8 +1181,8 @@ struct StudioAnnotationInspectorSection: View {
         StudioInspectorSection(title: "Position") {
             slider("Horizontal", annotation.x, 0...1) { viewModel.setSelectedAnnotationPoint(x: $0, y: annotation.y) }
             slider("Vertical", annotation.y, 0...1) { viewModel.setSelectedAnnotationPoint(x: annotation.x, y: $0) }
-            if annotation.kind == StudioAnnotationKind.arrow || annotation.kind == StudioAnnotationKind.callout {
-                let name = annotation.kind == StudioAnnotationKind.callout ? "Box" : "Tail"
+            if annotation.kind == StudioAnnotationKind.arrow || annotation.kind == StudioAnnotationKind.line || annotation.kind == StudioAnnotationKind.callout {
+                let name = annotation.kind == StudioAnnotationKind.callout ? "Box" : (annotation.kind == StudioAnnotationKind.line ? "Other end" : "Tail")
                 slider("\(name) horizontal", annotation.offsetX, -1...1) { viewModel.setSelectedAnnotationOffset(x: $0, y: annotation.offsetY) }
                 slider("\(name) vertical", annotation.offsetY, -1...1) { viewModel.setSelectedAnnotationOffset(x: annotation.offsetX, y: $0) }
             }
@@ -984,6 +1233,61 @@ struct StudioAnnotationInspectorSection: View {
         }
     }
 
+    /// How the annotation fades in from its start and out to its end (section 6.10). A redaction
+    /// never fades, so it has none. Paused, the selected annotation is drawn in full to edit it.
+    private func fades(_ annotation: StudioAnnotation) -> some View {
+        StudioInspectorSection(title: "Fade") {
+            fadeRow("Fade in", seconds: annotation.fadeIn, startingLength: viewModel.newAnnotationFadeIn,
+                    help: "Fade this annotation in from its start") {
+                viewModel.setSelectedAnnotationFadeIn($0)
+            }
+            fadeRow("Fade out", seconds: annotation.fadeOut, startingLength: viewModel.newAnnotationFadeOut,
+                    help: "Fade this annotation out to its end") {
+                viewModel.setSelectedAnnotationFadeOut($0)
+            }
+            if annotation.fadeIn > 0 || annotation.fadeOut > 0 {
+                note("Fades play in the video. While paused, the selected annotation shows in full.")
+            }
+        }
+    }
+
+    /// A switch for one fade and, while it is on, a slider for its length. The switch is one edit;
+    /// a drag on the slider is one undo step.
+    @ViewBuilder
+    private func fadeRow(
+        _ title: String,
+        seconds: Double,
+        startingLength: Double,
+        help: String,
+        _ apply: @escaping (Double) -> Void
+    ) -> some View {
+        let length = StudioAnnotationFade.clamped(seconds)
+        Toggle(title, isOn: Binding(
+            get: { length > 0 },
+            set: { apply($0 ? startingLength : 0) }
+        ))
+        .toggleStyle(.switch)
+        .help(help)
+        if length > 0 {
+            StudioSliderRow(
+                title: "\(title) length",
+                value: length,
+                range: StudioAnnotationFade.minimumSetting...StudioAnnotationFade.maximum,
+                step: StudioAnnotationFade.step,
+                valueText: StudioAnnotationFade.lengthText(length),
+                accessibilityValueText: StudioEditorModel.secondsText(length),
+                onChange: apply,
+                onEditingChanged: { isEditing in
+                    if isEditing {
+                        viewModel.beginGesture()
+                    } else {
+                        viewModel.endGesture()
+                    }
+                }
+            )
+        }
+    }
+
     private func timeRow(title: String, time: Double, nudge: @escaping (Double) -> Void, setAtPlayhead: @escaping () -> Void) -> some View {
         HStack(spacing: 8) {
             Text(title)
@@ -1015,7 +1319,7 @@ struct StudioAnnotationInspectorSection: View {
 
     /// The style a color comes from, as the pickers call it. Nil for one chosen by hand.
     private static func styleName(_ hex: String) -> String? {
-        styles.first { StudioAnnotationGeometry.colors($0.style).fill == hex }?.name
+        StudioAnnotationStyle.allCases.first { StudioAnnotationGeometry.colors($0).fill == hex }?.rawValue.capitalized
     }
 
     /// `#RRGGBB` as sRGB, which is what the format says it is, so a picker shows what is drawn.
@@ -1060,6 +1364,85 @@ private struct StudioAnnotationToolTile: View {
         .onHover { isHovering = $0 }
         .accessibilityLabel(name)
         .help(help)
+    }
+}
+
+/// The single tile for text and callouts, each added at the playhead. T and C still add them.
+private struct StudioAnnotationTextTile: View {
+    let add: (String) -> Void
+
+    @State private var isChoosing = false
+
+    var body: some View {
+        StudioAnnotationToolTile(title: "Text", name: "Add text", help: "Add text (T) or a callout (C) at the playhead", symbol: StudioSymbol.addText) {
+            isChoosing.toggle()
+        }
+        .popover(isPresented: $isChoosing, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 2) {
+                choice("Add text", symbol: StudioSymbol.addText, help: "Add text at the playhead (T)", kind: StudioAnnotationKind.text)
+                choice("Add callout", symbol: StudioSymbol.addCallout, help: "Add a callout at the playhead (C)", kind: StudioAnnotationKind.callout)
+            }
+            .padding(8)
+            .frame(minWidth: 160)
+        }
+    }
+
+    private func choice(_ title: String, symbol: String, help: String, kind: String) -> some View {
+        Button {
+            isChoosing = false
+            add(kind)
+        } label: {
+            Label(title, systemImage: symbol)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .help(help)
+        .accessibilityLabel(title)
+    }
+}
+
+/// The single tile for the mouse pointers: an arrow, a hand, or a text cursor.
+private struct StudioAnnotationPointerTile: View {
+    let add: (PointerAnnotationStyle) -> Void
+
+    @State private var isChoosing = false
+
+    var body: some View {
+        StudioAnnotationToolTile(title: "Pointer", name: "Add mouse pointer", help: "Add a mouse pointer at the playhead", symbol: "cursorarrow") {
+            isChoosing.toggle()
+        }
+        .popover(isPresented: $isChoosing, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(PointerAnnotationStyle.allCases) { style in
+                    Button {
+                        isChoosing = false
+                        add(style)
+                    } label: {
+                        Label(style.label, systemImage: Self.symbol(style))
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .help("Add a \(style.label.lowercased()) pointer at the playhead")
+                    .accessibilityLabel("Add \(style.label.lowercased()) pointer")
+                }
+            }
+            .padding(8)
+            .frame(minWidth: 160)
+        }
+    }
+
+    static func symbol(_ style: PointerAnnotationStyle) -> String {
+        switch style {
+        case .arrow: return "cursorarrow"
+        case .hand: return "hand.point.up.left"
+        case .text: return "character.cursor.ibeam"
+        }
     }
 }
 
@@ -1125,12 +1508,24 @@ struct StudioAnnotationHandle: Equatable, Identifiable {
     /// Where a rectangle, an ellipse, or a redaction is on the canvas.
     var area: StudioRect?
     var rotation: Double = 0
+    /// The shape of a callout's box, which is what can be taken hold of: an oval callout by its ellipse.
+    var calloutShape: CalloutShape = .rectangle
+    var arrowBend: Double = 0
+
+    var curveControl: StudioAnnotationPoint {
+        let point = ArrowGeometry.control(start: (tail ?? tip).point, end: tip.point, bend: CGFloat(arrowBend))
+        return StudioAnnotationPoint(x: point.x, y: point.y)
+    }
 
     var selectionBounds: StudioRect {
         if let area { return area }
         if let box { return box }
         let end = tail ?? tip
         let reach = max(stroke * 3, 8)
+        if arrowBend != 0 {
+            let bounds = StudioAnnotationGeometry.arrowBounds(tail: end, tip: tip, bend: arrowBend).insetBy(dx: -reach, dy: -reach)
+            return StudioRect(x: bounds.minX, y: bounds.minY, width: bounds.width, height: bounds.height)
+        }
         return StudioRect(x: min(tip.x, end.x) - reach, y: min(tip.y, end.y) - reach,
                           width: abs(tip.x - end.x) + 2 * reach, height: abs(tip.y - end.y) + 2 * reach)
     }
@@ -1194,11 +1589,11 @@ struct StudioAnnotationPreviewLayer: View {
     }
 
     private func endDrag() {
-        if drag?.isMoving == true {
-            viewModel.endGesture()
-        }
+        guard drag != nil else { return }
+        if drag?.isMoving == true { viewModel.endGesture() }
         drag = nil
         guides = Guides()
+        viewModel.setPreviewPressed(false)
     }
 
     private func view(_ point: StudioAnnotationPoint) -> CGPoint {
@@ -1213,7 +1608,7 @@ struct StudioAnnotationPreviewLayer: View {
             let width = max(Self.shortestHitWidth, CGFloat(handle.stroke * 3 / scale))
             let line = Path { path in
                 path.move(to: view(handle.rotated(tail)))
-                path.addLine(to: view(handle.tip))
+                path.addQuadCurve(to: view(handle.tip), control: view(handle.rotated(handle.curveControl)))
             }.strokedPath(StrokeStyle(lineWidth: width, lineCap: .round))
             Color.clear
                 .contentShape(line)
@@ -1221,9 +1616,32 @@ struct StudioAnnotationPreviewLayer: View {
                 .gesture(dragGesture(handle, part: .body))
         } else {
             Color.clear
-                .contentShape(selectionPath(handle))
+                .contentShape(hitPath(handle))
                 .pointerStyle(.grabIdle)
                 .gesture(dragGesture(handle, part: handle.area == nil ? .box : .area))
+        }
+    }
+
+    /// What a press takes hold of: the selection, or for an oval callout its ellipse.
+    private func hitPath(_ handle: StudioAnnotationHandle) -> Path {
+        guard handle.kind == StudioAnnotationKind.callout, handle.calloutShape == .oval, let box = handle.box else {
+            return selectionPath(handle)
+        }
+        let steps = 72
+        return Path { path in
+            for step in 0..<steps {
+                let angle = 2 * Double.pi * Double(step) / Double(steps)
+                let point = view(handle.rotated(StudioAnnotationPoint(
+                    x: box.x + box.width / 2 + box.width / 2 * cos(angle),
+                    y: box.y + box.height / 2 + box.height / 2 * sin(angle)
+                )))
+                if step == 0 {
+                    path.move(to: point)
+                } else {
+                    path.addLine(to: point)
+                }
+            }
+            path.closeSubpath()
         }
     }
 
@@ -1269,11 +1687,17 @@ struct StudioAnnotationPreviewLayer: View {
             path.addLine(to: view(rotate))
         }.stroke(Color.accentColor, lineWidth: 1.5).allowsHitTesting(false)
         dot(handle, part: .rotate, at: rotate)
-        if handle.kind != StudioAnnotationKind.text, handle.kind != StudioAnnotationKind.emoji, handle.area == nil {
+        if handle.kind != StudioAnnotationKind.text, handle.kind != StudioAnnotationKind.emoji, handle.kind != StudioAnnotationKind.pointer, handle.area == nil {
             dot(handle, part: .tip, at: handle.tip)
         }
         if let tail = handle.tail {
             dot(handle, part: .tail, at: handle.rotated(tail))
+            if handle.kind == StudioAnnotationKind.arrow,
+               hypot(handle.tip.x - tail.x, handle.tip.y - tail.y) >= 2 * Self.handleSize * geometry.canvasPixelsPerViewPoint {
+                let midpoint = ArrowGeometry.handle(start: tail.point, end: handle.tip.point, bend: CGFloat(handle.arrowBend))
+                dot(handle, part: .bend, at: handle.rotated(StudioAnnotationPoint(x: midpoint.x, y: midpoint.y)))
+                    .help("Drag to curve the arrow")
+            }
         }
     }
 
@@ -1305,8 +1729,8 @@ struct StudioAnnotationPreviewLayer: View {
         let center = view(point)
         let target = Self.handleSize + 10
         return Circle()
-            .fill(Color.white)
-            .overlay(Circle().strokeBorder(Color.accentColor, lineWidth: 2))
+            .fill(part == .bend ? Color.accentColor : .white)
+            .overlay(Circle().strokeBorder(part == .bend ? Color.white : .accentColor, lineWidth: 2))
             .frame(width: Self.handleSize, height: Self.handleSize)
             .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
             .frame(width: target, height: target)
@@ -1341,6 +1765,7 @@ struct StudioAnnotationPreviewLayer: View {
         DragGesture(minimumDistance: 0, coordinateSpace: .named(space))
             .onChanged { value in
                 if drag == nil, viewModel.annotations.indices.contains(handle.index) {
+                    viewModel.setPreviewPressed(true)
                     viewModel.selectAnnotation(handle.index)
                     drag = Drag(
                         index: handle.index,

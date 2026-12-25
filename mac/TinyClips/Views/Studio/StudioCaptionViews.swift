@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import SwiftUI
 
@@ -36,11 +37,13 @@ struct StudioCaptionNotice: Identifiable, Equatable {
     let kind: Kind
     let title: String?
     let message: String
+    let retry: StudioCaptionInput?
 
-    init(_ kind: Kind, _ message: String, title: String? = nil) {
+    init(_ kind: Kind, _ message: String, title: String? = nil, retry: StudioCaptionInput? = nil) {
         self.kind = kind
         self.message = message
         self.title = title
+        self.retry = retry
     }
 
     /// What VoiceOver says for it.
@@ -96,11 +99,26 @@ enum StudioCaptionPanelText {
     static let deletedMessage = "Caption deleted."
     static let splitMessage = "Caption split at the playhead."
     static let mergedMessage = "Captions merged."
+    static let stale = "Audio changed — review captions"
+    static let finishedConflict = "The audio or finished captions changed. Keep your current captions and generate or import again."
+
+    static func upgradeMessage(_ project: StudioProject) -> String? {
+        guard project.schemaVersion < 4 else { return nil }
+        var message = "Applying finished captions upgrades this project to version 4. Older versions of Tiny Clips won’t open it."
+        if project.schemaVersion == 1 {
+            message += " This recording becomes a one-clip timeline."
+            if project.sources.screen.external {
+                message += " Studio will copy the original video into the project. The original stays where it is."
+            }
+        }
+        return message
+    }
 
     /// Said when generating heard nobody speak, in the language it listened for when it is known.
-    static func noSpeechMessage(languageName: String?, hasCaptions: Bool) -> String {
-        let heard = languageName.map { "No speech was found in this recording when listening for \($0)." }
-            ?? "No speech was found in this recording."
+    static func noSpeechMessage(languageName: String?, hasCaptions: Bool, finished: Bool = false) -> String {
+        let input = finished ? "the finished video" : "this recording"
+        let heard = languageName.map { "No speech was found in \(input) when listening for \($0)." }
+            ?? "No speech was found in \(input)."
         let message = "\(heard) If people speak another language in it, try that one."
         return hasCaptions ? "\(message) The captions are as they were." : message
     }
@@ -249,6 +267,9 @@ struct StudioCaptionsInspectorSection: View {
     @ObservedObject var viewModel: StudioViewModel
     @AppStorage(CaptureSettings.studioCaptionLanguageKey) private var languageID = ""
     @State private var isChoosingLanguage = false
+    @State private var generationInput = StudioCaptionInput.selectedRecording
+    @State private var isLoadingLanguages = false
+    @State private var isReturningToClips = false
     @State private var languages: [StudioCaptionLanguage] = []
     @State private var systemLanguage: String?
     @State private var query = ""
@@ -270,45 +291,133 @@ struct StudioCaptionsInspectorSection: View {
     }
 
     private func loadLanguages() async {
-        languages = await StudioAppleSpeech.languages()
-        systemLanguage = await StudioAppleSpeech.language(equivalentTo: nil)
+        let supported = await StudioAppleSpeech.languages()
+        let system = await StudioAppleSpeech.language(equivalentTo: nil)
+        guard !Task.isCancelled else { return }
+        languages = supported
+        systemLanguage = system
+        isLoadingLanguages = false
+    }
+
+    private func chooseLanguage(for input: StudioCaptionInput) {
+        generationInput = viewModel.usesFinishedCaptions ? .finishedVideo : input
+        languages = []
+        isLoadingLanguages = true
+        isChoosingLanguage = true
     }
 
     var body: some View {
         let rows = viewModel.captionRows
         VStack(alignment: .leading, spacing: 10) {
             header(count: rows.count)
+            if !rows.isEmpty {
+                videoVisibility
+            }
+            if viewModel.finishedCaptionDraft == nil, viewModel.manifest?.timeline?.finishedCaptions != nil {
+                trackPicker
+            }
             if let notice = viewModel.captionNotice {
                 StudioCaptionNoticeBanner(
                     notice: notice,
-                    tryAnotherLanguage: StudioAppleSpeech.isAvailable && viewModel.canGenerateCaptions
-                        ? { isChoosingLanguage = true }
-                        : nil,
+                    retry: retryAction(for: notice),
                     dismiss: { viewModel.dismissCaptionNotice() }
                 )
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
-            if viewModel.isGeneratingCaptions {
-                generationProgress
-                    .transition(.opacity)
-            } else if StudioAppleSpeech.isAvailable {
-                generateButton(isFirst: rows.isEmpty)
+            if viewModel.finishedCaptionsStale {
+                staleWarning
             }
-            fileButtons
-            footnote(StudioCaptionText.exportNote)
+            if let draft = viewModel.finishedCaptionDraft {
+                StudioFinishedCaptionReview(viewModel: viewModel, draft: draft)
+                    .id(draft.job.id)
+            } else {
+                if viewModel.isGeneratingCaptions {
+                    generationProgress
+                        .transition(.opacity)
+                } else if StudioAppleSpeech.isAvailable {
+                    generateButton(isFirst: rows.isEmpty)
+                }
+                if #available(macOS 26, *) {
+                    subtitlesMenu.buttonSizing(.flexible)
+                } else {
+                    subtitlesMenu.frame(maxWidth: .infinity)
+                }
+                footnote(viewModel.usesFinishedCaptions
+                         ? "SRT and WebVTT use the whole edited video."
+                         : StudioCaptionText.exportNote)
+            }
         }
         .animation(motion, value: viewModel.captionNotice)
         .animation(motion, value: viewModel.isGeneratingCaptions)
-        if !rows.isEmpty {
-            drawing
+        .onChange(of: viewModel.usesFinishedCaptions) { _, _ in query = "" }
+        if viewModel.finishedCaptionDraft == nil, !rows.isEmpty {
+            if overlay.enabled {
+                captionStyle
+            }
             checks
             StudioInspectorSection(title: "All Captions") {
                 transcript(all: rows)
+                    .id(viewModel.usesFinishedCaptions)
             }
         }
     }
 
     // MARK: Header
+
+    private var trackPicker: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Picker("Caption track", selection: Binding(
+                get: { viewModel.usesFinishedCaptions },
+                set: { finished in
+                    if finished {
+                        viewModel.setFinishedCaptionsActive(true)
+                    } else {
+                        isReturningToClips = true
+                    }
+                }
+            )) {
+                Text("Clip captions").tag(false)
+                Text("Finished video").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .disabled(!viewModel.canAssemble)
+            .accessibilityLabel("Caption track for editing, drawing and export")
+            .alert("Use clip captions?", isPresented: $isReturningToClips) {
+                Button("Cancel", role: .cancel) {}
+                Button("Use clip captions") { viewModel.setFinishedCaptionsActive(false) }
+            } message: {
+                Text("Clip captions can include words you muted or replaced with narration. Studio keeps your finished captions so you can switch back.")
+            }
+            if viewModel.usesFinishedCaptions {
+                footnote("Clip captions stay hidden throughout the video.")
+            } else {
+                footnote("Each clip uses its own captions and look.")
+            }
+        }
+    }
+
+    private var staleWarning: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(StudioCaptionPanelText.stale, systemImage: "exclamationmark.triangle.fill")
+                .font(.callout.weight(.semibold))
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+            if viewModel.finishedCaptionDraft == nil {
+                if viewModel.usesFinishedCaptions {
+                    footnote("Check the words and timing below. Drawing and subtitle export are paused until you mark these captions reviewed or apply new ones.")
+                    Button("Mark reviewed") { viewModel.markFinishedCaptionsReviewed() }
+                        .disabled(!viewModel.canAssemble)
+                        .accessibilityHint("Confirms these finished captions match the current audio")
+                } else {
+                    footnote("Choose Finished video to review its captions. Clip captions are still in use.")
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.orange.opacity(0.12), in: StudioCaptionCard.shape)
+    }
 
     private func header(count: Int) -> some View {
         HStack(alignment: .center, spacing: 10) {
@@ -319,10 +428,13 @@ struct StudioCaptionsInspectorSection: View {
                 .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(StudioCaptionText.countText(count))
+                Text(viewModel.usesFinishedCaptions ? "Finished video" : "Selected clip")
                     .font(.headline)
-                if count == 0 {
-                    Text(StudioAppleSpeech.isAvailable ? StudioCaptionText.emptyHint : StudioCaptionText.needsNewerMac)
+                Text(StudioCaptionText.countText(count))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if count == 0, viewModel.finishedCaptionDraft == nil {
+                    Text(emptyHint)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -338,15 +450,30 @@ struct StudioCaptionsInspectorSection: View {
         .accessibilityElement(children: .combine)
     }
 
+    private var emptyHint: String {
+        guard StudioAppleSpeech.isAvailable else { return StudioCaptionText.needsNewerMac }
+        return viewModel.usesFinishedCaptions
+            ? "Listen to all audible clips and narration, or import finished subtitles."
+            : StudioCaptionText.emptyHint
+    }
+
     private var captionLanguageName: String? {
-        viewModel.project?.captions.language.flatMap { Locale.current.localizedString(forIdentifier: $0) }
+        viewModel.editor?.editingCaptions.language.flatMap { Locale.current.localizedString(forIdentifier: $0) }
     }
 
     // MARK: Generating
 
+    private func retryAction(for notice: StudioCaptionNotice) -> (() -> Void)? {
+        guard StudioAppleSpeech.isAvailable, viewModel.canGenerateCaptions, let input = notice.retry else { return nil }
+        return { chooseLanguage(for: input) }
+    }
+
     private func generateButton(isFirst: Bool) -> some View {
         Group {
-            if isFirst {
+            if viewModel.usesFinishedCaptions {
+                generateLabel(title: "Caption finished video…")
+                    .buttonStyle(.bordered)
+            } else if isFirst {
                 generateLabel(title: "Generate Captions\u{2026}")
                     .buttonStyle(.borderedProminent)
             } else {
@@ -356,7 +483,7 @@ struct StudioCaptionsInspectorSection: View {
         }
         .controlSize(.large)
         .disabled(!viewModel.canGenerateCaptions)
-        .help("Make captions from the recording's sound, on this Mac")
+        .help("Listen on this Mac to the selected recording or to the finished video, including narration")
         .popover(isPresented: $isChoosingLanguage, arrowEdge: .bottom) {
             languagePopover
         }
@@ -364,7 +491,7 @@ struct StudioCaptionsInspectorSection: View {
 
     private func generateLabel(title: String) -> some View {
         Button {
-            isChoosingLanguage = true
+            chooseLanguage(for: .selectedRecording)
         } label: {
             Label(title, systemImage: StudioSymbol.generateCaptions)
                 .frame(maxWidth: .infinity)
@@ -373,22 +500,40 @@ struct StudioCaptionsInspectorSection: View {
 
     private var languagePopover: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label("Generate Captions", systemImage: StudioSymbol.generateCaptions)
+            Label(generationInput == .finishedVideo ? "Caption finished video" : "Generate Captions",
+                  systemImage: StudioSymbol.generateCaptions)
                 .font(.headline)
-            Picker("Language", selection: Binding(get: { language?.id ?? "" }, set: { languageID = $0 })) {
-                ForEach(languages) { language in
-                    Text(language.name).tag(language.id)
+            if !viewModel.usesFinishedCaptions {
+                Picker("Listen to", selection: $generationInput) {
+                    Text("Selected recording").tag(StudioCaptionInput.selectedRecording)
+                    Text("Finished video").tag(StudioCaptionInput.finishedVideo)
                 }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .accessibilityLabel("Listen to")
             }
-            .disabled(languages.isEmpty)
-            .help("Choose the language spoken in the recording. It is not detected.")
-            VStack(alignment: .leading, spacing: 6) {
-                footnote(StudioCaptionText.languageNote(isInstalled: isLanguageReady))
-                footnote(StudioCaptionText.privacyNote)
-                if !(viewModel.project?.captions.cues.isEmpty ?? true) {
+            if generationInput == .finishedVideo {
+                footnote("Includes all audible clips and narration, after edits. Review the draft before changing any captions.")
+            } else {
+                footnote("Listens to the selected recording before cuts, silences and narration.")
+                if !(viewModel.editor?.editingCaptions.cues.isEmpty ?? true) {
                     footnote(StudioCaptionText.replaceNote)
                 }
             }
+            if isLoadingLanguages {
+                ProgressView("Checking languages…").controlSize(.small)
+            } else if languages.isEmpty {
+                footnote("Apple Speech has no supported languages available. You can still import an SRT or WebVTT file.")
+            } else {
+                Picker("Language", selection: Binding(get: { language?.id ?? "" }, set: { languageID = $0 })) {
+                    ForEach(languages) { language in
+                        Text(language.name).tag(language.id)
+                    }
+                }
+                .help("Choose the language spoken in the video. It is not detected.")
+                footnote(StudioCaptionText.languageNote(isInstalled: isLanguageReady))
+            }
+            footnote(StudioCaptionText.privacyNote)
             HStack {
                 Spacer()
                 Button("Cancel") {
@@ -396,15 +541,17 @@ struct StudioCaptionsInspectorSection: View {
                 }
                 .keyboardShortcut(.cancelAction)
                 Button(StudioCaptionText.generateActionText(isInstalled: isLanguageReady)) {
+                    guard let language else { return }
                     isChoosingLanguage = false
-                    viewModel.generateCaptions(language: language?.id)
+                    viewModel.generateCaptions(language: language.id, input: generationInput,
+                                               allowLanguageDownload: generationInput == .finishedVideo && !language.isInstalled)
                 }
                 .keyboardShortcut(.defaultAction)
                 .disabled(language == nil || !viewModel.canGenerateCaptions)
             }
         }
         .padding()
-        .frame(width: 300)
+        .frame(width: 340)
         .task {
             await loadLanguages()
         }
@@ -412,6 +559,8 @@ struct StudioCaptionsInspectorSection: View {
 
     private var generationProgress: some View {
         VStack(alignment: .leading, spacing: 8) {
+            Text(viewModel.captionJob?.input == .finishedVideo ? "Finished video" : "Selected recording")
+                .font(.callout.weight(.semibold))
             HStack(spacing: 8) {
                 Image(systemName: StudioSymbol.generateCaptions)
                     .foregroundStyle(Color.accentColor)
@@ -428,6 +577,7 @@ struct StudioCaptionsInspectorSection: View {
                 .controlSize(.small)
                 .disabled(!viewModel.canCancelCaptionGeneration)
                 .help("Stop generating. The captions stay as they were.")
+                .accessibilityLabel("Cancel caption generation")
             }
             Group {
                 if !viewModel.isStoppingCaptionGeneration, let fraction = viewModel.captionGenerationProgress.fraction {
@@ -446,52 +596,60 @@ struct StudioCaptionsInspectorSection: View {
 
     // MARK: Files
 
-    private var fileButtons: some View {
-        HStack(spacing: 8) {
-            Menu {
-                Button("Timed to the Recording") {
-                    viewModel.importCaptions(timing: .recording)
-                }
-                Button("Timed to the Edited Video") {
-                    viewModel.importCaptions(timing: .editedVideo)
-                }
-            } label: {
-                Label("Import", systemImage: StudioSymbol.importCaptions)
+    private var subtitlesMenu: some View {
+        Menu {
+            Button("Import for Finished Video…") {
+                viewModel.importFinishedSubtitles()
             }
-            .frame(maxWidth: .infinity)
-            .disabled(!viewModel.isEditable)
-            .help("Replace the captions with an SRT or WebVTT file")
-
-            Menu {
-                Button("SubRip (.srt)") {
-                    viewModel.exportCaptions(.srt)
+            .disabled(!viewModel.canGenerateCaptions)
+            if !viewModel.usesFinishedCaptions {
+                Menu("Import for Selected Clip") {
+                    Button("Timed to the Recording…") { viewModel.importCaptions(timing: .recording) }
+                    Button("Timed to the Edited Video…") { viewModel.importCaptions(timing: .editedVideo) }
                 }
-                Button("WebVTT (.vtt)") {
-                    viewModel.exportCaptions(.vtt)
-                }
-            } label: {
-                Label("Export", systemImage: StudioSymbol.exportCaptions)
+                .disabled(!viewModel.canGenerateCaptions)
             }
-            .frame(maxWidth: .infinity)
-            .disabled(!viewModel.canExportCaptions)
-            .help("Write the video's captions to a file")
+            Divider()
+            Button("Export SubRip (.srt)…") { viewModel.exportCaptions(.srt) }
+                .disabled(!viewModel.canExportCaptions)
+            Button("Export WebVTT (.vtt)…") { viewModel.exportCaptions(.vtt) }
+                .disabled(!viewModel.canExportCaptions)
+        } label: {
+            Label("Subtitles", systemImage: StudioSymbol.importCaptions)
+                .frame(maxWidth: .infinity)
         }
+        .controlSize(.large)
+        .disabled(!viewModel.canGenerateCaptions && !viewModel.canExportCaptions)
+        .help(viewModel.activeCaptionsStale ? StudioCaptionPanelText.stale : "Import or export SRT or WebVTT subtitles")
+        .accessibilityHint(viewModel.usesFinishedCaptions ? "Export scope: finished video" : "Export scope: selected clip")
     }
 
     // MARK: In the Video
 
-    /// Whether, and how, the captions are drawn into the picture.
-    private var drawing: some View {
-        let overlay = viewModel.project?.overlays.captions ?? StudioCaptionOverlay()
-        return StudioInspectorSection(title: "In the Video") {
-            Toggle("Draw captions on the video", isOn: Binding(
+    private var overlay: StudioCaptionOverlay {
+        viewModel.editor?.editingCaptionOverlay ?? StudioCaptionOverlay()
+    }
+
+    private var videoVisibility: some View {
+        let note = viewModel.activeCaptionsStale
+            ? "Hidden until you review the audio change."
+            : (overlay.enabled ? StudioCaptionText.drawnNote : "Hidden in preview and video export. Subtitle files are separate.")
+        return VStack(alignment: .leading, spacing: 4) {
+            Toggle("Show in video", isOn: Binding(
                 get: { overlay.enabled },
                 set: { viewModel.setCaptionsDrawn($0) }
             ))
             .toggleStyle(.checkbox)
-            .disabled(!viewModel.isEditable)
-            .help("Shows them in the preview, and puts them into the picture of what you export")
-            if overlay.enabled {
+            .disabled(!viewModel.isEditable || viewModel.finishedCaptionDraft != nil)
+            .help("Include these captions in the preview and permanently in the exported video")
+            .accessibilityHint(note)
+            footnote(note)
+        }
+    }
+
+    private var captionStyle: some View {
+        DisclosureGroup("Caption style") {
+            VStack(alignment: .leading, spacing: 10) {
                 LazyVGrid(columns: Self.lookColumns, spacing: 8) {
                     ForEach(Self.looks, id: \.self) { look in
                         StudioCaptionLookButton(appearance: look, isSelected: overlay.appearance == look) {
@@ -502,10 +660,11 @@ struct StudioCaptionsInspectorSection: View {
                 .disabled(!viewModel.isEditable)
                 .accessibilityElement(children: .contain)
                 .accessibilityLabel("Look")
-                Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 8) {
-                    GridRow {
+                VStack(alignment: .leading, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text("Size")
                             .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
                         Picker("Size", selection: Binding(
                             get: { overlay.size },
                             set: { viewModel.setCaptionSize($0) }
@@ -517,9 +676,10 @@ struct StudioCaptionsInspectorSection: View {
                         .labelsHidden()
                         .pickerStyle(.segmented)
                     }
-                    GridRow {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text("Position")
                             .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
                         Picker("Position", selection: Binding(
                             get: { overlay.position },
                             set: { viewModel.setCaptionPosition($0) }
@@ -532,11 +692,9 @@ struct StudioCaptionsInspectorSection: View {
                     }
                 }
                 .disabled(!viewModel.isEditable)
-                .transition(.opacity)
             }
-            footnote(StudioCaptionText.drawnNote)
+            .padding(.top, 8)
         }
-        .animation(motion, value: overlay.enabled)
     }
 
     // MARK: All Captions
@@ -682,6 +840,7 @@ struct StudioCaptionsInspectorSection: View {
                         .help("Open the next caption with a problem, to edit it")
                         .accessibilityHint("Opens the next caption the checks found a problem in")
                     }
+                    .labelStyle(.titleOnly)
                     .disabled(!viewModel.isEditable)
                 }
             }
@@ -699,6 +858,189 @@ struct StudioCaptionsInspectorSection: View {
     }
 }
 
+/// The two readings follow the same project playhead, but the text editor stays on its chosen
+/// proposal while the user listens or scrubs. Only an explicit action carries old text across.
+private struct StudioFinishedCaptionReview: View {
+    @ObservedObject var viewModel: StudioViewModel
+    @ObservedObject var draft: StudioFinishedCaptionDraft
+    @FocusState private var editing: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label("Review finished captions", systemImage: "captions.bubble")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            Text("This draft isn’t saved or exported until you apply it.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            comparison
+            proposedEditor(at: draft.selection)
+            actions
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .disabled(!viewModel.isEditable)
+    }
+
+    private var comparison: some View {
+        let time = viewModel.projectPlayhead
+        let previous = StudioCaptionEditing.position(at: time, in: draft.previous)
+        let proposed = StudioCaptionEditing.position(at: time, in: draft.cues)
+        return VStack(alignment: .leading, spacing: 8) {
+            Label("Playhead: \(StudioCaptionPanelText.clockText(time))", systemImage: "clock")
+                .font(.callout.monospacedDigit().weight(.semibold))
+                .accessibilityLabel("Project playhead: \(StudioEditorModel.secondsText(time))")
+            if !viewModel.usesFinishedCaptions {
+                currentText("Clip caption", text: viewModel.clipCaptionAtPlayhead, canUse: proposed == draft.selection)
+            }
+            if draft.isReplacement {
+                currentText("Current finished caption", text: previous.map { draft.previous[$0].text },
+                            canUse: proposed == draft.selection)
+            }
+            Divider()
+            HStack {
+                Text("Proposed").font(.caption.weight(.semibold))
+                Spacer()
+                if let proposed, proposed != draft.selection {
+                    Button("Edit this") { viewModel.selectProposedCaption(at: proposed, in: draft) }
+                        .controlSize(.small)
+                        .accessibilityLabel("Edit proposed caption at playhead")
+                }
+            }
+            comparisonText(proposed.map { draft.text(at: $0) })
+        }
+        .padding(10)
+        .background(StudioCaptionCard.fill, in: StudioCaptionCard.shape)
+        .overlay(StudioCaptionCard.shape.strokeBorder(StudioCaptionCard.stroke))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Compare captions at the playhead")
+    }
+
+    private func currentText(_ title: String, text: String?, canUse: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack {
+                Text(title).font(.caption.weight(.semibold))
+                Spacer()
+                if canUse, let text {
+                    Button("Use text") {
+                        viewModel.pause()
+                        draft.setText(text, at: draft.selection)
+                    }
+                    .controlSize(.small)
+                    .help("Copy this text to the proposed caption, keeping its new timing")
+                    .accessibilityLabel("Use \(title.lowercased()) text in proposal")
+                }
+            }
+            comparisonText(text)
+        }
+    }
+
+    private func comparisonText(_ text: String?) -> some View {
+        Text(text ?? "No caption")
+            .font(.callout)
+            .foregroundStyle(text == nil ? Color.secondary : Color.primary)
+            .textSelection(.enabled)
+    }
+
+    private func proposedEditor(at index: Int) -> some View {
+        let cue = draft.cues[index]
+        let position = StudioCaptionPanelText.positionText(index + 1, of: draft.cues.count)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Button {
+                    viewModel.selectProposedCaption(at: index - 1, in: draft)
+                } label: { Image(systemName: "chevron.left") }
+                .disabled(index == 0)
+                .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+                .accessibilityLabel("Previous proposed caption")
+                .help("Previous proposed caption (Option-Command-Left Arrow)")
+                Text(position)
+                    .font(.callout.weight(.semibold))
+                    .frame(maxWidth: .infinity)
+                Button {
+                    viewModel.selectProposedCaption(at: index + 1, in: draft)
+                } label: { Image(systemName: "chevron.right") }
+                .disabled(index + 1 >= draft.cues.count)
+                .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+                .accessibilityLabel("Next proposed caption")
+                .help("Next proposed caption (Option-Command-Right Arrow)")
+            }
+            HStack {
+                Button(StudioCaptionPanelText.clockRangeText(cue)) {
+                    viewModel.selectProposedCaption(at: index, in: draft)
+                }
+                .buttonStyle(.link)
+                .font(.caption.monospacedDigit())
+                .accessibilityLabel("Go to \(StudioCaptionText.rangeText(cue))")
+                .help("Move the playhead to the start of this caption")
+                Spacer()
+                Button("Replay", systemImage: "gobackward") { viewModel.replayCaption(cue) }
+                    .keyboardShortcut("r", modifiers: [.command, .option])
+                    .accessibilityLabel("Replay proposed caption in the finished video")
+                    .help("Replay this passage (Option-Command-R)")
+            }
+            TextEditor(text: Binding(
+                get: { draft.text(at: index) },
+                set: { text in
+                    if viewModel.isPlaying { viewModel.pause() }
+                    draft.setText(text, at: index)
+                }
+            ))
+            .focused($editing)
+            .font(.body)
+            .scrollContentBackground(.hidden)
+            .padding(4)
+            .frame(height: 66)
+            .background(Color(nsColor: .textBackgroundColor), in: StudioCaptionCard.shape)
+            .overlay(StudioCaptionCard.shape.strokeBorder(editing ? Color.accentColor : StudioCaptionCard.stroke))
+            .accessibilityLabel("Proposed text, \(position)")
+            .onExitCommand { editing = false }
+            .id(index)
+        }
+        .controlSize(.small)
+        .padding(10)
+        .background(Color.accentColor.opacity(0.1), in: StudioCaptionCard.shape)
+    }
+
+    private var actions: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(draft.isReplacement
+                 ? "Replacing removes previous finished captions and manual corrections. Their style and Show in video setting stay the same."
+                 : "Apply selects the finished captions. Show in video starts off. Your clip captions are kept.")
+                .font(.caption)
+            if let project = viewModel.manifest, let upgrade = StudioCaptionPanelText.upgradeMessage(project) {
+                Text(upgrade).font(.caption).foregroundStyle(.secondary)
+            }
+            Button {
+                viewModel.applyFinishedCaptions(draft, confirmUpgrade: confirmUpgrade)
+            } label: {
+                Text(draft.isReplacement ? "Replace finished captions" : "Apply")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .disabled(!viewModel.canAssemble)
+            .help("Use this draft as the finished track. Undo brings the previous captions back.")
+            Button {
+                viewModel.keepCurrentCaptions(draft)
+            } label: {
+                Text("Keep current").frame(maxWidth: .infinity)
+            }
+            .help("Discard this draft and keep your current captions")
+            .accessibilityHint("Discards the draft without changing the project")
+        }
+    }
+
+    private func confirmUpgrade(_ message: String) -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Upgrade this Studio project?"
+        alert.informativeText = message
+        alert.addButton(withTitle: "Cancel")
+        let copy = viewModel.manifest?.sources.screen.external == true
+        alert.addButton(withTitle: copy ? "Copy and Apply" : "Upgrade and Apply")
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+}
+
 /// The rounded box the Captions panel puts its groups in.
 private enum StudioCaptionCard {
     static let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -711,8 +1053,7 @@ private enum StudioCaptionCard {
 /// What was last done to the captions, with a way to close it.
 private struct StudioCaptionNoticeBanner: View {
     let notice: StudioCaptionNotice
-    /// Opens the choice of language again, after no speech was found.
-    let tryAnotherLanguage: (() -> Void)?
+    let retry: (() -> Void)?
     let dismiss: () -> Void
 
     var body: some View {
@@ -729,8 +1070,8 @@ private struct StudioCaptionNoticeBanner: View {
                     .font(notice.title == nil ? .callout : .caption)
                     .foregroundStyle(notice.title == nil ? .primary : .secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                if notice.kind == .noSpeech, let tryAnotherLanguage {
-                    Button(StudioCaptionPanelText.tryAnotherLanguage, action: tryAnotherLanguage)
+                if let retry {
+                    Button(notice.kind == .noSpeech ? StudioCaptionPanelText.tryAnotherLanguage : "Try Again…", action: retry)
                         .controlSize(.small)
                         .padding(.top, 2)
                 }
@@ -793,7 +1134,7 @@ private struct StudioCaptionLookButton: View {
                     }
                 }
                 .frame(height: StudioCaptionLookTile.size.height)
-                .frame(maxWidth: .infinity)
+                .frame(minWidth: 0, maxWidth: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 Text(name)
                     .font(.caption)
@@ -1014,6 +1355,13 @@ private struct StudioCaptionEditorCard: View {
             }
 
             HStack(spacing: 6) {
+                if viewModel.usesFinishedCaptions {
+                    Button {
+                        viewModel.replayCaption(row.cue)
+                    } label: { Image(systemName: "gobackward") }
+                    .accessibilityLabel("Replay finished caption")
+                    .help("Replay this passage of the finished video")
+                }
                 Button {
                     viewModel.splitSelectedCaptionAtPlayhead()
                 } label: {

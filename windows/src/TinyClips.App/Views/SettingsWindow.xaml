@@ -6,12 +6,23 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:local="using:TinyClips.App"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:settings="using:TinyClips.App.Settings"
     mc:Ignorable="d">
     <Window.SystemBackdrop>
         <MicaBackdrop />
     </Window.SystemBackdrop>
 
     <Grid x:Name="RootGrid">
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator
+                Key="F"
+                Invoked="OnFocusSettingsSearchInvoked"
+                Modifiers="Control" />
+            <KeyboardAccelerator
+                Key="E"
+                Invoked="OnFocusSettingsSearchInvoked"
+                Modifiers="Control" />
+        </Grid.KeyboardAccelerators>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -38,6 +49,37 @@
             IsSettingsVisible="False"
             OpenPaneLength="240"
             SelectionChanged="OnSettingsNavigationSelectionChanged">
+            <NavigationView.AutoSuggestBox>
+                <AutoSuggestBox
+                    x:Name="SettingsSearchBox"
+                    AutomationProperties.AutomationId="SettingsSearchBox"
+                    AutomationProperties.HelpText="Type a word to find a setting, then choose a result to go to it. Ctrl+F also moves here."
+                    AutomationProperties.Name="Search settings"
+                    PlaceholderText="Find a setting"
+                    QueryIcon="Find"
+                    QuerySubmitted="OnSettingsSearchQuerySubmitted"
+                    TextChanged="OnSettingsSearchTextChanged"
+                    ToolTipService.ToolTip="Find a setting (Ctrl+F)"
+                    UpdateTextOnSelect="False">
+                    <AutoSuggestBox.ItemTemplate>
+                        <DataTemplate x:DataType="settings:SettingsSearchSuggestion">
+                            <StackPanel Padding="0,6" Spacing="1">
+                                <TextBlock
+                                    Style="{StaticResource BodyTextBlockStyle}"
+                                    Text="{x:Bind Title}"
+                                    TextTrimming="CharacterEllipsis"
+                                    TextWrapping="NoWrap" />
+                                <TextBlock
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Text="{x:Bind Location}"
+                                    TextTrimming="CharacterEllipsis"
+                                    TextWrapping="NoWrap" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </AutoSuggestBox.ItemTemplate>
+                </AutoSuggestBox>
+            </NavigationView.AutoSuggestBox>
             <NavigationView.MenuItems>
                 <NavigationViewItem
                     x:Name="GeneralNavigationItem"
@@ -46,6 +88,15 @@
                     Icon="Setting"
                     Tag="General" />
                 <NavigationViewItem
+                    AutomationProperties.AutomationId="HotkeysNavigationItem"
+                    Content="Keyboard Shortcuts"
+                    Icon="Keyboard"
+                    Tag="Hotkeys" />
+                <NavigationViewItemHeader
+                    AutomationProperties.AccessibilityView="Content"
+                    AutomationProperties.HeadingLevel="Level2"
+                    Content="Capture" />
+                <NavigationViewItem
                     AutomationProperties.AutomationId="CaptureBehaviorNavigationItem"
                     Content="Capture Behavior"
                     Tag="CaptureBehavior">
@@ -53,16 +104,6 @@
                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE7F5;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
-                <NavigationViewItem
-                    AutomationProperties.AutomationId="FilesAndSavingNavigationItem"
-                    Content="Files &amp; Saving"
-                    Icon="Save"
-                    Tag="FilesAndSaving" />
-                <NavigationViewItem
-                    AutomationProperties.AutomationId="AnalyticsNavigationItem"
-                    Content="Analytics"
-                    Icon="CalendarWeek"
-                    Tag="Analytics" />
                 <NavigationViewItem
                     AutomationProperties.AutomationId="ScreenshotNavigationItem"
                     Content="Screenshot"
@@ -74,6 +115,15 @@
                     Icon="Video"
                     Tag="Video" />
                 <NavigationViewItem
+                    AutomationProperties.AutomationId="GifNavigationItem"
+                    Content="GIF"
+                    Icon="Pictures"
+                    Tag="Gif" />
+                <NavigationViewItemHeader
+                    AutomationProperties.AccessibilityView="Content"
+                    AutomationProperties.HeadingLevel="Level2"
+                    Content="Recording &amp; Editing" />
+                <NavigationViewItem
                     AutomationProperties.AutomationId="StudioNavigationItem"
                     Content="Studio"
                     Tag="Studio">
@@ -82,25 +132,32 @@
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItem
+                    AutomationProperties.AutomationId="StylesNavigationItem"
+                    Content="Styles"
+                    Tag="Styles">
+                    <NavigationViewItem.Icon>
+                        <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE790;" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+                <NavigationViewItem
                     AutomationProperties.AutomationId="TeleprompterNavigationItem"
                     Content="Teleprompter"
                     Icon="ShowResults"
                     Tag="Teleprompter" />
                 <NavigationViewItem
-                    AutomationProperties.AutomationId="GifNavigationItem"
-                    Content="GIF"
-                    Icon="Pictures"
-                    Tag="Gif" />
-                <NavigationViewItem
                     AutomationProperties.AutomationId="MouseClicksNavigationItem"
                     Content="Mouse Clicks"
                     Icon="TouchPointer"
                     Tag="MouseClicks" />
+                <NavigationViewItemHeader
+                    AutomationProperties.AccessibilityView="Content"
+                    AutomationProperties.HeadingLevel="Level2"
+                    Content="Files &amp; Activity" />
                 <NavigationViewItem
-                    AutomationProperties.AutomationId="HotkeysNavigationItem"
-                    Content="Hotkeys"
-                    Icon="Keyboard"
-                    Tag="Hotkeys" />
+                    AutomationProperties.AutomationId="FilesAndSavingNavigationItem"
+                    Content="Files &amp; Saving"
+                    Icon="Save"
+                    Tag="FilesAndSaving" />
                 <NavigationViewItem
                     AutomationProperties.AutomationId="ClipsLibraryNavigationItem"
                     Content="Clips Library"
@@ -110,15 +167,20 @@
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
                 <NavigationViewItem
+                    AutomationProperties.AutomationId="AnalyticsNavigationItem"
+                    Content="Capture Stats"
+                    Icon="CalendarWeek"
+                    Tag="Analytics" />
+            </NavigationView.MenuItems>
+            <NavigationView.FooterMenuItems>
+                <NavigationViewItem
                     AutomationProperties.AutomationId="AgentControlNavigationItem"
-                    Content="Agent control"
+                    Content="Agent Control"
                     Tag="AgentControl">
                     <NavigationViewItem.Icon>
                         <FontIcon FontFamily="Segoe Fluent Icons" Glyph="&#xE99A;" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
-            </NavigationView.MenuItems>
-            <NavigationView.FooterMenuItems>
                 <!--  Store purchases only work in the Microsoft Store build, which shows this item.  -->
                 <NavigationViewItem
                     x:Name="SupportNavigationItem"
@@ -138,6 +200,7 @@
             </NavigationView.FooterMenuItems>
 
             <ScrollViewer
+                x:Name="SectionScrollViewer"
                 Padding="0,0,0,24"
                 HorizontalContentAlignment="Stretch"
                 HorizontalScrollBarVisibility="Disabled">

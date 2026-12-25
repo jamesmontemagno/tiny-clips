@@ -15,4 +15,5 @@ public enum HotKeyAction
     /// </summary>
     StopRecording,
     StudioRecording,
+    PickScreenColor,
 }

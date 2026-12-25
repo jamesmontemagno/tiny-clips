@@ -26,9 +26,8 @@ public sealed partial class StudioWindow
     private bool _wasPlanned;
     private bool _hasWidenedForPlan;
 
-    // What the preview keeps at least, however wide the plan is dragged: the plan's width is
-    // limited by the window so that the preview and the inspector are not squeezed out.
-    private const double MinCanvasWidthDip = 320;
+    // Prefer one pane when even the narrowest plan and the inspector would crowd the preview.
+    private const double PreferredCanvasWidthDip = 480;
 
     // The width the user chose, which the pane has when the window has the room for it.
     private double _planPaneWidth = CaptureSettings.DefaultStudioPlanPaneWidth;
@@ -77,7 +76,22 @@ public sealed partial class StudioWindow
 
     private void OnPlanSplitterCommitted(object? sender, EventArgs e) => _settings.StudioPlanPaneWidth = _planPaneWidth;
 
-    private void OnPlanLayoutSizeChanged(object sender, SizeChangedEventArgs e) => ApplyPlanPaneWidth();
+    private void OnPlanLayoutSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (EditorGrid.Equals(sender) && e.NewSize.Width > 0 && e.NewSize.Width != e.PreviousSize.Width)
+        {
+            var narrow = e.NewSize.Width < CaptureSettings.MinStudioPlanPaneWidth + PlanDividerWidth
+                + PreferredCanvasWidthDip + StudioViewModel.ExpandedInspectorWidth;
+            if (!narrow) StudioFocus.Move(BothPanesToggleButton.FocusState, PlanToggleButton);
+            var focused = RootGrid.XamlRoot is { } root ? FocusManager.GetFocusedElement(root) : null;
+            bool? focusInPlan = _planPane.HasFocus || PlanSplitter.Equals(focused) ? true
+                : _inspector.AsPanelControl(focused) is not null ? false : null;
+            ViewModel.SetNarrowPanes(narrow, focusInPlan);
+        }
+        ApplyPlanPaneWidth();
+    }
+
+    private double PlanDividerWidth => PlanSplitter.Width + PlanHost.BorderThickness.Right;
 
     /// <summary>
     /// Gives the pane the width the user chose, or the most the window can spare when that is more:
@@ -90,7 +104,8 @@ public sealed partial class StudioWindow
         var max = CaptureSettings.MaxStudioPlanPaneWidth;
         if (EditorGrid.ActualWidth > 0)
         {
-            var room = EditorGrid.ActualWidth - InspectorHost.ActualWidth - MinCanvasWidthDip - PlanSplitter.Width;
+            var previewWidth = ViewModel.OffersBothPanes && ViewModel.ShowBothPanes ? 320 : PreferredCanvasWidthDip;
+            var room = EditorGrid.ActualWidth - InspectorHost.ActualWidth - previewWidth - PlanDividerWidth;
             max = Math.Clamp(room, min, max);
         }
 
@@ -116,6 +131,7 @@ public sealed partial class StudioWindow
 
     private void OnPlanPropertyChanged(string? propertyName)
     {
+        if (propertyName == nameof(StudioViewModel.ShowBothPanes)) ApplyPlanPaneWidth();
         if (string.IsNullOrEmpty(propertyName) || PlanPropertyNames.Contains(propertyName))
         {
             UpdatePlan();
@@ -135,12 +151,6 @@ public sealed partial class StudioWindow
         }
 
         var isPlanned = ViewModel.IsPlanned;
-        if (isPlanned && !_wasPlanned)
-        {
-            PlanToggleButton.IsChecked = true;
-        }
-
-        PlanHost.Visibility = isPlanned && PlanToggleButton.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         CanvasBorder.Visibility = ViewModel.IsPlanOnly ? Visibility.Collapsed : Visibility.Visible;
         PlanCanvasRecordButton.IsEnabled = CanRecordSegment();
         PlanCanvasImportButton.IsEnabled = ViewModel.CanAddClips;
@@ -153,6 +163,7 @@ public sealed partial class StudioWindow
         _wasPlanned = isPlanned;
         if (isPlanned)
         {
+            ViewModel.IsPlanExpanded = true;
             _planPane.Refresh();
             ViewModel.SelectOpeningSegment();
             WidenForPlan();
@@ -203,8 +214,6 @@ public sealed partial class StudioWindow
             current.Height);
         AppWindow.MoveAndResize(bounds);
     }
-
-    private void OnPlanToggleClick(object sender, RoutedEventArgs e) => UpdatePlan();
 
     private async void OnCreatePlanClick(object sender, RoutedEventArgs e)
     {

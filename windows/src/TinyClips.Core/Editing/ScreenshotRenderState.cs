@@ -269,6 +269,9 @@ public class ScreenshotAnnotation
     public EditTool Tool { get; set; }
     public Rect Bounds { get; set; }
     public Color Color { get; set; }
+    public StrokeGradient? Gradient { get; set; }
+    public AnnotationGradient? StrokeGradient { get; set; }
+    public AnnotationGradient? FillGradient { get; set; }
     public Color FillColor { get; set; } = Color.FromArgb(0, 255, 255, 255);
     public double Thickness { get; set; }
     public string Text { get; set; } = string.Empty;
@@ -333,6 +336,9 @@ public class ScreenshotAnnotation
         Tool == EditTool.Pointer ? Pointer : null, PointerWidth, CalloutMinimumHeight, CalloutShape, CalloutInk,
         IsCalloutAutoWidth, UsesCalloutSoftWrap, HasExplicitCalloutPointerWidth)
     {
+        Gradient = Gradient,
+        StrokeGradient = StrokeGradient,
+        FillGradient = FillGradient,
         Lens = Lens,
         Shape = Shape,
         ShapeOptions = ShapeOptions,
@@ -370,6 +376,9 @@ public class ScreenshotAnnotation
         OutlineColor = snapshot.OutlineColor;
         OutlineWidth = snapshot.OutlineWidth;
         Pointer = snapshot.Pointer ?? PointerAppearance.Default;
+        Gradient = snapshot.Gradient;
+        StrokeGradient = snapshot.StrokeGradient;
+        FillGradient = snapshot.FillGradient;
         Lens = snapshot.Lens;
         Shape = snapshot.Shape;
         ShapeOptions = snapshot.ShapeOptions;
@@ -422,6 +431,9 @@ public sealed record AnnotationSnapshot(
     bool UsesCalloutSoftWrap = false,
     bool HasExplicitCalloutPointerWidth = false)
 {
+    public StrokeGradient? Gradient { get; init; }
+    public AnnotationGradient? StrokeGradient { get; init; }
+    public AnnotationGradient? FillGradient { get; init; }
     public MagnifyLens Lens { get; init; } = MagnifyLens.Default;
     public ShapeKind Shape { get; init; } = ShapeKind.Star;
     public ShapeOptions ShapeOptions { get; init; } = ShapeOptions.Default;

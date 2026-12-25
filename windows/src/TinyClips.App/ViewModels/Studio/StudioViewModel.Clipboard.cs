@@ -20,6 +20,9 @@ public sealed partial class StudioViewModel
 
     public string AnnotationClipboardStatus => _annotationClipboardStatus;
 
+    /// <summary>The selected annotation reached the clipboard, from the Copy button or a shortcut.</summary>
+    public event EventHandler? AnnotationCopied;
+
     // An empty status is collapsed, so a screen reader never meets a line without words.
     public bool HasAnnotationClipboardStatus => _annotationClipboardStatus.Length > 0;
 
@@ -87,6 +90,7 @@ public sealed partial class StudioViewModel
             if (!_session.IsClosed && ReferenceEquals(clipboard, _annotationClipboard))
             {
                 SetAnnotationClipboardStatus("Annotation copied.");
+                AnnotationCopied?.Invoke(this, EventArgs.Empty);
             }
         }
         catch (Exception exception)

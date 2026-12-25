@@ -1,7 +1,9 @@
 import XCTest
 import Combine
+import AppKit
 import CoreImage
 import CoreMedia
+import ImageIO
 @testable import TinyClips
 
 /// Section 6.10 of the project format, against the fixtures Windows is held to as well.
@@ -13,11 +15,20 @@ final class StudioAnnotationTests: XCTestCase {
         XCTAssertEqual(transfer.outputDurationSeconds, 3)
         XCTAssertEqual(transfer.annotation.extra["futureField"], .object(["keep": .bool(true)]))
         for kind in StudioAnnotationKind.known {
+            guard !StudioAnnotationKind.isMedia(kind) else { continue }
             var annotation = transfer.annotation
             annotation.kind = kind
             let input = StudioAnnotationTransfer(annotation: annotation, outputDurationSeconds: 3)
             XCTAssertEqual(try StudioAnnotationTransfer.decode(input.encoded()), input)
         }
+    }
+
+    func testImageAnnotationsCannotBeTransferredWithoutTheirProjectMedia() throws {
+        var annotation = StudioAnnotation(end: 5)
+        annotation.kind = StudioAnnotationKind.image
+        annotation.mediaSourceId = "source"
+        let transfer = StudioAnnotationTransfer(annotation: annotation, outputDurationSeconds: 3)
+        XCTAssertThrowsError(try transfer.encoded())
     }
 
     func testClipboardRejectsIncompleteUnknownAndOversizedPayloads() throws {
@@ -29,7 +40,8 @@ final class StudioAnnotationTests: XCTestCase {
             fields[key] = value
             XCTAssertThrowsError(try StudioAnnotationTransfer.decode(StudioJSON.makeEncoder().encode(fields)))
         }
-        for (key, value) in [("kind", StudioJSONValue.string("future")), ("attach", .string("other")), ("end", .number(0)), ("x", .bool(true)), ("shadow", .string("true"))] {
+        for (key, value) in [("kind", StudioJSONValue.string("future")), ("attach", .string("other")), ("end", .number(0)), ("x", .bool(true)), ("shadow", .string("true")),
+                             ("fadeIn", .string("slow")), ("fadeOut", .bool(true))] {
             var fields = input
             guard case .object(var annotation) = fields["annotation"] else { return XCTFail("Missing annotation") }
             annotation[key] = value
@@ -62,6 +74,7 @@ final class StudioAnnotationTests: XCTestCase {
         ] as [[String: Any]]]])
         let invalid: [[String: Any]] = [["kind": "rectangle", "starPoints": 5], ["kind": "polygon", "starInnerRatio": 0.5],
                                         ["kind": "star", "polygonSides": 6], ["kind": "star", "starPoints": "five"],
+                                        ["kind": "arrow", "arrowBend": -2], ["kind": "arrow", "arrowBend": "left"],
                                         ["kind": "callout", "fillOpacity": 0.5], ["kind": "text", "fillOpacity": "half"]]
         for item in invalid {
             XCTAssertThrowsError(try AutomationCommandRouter.validateAnnotationLenses(in: ["overlays": ["annotations": [item]]])) { error in
@@ -88,6 +101,84 @@ final class StudioAnnotationTests: XCTestCase {
         XCTAssertEqual(try StudioAnnotationTransfer.decode(transfer.encoded()), transfer)
         let editor = model([annotation])
         XCTAssertEqual(try editor.annotationTransfer(at: 0).annotation, annotation)
+    }
+
+    func testFadesDecodeLenientlyAndAreWrittenOnlyWhenSet() throws {
+        let decoded = try project(overlays: #"""
+        { "annotations": [
+          { "id": "a", "kind": "arrow", "start": 0, "end": 4, "fadeIn": 0.5, "fadeOut": "slow" },
+          { "id": "b", "kind": "text", "start": 0, "end": 4, "fadeIn": 0, "fadeOut": 1.25 },
+          { "id": "c", "kind": "redact", "start": 0, "end": 4, "fadeIn": 5, "fadeOut": null }
+        ] }
+        """#).overlays.annotations
+        XCTAssertEqual(decoded.map(\.fadeIn), [0.5, 0, 5], "a fade is kept as it is written")
+        XCTAssertEqual(decoded.map(\.fadeOut), [0, 1.25, 0], "a fade that is not a number is none")
+        XCTAssertTrue(decoded.allSatisfy { $0.extra["fadeIn"] == nil && $0.extra["fadeOut"] == nil })
+
+        func written(_ annotation: StudioAnnotation) throws -> [String: Any] {
+            try XCTUnwrap(JSONSerialization.jsonObject(with: StudioJSON.makeEncoder().encode(annotation)) as? [String: Any])
+        }
+        XCTAssertEqual(try written(decoded[0])["fadeIn"] as? Double, 0.5)
+        XCTAssertNil(try written(decoded[0])["fadeOut"], "no fade is not written")
+        XCTAssertNil(try written(decoded[1])["fadeIn"])
+        XCTAssertEqual(try written(decoded[1])["fadeOut"] as? Double, 1.25)
+        XCTAssertEqual(try written(decoded[2])["fadeIn"] as? Double, 5, "a redaction keeps what it holds")
+        XCTAssertNil(try written(StudioAnnotation(end: 2, fadeIn: -1, fadeOut: .nan))["fadeIn"])
+
+        let transfer = StudioAnnotationTransfer(annotation: decoded[1], outputDurationSeconds: 4)
+        XCTAssertEqual(try StudioAnnotationTransfer.decode(transfer.encoded()).annotation.fadeOut, 1.25)
+    }
+
+    func testFadeFactorEasesShrinksToFitAndNeverFadesARedaction() {
+        let arrow = StudioAnnotation(start: 2, end: 6, fadeIn: 1, fadeOut: 2)
+        XCTAssertEqual(StudioAnnotationFade.factor(arrow, time: 2), 0)
+        XCTAssertEqual(StudioAnnotationFade.factor(arrow, time: 2.5), 0.5, accuracy: 1e-12)
+        XCTAssertEqual(StudioAnnotationFade.factor(arrow, time: 2.25), 0.15625, accuracy: 1e-12)
+        XCTAssertEqual(StudioAnnotationFade.factor(arrow, time: 3.5), 1)
+        XCTAssertEqual(StudioAnnotationFade.factor(arrow, time: 5), 0.5, accuracy: 1e-12)
+        XCTAssertEqual(StudioAnnotationFade.factor(arrow, time: 6), 0)
+
+        let short = StudioAnnotation(start: 0, end: 1, fadeIn: 3, fadeOut: 1)
+        let lengths = StudioAnnotationFade.lengths(fadeIn: short.fadeIn, fadeOut: short.fadeOut, start: short.start, end: short.end)
+        XCTAssertEqual(lengths.fadeIn, 0.75, accuracy: 1e-12, "the fades shrink in proportion to fit")
+        XCTAssertEqual(lengths.fadeOut, 0.25, accuracy: 1e-12)
+        XCTAssertEqual(StudioAnnotationFade.factor(short, time: 0.75), 1, accuracy: 1e-12)
+
+        let none = StudioAnnotation(start: 0, end: 4, fadeIn: -1, fadeOut: .infinity)
+        XCTAssertEqual(StudioAnnotationFade.factor(none, time: 0), 1)
+        XCTAssertEqual(StudioAnnotationFade.factor(none, time: 3.99), 1)
+        let redact = StudioAnnotation(kind: StudioAnnotationKind.redact, start: 0, end: 4, fadeIn: 1, fadeOut: 1)
+        XCTAssertEqual(StudioAnnotationFade.factor(redact, time: 0), 1)
+    }
+
+    func testThePausedSelectedAnnotationIsResolvedWithoutItsFades() throws {
+        let input = try project(overlays: #"""
+        { "annotations": [
+          { "kind": "arrow", "attach": "frame", "start": 0, "end": 4, "fadeIn": 1 },
+          { "kind": "arrow", "attach": "frame", "start": 0, "end": 4, "fadeIn": 1 }
+        ] }
+        """#)
+        let frame = StudioLayoutResolver.resolve(project: input, time: 0.5, canvasWidth: 1000, canvasHeight: 500, events: nil)
+        let faded = StudioAnnotationGeometry.resolveAll(project: input, frame: frame, time: 0.5, canvasWidth: 1000, canvasHeight: 500)
+        XCTAssertEqual(faded.map(\.opacity), [0.5, 0.5])
+        let editing = StudioAnnotationGeometry.resolveAll(project: input, frame: frame, time: 0.5, canvasWidth: 1000, canvasHeight: 500,
+                                                          unfadedIndex: 1)
+        XCTAssertEqual(editing.map(\.opacity), [0.5, 1])
+    }
+
+    @MainActor
+    func testAgentFadesAreZeroToThreeSecondsOnAnyKind() throws {
+        try AutomationCommandRouter.validateAnnotationLenses(in: ["overlays": ["annotations": [
+            ["kind": "arrow", "fadeIn": 0, "fadeOut": 3], ["kind": "redact", "fadeIn": 1.5], ["kind": "text", "fadeOut": NSNull()],
+        ] as [[String: Any]]]])
+        let invalid: [[String: Any]] = [["kind": "arrow", "fadeIn": 3.5], ["kind": "arrow", "fadeOut": -0.1],
+                                        ["kind": "callout", "fadeIn": "slow"], ["kind": "emoji", "fadeOut": true]]
+        for item in invalid {
+            XCTAssertThrowsError(try AutomationCommandRouter.validateAnnotationLenses(in: ["overlays": ["annotations": [item]]])) { error in
+                XCTAssertEqual((error as? AutomationError)?.code, .invalidParams)
+                XCTAssertTrue((error as? AutomationError)?.message.contains("fade") == true, "\(item)")
+            }
+        }
     }
 
     func testLensRimHistoryLayeringAndCrossClipPaste() throws {
@@ -329,6 +420,22 @@ final class StudioAnnotationTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(move.width) * 2000, try XCTUnwrap(move.height) * 1000, accuracy: 1e-6)
     }
 
+    func testImageCornerDragKeepsItsPixelAspectRatio() throws {
+        let start = StudioAnnotation(kind: StudioAnnotationKind.image, attach: .frame, end: 5, x: 0.5, y: 0.5, width: 0.2, height: 0.2)
+        let move = try XCTUnwrap(StudioAnnotationGeometry.moved(
+            start,
+            part: .bottomRight,
+            byX: 100,
+            byY: 0,
+            imagePixelAspectRatio: 2,
+            frame: wholeCanvas(),
+            canvasWidth: 1000,
+            canvasHeight: 500
+        ))
+
+        XCTAssertEqual(try XCTUnwrap(move.width) * 1000 / (try XCTUnwrap(move.height) * 500), 2, accuracy: 1e-6)
+    }
+
     func testRotatedAreaCanEnterTheCropWithItsCenterOutsideIt() throws {
         let frame = StudioResolvedFrame(sceneIndex: 0, layout: .screen,
             screen: StudioResolvedScreen(rect: StudioRect(x: 0, y: 0, width: 1000, height: 500),
@@ -417,6 +524,34 @@ final class StudioAnnotationTests: XCTestCase {
                 }
                 continue
             }
+            if item.isLine {
+                near(item.stroke, expected.stroke ?? .nan, "\(name) stroke")
+                near(item.halfWidth, expected.halfWidth ?? .nan, "\(name) halfWidth")
+                XCTAssertEqual(item.hasShaft, expected.hasShaft, "\(name) hasShaft")
+                near(item.tail, expected.tail, "\(name) tail")
+                near(item.headBase, expected.headBase, "\(name) headBase")
+                near(item.fillOpacity, expected.fillOpacity ?? 1, "\(name) fillOpacity")
+                near(item.rotation, expected.rotation ?? .nan, "\(name) rotation")
+                near(StudioAnnotationGeometry.rotate(item.tail, around: item.anchor, degrees: item.rotation), expected.turnedTail, "\(name) turnedTail")
+                continue
+            }
+            if item.isPointer {
+                XCTAssertEqual(item.pointerStyle.rawValue, expected.pointerStyle, "\(name) pointerStyle")
+                near(item.pointerSide, expected.side ?? .nan, "\(name) side")
+                near(item.stroke, expected.stroke ?? .nan, "\(name) stroke")
+                XCTAssertEqual(item.shadow, expected.shadow, "\(name) shadow")
+                near(item.fillOpacity, expected.fillOpacity ?? 1, "\(name) fillOpacity")
+                near(item.rotation, expected.rotation ?? .nan, "\(name) rotation")
+                near(StudioAnnotationGeometry.pointerBounds(anchor: item.anchor, style: item.pointerStyle, side: item.pointerSide), expected.bounds, "\(name) bounds")
+                let corners = StudioAnnotationGeometry.pointerOutline(anchor: item.anchor, style: item.pointerStyle, side: item.pointerSide)
+                XCTAssertEqual(corners.count, expected.corners?.count, "\(name) corner count")
+                for (cornerIndex, corner) in corners.enumerated() {
+                    guard let wanted = expected.corners?[safe: cornerIndex], let turned = expected.turnedCorners?[safe: cornerIndex] else { continue }
+                    near(corner, wanted, "\(name) corner \(cornerIndex)")
+                    near(StudioAnnotationGeometry.rotate(corner, around: item.anchor, degrees: item.rotation), turned, "\(name) turned corner \(cornerIndex)")
+                }
+                continue
+            }
             if item.isArrow {
                 near(item.stroke, expected.stroke ?? .nan, "\(name) stroke")
                 near(item.halfWidth, expected.halfWidth ?? .nan, "\(name) halfWidth")
@@ -444,6 +579,61 @@ final class StudioAnnotationTests: XCTestCase {
                 near(pointer.a, points[0], "\(name) pointer a")
                 near(pointer.b, points[1], "\(name) pointer b")
             }
+            XCTAssertEqual(item.calloutShape.rawValue, expected.calloutShape ?? "rectangle", "\(name) calloutShape")
+            let outline = StudioAnnotationGeometry.calloutOutline(item, box: placed.box)
+            XCTAssertEqual(outline != nil, expected.calloutShape != nil, "\(name) outline")
+            if let outline {
+                verifyOutline(outline, shape: item.calloutShape, tip: CGPoint(x: item.anchor.x, y: item.anchor.y), expected: expected, name: name)
+            }
+        }
+    }
+
+    /// The tail of an oval is the two points on its ellipse where the tail starts, and the trailing
+    /// circles of a thought bubble are the last three small circles of its outline.
+    private func verifyOutline(_ outline: CGPath, shape: CalloutShape, tip: CGPoint, expected: Fixture.Expected, name: String) {
+        var subpaths: [[CGPoint]] = []
+        outline.applyWithBlock { element in
+            let points = element.pointee.points
+            switch element.pointee.type {
+            case .moveToPoint:
+                subpaths.append([points[0]])
+            case .addLineToPoint:
+                subpaths[subpaths.count - 1].append(points[0])
+            case .addQuadCurveToPoint:
+                subpaths[subpaths.count - 1].append(points[1])
+            case .addCurveToPoint:
+                subpaths[subpaths.count - 1].append(points[2])
+            default:
+                break
+            }
+        }
+
+        switch shape {
+        case .oval:
+            let ends = subpaths.first ?? []
+            let tipped = ends.count > 2 && hypot(ends[ends.count - 1].x - tip.x, ends[ends.count - 1].y - tip.y) < 1e-9
+            XCTAssertEqual(tipped, expected.tailBase != nil, "\(name) tail")
+            XCTAssertNil(expected.dots, "\(name) dots")
+            guard tipped, let wanted = expected.tailBase, wanted.count == 2 else { return }
+            near(Double(ends[0].x), wanted[0].x, "\(name) tailBase 0 x")
+            near(Double(ends[0].y), wanted[0].y, "\(name) tailBase 0 y")
+            near(Double(ends[ends.count - 2].x), wanted[1].x, "\(name) tailBase 1 x")
+            near(Double(ends[ends.count - 2].y), wanted[1].y, "\(name) tailBase 1 y")
+        case .thought:
+            let hasDots = subpaths.count == 4
+            XCTAssertEqual(hasDots, expected.dots != nil, "\(name) dots")
+            XCTAssertNil(expected.tailBase, "\(name) tailBase")
+            guard hasDots, let wanted = expected.dots, wanted.count == 3 else { return }
+            for (offset, dot) in subpaths.suffix(3).enumerated() {
+                let xs = dot.map { Double($0.x) }
+                let ys = dot.map { Double($0.y) }
+                guard let left = xs.min(), let right = xs.max(), let top = ys.min(), let bottom = ys.max() else { continue }
+                near((left + right) / 2, wanted[offset].x, "\(name) dot \(offset) x")
+                near((top + bottom) / 2, wanted[offset].y, "\(name) dot \(offset) y")
+                near((right - left) / 2, wanted[offset].r, "\(name) dot \(offset) r")
+            }
+        case .rectangle:
+            break
         }
     }
 
@@ -475,6 +665,222 @@ final class StudioAnnotationTests: XCTestCase {
         XCTAssertEqual(first.extra["later"], .object(["keep": .bool(true)]))
         XCTAssertEqual(again.overlays.annotations[1].kind, "highlight")
         XCTAssertEqual(again.overlays.annotations[1].extra["strength"], .number(3))
+    }
+
+    func testAPointerKeepsItsStyleOnlyWhenNotTheArrowAndReadsAnUnknownStyleAsTheArrow() throws {
+        let project = try project(overlays: #"""
+        { "annotations": [
+          { "id": "a", "kind": "pointer", "pointerStyle": "hand", "fillOpacity": 0.5 },
+          { "id": "b", "kind": "pointer", "pointerStyle": "banana" },
+          { "id": "c", "kind": "pointer", "pointerStyle": 4 },
+          { "id": "d", "kind": "line", "fillOpacity": 0.25 },
+          { "id": "e", "kind": "pointer-3d", "pointerStyle": "hand" }
+        ] }
+        """#)
+        let annotations = project.overlays.annotations
+        XCTAssertEqual(annotations.map(\.pointerStyle), [.hand, .arrow, .arrow, .arrow, .arrow])
+        XCTAssertEqual(annotations[4].kind, "pointer-3d")
+        XCTAssertEqual(annotations[4].extra["pointerStyle"], nil)
+
+        let encoded = try XCTUnwrap(String(data: StudioJSON.makeEncoder().encode(project), encoding: .utf8))
+        XCTAssertEqual(encoded.components(separatedBy: "\"pointerStyle\"").count - 1, 1, "Only the hand is written")
+        let again = try StudioJSON.makeDecoder().decode(StudioProject.self, from: Data(encoded.utf8))
+        XCTAssertEqual(again.overlays.annotations, annotations)
+    }
+
+    func testTheClipboardRejectsAPointerStyleItDoesNotKnow() throws {
+        var annotation = StudioAnnotation(kind: StudioAnnotationKind.pointer, end: 5)
+        annotation.pointerStyle = .text
+        let valid = try StudioAnnotationTransfer(annotation: annotation, outputDurationSeconds: 3).encoded()
+        XCTAssertEqual(try StudioAnnotationTransfer.decode(valid).annotation.pointerStyle, .text)
+
+        let input = try StudioJSON.makeDecoder().decode([String: StudioJSONValue].self, from: valid)
+        for value in [StudioJSONValue.string("banana"), .number(1)] {
+            var fields = input
+            guard case .object(var inner) = fields["annotation"] else { return XCTFail("Missing annotation") }
+            inner["pointerStyle"] = value
+            fields["annotation"] = .object(inner)
+            XCTAssertThrowsError(try StudioAnnotationTransfer.decode(StudioJSON.makeEncoder().encode(fields)))
+        }
+    }
+
+    func testAPointerIsHeldByItsHotspotAndTurnsAboutIt() throws {
+        let project = try project(overlays: #"""
+        { "annotations": [ { "id": "a", "kind": "pointer", "pointerStyle": "hand", "x": 0.5, "y": 0.5, "rotation": 90, "end": 5 } ] }
+        """#)
+        let frame = StudioLayoutResolver.resolve(project: project, time: 1, canvasWidth: 1000, canvasHeight: 500, events: nil)
+        let resolved = try XCTUnwrap(StudioAnnotationGeometry.resolveAll(project: project, frame: frame, time: 1, canvasWidth: 1000, canvasHeight: 500).first)
+        XCTAssertTrue(resolved.isPointer)
+        near(resolved.anchor, StudioAnnotationPoint(x: 500, y: 250), "anchor")
+        near(resolved.pointerSide, 500 * 0.05, "side")
+        near(resolved.stroke, resolved.pointerSide * 0.04, "outline width")
+        let corner = StudioAnnotationGeometry.pointerOutline(anchor: resolved.anchor, style: .hand, side: resolved.pointerSide)[0]
+        near(StudioAnnotationGeometry.rotate(corner, around: resolved.anchor, degrees: 90), StudioAnnotationPoint(x: 500, y: 250), "the hotspot stays")
+    }
+
+    func testALineIsNothingAtLengthZeroAndMovesItsAnchorWithItsBody() throws {
+        let project = try project(overlays: #"""
+        { "annotations": [ { "id": "a", "kind": "line", "x": 0.5, "y": 0.5, "offsetX": 0, "offsetY": 0, "end": 5 },
+                           { "id": "b", "kind": "line", "x": 0.5, "y": 0.5, "offsetX": -0.2, "offsetY": 0, "fillOpacity": 0.4, "end": 5 } ] }
+        """#)
+        let frame = StudioLayoutResolver.resolve(project: project, time: 1, canvasWidth: 1000, canvasHeight: 500, events: nil)
+        let resolved = StudioAnnotationGeometry.resolveAll(project: project, frame: frame, time: 1, canvasWidth: 1000, canvasHeight: 500)
+        let line = try XCTUnwrap(resolved.first { $0.index == 1 })
+        XCTAssertTrue(line.isLine)
+        near(line.tail, StudioAnnotationPoint(x: 400, y: 250), "tail is 0.2 short sides, 100 of the 500, left of the anchor")
+        near(line.fillOpacity, 0.4, "fillOpacity")
+        near(line.stroke, 500 * 0.009, "stroke")
+    }
+
+    func testChoosingCalloutStyleSwitchesBetweenTextAndCallout() {
+        var model = self.model()
+        _ = model.addAnnotation(kind: StudioAnnotationKind.text, at: 10, events: nil)
+        XCTAssertTrue(model.setAnnotationKind(at: 0, to: StudioAnnotationKind.callout, time: 10, events: nil).changed)
+        XCTAssertEqual(model.project.overlays.annotations[0].kind, StudioAnnotationKind.callout)
+        XCTAssertTrue(model.setAnnotationKind(at: 0, to: StudioAnnotationKind.text, time: 10, events: nil).changed)
+        XCTAssertEqual(model.project.overlays.annotations[0].kind, StudioAnnotationKind.text)
+        XCTAssertFalse(model.setAnnotationKind(at: 0, to: StudioAnnotationKind.arrow, time: 10, events: nil).changed)
+    }
+
+    func testAnnotationKeepsItsCalloutShapeOnlyOnACalloutAndWhenNotARectangle() throws {
+        let project = try project(overlays: #"""
+        { "annotations": [
+          { "id": "a", "kind": "callout", "calloutShape": "oval" },
+          { "id": "b", "kind": "callout", "calloutShape": "thought" },
+          { "id": "c", "kind": "callout", "calloutShape": "banana" },
+          { "id": "d", "kind": "callout", "calloutShape": 4 },
+          { "id": "e", "kind": "text", "calloutShape": "oval" },
+          { "id": "f", "kind": "callout", "calloutShape": "rectangle" },
+          { "id": "g", "kind": "callout-3d", "calloutShape": "oval" }
+        ] }
+        """#)
+        let annotations = project.overlays.annotations
+        XCTAssertEqual(annotations.map(\.calloutShape), [.oval, .thought, .rectangle, .rectangle, .rectangle, .rectangle, .rectangle])
+        XCTAssertEqual(annotations[6].kind, "callout-3d")
+        XCTAssertNil(annotations[6].extra["calloutShape"])
+
+        let encoded = try XCTUnwrap(String(data: StudioJSON.makeEncoder().encode(project), encoding: .utf8))
+        XCTAssertEqual(encoded.components(separatedBy: "\"calloutShape\"").count - 1, 2, "Only the oval and the thought are written")
+        let again = try StudioJSON.makeDecoder().decode(StudioProject.self, from: Data(encoded.utf8))
+        XCTAssertEqual(again.overlays.annotations, annotations)
+    }
+
+    func testTheClipboardKeepsACalloutShapeAndRejectsOneItDoesNotKnow() throws {
+        var annotation = StudioAnnotation(kind: StudioAnnotationKind.callout, end: 5)
+        annotation.calloutShape = .thought
+        let valid = try StudioAnnotationTransfer(annotation: annotation, outputDurationSeconds: 3).encoded()
+        XCTAssertEqual(try StudioAnnotationTransfer.decode(valid).annotation.calloutShape, .thought)
+
+        let input = try StudioJSON.makeDecoder().decode([String: StudioJSONValue].self, from: valid)
+        for value in [StudioJSONValue.string("banana"), .number(1)] {
+            var fields = input
+            guard case .object(var inner) = fields["annotation"] else { return XCTFail("Missing annotation") }
+            inner["calloutShape"] = value
+            fields["annotation"] = .object(inner)
+            XCTAssertThrowsError(try StudioAnnotationTransfer.decode(StudioJSON.makeEncoder().encode(fields)))
+        }
+    }
+
+    func testChoosingACalloutShapeIsOneUndoableEditThatKeepsTheContentAndPlace() {
+        let plain = StudioAnnotation(
+            id: "a", kind: StudioAnnotationKind.text, attach: .frame, end: 20, x: 0.5, y: 0.5, offsetX: 0.1, offsetY: -0.2,
+            text: "Hello", style: .blue, fill: "#112233", textColor: "#445566"
+        )
+        var model = self.model([plain])
+
+        XCTAssertTrue(model.setAnnotationCalloutStyle(at: 0, to: .oval, time: 10, events: nil).changed)
+        let oval = model.project.overlays.annotations[0]
+        XCTAssertEqual(oval.kind, StudioAnnotationKind.callout)
+        XCTAssertEqual(oval.calloutShape, .oval)
+        XCTAssertEqual(StudioCalloutStyle(kind: oval.kind, shape: oval.calloutShape), .oval)
+        XCTAssertEqual(oval.text, "Hello")
+        XCTAssertEqual(oval.style, .blue)
+        XCTAssertEqual(oval.fill, "#112233")
+        XCTAssertEqual(oval.textColor, "#445566")
+
+        // From one shape to another, the box, the point and the offset stay.
+        XCTAssertTrue(model.setAnnotationCalloutStyle(at: 0, to: .thought, time: 10, events: nil).changed)
+        let thought = model.project.overlays.annotations[0]
+        XCTAssertEqual(thought.kind, StudioAnnotationKind.callout)
+        XCTAssertEqual(thought.calloutShape, .thought)
+        XCTAssertEqual([thought.x, thought.y, thought.offsetX, thought.offsetY], [oval.x, oval.y, oval.offsetX, oval.offsetY])
+
+        // None is a text box again, and it keeps no shape.
+        XCTAssertTrue(model.setAnnotationCalloutStyle(at: 0, to: .plain, time: 10, events: nil).changed)
+        let none = model.project.overlays.annotations[0]
+        XCTAssertEqual(none.kind, StudioAnnotationKind.text)
+        XCTAssertEqual(none.calloutShape, .rectangle)
+        XCTAssertEqual(none.text, "Hello")
+        XCTAssertEqual(StudioCalloutStyle(kind: none.kind, shape: none.calloutShape), .plain)
+        XCTAssertFalse(model.setAnnotationCalloutStyle(at: 0, to: .plain, time: 10, events: nil).changed)
+
+        model.undo()
+        XCTAssertEqual(model.project.overlays.annotations[0], thought)
+        model.undo()
+        XCTAssertEqual(model.project.overlays.annotations[0], oval)
+        model.undo()
+        XCTAssertEqual(model.project.overlays.annotations[0], plain)
+    }
+
+    func testAnOvalOrThoughtCalloutIsLargerThanItsTextWhichStaysCenteredInIt() throws {
+        let project = try project(overlays: #"""
+        { "annotations": [
+          { "id": "a", "kind": "callout", "attach": "frame", "x": 0.5, "y": 0.5, "offsetX": 0, "offsetY": -0.3, "text": "Hi", "end": 5 },
+          { "id": "b", "kind": "callout", "attach": "frame", "x": 0.5, "y": 0.5, "offsetX": 0, "offsetY": -0.3, "text": "Hi", "calloutShape": "oval", "end": 5 },
+          { "id": "c", "kind": "callout", "attach": "frame", "x": 0.5, "y": 0.5, "offsetX": 0, "offsetY": -0.3, "text": "Hi", "calloutShape": "thought", "end": 5 },
+          { "id": "d", "kind": "text", "attach": "frame", "x": 0.5, "y": 0.2, "text": "Hi", "calloutShape": "oval", "end": 5 }
+        ] }
+        """#)
+        // A 1000 by 500 canvas, so a medium font is 500 * 0.036 = 18 and the padding 12.6 across, 8.1 down.
+        let frame = StudioLayoutResolver.resolve(project: project, time: 1, canvasWidth: 1000, canvasHeight: 500, events: nil)
+        let resolved = StudioAnnotationGeometry.resolveAll(project: project, frame: frame, time: 1, canvasWidth: 1000, canvasHeight: 500)
+        XCTAssertEqual(resolved.map(\.calloutShape), [.rectangle, .oval, .thought, .rectangle])
+        for item in resolved { near(item.font, 18, "font") }
+
+        // The text may be as wide as 0.7 of the canvas less its padding, times what the shape leaves it:
+        // 700 - 25.2, 700 / sqrt 2 - 25.2 and 700 * 0.56 - 25.2.
+        near(resolved[0].maxTextWidth, 674.8, "rectangle maxTextWidth")
+        XCTAssertEqual(resolved[1].maxTextWidth, 469.7747, accuracy: 1e-4)
+        near(resolved[2].maxTextWidth, 366.8, "thought maxTextWidth")
+        near(resolved[3].maxTextWidth, 674.8, "text maxTextWidth")
+
+        // A text measuring 100 by 30 is 125.2 by 46.2 with its padding, and the shape's body is that over
+        // its share: 1, 1 / sqrt 2 and 0.56. Every box is centered on (500, 100), and so is the text.
+        func place(_ item: StudioResolvedAnnotation) -> StudioAnnotationBox {
+            StudioAnnotationGeometry.layoutBox(item, textWidth: 100, textHeight: 30, canvasWidth: 1000, canvasHeight: 500)
+        }
+        func roughly(_ actual: StudioRect, _ expected: StudioRect, _ message: String) {
+            XCTAssertEqual(actual.x, expected.x, accuracy: 1e-3, message + ".x")
+            XCTAssertEqual(actual.y, expected.y, accuracy: 1e-3, message + ".y")
+            XCTAssertEqual(actual.width, expected.width, accuracy: 1e-3, message + ".width")
+            XCTAssertEqual(actual.height, expected.height, accuracy: 1e-3, message + ".height")
+        }
+        let textRect = StudioRect(x: 450, y: 85, width: 100, height: 30)
+        let rectangle = place(resolved[0])
+        roughly(rectangle.box, StudioRect(x: 437.4, y: 76.9, width: 125.2, height: 46.2), "rectangle box")
+        roughly(rectangle.textRect, textRect, "rectangle textRect")
+        XCTAssertNotNil(rectangle.pointer)
+        let oval = place(resolved[1])
+        roughly(oval.box, StudioRect(x: 411.4702, y: 67.3317, width: 177.0595, height: 65.3367), "oval box")
+        roughly(oval.textRect, textRect, "oval textRect")
+        XCTAssertNil(oval.pointer, "The tail of an oval is in its outline")
+        let thought = place(resolved[2])
+        roughly(thought.box, StudioRect(x: 388.2143, y: 58.75, width: 223.5714, height: 82.5), "thought box")
+        roughly(thought.textRect, textRect, "thought textRect")
+        XCTAssertNil(thought.pointer)
+        roughly(place(resolved[3]).box, rectangle.box, "A text box is always a rectangle")
+
+        // The point is at (500, 250), below each body, so the outline reaches down to it.
+        XCTAssertNil(StudioAnnotationGeometry.calloutOutline(resolved[0], box: rectangle.box))
+        XCTAssertNil(StudioAnnotationGeometry.calloutOutline(resolved[3], box: rectangle.box))
+        for (item, placed) in [(resolved[1], oval), (resolved[2], thought)] {
+            let outline = try XCTUnwrap(StudioAnnotationGeometry.calloutOutline(item, box: placed.box))
+            let bounds = outline.boundingBoxOfPath
+            XCTAssertEqual(Double(bounds.maxY), 250, accuracy: 0.01, "\(item.calloutShape) reaches its point")
+            XCTAssertGreaterThanOrEqual(Double(bounds.minX), placed.box.x - 0.5)
+            XCTAssertLessThanOrEqual(Double(bounds.maxX), placed.box.maxX + 0.5)
+            XCTAssertGreaterThanOrEqual(Double(bounds.minY), placed.box.y - 0.5)
+        }
     }
 
     func testAProjectWithoutAnnotationsReadsAnEmptyList() throws {
@@ -599,6 +1005,281 @@ final class StudioAnnotationTests: XCTestCase {
         XCTAssertEqual(list[2].start, 60 - StudioEditorModel.minimumAnnotationDuration, accuracy: 1e-9)
         XCTAssertEqual(list[2].end, 60)
         XCTAssertEqual(Set(list.map(\.id)).count, 3)
+    }
+
+    func testAddingImageAnnotationRegistersItsMediaUpgradesToV4AndKeepsItsAspectRatio() throws {
+        let source = StudioOverlaySource(id: "image-source", file: "annotation-image.png", width: 400, height: 200)
+
+        // A single recording is converted to a timeline by the view model first.
+        var single = model()
+        XCTAssertFalse(single.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil, mediaSource: source).changed)
+        XCTAssertNil(single.manifest.overlaySources)
+
+        var original = StudioTimelineEditing.timelineProject(from: model().project)
+        original.schemaVersion = 3
+        var editor = StudioEditorModel(project: original)
+        XCTAssertFalse(editor.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil).changed)
+        let result = editor.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil, mediaSource: source)
+
+        XCTAssertEqual(result, StudioAnnotationEditResult(changed: true, index: 0))
+        XCTAssertEqual(editor.manifest.overlaySources, [source])
+        XCTAssertEqual(editor.manifest.schemaVersion, StudioOverlaySource.minimumSchemaVersion)
+        let annotation = editor.project.overlays.annotations[0]
+        XCTAssertEqual(annotation.mediaSourceId, source.id)
+        XCTAssertEqual(annotation.width, 0.25, accuracy: 1e-9)
+        XCTAssertEqual(annotation.height / annotation.width, 1920.0 / 1080.0 * 200.0 / 400.0, accuracy: 1e-9)
+
+        // The same ID naming another file is not the same image.
+        var other = source
+        other.file = "other.png"
+        XCTAssertFalse(editor.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil, mediaSource: other).changed)
+
+        // The registry is saved with the annotation, and opacity 1 is the default left unwritten.
+        let saved = editor.editableState.applied(to: original)
+        XCTAssertEqual(saved.overlaySources, [source])
+        XCTAssertEqual(saved.schemaVersion, 4)
+        let json = try XCTUnwrap(String(data: StudioJSON.makeEncoder().encode(saved), encoding: .utf8))
+        XCTAssertFalse(json.contains("mediaOpacity"))
+        XCTAssertTrue(editor.setAnnotationMediaOpacity(at: 0, to: 0.4).changed)
+        XCTAssertEqual(editor.project.overlays.annotations[0].mediaOpacity, 0.4, accuracy: 1e-9)
+        let faded = try XCTUnwrap(String(data: StudioJSON.makeEncoder().encode(editor.editableState.applied(to: original)), encoding: .utf8))
+        XCTAssertTrue(faded.contains("\"mediaOpacity\""))
+
+        editor.undo()
+        editor.undo()
+        XCTAssertTrue(editor.project.overlays.annotations.isEmpty)
+        XCTAssertEqual(editor.manifest.schemaVersion, 3)
+        XCTAssertNil(editor.manifest.overlaySources)
+        XCTAssertEqual(editor.editableState, StudioEditableState(project: original))
+        editor.redo()
+        XCTAssertEqual(editor.manifest.schemaVersion, 4)
+        XCTAssertEqual(editor.manifest.overlaySources, [source])
+
+        // A new width keeps the file's shape in the space the annotation is measured in.
+        XCTAssertTrue(editor.setAnnotationAttach(at: 0, to: .frame, time: 1, events: nil).changed)
+        XCTAssertTrue(editor.setAnnotationMediaWidth(at: 0, to: 0.5).changed)
+        let wide = editor.project.overlays.annotations[0]
+        XCTAssertEqual(wide.width, 0.5, accuracy: 1e-9)
+        XCTAssertEqual(wide.height, 0.5 * 1920.0 / 1080.0 * 200.0 / 400.0, accuracy: 1e-9)
+        XCTAssertTrue(editor.setAnnotationMediaWidth(at: 0, to: 1).changed)
+        XCTAssertEqual(editor.project.overlays.annotations[0].width, 1, accuracy: 1e-9)
+    }
+
+    // MARK: - Video overlays
+
+    private struct VideoClockFixture: Decodable {
+        struct Case: Decodable {
+            struct Annotation: Decodable {
+                let start: Double
+                let end: Double
+                let mediaStart: Double
+                let mediaLoop: Bool
+            }
+            struct Sample: Decodable {
+                let time: Double
+                let media: Double?
+            }
+            let name: String
+            let sourceDuration: Double
+            let edits: StudioEdits
+            let annotation: Annotation
+            let duration: Double
+            let samples: [Sample]
+        }
+        let cases: [Case]
+    }
+
+    func testVideoClockMatchesTheSharedFixture() throws {
+        let url = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("shared/studio/fixtures/overlays/video-clock.json")
+        let fixture = try StudioJSON.makeDecoder().decode(VideoClockFixture.self, from: Data(contentsOf: url))
+        XCTAssertFalse(fixture.cases.isEmpty)
+        for testCase in fixture.cases {
+            let map = StudioTimeMap(sourceDuration: testCase.sourceDuration, edits: testCase.edits)
+            var annotation = StudioAnnotation()
+            annotation.kind = StudioAnnotationKind.video
+            annotation.start = testCase.annotation.start
+            annotation.end = testCase.annotation.end
+            annotation.mediaStart = testCase.annotation.mediaStart
+            annotation.mediaLoop = testCase.annotation.mediaLoop
+            for sample in testCase.samples {
+                let label = "\(testCase.name) at \(sample.time)"
+                let media = StudioVideoOverlayClock.mediaTime(at: sample.time, of: annotation, duration: testCase.duration, map: map)
+                if let expected = sample.media {
+                    XCTAssertEqual(try XCTUnwrap(media, label), expected, accuracy: 1e-9, label)
+                } else {
+                    XCTAssertNil(media, label)
+                }
+            }
+        }
+    }
+
+    func testAVideoTrackPlaysUntilItsEndThenHoldsOrLoopsFromItsStartSecond() {
+        func check(_ parts: [StudioVideoOverlayPart], _ expected: [StudioVideoOverlayPart], _ label: String) {
+            XCTAssertEqual(parts.count, expected.count, label)
+            for (part, wanted) in zip(parts, expected) {
+                XCTAssertEqual(part.media, wanted.media, accuracy: 1e-9, label)
+                XCTAssertEqual(part.from, wanted.from, accuracy: 1e-9, label)
+                XCTAssertEqual(part.to, wanted.to, accuracy: 1e-9, label)
+                XCTAssertEqual(part.holds, wanted.holds, label)
+            }
+        }
+        check(StudioCompositionBuilder.videoOverlayParts(elapsed: 0.5, from: 10, to: 14, mediaStart: 1, loops: false, duration: 3),
+              [.init(media: 1.5, from: 10, to: 11.5, holds: false), .init(media: 3, from: 11.5, to: 14, holds: true)], "holds")
+        check(StudioCompositionBuilder.videoOverlayParts(elapsed: 0.5, from: 10, to: 14, mediaStart: 1, loops: true, duration: 3),
+              [.init(media: 1.5, from: 10, to: 11.5, holds: false), .init(media: 1, from: 11.5, to: 13.5, holds: false),
+               .init(media: 1, from: 13.5, to: 14, holds: false)], "loops")
+        check(StudioCompositionBuilder.videoOverlayParts(elapsed: 5, from: 0, to: 2, mediaStart: 0, loops: false, duration: 3),
+              [.init(media: 3, from: 0, to: 2, holds: true)], "already ended")
+        check(StudioCompositionBuilder.videoOverlayParts(elapsed: 0, from: 0, to: 1, mediaStart: 2.95, loops: true, duration: 3),
+              [.init(media: 2.95, from: 0, to: 0.05, holds: false), .init(media: 3, from: 0.05, to: 1, holds: true)], "short loop")
+    }
+
+    func testAddingAVideoPlaysItThroughOnTheClipsEditedClockAndUpgradesToV4() throws {
+        let video = StudioOverlaySource(id: "video-source", kind: .video, file: "annotation-video-a.mp4",
+                                        width: 640, height: 360, duration: 4, hasAudio: true)
+        var original = StudioTimelineEditing.timelineProject(from: model().project)
+        original.schemaVersion = 3
+        original.timeline?.clips[0].edits.speed = [StudioSpeedRange(start: 2, end: 4, rate: 2)]
+        var editor = StudioEditorModel(project: original)
+        var still = video
+        still.kindName = StudioOverlaySource.Kind.image.rawValue
+        still.duration = nil
+        XCTAssertFalse(editor.addAnnotation(kind: StudioAnnotationKind.video, at: 1, events: nil).changed)
+        XCTAssertFalse(editor.addAnnotation(kind: StudioAnnotationKind.video, at: 1, events: nil, mediaSource: still).changed)
+        XCTAssertFalse(editor.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil, mediaSource: video).changed)
+        var endless = video
+        endless.duration = 0
+        XCTAssertFalse(editor.addAnnotation(kind: StudioAnnotationKind.video, at: 1, events: nil, mediaSource: endless).changed)
+
+        XCTAssertTrue(editor.addAnnotation(kind: StudioAnnotationKind.video, at: 1, events: nil, mediaSource: video).changed)
+        XCTAssertEqual(editor.manifest.schemaVersion, 4)
+        XCTAssertEqual(editor.manifest.overlaySources, [video])
+        let added = editor.project.overlays.annotations[0]
+        XCTAssertEqual(added.kind, StudioAnnotationKind.video)
+        XCTAssertEqual(added.start, 1)
+        // 1 s plays 1 to 2, the double-speed 2 to 4 plays 1 s, and the last 2 s of video play 4 to 6.
+        XCTAssertEqual(added.end, 6, accuracy: 1e-9)
+        XCTAssertEqual(added.height / added.width, 1920.0 / 1080.0 * 360.0 / 640.0, accuracy: 1e-9)
+        XCTAssertEqual(added.mediaStart, 0)
+        XCTAssertFalse(added.mediaLoop)
+        XCTAssertEqual(StudioEditorModel.annotationAddedMessage(StudioAnnotationKind.video), "Video added.")
+
+        XCTAssertTrue(editor.setAnnotationMediaStart(at: 0, to: 9).changed)
+        XCTAssertEqual(editor.project.overlays.annotations[0].mediaStart, 4 - StudioEditorModel.minimumAnnotationDuration, accuracy: 1e-9)
+        XCTAssertFalse(editor.setAnnotationMediaStart(at: 0, to: .nan).changed)
+        XCTAssertTrue(editor.setAnnotationMediaStart(at: 0, to: 1.5).changed)
+        XCTAssertTrue(editor.setAnnotationMediaLoop(at: 0, to: true).changed)
+        XCTAssertTrue(editor.setAnnotationMediaOpacity(at: 0, to: 0.5).changed)
+
+        let saved = editor.editableState.applied(to: original)
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: StudioJSON.makeEncoder().encode(saved)) as? [String: Any])
+        let source = try XCTUnwrap((json["overlaySources"] as? [[String: Any]])?.first)
+        XCTAssertEqual(source["kind"] as? String, "video")
+        XCTAssertEqual(source["duration"] as? Double, 4)
+        XCTAssertEqual(source["hasAudio"] as? Bool, true)
+        let clip = try XCTUnwrap((json["timeline"] as? [String: Any]).flatMap { $0["clips"] as? [[String: Any]] }?.first)
+        let annotation = try XCTUnwrap(((clip["overlays"] as? [String: Any])?["annotations"] as? [[String: Any]])?.first)
+        XCTAssertEqual(annotation["mediaStart"] as? Double, 1.5)
+        XCTAssertEqual(annotation["mediaLoop"] as? Bool, true)
+        XCTAssertNil(annotation["mediaMuted"], "Sound is reserved and not written")
+        XCTAssertThrowsError(try editor.annotationTransfer(at: 0).encoded(), "A video needs its project media")
+
+        for _ in 0..<5 { editor.undo() }
+        XCTAssertEqual(editor.editableState, StudioEditableState(project: original))
+
+        // Started 2.5 s in, it has 1.5 s to play: 1 to 2, then 2 to 3 at double speed.
+        XCTAssertTrue(editor.addAnnotation(kind: StudioAnnotationKind.video, at: 1, events: nil, mediaSource: video, mediaStart: 2.5).changed)
+        XCTAssertEqual(editor.project.overlays.annotations[0].mediaStart, 2.5)
+        XCTAssertEqual(editor.project.overlays.annotations[0].end, 3, accuracy: 1e-9)
+    }
+
+    func testVideoSourcesAndAnnotationsAreValidatedAndKeepTheirReservedSoundFields() throws {
+        let video = StudioOverlaySource(id: "video-source", kind: .video, file: "annotation-video-a.mp4", width: 640, height: 360, duration: 4)
+        var editor = StudioEditorModel(project: StudioTimelineEditing.timelineProject(from: model().project))
+        XCTAssertTrue(editor.addAnnotation(kind: StudioAnnotationKind.video, at: 1, events: nil, mediaSource: video).changed)
+        var project = editor.manifest
+        project.timeline?.clips[0].overlays?.annotations[0].extra["mediaMuted"] = .bool(false)
+        project.timeline?.clips[0].overlays?.annotations[0].extra["mediaVolume"] = .number(0.5)
+        let decoded = try StudioJSON.makeDecoder().decode(StudioProject.self, from: StudioJSON.makeEncoder().encode(project))
+        XCTAssertEqual(decoded, project)
+        XCTAssertEqual(decoded.timeline?.clips[0].overlays?.annotations[0].extra["mediaVolume"], .number(0.5))
+
+        func refuses(_ change: (inout StudioProject) -> Void, _ label: String) {
+            var broken = project
+            change(&broken)
+            XCTAssertThrowsError(try StudioJSON.makeEncoder().encode(broken), label)
+        }
+        refuses({ $0.overlaySources?[0].kindName = StudioOverlaySource.Kind.image.rawValue }, "a video naming an image")
+        refuses({ $0.overlaySources?[0].kindName = "gif" }, "an unknown source kind")
+        refuses({ $0.overlaySources?[0].duration = nil }, "a video without a length")
+        refuses({ $0.timeline?.clips[0].overlays?.annotations[0].mediaStart = 4 }, "a start at the end of the video")
+        refuses({ $0.schemaVersion = 3 }, "a video before version 4")
+    }
+
+    func testSharedProjectRulesFixtureValidatesOverlaySources() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("shared/studio/fixtures/validation/project-rules.json")
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let projectJSON = try JSONSerialization.data(withJSONObject: try XCTUnwrap(fixture["project"]))
+        let project = try StudioJSON.makeDecoder().decode(StudioProject.self, from: projectJSON)
+        XCTAssertEqual(project.overlaySources?.count, 2)
+
+        for invalidCase in try XCTUnwrap(fixture["invalidOverlaySources"] as? [[String: Any]]) {
+            var invalidProject = try XCTUnwrap(JSONSerialization.jsonObject(with: projectJSON) as? [String: Any])
+            invalidProject["overlaySources"] = invalidCase["sources"]
+            let invalidData = try JSONSerialization.data(withJSONObject: invalidProject)
+            XCTAssertThrowsError(try StudioJSON.makeDecoder().decode(StudioProject.self, from: invalidData),
+                                 invalidCase["name"] as? String ?? "invalid overlay sources")
+        }
+    }
+
+    func testOnlyAVideosTimingRebuildsThePlayer() {
+        let video = StudioOverlaySource(id: "video-source", kind: .video, file: "annotation-video-a.mp4", width: 640, height: 360, duration: 4)
+        var editor = StudioEditorModel(project: StudioTimelineEditing.timelineProject(from: model().project))
+        let empty = StudioTimelineSignature(project: editor.manifest)
+        XCTAssertTrue(editor.addAnnotation(kind: StudioAnnotationKind.video, at: 1, events: nil, mediaSource: video).changed)
+        let placed = StudioTimelineSignature(project: editor.manifest)
+        XCTAssertNotEqual(placed, empty)
+        XCTAssertTrue(editor.setAnnotationCornerRadius(at: 0, to: 0.1).changed)
+        XCTAssertTrue(editor.setAnnotationMediaOpacity(at: 0, to: 0.5).changed)
+        XCTAssertEqual(StudioTimelineSignature(project: editor.manifest), placed)
+        XCTAssertTrue(editor.setAnnotationMediaLoop(at: 0, to: true).changed)
+        XCTAssertNotEqual(StudioTimelineSignature(project: editor.manifest), placed)
+    }
+
+    func testImageAnnotationsAndTheirRegistryRequireVersion4EvenInAStashedTake() throws {
+        let source = StudioOverlaySource(id: "image-source", file: "annotation-image.png", width: 400, height: 200)
+        var original = StudioTimelineEditing.timelineProject(from: model().project)
+        original.schemaVersion = 3
+        var editor = StudioEditorModel(project: original)
+        _ = editor.addAnnotation(kind: StudioAnnotationKind.image, at: 1, events: nil, mediaSource: source)
+        let v4 = editor.manifest
+        let encoded = try StudioJSON.makeEncoder().encode(v4)
+        XCTAssertEqual(try StudioJSON.makeDecoder().decode(StudioProject.self, from: encoded).overlaySources, [source])
+
+        func refusal(_ project: StudioProject) -> String {
+            do {
+                _ = try StudioJSON.makeEncoder().encode(project)
+                return ""
+            } catch {
+                return "\(error)"
+            }
+        }
+        var older = v4
+        older.schemaVersion = 3
+        XCTAssertTrue(refusal(older).contains("version 4"), refusal(older))
+        var registryOnly = older
+        registryOnly.timeline?.clips[0].overlays?.annotations = []
+        XCTAssertTrue(refusal(registryOnly).contains("version 4"), refusal(registryOnly))
+        var stashed = registryOnly
+        stashed.overlaySources = nil
+        var stashedClip = try XCTUnwrap(v4.timeline?.clips.first)
+        stashedClip.id = "stashed-clip"
+        let take = StudioPlanTake(id: "take", origin: .imported, sourceIds: [stashedClip.sourceId], clips: [stashedClip])
+        stashed.plan = StudioPlan(segments: [StudioPlanSegment(id: "segment", title: "Intro", takes: [take])])
+        XCTAssertTrue(refusal(stashed).contains("version 4"), refusal(stashed))
     }
 
     func testAddingGoesInTheMiddleOfWhatIsInView() {
@@ -858,6 +1539,38 @@ final class StudioAnnotationTests: XCTestCase {
         }
     }
 
+    func testDraggingARotatedMidpointChangesOnlyTheBend() throws {
+        for angle in [90.0, 180, 37] {
+            var arrow = StudioAnnotation(attach: .frame, offsetX: -0.4, offsetY: 0, rotation: angle)
+            arrow.arrowBend = -0.1
+            let radians = angle * .pi / 180
+            let move = try XCTUnwrap(moved(arrow, .bend, 60 * sin(radians), -60 * cos(radians)))
+            XCTAssertEqual(try XCTUnwrap(move.arrowBend), 0.2, accuracy: 1e-9)
+            XCTAssertEqual([move.x, move.y, move.offsetX, move.offsetY], [arrow.x, arrow.y, arrow.offsetX, arrow.offsetY])
+            XCTAssertNil(move.rotation)
+        }
+    }
+
+    @MainActor
+    func testArrowCurveSamplesTransferAndUndoAsOneGesture() throws {
+        var arrow = StudioAnnotation(end: 5)
+        arrow.style = .berry
+        var original = model([arrow])
+        original.beginEditingGroup()
+        let state = StudioEditorState(model: original)
+        XCTAssertTrue(state.applyAnnotationSample { $0.setAnnotationArrowBend(at: 0, to: 0.3) })
+        XCTAssertFalse(state.applyAnnotationSample { $0.setAnnotationArrowBend(at: 0, to: 0.3) })
+        XCTAssertTrue(state.applyAnnotationSample { $0.setAnnotationArrowBend(at: 0, to: -0.25) })
+        var edited = try XCTUnwrap(state.model)
+        edited.commitEditingGroup()
+        let transfer = StudioAnnotationTransfer(annotation: edited.previewProject.overlays.annotations[0], outputDurationSeconds: 5)
+        XCTAssertEqual(transfer.annotation.arrowBend, -0.25)
+        XCTAssertEqual(try StudioAnnotationTransfer.decode(transfer.encoded()), transfer)
+        edited.undo()
+        XCTAssertEqual(edited.project.overlays.annotations[0].arrowBend, 0)
+        XCTAssertEqual(edited.project.overlays.annotations[0].style, .berry)
+    }
+
     func testATurnedArrowKeepsWhatIsDraggedUnderThePointerAndTheOtherEndWhereItIs() throws {
         // Turned a quarter about its tip at (200, 100), the tail is drawn at (100, 200).
         let arrow = StudioAnnotation(attach: .frame, x: 0.2, y: 0.2, offsetX: 0.2, offsetY: 0.2, rotation: 90)
@@ -1007,15 +1720,40 @@ final class StudioAnnotationTests: XCTestCase {
         XCTAssertEqual(list[2].redactLevel, .medium)
         XCTAssertEqual(list[0].start, 1)
         XCTAssertEqual(list[0].end, 4)
-        XCTAssertEqual(list[0].width, 0.2, accuracy: 1e-9)
+        XCTAssertEqual(list[0].width * 1920, list[0].height * 1080, accuracy: 1e-9)
         XCTAssertEqual(list[0].height, 0.15, accuracy: 1e-9)
+        XCTAssertEqual(list[2].width, 0.2, accuracy: 1e-9)
+        XCTAssertEqual(list[2].height, 0.15, accuracy: 1e-9)
         XCTAssertEqual(list[3].x, 0.25, accuracy: 1e-9, "In the middle of the zoom")
-        XCTAssertEqual(list[3].width, 0.1, accuracy: 1e-9, "A fifth of the half that the zoom shows")
-        XCTAssertEqual(list[3].height, 0.075, accuracy: 1e-9)
+        XCTAssertEqual(list[3].width, list[0].width / 2, accuracy: 1e-9)
+        XCTAssertEqual(list[3].height, list[0].height / 2, accuracy: 1e-9)
 
         for count in [3, 2, 1, 0] {
             editor.undo()
             XCTAssertEqual(editor.project.overlays.annotations.count, count)
+        }
+    }
+
+    func testNewShapesHaveEqualPixelSidesOnACroppedScreenAndAPortraitFrame() throws {
+        var project = model().project
+        project.canvas.aspect = .portrait9x16
+        project.screen.crop = StudioRect(x: 0.45, y: 0, width: 0.1, height: 1)
+        project.zooms = [StudioZoom(start: 0, end: 5, scale: 2, easeIn: 0, easeOut: 0)]
+        project.sources.camera = StudioCameraSource(width: 1280, height: 720, duration: 60)
+        project.scenes.append(StudioScene(start: 10, layout: .camera))
+        var editor = StudioEditorModel(project: project)
+        let canvas = StudioCanvasMath.naturalCanvas(project: editor.project)
+        for time in [1.0, 12.0] {
+            let frame = StudioLayoutResolver.resolve(project: editor.project, time: time, canvasWidth: canvas.width, canvasHeight: canvas.height, events: nil)
+            for kind in StudioAnnotationKind.shapes {
+                let index = try XCTUnwrap(editor.addAnnotation(kind: kind, at: time, events: nil).index)
+                let shape = editor.project.overlays.annotations[index]
+                XCTAssertEqual(shape.attach, time == 1 ? .screen : .frame)
+                let resolved = try XCTUnwrap(StudioAnnotationGeometry.resolve(
+                    shape, index: index, frame: frame, time: time, canvasWidth: canvas.width, canvasHeight: canvas.height))
+                XCTAssertEqual(resolved.rect.width, resolved.rect.height, accuracy: 1e-6, kind)
+                XCTAssertGreaterThanOrEqual(min(shape.width, shape.height), StudioEditorModel.minimumAreaSize - 1e-9)
+            }
         }
     }
 
@@ -1031,7 +1769,12 @@ final class StudioAnnotationTests: XCTestCase {
         XCTAssertTrue(state.applyAnnotationSample { $0.setAnnotationScale(at: 0, to: 1.5) })
         XCTAssertFalse(state.applyAnnotationSample { $0.setAnnotationScale(at: 0, to: 1.5) })
         XCTAssertTrue(state.applyAnnotationSample { $0.setAnnotationShapeFillOpacity(at: 0, to: 0.65) })
-        XCTAssertEqual(notifications, 2)
+        var paint = MarkGradient.berry
+        paint.angle = 215
+        XCTAssertTrue(state.applyAnnotationSample { $0.setAnnotationGradient(at: 0, to: paint, inside: true) })
+        XCTAssertFalse(state.applyAnnotationSample { $0.setAnnotationGradient(at: 0, to: paint, inside: true) })
+        XCTAssertEqual(state.model?.previewProject.overlays.annotations[0].fillGradient, paint)
+        XCTAssertEqual(notifications, 3)
         var edited = try XCTUnwrap(state.model)
         edited.commitEditingGroup()
         let after = edited.previewProject.overlays.annotations[0]
@@ -1263,6 +2006,12 @@ final class StudioAnnotationTests: XCTestCase {
             var expected: [Expected]
         }
 
+        struct Dot: Decodable {
+            var x: Double
+            var y: Double
+            var r: Double
+        }
+
         struct Expected: Decodable {
             var index: Int
             var kind: String
@@ -1281,6 +2030,9 @@ final class StudioAnnotationTests: XCTestCase {
             var box: StudioRect?
             var textRect: StudioRect?
             var pointer: [StudioAnnotationPoint]?
+            var calloutShape: String?
+            var tailBase: [StudioAnnotationPoint]?
+            var dots: [Dot]?
             var rect: StudioRect?
             var shapeFill: String?
             var shapeFillOpacity: Double?
@@ -1293,8 +2045,19 @@ final class StudioAnnotationTests: XCTestCase {
             var zoom: Double?
             var glassOptics: Bool?
             var shadow: Bool?
+            var pointerStyle: String?
+            var side: Double?
+            var bounds: StudioRect?
+            var corners: [StudioAnnotationPoint]?
+            var turnedCorners: [StudioAnnotationPoint]?
+            var turnedTail: StudioAnnotationPoint?
+            var rotation: Double?
         }
     }
+}
+
+private extension Array {
+    subscript(safe index: Int) -> Element? { indices.contains(index) ? self[index] : nil }
 }
 
 /// Whether what the geometry works out reaches the picture: the compositor's drawing, read back.
@@ -1382,6 +2145,46 @@ final class StudioAnnotationDrawingTests: XCTestCase {
         assertColor(drawn, 600, 619, black, "where an arrow drawn upside down would be")
     }
 
+    func testCurvedArrowDrawsItsGradientAndRimOnTheBowedShaft() {
+        var curved = flatArrow
+        curved.arrowBend = -0.25
+        curved.effect = .berry
+        curved.fill = StudioAnnotationGeometry.colors(.berry).fill
+        let gradient = compositor.drawAnnotations([curved], over: background, renderSize: size)
+        assertColor(gradient, 600, 100, black, "no straight shaft")
+        let early = pixels(gradient, x: 450, y: 213)[0]
+        let late = pixels(gradient, x: 750, y: 213)[0]
+        XCTAssertGreaterThan(late[0], early[0] + 20)
+        XCTAssertGreaterThan(early[2], late[2] + 20)
+
+        curved.effect = .sticker
+        curved.fill = StudioAnnotationGeometry.colors(.sticker).fill
+        curved.opacity = 0.5
+        let outlined = compositor.drawAnnotations([curved], over: background, renderSize: size)
+        assertColor(outlined, 600, 250, [44, 33, 92], "the midpoint fades once")
+        assertColor(outlined, 600, 258, [128, 128, 128], "white rim beyond the curve")
+    }
+
+    func testChangingJustAGradientAngleRepaintsTheStudioBitmap() {
+        var shape = area("rectangle", fill: "#FF0000", rect: StudioRect(x: 200, y: 200, width: 300, height: 120))
+        shape.stroke = 10
+        shape.strokeGradient = MarkGradient(start: shape.fill, end: "#0000FF", angle: 0)
+        shape.shapeFill = "#00FF00"
+        shape.fillGradient = MarkGradient(start: shape.shapeFill, end: "#000000", angle: 90)
+        shape.shapeFillOpacity = 0.5
+        let first = compositor.drawAnnotations([shape], over: background, renderSize: size)
+        assertColor(first, 200, 260, red, "first outline stop")
+        XCTAssertGreaterThan(pixels(first, x: 350, y: 210)[0][1], 110)
+        XCTAssertLessThan(pixels(first, x: 350, y: 310)[0][1], 16)
+        shape.fillGradient?.angle = 270
+        let flipped = compositor.drawAnnotations([shape], over: background, renderSize: size)
+        assertColor(flipped, 200, 260, red, "unchanged outline")
+        XCTAssertGreaterThan(pixels(flipped, x: 350, y: 310)[0][1], 110)
+        shape.strokeGradient?.angle = 180
+        let reversed = compositor.drawAnnotations([shape], over: background, renderSize: size)
+        assertColor(reversed, 200, 260, [0, 0, 255], "reversed outline")
+    }
+
     func testAFadedAnnotationLetsThroughWhatIsUnderIt() {
         var faded = flatArrow
         faded.opacity = 0.5
@@ -1402,6 +2205,96 @@ final class StudioAnnotationDrawingTests: XCTestCase {
 
         assertColor(blueOnTop, 600, 100, blue, "the last of red, blue")
         assertColor(redOnTop, 600, 100, red, "the last of blue, red")
+    }
+
+    func testImageOverlayKeepsItsUprightPixelOrderAndOpacity() throws {
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.setFillColor(NSColor.red.cgColor)
+        context.fill(CGRect(x: 0, y: 1, width: 1, height: 1))
+        context.setFillColor(NSColor.green.cgColor)
+        context.fill(CGRect(x: 1, y: 1, width: 1, height: 1))
+        context.setFillColor(NSColor.blue.cgColor)
+        context.fill(CGRect(x: 0, y: 0, width: 1, height: 1))
+        context.setFillColor(NSColor.yellow.cgColor)
+        context.fill(CGRect(x: 1, y: 0, width: 1, height: 1))
+        let png = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(png, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try XCTUnwrap(context.makeImage()), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try (png as Data).write(to: directory.appendingPathComponent("overlay.png"))
+
+        let source = StudioOverlaySource(id: "overlay", file: "overlay.png", width: 2, height: 2)
+        var project = StudioProject(
+            id: "00000000-0000-0000-0000-000000000001",
+            sources: StudioSources(screen: StudioScreenSource(width: 1920, height: 1080, duration: 60)),
+            scenes: [StudioScene(layout: .screen)]
+        )
+        project.canvas.padding = 0
+        project.overlaySources = [source]
+        var annotation = StudioResolvedAnnotation(
+            index: 0, kind: StudioAnnotationKind.image, opacity: 0.5, fill: "#FFFFFF", textColor: "#FFFFFF",
+            anchor: StudioAnnotationPoint(x: 640, y: 360)
+        )
+        annotation.rect = StudioRect(x: 320, y: 180, width: 640, height: 360)
+        annotation.mediaSourceId = source.id
+        let drawn = compositor.drawAnnotations(
+            [annotation], project: project, projectDirectory: directory, over: background, renderSize: size
+        )
+
+        assertColor(drawn, 480, 270, [128, 0, 0], "top-left source pixels")
+        assertColor(drawn, 800, 270, [0, 128, 0], "top-right source pixels")
+        assertColor(drawn, 480, 450, [0, 0, 128], "bottom-left source pixels")
+        assertColor(drawn, 800, 450, [128, 128, 0], "bottom-right source pixels")
+    }
+
+    func testImageOverlayShadowNeverShowsACardThroughTransparentPixels() throws {
+        let context = try XCTUnwrap(CGContext(
+            data: nil, width: 2, height: 2, bitsPerComponent: 8, bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+        ))
+        context.clear(CGRect(x: 0, y: 0, width: 2, height: 2))
+        let png = NSMutableData()
+        let destination = try XCTUnwrap(CGImageDestinationCreateWithData(png, "public.png" as CFString, 1, nil))
+        CGImageDestinationAddImage(destination, try XCTUnwrap(context.makeImage()), nil)
+        XCTAssertTrue(CGImageDestinationFinalize(destination))
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try (png as Data).write(to: directory.appendingPathComponent("clear.png"))
+
+        let source = StudioOverlaySource(id: "clear", file: "clear.png", width: 2, height: 2)
+        var project = StudioProject(
+            id: "00000000-0000-0000-0000-000000000001",
+            sources: StudioSources(screen: StudioScreenSource(width: 1920, height: 1080, duration: 60)),
+            scenes: [StudioScene(layout: .screen)]
+        )
+        project.overlaySources = [source]
+        var annotation = StudioResolvedAnnotation(
+            index: 0, kind: StudioAnnotationKind.image, opacity: 1, fill: "#FFFFFF", textColor: "#FFFFFF",
+            anchor: StudioAnnotationPoint(x: 640, y: 360)
+        )
+        annotation.rect = StudioRect(x: 320, y: 180, width: 640, height: 360)
+        annotation.mediaSourceId = source.id
+        annotation.shadow = true
+        let gray = CIImage(color: CIColor(red: 0.5, green: 0.5, blue: 0.5)).cropped(to: CGRect(origin: .zero, size: size))
+        let drawn = compositor.drawAnnotations(
+            [annotation], project: project, projectDirectory: directory, over: gray, renderSize: size
+        )
+
+        // Only the shadow darkens the frame under a transparent image; nothing lightens it.
+        let center = pixels(drawn, x: 640, y: 360)[0]
+        XCTAssertLessThan(center[0], 110, "the shadow is drawn under the image: \(center)")
+        XCTAssertEqual(center[0], center[2], accuracy: 3, "the shadow is neutral: \(center)")
+        let far = pixels(drawn, x: 60, y: 60)[0]
+        XCTAssertEqual(far[0], 128, accuracy: 3, "the frame elsewhere is unchanged: \(far)")
     }
 
     func testACalloutIsABoxWithItsTextAndAPointerToWhatItPointsAt() {

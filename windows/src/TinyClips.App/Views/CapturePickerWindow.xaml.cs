@@ -75,13 +75,13 @@ public sealed partial class CapturePickerWindow : Window
         };
     }
 
-    private void Configure(CapturePickerIntent intent, bool countdownEnabled, int countdownDuration, double videoTimeLimitMinutes)
+    private void Configure(CapturePickerIntent intent, bool countdownEnabled, int countdownDuration, double videoTimeLimitMinutes, bool isReplacement)
     {
         _countdownEnabled = countdownEnabled;
         _countdownDuration = countdownDuration <= 0 ? 3 : countdownDuration;
         _videoTimeLimitMinutes = videoTimeLimitMinutes < 0 ? 0 : videoTimeLimitMinutes;
         _completed = false;
-        _result = new TaskCompletionSource<CapturePickerResult?>();
+        _result = new TaskCompletionSource<CapturePickerResult?>(TaskCreationOptions.RunContinuationsAsynchronously);
 
         var captureType = intent.GetCaptureType();
         ModeIcon.Glyph = intent switch
@@ -90,13 +90,13 @@ public sealed partial class CapturePickerWindow : Window
             CapturePickerIntent.Gif => "\uE8B9",
             _ => "\uE722",
         };
-        ModeLabel.Text = intent.GetLabel();
-        AutomationProperties.SetName(ModeLabel, $"{intent.GetLabel()} mode");
+        ModeLabel.Text = isReplacement ? "Replacement" : intent.GetLabel();
+        AutomationProperties.SetName(ModeLabel, $"{ModeLabel.Text} mode");
 
         UpdateTimerLabel();
         LimitButton.Visibility = captureType == CaptureType.Video ? Visibility.Visible : Visibility.Collapsed;
         var isScreenshot = captureType == CaptureType.Screenshot;
-        ScrollButton.Visibility = isScreenshot ? Visibility.Visible : Visibility.Collapsed;
+        ScrollButton.Visibility = isScreenshot && !isReplacement ? Visibility.Visible : Visibility.Collapsed;
         _freezeBeforeSelectingSeparator.Visibility = isScreenshot ? Visibility.Visible : Visibility.Collapsed;
         _freezeBeforeSelectingItem.Visibility = isScreenshot ? Visibility.Visible : Visibility.Collapsed;
         _freezeBeforeSelectingItem.IsChecked = App.Services.GetRequiredService<ICaptureSettings>().ScreenshotFreezeBeforeSelecting;
@@ -105,8 +105,10 @@ public sealed partial class CapturePickerWindow : Window
 
     private bool IsScrollingAvailable => ScrollButton.Visibility == Visibility.Visible;
 
-    public static Task<CapturePickerResult?> RunAsync(CapturePickerIntent intent, bool countdownEnabled, int countdownDuration, double videoTimeLimitMinutes = 0)
+    public static async Task<CapturePickerResult?> RunAsync(CapturePickerIntent intent, bool countdownEnabled, int countdownDuration, double videoTimeLimitMinutes = 0,
+        bool isReplacement = false, CancellationToken token = default)
     {
+        token.ThrowIfCancellationRequested();
         var window = _pooled;
         if (window is null || window._isShowing)
         {
@@ -114,15 +116,24 @@ public sealed partial class CapturePickerWindow : Window
             _pooled ??= window;
         }
 
-        window.Configure(intent, countdownEnabled, countdownDuration, videoTimeLimitMinutes);
+        window.Configure(intent, countdownEnabled, countdownDuration, videoTimeLimitMinutes, isReplacement);
         window.PositionNearTopOfPrimaryDisplay();
         window._isShowing = true;
         _active = window;
         window._pendingRegionApply = true;
-        window.AppWindow.Show();
-        window.Activate();
-        CaptureFlowTrace.Mark("picker: activated");
-        return window._result.Task;
+        var result = window._result;
+        try
+        {
+            window.AppWindow.Show();
+            window.Activate();
+            CaptureFlowTrace.Mark("picker: activated");
+            return await result.Task.WaitAsync(token);
+        }
+        finally
+        {
+            // Never close a later session reusing the same pooled window.
+            if (ReferenceEquals(window._result, result)) window.Complete(null);
+        }
     }
 
     private void OnActivated(object sender, WindowActivatedEventArgs args)
@@ -281,7 +292,7 @@ public sealed partial class CapturePickerWindow : Window
 
     private void Complete(CapturePickerMode? mode)
     {
-        if (_completed)
+        if (_completed || (mode is { } choice && !IsScrollingAvailable && !choice.IsSingleScreenshot()))
         {
             return;
         }

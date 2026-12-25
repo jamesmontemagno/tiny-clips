@@ -76,11 +76,13 @@ internal sealed partial class WindowChecks
     /// </summary>
     private void HeaderControlsLineUp(Editor editor)
     {
-        string[] ids = ["StudioPlanToggleButton", "StudioProjectMenuButton", "StudioUndoButton", "StudioRedoButton", "StudioCanvasSizeButton", "StudioCanvasComboBox", "StudioExportButton"];
+        List<string> ids = ["StudioProjectMenuButton", "StudioUndoButton", "StudioRedoButton", "StudioStylesButton", "StudioCanvasSizeButton", "StudioExportButton"];
         var placed = OnUi(() =>
         {
             var root = editor.Window.Content;
             root.UpdateLayout();
+            if (editor.Window.ViewModel.IsPlanned) ids.Add("StudioPlanToggleButton");
+            if (editor.Window.ViewModel.OffersBothPanes) ids.Add("StudioBothPanesToggleButton");
             return ids
                 .Select(id => (Id: id, Control: DescendantIn<Microsoft.UI.Xaml.Controls.Control>(root, id)))
                 .Where(found => found.Control is { Visibility: Microsoft.UI.Xaml.Visibility.Visible })
@@ -93,8 +95,8 @@ internal sealed partial class WindowChecks
         var undo = placed.FirstOrDefault(item => item.Id == "StudioUndoButton").Box;
         var redo = placed.FirstOrDefault(item => item.Id == "StudioRedoButton").Box;
         _report.Check(
-            "the header's Project, Undo, Redo, Canvas size, aspect ratio and Export controls are as tall as each other and level, and Undo and Redo are the same size",
-            placed.Length >= ids.Length - 1 && level && undo.Width > 0 && Math.Abs(undo.Width - redo.Width) <= 0.5 && Math.Abs(undo.Height - redo.Height) <= 0.5,
+            "the header's Project, Undo, Redo, Styles, Canvas and Export controls are as tall as each other and level, and Undo and Redo are the same size",
+            placed.Length == ids.Count && level && undo.Width > 0 && Math.Abs(undo.Width - redo.Width) <= 0.5 && Math.Abs(undo.Height - redo.Height) <= 0.5,
             string.Join("; ", placed.Select(item => $"{item.Id} {F(item.Box.Width, "0.#")}x{F(item.Box.Height, "0.#")} at y {F(item.Box.Y, "0.#")}")));
 
         static Windows.Foundation.Rect DrawnBox(Microsoft.UI.Xaml.Controls.Control control, Microsoft.UI.Xaml.UIElement root)

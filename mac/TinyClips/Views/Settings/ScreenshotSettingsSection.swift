@@ -12,6 +12,7 @@ struct ScreenshotSettingsSection: View {
                 }
             }
             .help("Choose the default file format for screenshots.")
+            .settingsSearchAnchor("Default format")
 
             if settings.imageFormat == .jpeg || settings.imageFormat == .webp {
                 SettingsSliderRow(
@@ -31,6 +32,7 @@ struct ScreenshotSettingsSection: View {
                 Text("25%").tag(25)
             }
             .help("Resize the saved screenshot relative to captured pixels.")
+            .settingsSearchAnchor("Default scale")
         }
 
         SettingsFormSection("Before Capture", icon: "camera.aperture") {
@@ -100,6 +102,7 @@ struct ScreenshotSettingsSection: View {
                 }
             }
             .help("Choose the tool selected when the screenshot editor opens.")
+            .settingsSearchAnchor("Default editor tool")
 
             SettingsToggleRow(
                 title: "Copy to clipboard",
@@ -107,6 +110,35 @@ struct ScreenshotSettingsSection: View {
                 help: "Copy screenshots to the clipboard as an image, whether or not they are saved.",
                 accessibilityHint: "Copy screenshots as an image. At least one screenshot output must stay on."
             )
+        }
+
+        SettingsFormSection("Floating Preview", icon: "photo.on.rectangle",
+                            footer: "Drag the thumbnail to share it. Pin keeps it visible until you close or unpin it.") {
+            Picker("Show floating preview", selection: $settings.screenshotPreviewMode) {
+                Text("When no editor opens").tag(ScreenshotPreviewMode.whenNoEditor)
+                Text("Always").tag(ScreenshotPreviewMode.always)
+                Text("Never").tag(ScreenshotPreviewMode.never)
+            }
+            .settingsSearchAnchor("Show floating preview")
+            .onChange(of: settings.screenshotPreviewMode) { _, mode in
+                if mode == .never { ScreenshotPreviewStack.shared.dismissAll() }
+            }
+            if settings.screenshotPreviewMode != .never {
+                SettingsSliderRow(
+                    title: "Dismiss after",
+                    value: $settings.screenshotPreviewTimeout.doubleValue,
+                    range: 5...60,
+                    step: 1,
+                    valueText: "\(settings.screenshotPreviewTimeout)s",
+                    help: "The timer pauses while you use the preview."
+                )
+            }
+        }
+
+        SettingsFormSection("Styles", icon: "paintpalette") {
+            SettingsActionRow(title: "Screenshot styles", description: "Create, edit, and delete the styles you choose in the screenshot editor.") {
+                Button("Manage styles…") { SettingsWindowManager.shared.selectedTab = .styles }
+            }
         }
 
         SettingsAdvancedSection(startsExpanded: settings.excludeClickLightFromScreenshots) {

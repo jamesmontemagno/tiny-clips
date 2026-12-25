@@ -11,16 +11,150 @@ import UniformTypeIdentifiers
 struct StudioTakeNotice: Equatable {
     let projectID: String
     let name: String
+    var trimmerMessage: String?
 
     var libraryName: String { StudioTakeDestination(projectID: projectID, name: name).libraryName }
-    var message: String { "Take also saved as draft “\(libraryName)” in the Library." }
+    var message: String { trimmerMessage ?? "Take also saved as draft “\(libraryName)” in the Library." }
 }
 
-/// Only the annotation inspector and preview handles need to follow intermediate slider values.
-/// Keep a single model so a save or close during a gesture still sees the latest edit.
+struct StudioTrimDraft: Equatable {
+    let clipID: String?
+    let isStart: Bool
+    let start: Double
+    let end: Double
+    var edge: Double { isStart ? start : end }
+}
+
+/// Where a Studio window's export is. This one value replaces separate flags for the Export and
+/// Export Audio popovers, the render and its progress, the kind being rendered, and a close
+/// waiting on the render, so combinations such as "exporting audio" with nothing rendering
+/// cannot happen.
+enum StudioExportState: Equatable {
+    enum Kind: Equatable {
+        case video, audio
+    }
+
+    case idle
+    /// The Export or Export Audio popover is asking for the options. `closingAfterward` is a
+    /// window close that waits for the export.
+    case choosingOptions(Kind, closingAfterward: Bool)
+    /// A movie, a step, a highlight or the sound is rendering.
+    case exporting(Kind, progress: Double, closingAfterward: Bool)
+
+    var isIdle: Bool { self == .idle }
+
+    /// The kind whose popover is showing.
+    var choosingOptions: Kind? {
+        if case .choosingOptions(let kind, _) = self { return kind }
+        return nil
+    }
+
+    /// The kind being rendered.
+    var exporting: Kind? {
+        if case .exporting(let kind, _, _) = self { return kind }
+        return nil
+    }
+
+    /// The render's progress from 0 to 1, and 0 while nothing renders.
+    var progress: Double {
+        if case .exporting(_, let progress, _) = self { return progress }
+        return 0
+    }
+
+    var closesAfterward: Bool {
+        switch self {
+        case .idle: return false
+        case .choosingOptions(_, let closing), .exporting(_, _, let closing): return closing
+        }
+    }
+
+    /// The render reported `progress`. A report that arrives after the render ended changes nothing.
+    func reporting(_ progress: Double) -> StudioExportState {
+        guard case .exporting(let kind, _, let closing) = self else { return self }
+        return .exporting(kind, progress: progress, closingAfterward: closing)
+    }
+
+    /// The same state, with no close waiting for it.
+    var notClosingAfterward: StudioExportState {
+        switch self {
+        case .idle: return .idle
+        case .choosingOptions(let kind, _): return .choosingOptions(kind, closingAfterward: false)
+        case .exporting(let kind, let progress, _): return .exporting(kind, progress: progress, closingAfterward: false)
+        }
+    }
+}
+
+/// Seeks that follow a dragged handle. A player drops a seek that is still running when another
+/// arrives, so seeking at every pointer sample can leave the picture where it was for the whole
+/// drag. Here one seek runs at a time and the newest target waits for it: the picture lags the
+/// handle by one seek, never by a queue, and the last target is always shown.
+struct StudioChaseSeek {
+    private(set) var generation = 0
+    private var isSeeking = false
+    private var pending: Double?
+
+    /// The time to seek to now, or nil when a seek is running and this target waits for it.
+    mutating func request(_ time: Double) -> Double? {
+        guard !isSeeking else {
+            pending = time
+            return nil
+        }
+        isSeeking = true
+        return time
+    }
+
+    /// A seek issued under `generation` is over. The time to seek to next, or nil when none
+    /// arrived meanwhile or the chase was reset since.
+    mutating func finish(generation finished: Int) -> Double? {
+        guard finished == generation, isSeeking else { return nil }
+        guard let next = pending else {
+            isSeeking = false
+            return nil
+        }
+        pending = nil
+        return next
+    }
+
+    /// Ends the chase, so the seeks still running no longer ask for a next one.
+    mutating func reset() {
+        generation += 1
+        isSeeking = false
+        pending = nil
+    }
+}
+
+/// What the player shows while a trim handle is dragged. The player holds only the frames the
+/// clip keeps now, so a handle dragged outward keeps showing the clip's first or last frame
+/// until the drag ends and the player is built again.
+enum StudioTrimPreview {
+    /// The project time to show for a handle at source time `edge`: the frame the clip would
+    /// start on for the start handle, the last frame it would end on for the end handle. Never
+    /// outside the clip, so a handle does not show its neighbour.
+    static func projectTime(edge: Double, isStart: Bool, clip: StudioTimelineMap.Clip, frameDuration: Double) -> Double {
+        let half = frameDuration / 2
+        let time = clip.projectStart + clip.timeMap.sourceToOutput(edge)
+        if isStart { return min(time, max(clip.projectStart, clip.projectEnd - half)) }
+        return max(clip.projectStart, min(time, clip.projectEnd) - half)
+    }
+
+    /// How far from `time` a seek may land while dragging, in seconds. Landing on the exact frame
+    /// decodes forward from a key frame each time. A frame or two toward the inside of the clip
+    /// looks the same in motion and is found sooner. The exact frame is shown when the drag ends.
+    static func dragTolerance(
+        at time: Double, isStart: Bool, clip: StudioTimelineMap.Clip, frameDuration: Double
+    ) -> (before: Double, after: Double) {
+        let slack = 2 * frameDuration
+        if isStart { return (0, min(slack, max(0, clip.projectEnd - time - frameDuration / 2))) }
+        return (min(slack, max(0, time - clip.projectStart)), 0)
+    }
+}
+
+/// Only live controls and preview handles follow intermediate values. Keep a single model so
+/// a save or close during a gesture still sees the latest edit.
 @MainActor
 final class StudioEditorState: ObservableObject {
     @Published fileprivate(set) var model: StudioEditorModel?
+    fileprivate(set) var trimDraft: StudioTrimDraft?
 
     init(model: StudioEditorModel? = nil) {
         self.model = model
@@ -30,6 +164,127 @@ final class StudioEditorState: ObservableObject {
         guard var current = model, current.isGroupingEdits, change(&current).changed else { return false }
         model = current
         return true
+    }
+
+    // Only the trim bar draws this draft. Publishing the model here would refresh every inspector.
+    func applyTrimSample(isStart: Bool, to time: Double) -> Bool {
+        guard let model, model.isGroupingEdits else { return false }
+        let timing = model.trimTiming(isStart: isStart, to: time)
+        if timing == nil, trimDraft != nil { return false }
+        let edits = timing ?? model.project.edits
+        let draft = StudioTrimDraft(
+            clipID: model.selectedClip?.id, isStart: isStart,
+            start: edits.trimStart, end: edits.trimEnd ?? model.sourceDuration
+        )
+        guard draft != trimDraft else { return false }
+        trimDraft = draft
+        return true
+    }
+}
+
+enum StudioCaptionInput: Hashable {
+    case selectedRecording, finishedVideo
+}
+
+/// The recording projection and the whole cut have different clocks and different replacement
+/// targets. Keep the exact target, not the project's modification date: a title edit is harmless.
+struct StudioCaptionJob {
+    let id = UUID()
+    let input: StudioCaptionInput
+    let project: StudioProject
+    let reviewedMix: String?
+    let externalRecording: StudioVideoSourceIdentity?
+    private let clipID: String?
+
+    init(editor: StudioEditorModel, input: StudioCaptionInput, store: StudioProjectStore) throws {
+        self.input = input
+        clipID = editor.selectedClip?.id
+        switch input {
+        case .selectedRecording:
+            project = editor.project
+            reviewedMix = nil
+        case .finishedVideo:
+            project = editor.manifest
+            reviewedMix = try StudioFinishedCaptionTrack.fingerprint(editor.manifest)
+        }
+        // A referenced v1 video can be replaced at the same path without changing the edit list.
+        externalRecording = input == .finishedVideo && project.schemaVersion == 1 && project.sources.screen.external
+            ? try store.videoSourceIdentity(at: store.paths(for: project).screenURL) : nil
+    }
+
+    func isCurrent(in editor: StudioEditorModel, store: StudioProjectStore) -> Bool {
+        guard project.id == editor.manifest.id else { return false }
+        switch input {
+        case .selectedRecording:
+            return !editor.usesFinishedCaptions && editor.selectedClip?.id == clipID
+                && editor.project.sources == project.sources && editor.project.captions == project.captions
+        case .finishedVideo:
+            guard editor.manifest.schemaVersion == project.schemaVersion else { return false }
+            if let externalRecording {
+                guard editor.manifest.sources.screen == project.sources.screen,
+                      (try? store.videoSourceIdentity(at: store.paths(for: editor.manifest).screenURL)) == externalRecording
+                else { return false }
+            }
+            return editor.manifest.timeline?.finishedCaptions == project.timeline?.finishedCaptions
+                && (try? StudioFinishedCaptionTrack.fingerprint(editor.manifest)) == reviewedMix
+        }
+    }
+}
+
+/// Review edits live here, never in the project or its undo history. The comparison includes the
+/// old finished text even when that track is stale or the user has switched back to clip captions.
+@MainActor
+final class StudioFinishedCaptionDraft: ObservableObject {
+    let job: StudioCaptionJob
+    let language: String?
+    let cues: [StudioCaptionCue]
+    let previous: [StudioCaptionCue]
+    @Published private(set) var selection: Int
+    @Published private var corrections: [Int: String] = [:]
+
+    init?(job: StudioCaptionJob, proposal: StudioGeneratedCaptions, playhead: Double) {
+        guard job.input == .finishedVideo, !proposal.cues.isEmpty else { return nil }
+        self.job = job
+        language = proposal.language
+        let ordered = proposal.cues.inTimeOrder()
+        cues = ordered
+        previous = job.project.timeline?.finishedCaptions?.cues.inTimeOrder() ?? []
+        selection = StudioCaptionEditing.position(at: playhead, in: ordered)
+            ?? ordered.firstIndex(where: { $0.start > playhead }) ?? 0
+    }
+
+    var isReplacement: Bool { job.project.timeline?.finishedCaptions != nil }
+
+    func select(_ index: Int) {
+        guard cues.indices.contains(index) else { return }
+        selection = index
+    }
+
+    func text(at index: Int) -> String {
+        corrections[index] ?? cues[index].text
+    }
+
+    func setText(_ text: String, at index: Int) {
+        guard cues.indices.contains(index) else { return }
+        corrections[index] = text
+    }
+
+    var editedCues: [StudioCaptionCue] {
+        var result = cues
+        for (index, text) in corrections {
+            let cleaned = StudioCaptionResolver.cleanText(text)
+            if cleaned != StudioCaptionResolver.cleanText(cues[index].text) {
+                result[index].text = cleaned
+                result[index].words = []
+            }
+        }
+        return result
+    }
+
+    static func read(_ text: String, duration: Double) -> StudioCaptionFiles.Contents {
+        // An identity map clamps the file to the picture without undoing any clip's cuts or rates.
+        StudioCaptionFiles.read(text, timing: .editedVideo,
+                                timeMap: StudioTimeMap(sourceDuration: duration, edits: StudioEdits()))
     }
 }
 
@@ -62,7 +317,9 @@ final class StudioViewModel: ObservableObject {
     @Published private(set) var playhead: Double = 0 {
         didSet { followPlayheadIntoScene() }
     }
-    @Published private(set) var isPlaying = false
+    @Published private(set) var isPlaying = false {
+        didSet { if isPlaying != oldValue { syncUnfadedAnnotation() } }
+    }
     @Published private(set) var narrationPlayer: AVPlayer?
     @Published private(set) var narrationCountdown: Int?
     @Published private(set) var narrationLevel = 0.0
@@ -76,11 +333,31 @@ final class StudioViewModel: ObservableObject {
     private(set) var narrationInput = ""
     private var finishNarration = false
     private var retryNarrationRequested = false
-    @Published private(set) var isExporting = false
-    @Published private(set) var exportProgress: Double = 0
+    /// The one owner of the window's export, from the Export or Export Audio popover to the end of
+    /// the render.
+    @Published private(set) var exportState = StudioExportState.idle
+    var isExporting: Bool { exportState.exporting != nil }
+    var exportProgress: Double { exportState.progress }
 
     /// Whether the Export popover is showing, asking for the resolution and quality.
-    @Published private(set) var isChoosingExportOptions = false
+    var isChoosingExportOptions: Bool { exportState.choosingOptions == .video }
+    /// Whether the Export Audio popover is showing, asking for the format and quality.
+    var isChoosingAudioExportOptions: Bool { exportState.choosingOptions == .audio }
+    /// Whether the export running is of the sound alone.
+    var isExportingAudio: Bool { exportState.exporting == .audio }
+    /// Whether the frame at the playhead is being drawn for Annotate, Copy or Save Frame.
+    @Published private(set) var isPreparingFrame = false
+    /// Whether part of the video is being made into a GIF for the GIF editor.
+    @Published private(set) var isPreparingGif = false
+    private var frameTask: Task<Void, Never>?
+    private var gifTask: Task<Void, Never>?
+    private var gifRequestID: UUID?
+    /// GIF editors opened from this window, which bring it back when they close.
+    private var openGifRequests: Set<UUID> = []
+    /// Confirms Copy Frame and Save Frame as Image over the preview.
+    let frameCopyFeedback = CopyFeedback()
+    /// The frame open in the screenshot editor from Annotate This Frame.
+    let frameAnnotation = FrameAnnotationHandoff()
     /// The zoom the inspector shows, as its place in the project's zooms, or nil. It stays on its
     /// zoom while edits, undo, and redo change the list around it.
     @Published private(set) var selectedZoomIndex: Int?
@@ -93,21 +370,84 @@ final class StudioViewModel: ObservableObject {
     @Published private(set) var selectedSpeedIndex: Int?
 
     /// The annotation the inspector shows, as its place in the project's annotations, or nil.
-    @Published private(set) var selectedAnnotationIndex: Int?
+    @Published private(set) var selectedAnnotationIndex: Int? {
+        didSet { if selectedAnnotationIndex != oldValue { syncUnfadedAnnotation() } }
+    }
     @Published private(set) var annotationClipboardChangeCount = NSPasteboard.general.changeCount
     @Published private(set) var annotationClipboardNotice: String?
+    /// Flips the inspector's Copy button after an annotation copy from the button, menu or ⌘C.
+    let annotationCopyFeedback = CopyFeedback()
 
     /// The inspector panel on show. Taking hold of a zoom, a cut, a speed change, a scene, or the
     /// camera shows the panel that edits it.
     @Published private(set) var inspectorPanel: StudioInspectorPanel = .background
-    @Published private(set) var isInspectorExpanded = true
     @Published private(set) var isBrowsingBackgroundImages = false
 
+    // A narrow window folds one pane without forgetting the user's choices for a wider one.
+    @Published private(set) var wantsInspector = true
+    @Published private var wantsPlan = true
+    @Published private var prefersPlan = true
+    @Published private var narrowPanes = false
+    @Published private(set) var showBothPanes = false
+    private var previewPressed = false
+    private var revealAfterPress = false
+
+    var offersBothPanes: Bool { narrowPanes && isPlanned && !isPlanOnly }
+    private var sharesPaneSpace: Bool { offersBothPanes && !showBothPanes && wantsPlan && wantsInspector }
+    var isInspectorExpanded: Bool { wantsInspector && !(sharesPaneSpace && prefersPlan) }
     var inspectorToggleLabel: String { isInspectorExpanded ? "Hide Editor Controls" : "Show Editor Controls" }
+
+    var isPlanSidebarVisible: Bool {
+        get { isPlanned && wantsPlan && !(sharesPaneSpace && !prefersPlan) }
+        set {
+            guard isPlanned else { return }
+            commitCaptionText()
+            wantsPlan = newValue
+            prefersPlan = newValue
+            if !newValue { showBothPanes = false }
+        }
+    }
+
+    func setNarrowPanes(_ narrow: Bool, focusInPlan: Bool? = nil) {
+        guard narrowPanes != narrow else { return }
+        narrowPanes = narrow
+        if sharesPaneSpace, let focusInPlan { prefersPlan = focusInPlan }
+    }
+
+    func setShowBothPanes(_ both: Bool) {
+        commitCaptionText()
+        showBothPanes = both
+        if both {
+            wantsPlan = true
+            wantsInspector = true
+        }
+    }
 
     func toggleInspector() {
         commitCaptionText()
-        isInspectorExpanded.toggle()
+        wantsInspector = !isInspectorExpanded
+        prefersPlan = !wantsInspector
+        if !wantsInspector { showBothPanes = false }
+    }
+
+    private func revealInspector() {
+        guard !wantsInspector || (isPlanned && prefersPlan) else { return }
+        if previewPressed {
+            revealAfterPress = true
+            return
+        }
+        if offersBothPanes && !showBothPanes { commitSegmentText() }
+        if !wantsInspector { wantsInspector = true }
+        if isPlanned { prefersPlan = false }
+    }
+
+    // Switching panes under the pointer would move the canvas partway through the drag.
+    func setPreviewPressed(_ pressed: Bool) {
+        previewPressed = pressed
+        if !pressed && revealAfterPress {
+            revealAfterPress = false
+            revealInspector()
+        }
     }
 
     /// Whether the timeline is shown under the preview. Kept per editor, never saved with the project.
@@ -129,13 +469,25 @@ final class StudioViewModel: ObservableObject {
         isTimelineExpanded.toggle()
     }
 
-    /// The cue whose text the Captions panel shows, as its place in `project.captions.cues`. Apart
+    /// The cue whose text the Captions panel shows, as its place in `editingCaptions.cues`. Apart
     /// from the timeline's selection: captions have no lane.
     @Published private(set) var selectedCaptionIndex: Int?
 
-    /// Whether captions are being made from the recording's sound. Editing goes on meanwhile,
-    /// because what comes of it is in source time.
-    @Published private(set) var isGeneratingCaptions = false
+    @Published private(set) var captionJob: StudioCaptionJob?
+    @Published private(set) var finishedCaptionDraft: StudioFinishedCaptionDraft?
+    var isGeneratingCaptions: Bool { captionJob != nil }
+    private var captionReplay: Range<Double>?
+
+    /// Every highlight of the project, project highlights first, in finished-video time.
+    @Published private(set) var highlightItems: [StudioHighlightItem] = []
+    /// The highlight the Highlights lane and the highlight bar show as selected.
+    @Published private(set) var selectedHighlightKey: StudioHighlightKey?
+    /// The selected highlight playing in the main transport, until it ends or is stopped.
+    @Published private(set) var highlightPlayback: StudioHighlightPlayback?
+    /// Asks the highlight bar to put the cursor in the selected highlight's name.
+    @Published private(set) var highlightRenameRequest = 0
+    /// While a highlight edge is dragged, the preview follows it one seek at a time.
+    private var highlightChase = StudioChaseSeek()
 
     /// Whether generating was asked to stop and has not yet. Speech recognition stops between
     /// stretches of work, so this can last for seconds.
@@ -183,7 +535,6 @@ final class StudioViewModel: ObservableObject {
     /// The segment last chosen in the plan, while the timeline's selection is what it was then.
     @Published private var focusedSegmentID: String?
     private var focusedWithClipID: String?
-    @Published var isPlanSidebarVisible = true
     /// What is typed into a segment's details, until the box is left. So typing is one undo step.
     private var pendingSegmentDetails: (id: String, details: StudioSegmentDetails)?
     private var isStartingPlayback = false
@@ -195,6 +546,9 @@ final class StudioViewModel: ObservableObject {
     /// Set by the window. Called to close it once an export started from the close prompt is done.
     var requestClose: (() -> Void)?
 
+    /// Set by the window. Brings it back to the front when an editor opened from it closes.
+    var presentWindow: (() -> Void)?
+
     /// Set by the window. Whether it is in front of someone, so that what they would otherwise
     /// miss can be sent as a notification instead.
     var isWindowInFront: (() -> Bool)?
@@ -203,16 +557,18 @@ final class StudioViewModel: ObservableObject {
     @Published private var events = StudioEvents()
     private var sourceEventsTask: Task<Void, Never>?
     private(set) var timelineMap: StudioTimelineMap?
+    private(set) var markedMoments: [StudioTimelineMap.Moment] = []
     private(set) var minimumTimelineDetailHeight: CGFloat?
     private var diskState: StudioEditableState?
     private var assemblyTask: Task<Void, Never>?
-    private var generatingClipID: String?
     private var paths: StudioProjectPaths?
     private var pendingPlaybackPaths: StudioProjectPaths?
     private var playback: StudioPlayback?
     private(set) var isInGesture = false
-    private var annotationGestureChanged = false
-    private var annotationPreviewTask: Task<Void, Never>?
+    private var gestureChanged = false
+    private var narrationCleanupGestureChanged = false
+    private var gesturePreviewTask: Task<Void, Never>?
+    private var trimChase = StudioChaseSeek()
     private var needsPreviewRefresh = false
     private var isRefreshingPreview = false
     private var timeObserver: Any?
@@ -221,8 +577,6 @@ final class StudioViewModel: ObservableObject {
     private var previewTask: Task<Void, Never>?
     private var exportTask: Task<Void, Never>?
     private var hasUnsavedEdits = false
-    private var closesAfterExport = false
-    private var closesAfterChoosingExportOptions = false
     private var deletesOnClose = false
     private var isTornDown = false
     private var destinationScope: URL?
@@ -276,9 +630,7 @@ final class StudioViewModel: ObservableObject {
 
     private let captionGenerator: StudioCaptionGenerating
     private var captionGenerationTask: Task<Void, Never>?
-
-    /// Which generation the progress that comes in belongs to. Some can arrive after the end.
-    private var captionGenerationNumber = 0
+    private var captionResultAfterGesture: (job: StudioCaptionJob, result: StudioGeneratedCaptions)?
 
     init(
         projectID: String,
@@ -307,8 +659,8 @@ final class StudioViewModel: ObservableObject {
 
     func timelineImportSnapshot() -> StudioProject? {
         guard isEditable, let source = manifest else { return nil }
-        guard source.schemaVersion == 1, let text = pendingCaptionText,
-              let index = selectedCaptionIndex else {
+        guard let text = pendingCaptionText, let index = selectedCaptionIndex,
+              StudioTimelineEditing.singleRecording(from: source) != nil else {
             return source
         }
 
@@ -363,11 +715,20 @@ final class StudioViewModel: ObservableObject {
     var canDeleteProject: Bool { state != .loading && !isBusy }
     var canUndo: Bool { isEditable && (editor?.canUndo ?? false) }
     var canRedo: Bool { isEditable && (editor?.canRedo ?? false) }
-    var canExport: Bool { isEditable && !isGeneratingCaptions && (editor?.outputDuration ?? 0) > 0 }
+    var canExport: Bool { canAssemble && !isPlanOnly && videoDuration > 0 }
     var exportHelp: String {
         isPlanOnly
             ? (StudioExporter.Error.planOnly.errorDescription ?? "")
             : "Choose a resolution and quality, and export the video (Command-E)"
+    }
+    /// Whether an export would have anything to hear.
+    var hasSoundToExport: Bool { manifest.map(StudioAudioExportPresets.hasSound) ?? false }
+    var canExportAudio: Bool { canExport && hasSoundToExport }
+    var exportAudioHelp: String {
+        if isPlanOnly { return StudioExporter.Error.planOnly.errorDescription ?? "" }
+        if manifest != nil, !hasSoundToExport { return StudioExporter.Error.noSound.errorDescription ?? "" }
+        if isInGesture { return "Finish the edit in progress, then export the audio" }
+        return "Export only the sound, with narration and every edit, as M4A or WAV"
     }
     var hasCamera: Bool { editor?.hasCamera ?? false }
 
@@ -472,8 +833,32 @@ final class StudioViewModel: ObservableObject {
         seekProject(to: seconds)
     }
 
+    func jumpToMoment(_ moment: StudioTimelineMap.Moment) {
+        guard isEditable, !isInGesture, let index = markedMoments.firstIndex(of: moment) else { return }
+        commitCaptionText()
+        pause()
+        seekProject(to: moment.projectTime, preferring: moment.clipID)
+        announce(RecordingMoments.announcement(index: index, count: markedMoments.count, at: moment.projectTime))
+    }
+
+    /// Takes every mark out of the project, from every recording on the timeline, as one undo
+    /// step, and says how many there were. Zero, with nothing changed, when there were none.
+    @discardableResult
+    func clearMarkedMoments() -> Int {
+        guard isEditable, !isInGesture, let cleared = editor?.markCount, cleared > 0 else { return 0 }
+        commitCaptionText()
+        edit { _ = $0.clearMarks() }
+        guard editor?.markCount == 0 else { return 0 }
+        announce(RecordingMoments.clearedAnnouncement(count: cleared))
+        return cleared
+    }
+
     private func seekProject(to seconds: Double, preferring clipID: String? = nil) {
-        guard let timelineMap else { return }
+        // Before a v1 project has been converted, its player still runs in source time.
+        guard let timelineMap else {
+            if let editor { seek(to: editor.sourceTime(forOutputTime: seconds)) }
+            return
+        }
         let time = min(max(0, seconds), timelineMap.duration)
         showProjectPosition(time, preferring: clipID)
         player?.seek(to: CMTime(seconds: time, preferredTimescale: 48_000), toleranceBefore: .zero, toleranceAfter: .zero)
@@ -482,21 +867,24 @@ final class StudioViewModel: ObservableObject {
     private func showProjectPosition(_ time: Double, preferring clipID: String? = nil) {
         guard let position = timelineMap?.sourcePosition(atProjectTime: time, preferring: clipID) else { return }
         if selectedClipID != position.clipID {
+            if !usesFinishedCaptions, pendingCaptionText != nil { commitCaptionText() }
             editor?.selectClip(id: position.clipID)
-            clearClipSelection()
+            clearClipSelection(keepingFinishedCue: usesFinishedCaptions)
             loadSelectedEvents()
         }
         playhead = position.sourceTime
     }
 
-    private func clearClipSelection() {
+    private func clearClipSelection(keepingFinishedCue: Bool = false) {
         selectedSilenceIndex = nil
         selectedZoomIndex = nil
         selectedCutIndex = nil
         selectedSpeedIndex = nil
         selectedAnnotationIndex = nil
-        selectedCaptionIndex = nil
-        pendingCaptionText = nil
+        if !keepingFinishedCue {
+            selectedCaptionIndex = nil
+            pendingCaptionText = nil
+        }
         if !StudioInspectorPanel.available(hasCamera: hasCamera).contains(inspectorPanel) { inspectorPanel = .background }
     }
 
@@ -648,7 +1036,11 @@ final class StudioViewModel: ObservableObject {
     }
 
     @discardableResult
-    private func runAssembly(message: String, didCommit: (() -> Void)? = nil, prepare: @escaping (StudioProject) async throws ->
+    private func runAssembly(
+        message: String,
+        didCommit: (() -> Void)? = nil,
+        didFail: (() -> Void)? = nil,
+        prepare: @escaping (StudioProject) async throws ->
                              (StudioProject, String, [StudioPreparedTimelineBase])?) -> Task<Void, Never>? {
         guard canAssemble else { return nil }
         commitCaptionText()
@@ -669,16 +1061,18 @@ final class StudioViewModel: ObservableObject {
                 didCommit?()
                 if let take = recordedTake { showTakeNotice(for: take) }
             } catch is CancellationError {
+                didFail?()
                 return
             } catch {
                 assemblyError = error.localizedDescription
+                didFail?()
             }
         }
         return assemblyTask
     }
 
-    private func showTakeNotice(for take: StudioProject) {
-        let notice = StudioTakeNotice(projectID: take.id, name: take.name)
+    private func showTakeNotice(for take: StudioProject, trimmerMessage: String? = nil) {
+        let notice = StudioTakeNotice(projectID: take.id, name: take.name, trimmerMessage: trimmerMessage)
         takeNotice = notice
         AccessibilityAnnouncementService.shared.announce(notice.message, priority: .medium)
         takeNoticeTask?.cancel()
@@ -1006,7 +1400,7 @@ final class StudioViewModel: ObservableObject {
 
     /// Publishes an agent's take deletion, which drops media for good, so the editor forgets its history.
     /// Nil when the editor is busy or the project changed since the agent read it.
-    func applyAutomationTakeDeletion(_ updated: StudioProject, expectedModifiedAt: Date) -> StudioProject? {
+    func applyAutomationTakeDeletion(_ updated: StudioProject, expectedModifiedAt: Date) throws -> StudioProject? {
         guard isEditable, !isInGesture else { return nil }
         let typed = editor?.editableState
         commitCaptionText()
@@ -1031,6 +1425,8 @@ final class StudioViewModel: ObservableObject {
             seek(to: model.playbackStart)
             refreshPreview()
             return model.manifest
+        } catch StudioLibraryActionError.inUse {
+            throw StudioLibraryActionError.inUse
         } catch {
             return nil
         }
@@ -1051,15 +1447,78 @@ final class StudioViewModel: ObservableObject {
         }
     }
 
+    @Published private(set) var chapterReview: StudioPlanChapters?
+    private var isReviewingChapters = false
+
+    func beginChapterReview() {
+        commitSegmentText()
+        isReviewingChapters = true
+        chapterReview = manifest.flatMap { StudioPlanChapters(manifest: $0, map: timelineMap) }
+    }
+
+    func endChapterReview() {
+        isReviewingChapters = false
+        chapterReview = nil
+    }
+
+    func jumpToChapter(_ chapter: StudioPlanChapter, in review: StudioPlanChapters) -> Bool {
+        commitCaptionText()
+        guard isEditable, !isInGesture, chapterReview == review, review.rows.contains(chapter) else { return false }
+        pause()
+        seekProject(to: chapter.start, preferring: chapter.clipID)
+        announce("Moved to \(chapter.timeText).")
+        return true
+    }
+
+    static let chaptersCopiedMessage = "Chapters copied."
+
+    func copyChapters(
+        _ rows: [(chapter: StudioPlanChapter, title: String, included: Bool)],
+        in review: StudioPlanChapters,
+        copy: ((String) -> Bool)? = nil
+    ) -> String {
+        commitSegmentText()
+        let message: String
+        if !isEditable || isInGesture || chapterReview != review {
+            message = "The cut or plan changed. Review the refreshed chapters before copying."
+        } else if rows.map({ $0.chapter }) != review.rows {
+            message = "Review the current chapter list before copying."
+        } else {
+            let preview = StudioPlanChapters.preview(rows)
+            if let error = preview.message {
+                message = error
+            } else {
+                let copied = copy?(preview.text) ?? SaveService.shared.copyTextToClipboard(preview.text)
+                message = copied ? Self.chaptersCopiedMessage : "Could not copy chapters. Your draft is still here."
+            }
+        }
+        announce(message)
+        return message
+    }
+
     private(set) var narrationRows: [[StudioAudioClip]] = []
 
     private func updateTimeline(_ map: StudioTimelineMap?, for manifest: StudioProject) {
         timelineMap = map
+        if let map {
+            markedMoments = map.moments(in: manifest.mediaSources ?? [])
+        } else if manifest.schemaVersion < 2 {
+            let screen = manifest.sources.screen
+            markedMoments = StudioTimelineMap.moments(
+                of: screen, timeMap: StudioTimeMap(sourceDuration: screen.duration, edits: manifest.edits))
+        } else {
+            markedMoments = []
+        }
+        if isReviewingChapters {
+            let updated = StudioPlanChapters(manifest: manifest, map: map)
+            if updated != chapterReview { chapterReview = updated }
+        }
         let clips = manifest.timeline?.audioClips ?? []
         narrationRows = StudioTimelineSound.rows(clips.filter { $0.projectStart < (map?.duration ?? 0) })
         // Reserve one row for the editing link when all narration falls past the video end.
         if narrationRows.isEmpty, !clips.isEmpty { narrationRows = [[]] }
         minimumTimelineDetailHeight = StudioTimelineLane.minimumStackHeight(in: manifest, narrationRows: narrationRows.count)
+        updateHighlights(map, for: manifest)
     }
 
     private func commitAssembly(_ updated: StudioProject, selecting id: String?) throws {
@@ -1089,11 +1548,18 @@ final class StudioViewModel: ObservableObject {
         refreshPreview()
     }
 
-    func load() async {
+    func load(from trimmer: (draft: StudioTrimmerDraft, sourceTime: Double)? = nil) async {
         guard !isTornDown, state == .loading, editor == nil else { return }
         do {
             let opened = try store.markOpened(id: projectID)
             let openedPaths = try store.paths(for: opened)
+            if let draft = trimmer?.draft {
+                guard opened.sources == draft.project.sources,
+                      StudioEditableState(project: opened) == StudioEditableState(project: draft.project),
+                      try store.videoSourceIdentity(at: openedPaths.screenURL) == draft.media else {
+                    throw StudioProjectFolderError.staleEdit
+                }
+            }
             let model = StudioEditorModel(project: opened)
             try updateTimeline(StudioTimelineMap(project: opened), for: opened)
             diskState = StudioEditableState(project: opened)
@@ -1128,15 +1594,28 @@ final class StudioViewModel: ObservableObject {
             guard !isTornDown else { return }
 
             attach(newPlayback, for: model)
+            if let trimmer {
+                try await newPlayback.prepareTrimmerFrame(at: trimmer.sourceTime, frameDuration: model.frameDuration)
+                guard !isTornDown else { return }
+                guard try store.videoSourceIdentity(at: openedPaths.screenURL) == trimmer.draft.media else {
+                    throw StudioProjectFolderError.staleEdit
+                }
+                playhead = trimmer.sourceTime
+            }
             inspectorPanel = StudioInspectorPanel.initial(hasCamera: model.hasCamera)
             state = .ready
             if pendingPlaybackPaths != nil { refreshPreview() }
             refreshRecentProjects()
-            seek(to: model.trimStart)
+            if let trimmer {
+                showTakeNotice(for: opened, trimmerMessage: trimmer.draft.notice)
+            } else {
+                seek(to: model.trimStart)
+            }
             // A plan opens on what is still to record.
             if model.isPlanned, let next = opened.nextOpenSegmentID(after: nil) { rememberFocus(next) }
         } catch {
-            if pendingPlaybackPaths != nil && !isTornDown {
+            guard !isTornDown else { return }
+            if pendingPlaybackPaths != nil && trimmer == nil {
                 retryInitialLoadFromCopy()
             } else {
                 becomeUnavailable(error.localizedDescription)
@@ -1233,15 +1712,40 @@ final class StudioViewModel: ObservableObject {
     }
 
     func endGesture() {
+        if let draft = editorState.trimDraft {
+            gesturePreviewTask?.cancel()
+            gesturePreviewTask = nil
+            trimChase.reset()
+            editorState.trimDraft = nil
+            if !isTornDown, draft.clipID == selectedClipID {
+                if draft.isStart { setTrimStart(draft.edge) } else { setTrimEnd(draft.edge) }
+                if hasUnsavedEdits, saveTask == nil { scheduleSave() }
+            }
+        }
+        var restorePreview = false
+        if narrationCleanupGestureChanged {
+            narrationCleanupGestureChanged = false
+            if let manifest {
+                do {
+                    try StudioTimelineSound.validate(manifest)
+                } catch {
+                    editor?.cancelEditingGroup()
+                    assemblyError = error.localizedDescription
+                    restorePreview = true
+                }
+            }
+        }
         editor?.commitEditingGroup()
         guard isInGesture else { return }
         isInGesture = false
-        if annotationGestureChanged {
-            annotationGestureChanged = false
-            if annotationPreviewTask != nil {
-                annotationPreviewTask?.cancel()
-                annotationPreviewTask = nil
+        if gestureChanged {
+            gestureChanged = false
+            if gesturePreviewTask != nil || restorePreview {
+                gesturePreviewTask?.cancel()
+                gesturePreviewTask = nil
                 if !isTornDown { refreshPreview() }
+            } else if playback?.needsRebuild == true, !isTornDown {
+                refreshPreview()
             }
             if hasUnsavedEdits, !isTornDown { scheduleSave() }
         }
@@ -1249,17 +1753,21 @@ final class StudioViewModel: ObservableObject {
         if let project = manifest, Self.renderSize(for: project, longSide: Self.previewLongSide) != previewSize {
             refreshPreview()
         }
+        if let pending = captionResultAfterGesture {
+            captionResultAfterGesture = nil
+            finishGeneratingCaptions(.success(pending.result), job: pending.job)
+        }
     }
 
     func undo() {
-        commitSegmentText()
+        commitCaptionText()
         selectedCaptionIndex = nil
         pendingCaptionText = nil
         edit { $0.undo() }
     }
 
     func redo() {
-        commitSegmentText()
+        commitCaptionText()
         selectedCaptionIndex = nil
         pendingCaptionText = nil
         edit { $0.redo() }
@@ -1267,28 +1775,37 @@ final class StudioViewModel: ObservableObject {
 
     // MARK: - Captions
 
+    var usesFinishedCaptions: Bool { editor?.usesFinishedCaptions == true }
+    var finishedCaptionsStale: Bool { editor?.finishedCaptionsStale == true }
+    var activeCaptionsStale: Bool { usesFinishedCaptions && finishedCaptionsStale }
+    private var captionPlayhead: Double { usesFinishedCaptions ? projectPlayhead : playhead }
+
     /// What the Captions panel shows of the cues. The panel is drawn again each time the playhead
     /// moves, and checking hundreds of cues takes longer than a frame, so this is worked out again
     /// only when the cues, the edits, or the recording's length change.
     private struct CaptionOverview {
         var cues: [StudioCaptionCue]
-        var edits: StudioEdits
-        var sourceDuration: Double
+        /// Nil on the project clock, which must not be mapped through a clip a second time.
+        var edits: StudioEdits?
+        var duration: Double
+        var stale: Bool
         var rows: [StudioCaptionRow]
         var findings: [StudioCaptionFinding]
-        /// What the checks found in each cue, by its place in `project.captions.cues`.
+        /// What the checks found in each cue, by its place in `editingCaptions.cues`.
         var problems: [Int: [StudioCaptionFindingKind]]
-        var canExport: Bool
+        var resolved: [StudioResolvedCaption]
     }
 
     private var cachedCaptionOverview: CaptionOverview?
 
     private var captionOverview: CaptionOverview? {
-        guard let project else { return nil }
-        let cues = project.captions.cues
-        let duration = project.sources.screen.duration
+        guard let editor else { return nil }
+        let cues = editor.editingCaptions.cues
+        let duration = editor.captionDuration
+        let edits = editor.usesFinishedCaptions ? nil : editor.project.edits
+        let stale = activeCaptionsStale
         if let cached = cachedCaptionOverview,
-           cached.cues == cues, cached.edits == project.edits, cached.sourceDuration == duration {
+           cached.cues == cues, cached.edits == edits, cached.duration == duration, cached.stale == stale {
             return cached
         }
         let rows = cues.indexesInTimeOrder().map { StudioCaptionRow(index: $0, cue: cues[$0]) }
@@ -1303,18 +1820,19 @@ final class StudioViewModel: ObservableObject {
         }
         let overview = CaptionOverview(
             cues: cues,
-            edits: project.edits,
-            sourceDuration: duration,
+            edits: edits,
+            duration: duration,
+            stale: stale,
             rows: rows,
             findings: findings,
             problems: problems,
-            canExport: !StudioCaptionResolver.resolve(project: project).isEmpty
+            resolved: stale ? [] : StudioCaptionResolver.resolve(project: editor.usesFinishedCaptions ? editor.manifest : editor.project)
         )
         cachedCaptionOverview = overview
         return overview
     }
 
-    /// The cues, in time order, with their places in `project.captions.cues`.
+    /// The cues, in time order, with their places in `editingCaptions.cues`.
     var captionRows: [StudioCaptionRow] { captionOverview?.rows ?? [] }
 
     private var cachedCaptionSearch: (query: String, cues: [StudioCaptionCue], rows: [StudioCaptionRow])?
@@ -1333,29 +1851,37 @@ final class StudioViewModel: ObservableObject {
         return found
     }
 
-    /// What the checks found in a cue, by its place in `project.captions.cues`.
+    /// What the checks found in a cue, by its place in `editingCaptions.cues`.
     func captionProblems(at index: Int) -> [StudioCaptionFindingKind] {
         captionOverview?.problems[index] ?? []
     }
 
-    /// The cue the video shows at the playhead, as its place in `project.captions.cues`.
+    /// The cue at the playhead, even when stale captions are not drawn.
     var captionIndexAtPlayhead: Int? {
         let rows = captionRows
-        return StudioCaptionEditing.position(at: playhead, in: rows).map { rows[$0].index }
+        return StudioCaptionEditing.position(at: captionPlayhead, in: rows).map { rows[$0].index }
+    }
+
+    var clipCaptionAtPlayhead: String? {
+        guard !usesFinishedCaptions, let editor, let captions = captionOverview?.resolved else { return nil }
+        let time = editor.outputTime(forSourceTime: playhead)
+        return StudioCaptionResolver.index(in: captions, at: time).map { captions[$0].text }
     }
 
     var selectedCaption: StudioCaptionCue? {
-        guard let index = selectedCaptionIndex, let cues = project?.captions.cues, cues.indices.contains(index) else { return nil }
+        guard let index = selectedCaptionIndex, let cues = editor?.editingCaptions.cues, cues.indices.contains(index) else { return nil }
         return cues[index]
     }
 
     var captionFindings: [StudioCaptionFinding] { captionOverview?.findings ?? [] }
 
-    var canExportCaptions: Bool { captionOverview?.canExport ?? false }
+    var canExportCaptions: Bool { isEditable && !isInGesture && captionOverview?.resolved.isEmpty == false }
 
     // MARK: - Generating Captions
 
-    var canGenerateCaptions: Bool { isEditable && !isGeneratingCaptions }
+    var canGenerateCaptions: Bool {
+        canAssemble && !isTornDown && !isPlanOnly && videoDuration > 0 && finishedCaptionDraft == nil
+    }
 
     var canCancelCaptionGeneration: Bool { isGeneratingCaptions && !isStoppingCaptionGeneration }
 
@@ -1365,48 +1891,63 @@ final class StudioViewModel: ObservableObject {
             : StudioCaptionText.progressText(captionGenerationProgress)
     }
 
-    /// Makes captions from the recording's sound. They replace the ones there are when they are
-    /// ready, as one edit, so Undo brings those back.
-    func generateCaptions(language: String?) {
-        guard canGenerateCaptions, let project else { return }
-        let paths: StudioProjectPaths
-        do { paths = try store.paths(for: project) } catch {
-            reportCaptionProblem(error.localizedDescription)
-            return
-        }
-        generatingClipID = editor?.selectedClip?.id
+    /// Recording captions are one direct edit as before. A finished pass only opens a review.
+    @discardableResult
+    func generateCaptions(
+        language: String?,
+        input: StudioCaptionInput = .selectedRecording,
+        allowLanguageDownload: Bool = false
+    ) -> Task<Void, Never>? {
+        guard canGenerateCaptions, input == .finishedVideo || !usesFinishedCaptions else { return nil }
         commitCaptionText()
+        guard let editor else { return nil }
+        let job: StudioCaptionJob
+        let paths: StudioProjectPaths
+        do {
+            job = try StudioCaptionJob(editor: editor, input: input, store: store)
+            paths = try store.paths(for: job.project)
+        } catch {
+            reportCaptionProblem(error.localizedDescription, retry: input)
+            return nil
+        }
         dismissCaptionNotice()
         captionLanguageAsked = language
-        captionGenerationNumber += 1
-        let generation = captionGenerationNumber
-        isGeneratingCaptions = true
+        captionJob = job
         isStoppingCaptionGeneration = false
         captionGenerationProgress = StudioCaptionProgress(stage: .readingSound)
-        NSAccessibility.post(element: NSApp as Any, notification: .announcementRequested, userInfo: [
-            .announcement: StudioCaptionText.generatingMessage,
-        ])
+        announce(input == .finishedVideo ? "Generating captions for the finished video." : StudioCaptionText.generatingMessage)
 
         let generator = captionGenerator
+        let jobID = job.id
         let report: @Sendable (StudioCaptionProgress) -> Void = { [weak self] progress in
             guard let self else { return }
             Task { @MainActor in
-                self.reportCaptionProgress(progress, generation: generation)
+                self.reportCaptionProgress(progress, jobID: jobID)
             }
         }
         captionGenerationTask = Task { [weak self] in
             let outcome: Result<StudioGeneratedCaptions, Error>
             do {
-                outcome = .success(try await generator.generate(project: project, paths: paths, language: language, progress: report))
+                try Task.checkCancellation()
+                switch input {
+                case .selectedRecording:
+                    outcome = .success(try await generator.generate(
+                        project: job.project, paths: paths, language: language, progress: report))
+                case .finishedVideo:
+                    outcome = .success(try await generator.generateFinished(
+                        project: job.project, paths: paths, language: language,
+                        allowLanguageDownload: allowLanguageDownload, progress: report))
+                }
             } catch {
                 outcome = .failure(error)
             }
-            self?.finishGeneratingCaptions(outcome)
+            self?.finishGeneratingCaptions(outcome, job: job)
         }
+        return captionGenerationTask
     }
 
-    private func reportCaptionProgress(_ progress: StudioCaptionProgress, generation: Int) {
-        guard captionGenerationNumber == generation, isGeneratingCaptions else { return }
+    private func reportCaptionProgress(_ progress: StudioCaptionProgress, jobID: UUID) {
+        guard captionJob?.id == jobID, !isStoppingCaptionGeneration, !isTornDown else { return }
         let next = captionGenerationProgress.advanced(to: progress)
         if next != captionGenerationProgress {
             captionGenerationProgress = next
@@ -1422,9 +1963,16 @@ final class StudioViewModel: ObservableObject {
         ])
     }
 
-    private func finishGeneratingCaptions(_ outcome: Result<StudioGeneratedCaptions, Error>) {
-        let wasStopped = isStoppingCaptionGeneration
-        isGeneratingCaptions = false
+    private func finishGeneratingCaptions(_ outcome: Result<StudioGeneratedCaptions, Error>, job: StudioCaptionJob) {
+        guard !isTornDown, captionJob?.id == job.id else { return }
+        let wasStopped = isStoppingCaptionGeneration || Task.isCancelled
+        // Wait for the committed mix. A visual drag must not lose a long transcription or put
+        // a caption edit in the gesture's undo step.
+        if isInGesture, !wasStopped, case .success(let heard) = outcome, !heard.cues.isEmpty {
+            captionResultAfterGesture = (job, heard)
+            return
+        }
+        captionJob = nil
         isStoppingCaptionGeneration = false
         captionGenerationTask = nil
         guard state == .ready else { return }
@@ -1434,23 +1982,30 @@ final class StudioViewModel: ObservableObject {
         case .success where wasStopped:
             notice = StudioCaptionNotice(.info, StudioCaptionText.cancelledMessage)
         case .success(let heard) where heard.cues.isEmpty:
-            notice = noSpeechNotice()
+            notice = noSpeechNotice(for: job.input)
         case .success(let heard):
-            guard isEditable, editor?.selectedClip?.id == generatingClipID else {
-                notice = StudioCaptionNotice(.problem, "The selected clip changed. Select the original clip and generate its captions again.")
+            // A correction still in the text field counts as an intervening edit.
+            commitCaptionText()
+            guard isEditable, let editor, job.isCurrent(in: editor, store: store) else {
+                let message = job.input == .finishedVideo ? StudioCaptionPanelText.finishedConflict
+                    : "The selected recording or its captions changed. Check your edits and generate again."
+                notice = StudioCaptionNotice(.problem, message, retry: job.input)
                 break
             }
-            // What was being typed goes in first, so Undo brings it back with the old captions.
-            commitCaptionText()
             selectedCaptionIndex = nil
-            edit { $0.setGeneratedCaptions(language: heard.language, cues: heard.cues) }
-            notice = StudioCaptionNotice(.done, StudioCaptionText.generatedMessage(heard.cues.count))
+            if job.input == .finishedVideo {
+                finishedCaptionDraft = StudioFinishedCaptionDraft(job: job, proposal: heard, playhead: projectPlayhead)
+                notice = StudioCaptionNotice(.done, "Review the proposed captions before applying them.")
+            } else {
+                edit { $0.setGeneratedCaptions(language: heard.language, cues: heard.cues) }
+                notice = StudioCaptionNotice(.done, StudioCaptionText.generatedMessage(heard.cues.count))
+            }
         case .failure(let error) where error is CancellationError || wasStopped:
             notice = StudioCaptionNotice(.info, StudioCaptionText.cancelledMessage)
         case .failure(let error as StudioCaptionGenerationError) where error == .noSpeech:
-            notice = noSpeechNotice()
+            notice = noSpeechNotice(for: job.input)
         case .failure(let error):
-            notice = StudioCaptionNotice(.problem, error.localizedDescription)
+            notice = StudioCaptionNotice(.problem, error.localizedDescription, retry: job.input)
         }
         showCaptionNotice(notice)
 
@@ -1468,14 +2023,17 @@ final class StudioViewModel: ObservableObject {
         }
     }
 
-    private func noSpeechNotice() -> StudioCaptionNotice {
+    private func noSpeechNotice(for input: StudioCaptionInput) -> StudioCaptionNotice {
         StudioCaptionNotice(
             .noSpeech,
             StudioCaptionPanelText.noSpeechMessage(
                 languageName: captionLanguageAsked.flatMap { Locale.current.localizedString(forIdentifier: $0) },
                 hasCaptions: !(project?.captions.cues.isEmpty ?? true)
+                    || (input == .finishedVideo && manifest?.timeline?.finishedCaptions != nil),
+                finished: input == .finishedVideo
             ),
-            title: StudioCaptionPanelText.noSpeechTitle
+            title: StudioCaptionPanelText.noSpeechTitle,
+            retry: input
         )
     }
 
@@ -1498,20 +2056,139 @@ final class StudioViewModel: ObservableObject {
         captionNotice = nil
     }
 
+    // MARK: - Finished captions
+
+    func setFinishedCaptionsActive(_ active: Bool) {
+        guard canAssemble, finishedCaptionDraft == nil, manifest?.timeline?.finishedCaptions != nil,
+              active != usesFinishedCaptions else { return }
+        commitCaptionText()
+        selectedCaptionIndex = nil
+        dismissCaptionNotice()
+        edit { $0.setFinishedCaptionsActive(active) }
+        announce(active ? "Using finished captions." : "Using clip captions.")
+    }
+
+    func markFinishedCaptionsReviewed() {
+        guard canAssemble, finishedCaptionDraft == nil, activeCaptionsStale else { return }
+        commitCaptionText()
+        edit { $0.markFinishedCaptionsReviewed() }
+        if activeCaptionsStale {
+            reportCaptionProblem("Could not verify the current audio. Check the timeline and try again.")
+        } else {
+            reportCaptions("Finished captions marked reviewed.")
+        }
+    }
+
+    func selectProposedCaption(at index: Int, in draft: StudioFinishedCaptionDraft) {
+        guard isEditable, finishedCaptionDraft === draft, draft.cues.indices.contains(index) else { return }
+        commitCaptionText()
+        pause()
+        selectNothing()
+        draft.select(index)
+        seekProject(to: draft.cues[index].start)
+        let position = StudioCaptionPanelText.positionText(index + 1, of: draft.cues.count)
+        announce("\(position). \(draft.text(at: index))")
+    }
+
+    func replayCaption(_ cue: StudioCaptionCue) {
+        guard isEditable, !isInGesture, let player, player.currentItem != nil else { return }
+        commitCaptionText()
+        pause()
+        let start = max(0, cue.start)
+        let end = min(videoDuration, cue.end)
+        guard end > start else {
+            reportCaptionProblem("This caption is outside the video. Check its timing.")
+            return
+        }
+        seekProject(to: start)
+        togglePlayback()
+        if isPlaying {
+            captionReplay = start..<end
+        } else {
+            announce("The preview is updating. Try Replay again in a moment.")
+        }
+    }
+
+    func keepCurrentCaptions(_ draft: StudioFinishedCaptionDraft) {
+        guard isEditable, finishedCaptionDraft === draft else { return }
+        if captionReplay != nil { pause() }
+        finishedCaptionDraft = nil
+        dismissCaptionNotice()
+        announce("Draft discarded. Current captions kept.")
+    }
+
+    /// Staging is deliberately deferred until after review and consent. `runAssembly` publishes
+    /// one undo step only after writing the manifest; unaccepted staged files roll back on release.
+    @discardableResult
+    func applyFinishedCaptions(
+        _ draft: StudioFinishedCaptionDraft,
+        confirmUpgrade: (String) -> Bool
+    ) -> Task<Void, Never>? {
+        guard canAssemble, finishedCaptionDraft === draft, let mix = draft.job.reviewedMix else { return nil }
+        commitCaptionText()
+        guard let editor, draft.job.isCurrent(in: editor, store: store) else {
+            reportCaptionProblem(StudioCaptionPanelText.finishedConflict)
+            return nil
+        }
+        let cues = draft.editedCues
+        if let empty = cues.firstIndex(where: { StudioCaptionResolver.cleanText($0.text).isEmpty }) {
+            selectProposedCaption(at: empty, in: draft)
+            reportCaptionProblem("Enter text for this caption before applying the draft.")
+            return nil
+        }
+        let project = editor.manifest
+        if let upgrade = StudioCaptionPanelText.upgradeMessage(project), !confirmUpgrade(upgrade) { return nil }
+        let time = projectPlayhead
+        let selected = selectedClipID
+        return runAssembly(message: "Applying finished captions…", didCommit: { [self] in
+            finishedCaptionDraft = nil
+            seekProject(to: time, preferring: selected)
+            reportCaptions("Finished captions applied. Undo restores the previous captions and project version.")
+        }) { [self] destination in
+            guard !isTornDown, finishedCaptionDraft === draft,
+                  destination.schemaVersion == project.schemaVersion,
+                  destination.sources.screen.external == project.sources.screen.external,
+                  let current = self.editor, draft.job.isCurrent(in: current, store: store) else {
+                throw StudioEditorInputError(StudioCaptionPanelText.finishedConflict)
+            }
+            let prepared = destination.schemaVersion == 1
+                ? try await store.prepareTimelineBase(destination: destination, expectedVideo: draft.job.externalRecording) : nil
+            try Task.checkCancellation()
+            guard !isTornDown, finishedCaptionDraft === draft, let latest = self.editor,
+                  draft.job.isCurrent(in: latest, store: store) else {
+                throw StudioEditorInputError(StudioCaptionPanelText.finishedConflict)
+            }
+            let updated = try StudioFinishedCaptionTrack.applying(
+                to: prepared?.base ?? destination, language: draft.language, cues: cues, reviewedMix: mix)
+            guard let selection = selected ?? updated.timeline?.clips.first?.id else {
+                throw StudioEditorInputError("The timeline has no video to caption.")
+            }
+            return (updated, selection, prepared.map { [$0] } ?? [])
+        }
+    }
+
+    // MARK: - Editing captions
+
     /// Selects a cue and moves the playhead to where it starts, or lets go with nil. A selected
     /// zoom, cut, or speed change is let go, so that Delete does not take away what is not on show.
     func selectCaption(at index: Int?) {
         commitCaptionText()
-        guard let index, let cues = project?.captions.cues, cues.indices.contains(index) else {
+        guard let index, let cues = editor?.editingCaptions.cues, cues.indices.contains(index) else {
             selectedCaptionIndex = nil
             return
         }
         selectedCaptionIndex = index
         selectNothing()
-        seek(to: cues[index].start)
+        if usesFinishedCaptions {
+            pause()
+            seekProject(to: cues[index].start)
+        } else {
+            seek(to: cues[index].start)
+        }
     }
 
     func setPendingCaptionText(_ text: String) {
+        guard isEditable, selectedCaptionIndex != nil else { return }
         if timelineMap != nil, isPlaying { pause() }
         pendingCaptionText = text
     }
@@ -1519,7 +2196,7 @@ final class StudioViewModel: ObservableObject {
     /// Puts what was typed for the selected cue into the project, and what was typed for a segment.
     func commitCaptionText() {
         commitSegmentText()
-        guard let text = pendingCaptionText else { return }
+        guard isEditable, let text = pendingCaptionText else { return }
         pendingCaptionText = nil
         guard let index = selectedCaptionIndex else { return }
         edit { $0.setCaptionText(at: index, to: text) }
@@ -1537,12 +2214,12 @@ final class StudioViewModel: ObservableObject {
     /// is not inside it.
     var canSplitSelectedCaption: Bool {
         guard isEditable, let cue = selectedCaption else { return false }
-        return StudioCaptionEditing.splitTime(of: cue, playhead: playhead) != nil
+        return StudioCaptionEditing.splitTime(of: cue, playhead: captionPlayhead) != nil
     }
 
     /// Whether the selected cue has one after it to be put together with.
     var canMergeSelectedCaption: Bool {
-        guard isEditable, let index = selectedCaptionIndex, let cues = project?.captions.cues else { return false }
+        guard isEditable, let index = selectedCaptionIndex, let cues = editor?.editingCaptions.cues else { return false }
         return StudioCaptionEditing.canMergeWithNext(cues, at: index)
     }
 
@@ -1551,7 +2228,7 @@ final class StudioViewModel: ObservableObject {
     func splitSelectedCaptionAtPlayhead() {
         commitCaptionText()
         guard isEditable, let index = selectedCaptionIndex, let cue = selectedCaption,
-              let time = StudioCaptionEditing.splitTime(of: cue, playhead: playhead) else { return }
+              let time = StudioCaptionEditing.splitTime(of: cue, playhead: captionPlayhead) else { return }
         var second: Int?
         edit { second = $0.splitCaption(at: index, sourceTime: time) }
         guard let second else { return }
@@ -1578,7 +2255,7 @@ final class StudioViewModel: ObservableObject {
 
     /// Puts one end of the selected cue at the playhead. The playhead stays where it is.
     func setSelectedCaptionAtPlayhead(_ edge: StudioCaptionEdge) {
-        retimeSelectedCaption(edge, to: playhead)
+        retimeSelectedCaption(edge, to: captionPlayhead)
     }
 
     private func retimeSelectedCaption(_ edge: StudioCaptionEdge, to time: Double) {
@@ -1637,13 +2314,30 @@ final class StudioViewModel: ObservableObject {
         selectCaption(at: rows[next].index)
     }
 
-    /// Asks for a caption file and puts its cues in place of the captions.
+    /// Both existing timing choices replace a recording's captions. Finished subtitles are a
+    /// separate operation, including on Macs without speech recognition.
     func importCaptions(timing: StudioCaptionTiming) {
-        guard isEditable, let editor else { return }
+        importCaptionFile(input: .selectedRecording, timing: timing)
+    }
+
+    func importFinishedSubtitles() {
+        importCaptionFile(input: .finishedVideo, timing: .editedVideo)
+    }
+
+    private func importCaptionFile(input: StudioCaptionInput, timing: StudioCaptionTiming) {
+        guard canGenerateCaptions, input == .finishedVideo || !usesFinishedCaptions else { return }
         commitCaptionText()
         pause()
+        guard let editor else { return }
+        let job: StudioCaptionJob
+        do {
+            job = try StudioCaptionJob(editor: editor, input: input, store: store)
+        } catch {
+            reportCaptionProblem(error.localizedDescription)
+            return
+        }
         let panel = NSOpenPanel()
-        panel.title = "Import Captions"
+        panel.title = input == .finishedVideo ? "Import finished subtitles" : "Import Captions"
         panel.prompt = "Import"
         panel.allowedContentTypes = ["srt", "vtt"].compactMap { UTType(filenameExtension: $0) }
         panel.allowsMultipleSelection = false
@@ -1652,17 +2346,26 @@ final class StudioViewModel: ObservableObject {
         let hasAccess = url.startAccessingSecurityScopedResource()
         defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
         do {
-            let contents = StudioCaptionFiles.read(
-                try StudioCaptionFiles.readFile(url),
-                timing: timing,
-                timeMap: editor.timeMap
-            )
+            commitCaptionText()
+            guard canGenerateCaptions, let current = self.editor, job.isCurrent(in: current, store: store) else {
+                reportCaptionProblem("The audio or captions changed. Import the file again.")
+                return
+            }
+            let text = try StudioCaptionFiles.readFile(url)
+            let contents = input == .finishedVideo
+                ? StudioFinishedCaptionDraft.read(text, duration: videoDuration)
+                : StudioCaptionFiles.read(text, timing: timing, timeMap: current.timeMap)
             guard !contents.cues.isEmpty else {
                 reportCaptionProblem(StudioCaptionText.nothingToImport)
                 return
             }
             selectedCaptionIndex = nil
-            edit { $0.replaceCaptions(contents.cues) }
+            if input == .finishedVideo {
+                let proposal = StudioGeneratedCaptions(language: nil, cues: contents.cues)
+                finishedCaptionDraft = StudioFinishedCaptionDraft(job: job, proposal: proposal, playhead: projectPlayhead)
+            } else {
+                edit { $0.replaceCaptions(contents.cues) }
+            }
             reportCaptions(StudioCaptionText.importedMessage(count: contents.cues.count, skipped: contents.skippedBlocks))
         } catch {
             reportCaptionProblem("The captions could not be read: \(error.localizedDescription)")
@@ -1672,9 +2375,8 @@ final class StudioViewModel: ObservableObject {
     /// Asks where to write the captions the video has, and writes them there.
     func exportCaptions(_ format: StudioCaptionFormat) {
         commitCaptionText()
-        guard let project else { return }
-        let captions = StudioCaptionResolver.resolve(project: project)
-        guard !captions.isEmpty else { return }
+        guard canExportCaptions, let captions = captionOverview?.resolved else { return }
+        let finished = usesFinishedCaptions
         pause()
 
         let savedFolder = (try? savedProjectFile())?.deletingLastPathComponent()
@@ -1688,6 +2390,12 @@ final class StudioViewModel: ObservableObject {
         panel.nameFieldStringValue = StudioProjectStore.folderName(for: clipName) + "." + format.fileExtension
         guard let url = CloudFolderWarning.runPanel(panel, action: .export) else { return }
 
+        commitCaptionText()
+        guard isEditable, !isTornDown, let editor, finished == editor.usesFinishedCaptions,
+              StudioCaptionResolver.resolve(project: finished ? editor.manifest : editor.project) == captions else {
+            reportCaptionProblem(activeCaptionsStale ? StudioCaptionPanelText.stale : "The captions changed. Export them again.")
+            return
+        }
         let hasAccess = url.startAccessingSecurityScopedResource()
         defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
         do {
@@ -1704,8 +2412,8 @@ final class StudioViewModel: ObservableObject {
         announce(message)
     }
 
-    private func reportCaptionProblem(_ message: String) {
-        showCaptionNotice(StudioCaptionNotice(.problem, message))
+    private func reportCaptionProblem(_ message: String, retry: StudioCaptionInput? = nil) {
+        showCaptionNotice(StudioCaptionNotice(.problem, message, retry: retry))
         AccessibilityAnnouncementService.shared.announce(message, priority: .high)
     }
 
@@ -1722,7 +2430,7 @@ final class StudioViewModel: ObservableObject {
     }
 
     func setCanvasPadding(_ value: Double) {
-        edit { $0.setCanvasPadding(value) }
+        editCanvasGesture(\.manifest.canvas.padding) { $0.setCanvasPadding(value) }
     }
 
     func applyBackgroundPreset(_ preset: ExportBackgroundPreset) {
@@ -1874,6 +2582,14 @@ final class StudioViewModel: ObservableObject {
         applyBackgroundPreset(preset)
     }
 
+    /// Applies the chosen parts of a saved style as one edit, so one undo takes it back.
+    @discardableResult
+    func applyStyle(_ style: StudioStyle, sections: Set<StudioStyleSection>) -> StudioStyleApplyReport? {
+        var report: StudioStyleApplyReport?
+        edit { report = $0.applyStyle(style, sections: sections) }
+        return report
+    }
+
     func setBackgroundPrimaryColor(_ color: Color) {
         guard let current = project?.canvas.background else { return }
         let style = current.style == .gradient ? StudioBackgroundStyle.gradient : .solid
@@ -1903,7 +2619,7 @@ final class StudioViewModel: ObservableObject {
 
     func setGradientDirectionDegrees(_ degrees: Double) {
         guard let current = project?.canvas.background, degrees.isFinite else { return }
-        edit {
+        editCanvasGesture(\.manifest.canvas.background) {
             $0.setBackground(
                 style: .gradient,
                 preset: nil,
@@ -1963,7 +2679,8 @@ final class StudioViewModel: ObservableObject {
     }
 
     func moveBubble(topLeft: CGPoint, canvasSize: CGSize) {
-        editCurrentScene { $0.moveBubble(topLeft: topLeft, canvasSize: canvasSize) }
+        holdSceneForDrag()
+        editCanvasGesture(\.currentScene.bubble) { $0.moveBubble(topLeft: topLeft, canvasSize: canvasSize) }
     }
 
     func setCameraMirror(_ value: Bool) {
@@ -2256,6 +2973,54 @@ final class StudioViewModel: ObservableObject {
         edit { $0.setMicrophoneVolume(value) }
     }
 
+    /// Turning an effect on or off is one undo step.
+    func setVoiceCleanup(_ target: StudioAudioCleanupTarget, reduceNoise: Bool? = nil, levelVoice: Bool? = nil) {
+        edit { model in
+            model.setVoiceCleanup(target) {
+                if let reduceNoise { $0.reduceNoise = reduceNoise }
+                if let levelVoice { $0.levelVoice = levelVoice }
+            }
+        }
+    }
+
+    /// A strength drag follows the gesture fast path: the playing taps take each value without a
+    /// new composition, and the drag is saved and undone as one step.
+    func setVoiceCleanupStrength(_ target: StudioAudioCleanupTarget, noise: Double? = nil, level: Double? = nil) {
+        editCanvasGesture(\.project.audio.cleanup) { model in
+            model.setVoiceCleanup(target) {
+                if let noise { $0.noiseStrength = noise }
+                if let level { $0.levelStrength = level }
+            }
+        }
+    }
+
+    func setNarrationCleanup(_ id: String, reduceNoise: Bool? = nil, levelVoice: Bool? = nil,
+                             noiseStrength: Double? = nil, levelStrength: Double? = nil) {
+        guard isEditable, !isTornDown else { return }
+        if isInGesture, reduceNoise == nil, levelVoice == nil, selectedNarrationID == id,
+           var model = editor, model.isGroupingEdits {
+            do {
+                if try model.applyNarrationCleanupSample(id, noise: noiseStrength, level: levelStrength) {
+                    narrationCleanupGestureChanged = true
+                    editorState.model = model
+                    requestGesturePreview()
+                }
+            } catch { assemblyError = error.localizedDescription }
+            return
+        }
+        guard let manifest, let clip = manifest.timeline?.audioClips.first(where: { $0.id == id }) else { return }
+        var value = clip.cleanup ?? StudioVoiceCleanup()
+        if let reduceNoise { value.reduceNoise = reduceNoise }
+        if let levelVoice { value.levelVoice = levelVoice }
+        if let noiseStrength { value.noiseStrength = noiseStrength }
+        if let levelStrength { value.levelStrength = levelStrength }
+        guard value != (clip.cleanup ?? StudioVoiceCleanup()) else { return }
+        do {
+            let state = StudioEditableState(project: try StudioTimelineSound.edit(manifest, clipID: id, voiceCleanup: value))
+            edit { $0.applyManifestEdit(state) }
+        } catch { assemblyError = error.localizedDescription }
+    }
+
     func setCaptionsDrawn(_ value: Bool) {
         edit { $0.setCaptionsDrawn(value) }
     }
@@ -2274,6 +3039,57 @@ final class StudioViewModel: ObservableObject {
 
     func setClickRingsEnabled(_ value: Bool) {
         edit { $0.setClickRingsEnabled(value) }
+    }
+
+    func setClickRingColor(_ color: Color) {
+        let hex = Self.hexString(for: color)
+        edit { $0.setClickRingColor(hex) }
+    }
+
+    func setClickRing(_ key: WritableKeyPath<StudioClickOverlay, Double>, to value: Double) {
+        edit { $0.setClickRing(key, to: value) }
+    }
+
+    func setClickStyle(_ style: StudioClickStyle) {
+        edit { $0.setClickStyle(style) }
+    }
+
+    func setCursorClickBounce(_ enabled: Bool) {
+        edit { $0.setCursorClickBounce(enabled) }
+    }
+
+    func setCursorClickBounceStyle(_ style: StudioClickBounceStyle) {
+        edit { $0.setCursorClickBounceStyle(style) }
+    }
+
+    func setCursorClickBounceAmount(_ value: Double) {
+        editCanvasGesture(\.project.overlays.cursor.clickBounceAmount) { $0.setCursorClickBounceAmount(value) }
+    }
+
+    /// Whether the selected clip was recorded without the pointer, so Studio draws it and the
+    /// pointer settings apply.
+    var drawsPointer: Bool {
+        events.capture.drawsPointer
+    }
+
+    func setCursorOverlayEnabled(_ value: Bool) {
+        edit { $0.setCursorOverlayEnabled(value) }
+    }
+
+    func setCursorOverlaySize(_ value: Double) {
+        editCanvasGesture(\.project.overlays.cursor.size) { $0.setCursorOverlaySize(value) }
+    }
+
+    func setCursorOverlaySmoothing(_ value: Double) {
+        edit { $0.setCursorOverlaySmoothing(value) }
+    }
+
+    func setCursorOverlayHideWhenIdle(_ value: Bool) {
+        edit { $0.setCursorOverlayHideWhenIdle(value) }
+    }
+
+    func setCursorOverlayIdleDelay(_ value: Double) {
+        edit { $0.setCursorOverlayIdleDelay(value) }
     }
 
     func setBrandingEnabled(_ value: Bool) {
@@ -2320,9 +3136,10 @@ final class StudioViewModel: ObservableObject {
     /// Shows an inspector panel, or the nearest one this recording has. The rail's buttons do
     /// this, and so does taking hold of something a panel edits. Not an edit: Undo leaves it.
     func showInspectorPanel(_ panel: StudioInspectorPanel) {
-        isInspectorExpanded = true
+        revealInspector()
         let resolved = StudioInspectorPanel.resolved(panel, hasCamera: hasCamera)
         if inspectorPanel != resolved {
+            if inspectorPanel == .captions, pendingCaptionText != nil { commitCaptionText() }
             inspectorPanel = resolved
         }
     }
@@ -2340,6 +3157,7 @@ final class StudioViewModel: ObservableObject {
     /// Returns true even when editing is blocked so Delete cannot fall through to the plan list.
     @discardableResult
     func deleteSelectedElement(perform: Bool = true) -> Bool {
+        if inspectorPanel == .captions, finishedCaptionDraft != nil { return true }
         let action: () -> Void
         if inspectorPanel == .audio, let id = selectedNarrationID {
             action = { self.editNarration(id, remove: true) }
@@ -2358,7 +3176,7 @@ final class StudioViewModel: ObservableObject {
         } else {
             return false
         }
-        if perform, isEditable, !isInGesture, !isChoosingExportOptions {
+        if perform, isEditable, !isInGesture, !isChoosingExportOptions, !isChoosingAudioExportOptions {
             action()
         }
         return true
@@ -2957,19 +3775,186 @@ final class StudioViewModel: ObservableObject {
     }
 
     /// Adds an annotation at the playhead, on top of the others, and selects it. The playhead stays.
-    func addAnnotationAtPlayhead(kind: String) {
+    /// A pointer looks as `pointerStyle` says.
+    func addAnnotationAtPlayhead(kind: String, pointerStyle: PointerAnnotationStyle = .arrow) {
         guard isEditable, let frameDuration = player?.currentItem?.videoComposition?.frameDuration else { return }
         let time = annotationStartAtPlayhead(frameDuration: frameDuration)
         let recordedEvents = events
         var result = StudioAnnotationEditResult(changed: false, index: nil)
         editAndSelect { model in
-            result = model.addAnnotation(kind: kind, at: time, events: recordedEvents)
+            result = model.addAnnotation(kind: kind, at: time, events: recordedEvents, pointerStyle: pointerStyle)
             if let index = result.index {
                 return .annotation(index)
             }
             return .follow
         }
         announce(result.changed ? StudioEditorModel.annotationAddedMessage(kind) : StudioEditorModel.noRoomForAnnotationMessage)
+    }
+
+    func chooseAnnotationImage() {
+        guard isEditable, let directory = paths?.projectDirectory, let projectID = manifest?.id else { return }
+        pause()
+        let panel = NSOpenPanel()
+        panel.title = "Choose Image Overlay"
+        panel.prompt = "Add Image"
+        panel.allowedContentTypes = [.png, .jpeg, .heic, UTType("org.webmproject.webp")].compactMap { $0 }
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        busyMessage = "Adding image overlay…"
+        Task { [weak self] in
+            let result: Result<(source: StudioOverlaySource, copiedNewFile: Bool), Error> =
+                await Task.detached(priority: .userInitiated) {
+                let hasAccess = url.startAccessingSecurityScopedResource()
+                defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
+                return Result { try StudioAnnotationImageImporter.importImageWithReceipt(from: url, into: directory) }
+            }.value
+            self?.addMediaOverlay(result, kind: StudioAnnotationKind.image, projectID: projectID, directory: directory)
+        }
+    }
+
+    /// Adds a muted video overlay (section 6.10 of the format), copied into the project first.
+    func chooseAnnotationVideo() {
+        guard isEditable, let directory = paths?.projectDirectory, let projectID = manifest?.id else { return }
+        pause()
+        let panel = NSOpenPanel()
+        panel.title = "Choose Video Overlay"
+        panel.prompt = "Add Video"
+        panel.allowedContentTypes = [.mpeg4Movie, .quickTimeMovie, UTType("com.apple.m4v-video")].compactMap { $0 }
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+
+        busyMessage = "Adding video overlay…"
+        Task { [weak self] in
+            let result: Result<(source: StudioOverlaySource, copiedNewFile: Bool), Error> =
+                await Task.detached(priority: .userInitiated) {
+                let hasAccess = url.startAccessingSecurityScopedResource()
+                defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    return .success((try await StudioAnnotationVideoImporter.importVideo(from: url, into: directory), true))
+                } catch {
+                    return .failure(error)
+                }
+            }.value
+            self?.addMediaOverlay(result, kind: StudioAnnotationKind.video, projectID: projectID, directory: directory)
+        }
+    }
+
+    private static func mediaOverlayName(_ kind: String) -> String {
+        kind == StudioAnnotationKind.video ? "video overlay" : "image overlay"
+    }
+
+    private func addMediaOverlay(
+        _ result: Result<(source: StudioOverlaySource, copiedNewFile: Bool), Error>,
+        kind: String,
+        projectID: String,
+        directory: URL
+    ) {
+        busyMessage = nil
+        let name = Self.mediaOverlayName(kind)
+        do {
+            let imported = try result.get()
+            let source = imported.source
+            guard isEditable, let frameDuration = player?.currentItem?.videoComposition?.frameDuration else {
+                discardUnreferencedMediaOverlay(source, projectID: projectID, directory: directory,
+                                                copiedNewFile: imported.copiedNewFile)
+                SaveService.shared.showError("Couldn't add that \(name) because the Studio project changed while it was being copied.")
+                return
+            }
+            let time = annotationStartAtPlayhead(frameDuration: frameDuration)
+            let recordedEvents = events
+            guard (manifest?.schemaVersion ?? 1) >= 2 else {
+                addMediaOverlayToSingleRecording(source, kind: kind, at: time, events: recordedEvents,
+                                                 projectID: projectID, directory: directory,
+                                                 copiedNewFile: imported.copiedNewFile)
+                return
+            }
+            var added = StudioAnnotationEditResult(changed: false, index: nil)
+            editAndSelect { model in
+                added = model.addAnnotation(kind: kind, at: time, events: recordedEvents, mediaSource: source)
+                return .annotation(added.index)
+            }
+            guard added.changed,
+                  manifest?.overlaySources?.contains(where: { $0.id == source.id }) == true else {
+                discardUnreferencedMediaOverlay(source, projectID: projectID, directory: directory,
+                                                copiedNewFile: imported.copiedNewFile)
+                let reason = added.changed
+                    ? "the Studio project changed while the overlay was being added."
+                    : "there is no room at the playhead."
+                SaveService.shared.showError("Couldn't add the \(name) because \(reason)")
+                return
+            }
+            announce(StudioEditorModel.annotationAddedMessage(kind))
+        } catch {
+            SaveService.shared.showError("Couldn't add that \(name). \(error.localizedDescription)")
+        }
+    }
+
+    private func discardUnreferencedMediaOverlay(
+        _ source: StudioOverlaySource,
+        projectID: String,
+        directory: URL,
+        copiedNewFile: Bool
+    ) {
+        guard let current = manifest, current.id == projectID,
+              paths?.projectDirectory.standardizedFileURL == directory.standardizedFileURL,
+              copiedNewFile,
+              StudioJSON.isPlainFileName(source.file),
+              !(current.overlaySources ?? []).contains(where: { $0.file == source.file }) else { return }
+        let annotations = current.overlays.annotations
+            + (current.timeline?.clips ?? []).flatMap { $0.overlays?.annotations ?? [] }
+            + (current.plan?.segments ?? []).flatMap(\.takes).flatMap { $0.clips ?? [] }
+                .flatMap { $0.overlays?.annotations ?? [] }
+        guard !annotations.contains(where: { $0.mediaSourceId == source.id }) else { return }
+        let file = directory.appendingPathComponent(source.file)
+        guard let values = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
+              values.isRegularFile == true, values.isSymbolicLink == false else { return }
+        try? FileManager.default.removeItem(at: file)
+    }
+
+    /// An image or a video needs a timeline project of version 4 (section 6.10 of the format), so
+    /// a single recording becomes a one-clip timeline first, as adding a clip would make it, in the
+    /// same undo step and without asking. The clip plays its recording from the start, so `time`,
+    /// in the recording's time, stays where it is.
+    private func addMediaOverlayToSingleRecording(
+        _ source: StudioOverlaySource,
+        kind: String,
+        at time: Double,
+        events: StudioEvents?,
+        projectID: String,
+        directory: URL,
+        copiedNewFile: Bool
+    ) {
+        let shown = playhead
+        let name = Self.mediaOverlayName(kind)
+        let task = runAssembly(message: "Adding \(name)…", didCommit: { [self] in
+            seek(to: shown)
+            selectAnnotation(annotations.lastIndex { $0.mediaSourceId == source.id })
+            announce(StudioEditorModel.annotationAddedMessage(kind))
+        }, didFail: { [self] in
+            discardUnreferencedMediaOverlay(source, projectID: projectID, directory: directory,
+                                            copiedNewFile: copiedNewFile)
+        }) { [self] destination in
+            let prepared = try await store.prepareTimelineBase(destination: destination)
+            guard let clipID = prepared.base.timeline?.clips.first?.id else {
+                throw StudioEditorInputError("There is no video to add the \(name) to.")
+            }
+            var converted = StudioEditorModel(project: prepared.base)
+            converted.selectClip(id: clipID)
+            guard converted.addAnnotation(kind: kind, at: time, events: events, mediaSource: source).changed else {
+                throw StudioEditorInputError("Couldn't add the \(name) because there is no room at the playhead.")
+            }
+            return (converted.manifest, clipID, [prepared])
+        }
+        if task == nil {
+            discardUnreferencedMediaOverlay(source, projectID: projectID, directory: directory,
+                                            copiedNewFile: copiedNewFile)
+            SaveService.shared.showError("Couldn't add that \(name) because the Studio project isn't ready.")
+        }
     }
 
     /// Where an annotation added or pasted at the playhead starts: where the frame in view does,
@@ -3065,6 +4050,11 @@ final class StudioViewModel: ObservableObject {
         editAnnotation(at: index) { $0.setAnnotationFill(at: index, to: hex) }
     }
 
+    func setSelectedAnnotationGradient(_ paint: MarkGradient?, inside: Bool) {
+        guard let index = selectedAnnotationIndex else { return }
+        editAnnotationGesture(at: index) { $0.setAnnotationGradient(at: index, to: paint, inside: inside) }
+    }
+
     func setSelectedAnnotationTextColor(_ color: Color) {
         guard let index = selectedAnnotationIndex else { return }
         let hex = Self.hexString(for: color)
@@ -3085,6 +4075,11 @@ final class StudioViewModel: ObservableObject {
         }
     }
 
+    func setSelectedAnnotationArrowBend(_ bend: Double) {
+        guard let index = selectedAnnotationIndex else { return }
+        editAnnotationGesture(at: index) { $0.setAnnotationArrowBend(at: index, to: bend) }
+    }
+
     func setSelectedAnnotationRotation(_ rotation: Double) {
         guard let index = selectedAnnotationIndex else { return }
         editAnnotationGesture(at: index) { $0.setAnnotationRotation(at: index, to: rotation) }
@@ -3100,6 +4095,16 @@ final class StudioViewModel: ObservableObject {
     func setSelectedAnnotationSize(width: Double, height: Double) {
         guard let index = selectedAnnotationIndex else { return }
         editAnnotationGesture(at: index) { $0.setAnnotationSize(at: index, width: width, height: height) }
+    }
+
+    var selectedImageNormalizedHeightPerWidth: Double? {
+        guard let index = selectedAnnotationIndex else { return nil }
+        return editor?.mediaHeightPerWidth(forAnnotationAt: index)
+    }
+
+    func setSelectedImageWidth(_ width: Double) {
+        guard let index = selectedAnnotationIndex, selectedImageNormalizedHeightPerWidth != nil, width.isFinite else { return }
+        editAnnotationGesture(at: index) { $0.setAnnotationMediaWidth(at: index, to: width) }
     }
 
     func setSelectedAnnotationCornerRadius(_ radius: Double) {
@@ -3119,10 +4124,76 @@ final class StudioViewModel: ObservableObject {
         editAnnotationGesture(at: index) { $0.setAnnotationShapeFillOpacity(at: index, to: opacity) }
     }
 
-    /// How opaque the selected text box's fill is; its text stays opaque.
+    /// How opaque the selected text box's fill, or the whole of a pointer or a line, is; a text box's text stays opaque.
     func setSelectedAnnotationFillOpacity(_ opacity: Double) {
         guard let index = selectedAnnotationIndex else { return }
         editAnnotationGesture(at: index) { $0.setAnnotationFillOpacity(at: index, to: opacity) }
+    }
+
+    func setSelectedAnnotationMediaOpacity(_ opacity: Double) {
+        guard let index = selectedAnnotationIndex else { return }
+        editAnnotationGesture(at: index) { $0.setAnnotationMediaOpacity(at: index, to: opacity) }
+    }
+
+    /// How long the selected annotation fades in, in seconds; 0 is no fade. A slider drags it on
+    /// the gesture path, and a switch sets it in one edit.
+    func setSelectedAnnotationFadeIn(_ seconds: Double) {
+        guard let index = selectedAnnotationIndex else { return }
+        editAnnotationGesture(at: index) { $0.setAnnotationFadeIn(at: index, to: seconds) }
+    }
+
+    func setSelectedAnnotationFadeOut(_ seconds: Double) {
+        guard let index = selectedAnnotationIndex else { return }
+        editAnnotationGesture(at: index) { $0.setAnnotationFadeOut(at: index, to: seconds) }
+    }
+
+    /// How long a fade switched on in the inspector lasts: the project's default for new marks
+    /// when it has one, or half a second.
+    var newAnnotationFadeIn: Double {
+        StudioMarkDefaults.clampedFade(project?.canvas.markDefaults.fadeIn) ?? StudioAnnotationFade.defaultLength
+    }
+
+    var newAnnotationFadeOut: Double {
+        StudioMarkDefaults.clampedFade(project?.canvas.markDefaults.fadeOut) ?? StudioAnnotationFade.defaultLength
+    }
+
+    /// The length of the selected video annotation's file, when one is selected.
+    var selectedVideoDuration: Double? {
+        guard let index = selectedAnnotationIndex else { return nil }
+        return editor?.videoSource(forAnnotationAt: index)?.playableDuration
+    }
+
+    /// Where the selected video starts playing in its file. A slider drags it on the gesture path.
+    func setSelectedAnnotationMediaStart(_ seconds: Double) {
+        guard let index = selectedAnnotationIndex else { return }
+        editAnnotationGesture(at: index) { $0.setAnnotationMediaStart(at: index, to: seconds) }
+    }
+
+    func setSelectedAnnotationMediaLoop(_ loops: Bool) {
+        guard let index = selectedAnnotationIndex else { return }
+        editAnnotation(at: index) { $0.setAnnotationMediaLoop(at: index, to: loops) }
+    }
+
+    func setSelectedAnnotationPointerStyle(_ style: PointerAnnotationStyle) {
+        guard let index = selectedAnnotationIndex else { return }
+        editAnnotation(at: index) { $0.setAnnotationPointerStyle(at: index, to: style) }
+    }
+
+    /// Makes the selected text box a callout, or the callout a text box, keeping its box where it is.
+    func setSelectedAnnotationKind(_ kind: String) {
+        guard let index = selectedAnnotationIndex else { return }
+        let time = playhead
+        let recordedEvents = events
+        editAnnotation(at: index) { $0.setAnnotationKind(at: index, to: kind, time: time, events: recordedEvents) }
+    }
+
+    /// Gives the selected text box or callout the look chosen in "Callout style": none, a text box,
+    /// or a callout of a shape, keeping its text, colors and where it is.
+    func setSelectedAnnotationCalloutStyle(_ style: StudioCalloutStyle) {
+        guard let index = selectedAnnotationIndex else { return }
+        let time = playhead
+        let recordedEvents = events
+        editAnnotation(at: index) { $0.setAnnotationCalloutStyle(at: index, to: style, time: time, events: recordedEvents) }
     }
 
     func setSelectedAnnotationStarPoints(_ points: Double) {
@@ -3170,12 +4241,13 @@ final class StudioViewModel: ObservableObject {
     var canDuplicateSelectedAnnotation: Bool { isEditable && selectedAnnotation != nil }
 
     private var canUseAnnotationClipboard: Bool {
-        isEditable && !isInGesture && !isChoosingExportOptions && NSEvent.pressedMouseButtons == 0
+        isEditable && !isInGesture && !isChoosingExportOptions && !isChoosingAudioExportOptions
+            && NSEvent.pressedMouseButtons == 0
     }
 
     var canCopySelectedAnnotation: Bool {
         guard canUseAnnotationClipboard, let annotation = selectedAnnotation else { return false }
-        return StudioAnnotationKind.isKnown(annotation.kind)
+        return StudioAnnotationKind.isKnown(annotation.kind) && !StudioAnnotationKind.isMedia(annotation.kind)
     }
 
     var canPasteAnnotation: Bool {
@@ -3208,6 +4280,7 @@ final class StudioViewModel: ObservableObject {
             annotationClipboardNotice = "Annotation copied."
             refreshAnnotationClipboard()
             announce("Annotation copied.")
+            annotationCopyFeedback.didCopy(announcement: nil)
         } catch {
             annotationClipboardNotice = error.localizedDescription
             SaveService.shared.showError(error.localizedDescription)
@@ -3287,8 +4360,14 @@ final class StudioViewModel: ObservableObject {
         let height = Double(canvasSize.height)
         let frame = StudioLayoutResolver.resolve(project: project, time: playhead, canvasWidth: width, canvasHeight: height, events: events)
         return StudioAnnotationGeometry.resolveAll(project: project, frame: frame, time: playhead, canvasWidth: width, canvasHeight: height).map { resolved in
-            if resolved.isArrow {
-                return StudioAnnotationHandle(index: resolved.index, kind: resolved.kind, tip: resolved.anchor, tail: resolved.tail, stroke: resolved.stroke, rotation: resolved.rotation)
+            if resolved.isArrow || resolved.isLine {
+                return StudioAnnotationHandle(index: resolved.index, kind: resolved.kind, tip: resolved.anchor, tail: resolved.tail,
+                                              stroke: resolved.stroke, rotation: resolved.rotation, arrowBend: resolved.arrowBend)
+            }
+            if resolved.isPointer {
+                // Held by its hotspot, with the box of its outline to take hold of.
+                let bounds = StudioAnnotationGeometry.pointerBounds(anchor: resolved.anchor, style: resolved.pointerStyle, side: resolved.pointerSide)
+                return StudioAnnotationHandle(index: resolved.index, kind: resolved.kind, tip: resolved.anchor, box: bounds, rotation: resolved.rotation)
             }
             if resolved.isArea || resolved.kind == StudioAnnotationKind.magnify {
                 return StudioAnnotationHandle(index: resolved.index, kind: resolved.kind, tip: resolved.anchor, radius: resolved.radius, area: resolved.rect, rotation: resolved.rotation)
@@ -3298,7 +4377,7 @@ final class StudioViewModel: ObservableObject {
                 return StudioAnnotationHandle(index: resolved.index, kind: resolved.kind, tip: resolved.anchor, box: placed, radius: 0, rotation: resolved.rotation)
             }
             let layout = StudioCompositor.annotationBoxLayout(resolved, canvasWidth: width, canvasHeight: height)
-            return StudioAnnotationHandle(index: resolved.index, kind: resolved.kind, tip: resolved.anchor, box: layout.box, radius: resolved.radius, rotation: resolved.rotation)
+            return StudioAnnotationHandle(index: resolved.index, kind: resolved.kind, tip: resolved.anchor, box: layout.box, radius: resolved.radius, rotation: resolved.rotation, calloutShape: resolved.calloutShape)
         }
     }
 
@@ -3320,8 +4399,14 @@ final class StudioViewModel: ObservableObject {
         let width = Double(canvasSize.width)
         let height = Double(canvasSize.height)
         let frame = StudioLayoutResolver.resolve(project: project, time: playhead, canvasWidth: width, canvasHeight: height, events: events)
+        let imagePixelAspectRatio = StudioAnnotationKind.isMedia(start.kind)
+            ? project.overlaySources?.first(where: { $0.id == start.mediaSourceId }).flatMap {
+                $0.width > 0 && $0.height > 0 ? Double($0.width) / Double($0.height) : nil
+            }
+            : nil
         guard let move = StudioAnnotationGeometry.moved(start, part: part, byX: byX, byY: byY, drawnBoxCenter: drawnBoxCenter,
-                                                        keepsSidesEqual: keepsSidesEqual, frame: frame, canvasWidth: width, canvasHeight: height) else {
+                                                        keepsSidesEqual: keepsSidesEqual, imagePixelAspectRatio: imagePixelAspectRatio,
+                                                        frame: frame, canvasWidth: width, canvasHeight: height) else {
             return nil
         }
         editAnnotationGesture(at: index) { $0.moveAnnotation(at: index, to: move) }
@@ -3366,22 +4451,7 @@ final class StudioViewModel: ObservableObject {
             editAnnotation(at: index, change)
             return
         }
-        guard editorState.applyAnnotationSample(change) else { return }
-        if !annotationGestureChanged {
-            saveTask?.cancel()
-            saveTask = nil
-            annotationGestureChanged = true
-        }
-        hasUnsavedEdits = true
-
-        // Never restart the delay on a new sample: even a continuous drag gets live frames.
-        guard annotationPreviewTask == nil else { return }
-        annotationPreviewTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 16_000_000)
-            guard !Task.isCancelled, let self, !self.isTornDown else { return }
-            self.annotationPreviewTask = nil
-            self.refreshPreview()
-        }
+        if editorState.applyAnnotationSample(change) { requestGesturePreview() }
     }
 
     /// An edit to one annotation. The selection goes with it when it is the selected one. An edit
@@ -3545,6 +4615,20 @@ final class StudioViewModel: ObservableObject {
 
     // MARK: - Trim
 
+    func draftTrim(isStart: Bool, to time: Double) -> StudioTrimDraft? {
+        guard isEditable, isInGesture, !isTornDown else { return nil }
+        let first = editorState.trimDraft == nil
+        guard editorState.applyTrimSample(isStart: isStart, to: time) else { return editorState.trimDraft }
+        if first {
+            if isPlaying { pause() }
+            saveTask?.cancel()
+            saveTask = nil
+            trimChase.reset()
+        }
+        if let draft = editorState.trimDraft { chaseTrimPreview(draft) }
+        return editorState.trimDraft
+    }
+
     /// Moves the trim start and shows the frame it now starts on.
     func setTrimStart(_ sourceTime: Double) {
         edit { $0.setTrimStart(sourceTime) }
@@ -3569,15 +4653,6 @@ final class StudioViewModel: ObservableObject {
     func setTrimEndAtPlayhead() {
         let time = playhead
         edit { $0.setTrimEnd(time) }
-    }
-
-    func saveDefaultLook() {
-        guard let editor else { return }
-        let hasImage = editor.project.canvas.background.style == .image
-        CaptureSettings.shared.studioDefaultLook = editor.currentLook
-        SaveService.shared.showNotice(hasImage
-            ? "Saved. New Studio recordings will start with this look, using the background colors: the image stays in this project."
-            : "Saved. New Studio recordings will start with this look.")
     }
 
     // MARK: - Transport
@@ -3606,6 +4681,8 @@ final class StudioViewModel: ObservableObject {
     }
 
     func pause() {
+        captionReplay = nil
+        highlightPlayback = nil
         player?.pause()
         isPlaying = false
         applySpeedAndSound(at: playhead)
@@ -3675,40 +4752,158 @@ final class StudioViewModel: ObservableObject {
 
     /// The popover answered: the choices are kept, and the save panel comes up once the popover
     /// has gone. A modal panel opened from its button would run with the popover still on screen.
-    func confirmExportOptions(_ options: StudioExportOptionsModel) {
-        CaptureSettings.shared.studioExportChoice = options.choiceToRemember
-        let closingAfterward = closesAfterChoosingExportOptions
-        closesAfterChoosingExportOptions = false
-        isChoosingExportOptions = false
-        DispatchQueue.main.async { [weak self] in
-            self?.startExport(closingAfterward: closingAfterward, choice: options.choice)
+    func confirmExportOptions(_ options: StudioExportOptionsModel, omittingCaptions: Bool = false) {
+        guard case .choosingOptions(.video, let closingAfterward) = exportState else { return }
+        guard activeCaptionsStale == omittingCaptions else {
+            reviewCaptionsBeforeExport()
+            return
         }
+        CaptureSettings.shared.studioExportChoice = options.choiceToRemember
+        exportState = .idle
+        DispatchQueue.main.async { [weak self] in
+            self?.startExport(closingAfterward: closingAfterward, choice: options.choice, omittingCaptions: omittingCaptions)
+        }
+    }
+
+    func reviewCaptionsBeforeExport() {
+        cancelExportOptions()
+        showInspectorPanel(.captions)
     }
 
     /// The popover went away without an answer. A window waiting on it stays open.
     func cancelExportOptions() {
-        closesAfterChoosingExportOptions = false
-        isChoosingExportOptions = false
+        guard isChoosingExportOptions else { return }
+        exportState = .idle
     }
 
     private func requestExportOptions(closingAfterward: Bool) {
-        guard canExport, !isChoosingDestination, !isChoosingExportOptions else { return }
+        guard canExport, !isChoosingDestination, exportState.isIdle, !isPreparingGif else { return }
+        commitCaptionText()
         pause()
-        closesAfterChoosingExportOptions = closingAfterward
-        isChoosingExportOptions = true
+        exportState = .choosingOptions(.video, closingAfterward: closingAfterward)
     }
 
     func cancelExport() {
         exportTask?.cancel()
     }
 
-    private func startExport(closingAfterward: Bool, choice: StudioExportChoice) {
+    /// Never carry the user's one-movie omission across a change of track or a newly reviewed mix.
+    static func movieProject(_ project: StudioProject, omittingCaptions: Bool) -> StudioProject? {
+        let stale = project.timeline?.finishedCaptions?.active == true && StudioFinishedCaptionTrack.isStale(project)
+        guard stale == omittingCaptions else { return nil }
+        return omittingCaptions ? StudioFinishedCaptionTrack.omittingForMovie(project) : project
+    }
+
+    private func startExport(closingAfterward: Bool, choice: StudioExportChoice, omittingCaptions: Bool) {
         commitCaptionText()
-        guard canExport, !isChoosingDestination, let paths else { return }
+        guard !isTornDown, canExport, !isChoosingDestination, let paths else { return }
+        guard activeCaptionsStale == omittingCaptions else {
+            reviewCaptionsBeforeExport()
+            return
+        }
         pause()
-        let outputURL: URL
-        let target: StudioExportDestination
+        guard let destination = chooseExportDestination(paths: paths, suggestedName: clipName) else { return }
+        let outputURL = destination.url
+        let target = destination.target
+        // A modal destination picker can run other main-actor work. Check the actual final mix.
+        commitCaptionText()
+        guard !isTornDown, canExport, saveNow(), let editor else { return }
+        guard paths == self.paths, let project = Self.movieProject(editor.manifest, omittingCaptions: omittingCaptions) else {
+            reviewCaptionsBeforeExport()
+            reportCaptionProblem("The project changed. Check the captions and export again.")
+            return
+        }
+
+        exportState = .exporting(.video, progress: 0, closingAfterward: closingAfterward)
+
+        let rendered = editor.editableState
+        let projectEvents = events
+        let projectStore = store
+        let exportedSize = StudioExportPresets.size(project: project, resolution: choice.resolution)
+        let renderSize = CGSize(width: exportedSize.width, height: exportedSize.height)
+        let quality = choice.quality
+        let posterSize = Self.renderSize(for: project, longSide: Self.posterLongSide)
+        let codec = CaptureSettings.shared.videoCodec
+        let reportProgress = exportProgressReporter()
+
+        exportTask = Task { [weak self] in
+            let hasAccess = outputURL.startAccessingSecurityScopedResource()
+            defer { if hasAccess { outputURL.stopAccessingSecurityScopedResource() } }
+            do {
+                let url = try await StudioExporter.export(
+                    project: project,
+                    events: projectEvents,
+                    paths: paths,
+                    outputURL: outputURL,
+                    renderSize: renderSize,
+                    codec: codec,
+                    quality: quality,
+                    onProgress: reportProgress,
+                    destination: target
+                ).url
+                // An uncaptioned copy is not an export of the saved edit. Don't link it to this
+                // project, change the poster, or make a draft eligible for automatic cleanup.
+                if !omittingCaptions {
+                    try? await StudioExporter.writePoster(
+                        project: project,
+                        events: projectEvents,
+                        paths: paths,
+                        posterURL: paths.posterURL,
+                        renderSize: posterSize,
+                        time: 0
+                    )
+                    let saved = try projectStore.recordExport(id: project.id, path: url.path)
+                    NotificationCenter.default.post(name: .studioProjectsDidChange, object: nil)
+                    self?.editor?.refreshBookkeeping(from: saved)
+                    self?.editor?.markExported(rendered)
+                }
+                guard let self else { return }
+                let closesAfterward = self.exportState.closesAfterward
+                self.exportState = .idle
+                SaveService.shared.handleSavedFile(url: url, type: .video)
+                if closesAfterward {
+                    // A movie is not a save of the project folder.
+                    if self.closePrompt != .unsavedChanges || self.askAboutUnsavedChanges(offeringExport: false) {
+                        self.requestClose?()
+                    }
+                }
+            } catch is CancellationError {
+                self?.exportDidNotFinish(message: nil)
+            } catch {
+                self?.exportDidNotFinish(message: error.localizedDescription)
+            }
+        }
+    }
+
+    private func exportDidNotFinish(message: String?) {
+        let wasAudio = isExportingAudio
+        exportState = .idle
+        if let message, !isTornDown {
+            SaveService.shared.showError("\(wasAudio ? "Studio audio export" : "Studio export") failed: \(message)")
+        }
+    }
+
+    /// Hands the render's progress, from any thread, to the export that is running.
+    private func exportProgressReporter() -> @Sendable (Double) -> Void {
+        { [weak self] progress in
+            Task { @MainActor in
+                guard let self else { return }
+                self.exportState = self.exportState.reporting(progress)
+            }
+        }
+    }
+
+    /// The save panel for a movie, or for its sound, refusing a path that would overwrite project
+    /// data or a source.
+    private func chooseExportDestination(
+        paths: StudioProjectPaths,
+        suggestedName: String,
+        title: String = "Export Video",
+        contentType: UTType = .mpeg4Movie,
+        fileExtension: String = "mp4"
+    ) -> (url: URL, target: StudioExportDestination)? {
         isChoosingDestination = true
+        defer { isChoosingDestination = false }
         do {
             let savedFile = try savedProjectFile()
             var folder = savedFile?.deletingLastPathComponent() ?? SaveService.shared.outputDirectoryURL(for: .video)
@@ -3717,18 +4912,14 @@ final class StudioViewModel: ObservableObject {
                 folder = SaveService.shared.outputDirectoryURL(for: .video)
             }
             let panel = NSSavePanel()
-            panel.title = "Export Video"
+            panel.title = title
             panel.prompt = "Export"
-            panel.allowedContentTypes = [.mpeg4Movie]
+            panel.allowedContentTypes = [contentType]
             panel.canCreateDirectories = true
             panel.directoryURL = folder
-            panel.nameFieldStringValue = StudioProjectStore.folderName(for: clipName) + ".mp4"
-            guard let chosen = CloudFolderWarning.runPanel(panel, action: .export) else {
-                isChoosingDestination = false
-                return
-            }
-            outputURL = chosen
-            target = try StudioExportDestination(url: chosen)
+            panel.nameFieldStringValue = StudioProjectStore.folderName(for: suggestedName) + "." + fileExtension
+            guard let chosen = CloudFolderWarning.runPanel(panel, action: .export) else { return nil }
+            let target = try StudioExportDestination(url: chosen)
             var protected = [paths.projectDirectory]
             if let project {
                 protected.append(paths.screenURL)
@@ -3753,70 +4944,106 @@ final class StudioViewModel: ObservableObject {
                     NSLocalizedDescriptionKey: "Choose another filename: exporting here would overwrite project data or a source recording."
                 ])
             }
+            return (chosen, target)
         } catch {
-            isChoosingDestination = false
             SaveService.shared.showError("The export destination could not be chosen: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    // MARK: - Audio export
+
+    /// Opens the Export Audio popover. Only the sound is written; it is not linked to the project
+    /// or added to the Library.
+    func exportAudio() {
+        guard canExportAudio, !isChoosingDestination, exportState.isIdle, !isPreparingGif else { return }
+        commitCaptionText()
+        pause()
+        exportState = .choosingOptions(.audio, closingAfterward: false)
+    }
+
+    /// The Export Audio popover's content, starting from the choice last made there.
+    func makeAudioExportOptions() -> StudioAudioExportOptionsModel? {
+        guard let project = manifest else { return nil }
+        return StudioAudioExportOptionsModel(
+            project: project,
+            timelineMap: timelineMap,
+            saved: CaptureSettings.shared.studioAudioExportChoice
+        )
+    }
+
+    /// The popover answered: the choice is kept, and the save panel comes up once the popover has
+    /// gone.
+    func confirmAudioExportOptions(_ options: StudioAudioExportOptionsModel) {
+        guard isChoosingAudioExportOptions else { return }
+        guard !options.isTooLarge else {
+            SaveService.shared.showError(StudioExporter.Error.wavTooLarge.errorDescription ?? "")
             return
         }
-        isChoosingDestination = false
-        // The export link is written into the saved project, so the edits have to be on disk first.
-        guard saveNow(), let editor else { return }
-
-        isExporting = true
-        exportProgress = 0
-        closesAfterExport = closingAfterward
-
-        let project = editor.manifest
-        let rendered = editor.editableState
-        let projectEvents = events
-        let projectStore = store
-        let exportedSize = StudioExportPresets.size(project: project, resolution: choice.resolution)
-        let renderSize = CGSize(width: exportedSize.width, height: exportedSize.height)
-        let quality = choice.quality
-        let posterSize = Self.renderSize(for: project, longSide: Self.posterLongSide)
-        let codec = CaptureSettings.shared.videoCodec
-        let reportProgress: @Sendable (Double) -> Void = { [weak self] progress in
-            Task { @MainActor in
-                self?.exportProgress = progress
-            }
+        CaptureSettings.shared.studioAudioExportChoice = options.choice
+        exportState = .idle
+        let choice = options.choice
+        DispatchQueue.main.async { [weak self] in
+            self?.startAudioExport(choice: choice)
         }
+    }
 
+    func cancelAudioExportOptions() {
+        guard isChoosingAudioExportOptions else { return }
+        exportState = .idle
+    }
+
+    private func startAudioExport(choice: StudioAudioExportChoice) {
+        commitCaptionText()
+        guard !isTornDown, canExportAudio, !isChoosingDestination, let paths else { return }
+        pause()
+        let format = choice.format
+        guard let destination = chooseExportDestination(
+            paths: paths,
+            suggestedName: clipName,
+            title: "Export Audio",
+            contentType: format.contentType,
+            fileExtension: format.fileExtension
+        ) else { return }
+        // An audio export never replaces a file, such as the project's own movie.
+        guard !FileManager.default.fileExists(atPath: destination.url.path) else {
+            SaveService.shared.showError("Choose a new filename: an audio export can’t replace an existing file.")
+            return
+        }
+        guard StudioAudioExportFileKind(pathExtension: destination.url.pathExtension) == .format(format) else {
+            SaveService.shared.showError("Choose a filename ending in .\(format.fileExtension) for \(format.label) audio.")
+            return
+        }
+        // A modal save panel can run other main-actor work. Export what is there now.
+        commitCaptionText()
+        guard !isTornDown, canExportAudio, paths == self.paths, saveNow(), let project = editor?.manifest else { return }
+
+        exportState = .exporting(.audio, progress: 0, closingAfterward: false)
+        let outputURL = destination.url
+        let target = destination.target
+        let projectEvents = events
+        let quality = choice.quality
+        let reportProgress = exportProgressReporter()
         exportTask = Task { [weak self] in
             let hasAccess = outputURL.startAccessingSecurityScopedResource()
             defer { if hasAccess { outputURL.stopAccessingSecurityScopedResource() } }
             do {
-                let url = try await StudioExporter.export(
+                let output = try await StudioExporter.exportAudio(
                     project: project,
                     events: projectEvents,
                     paths: paths,
                     outputURL: outputURL,
-                    renderSize: renderSize,
-                    codec: codec,
+                    format: format,
                     quality: quality,
                     onProgress: reportProgress,
                     destination: target
-                ).url
-                try? await StudioExporter.writePoster(
-                    project: project,
-                    events: projectEvents,
-                    paths: paths,
-                    posterURL: paths.posterURL,
-                    renderSize: posterSize,
-                    time: 0
                 )
-                let saved = try projectStore.recordExport(id: project.id, path: url.path)
-                // The project has a video now and is no draft any more, wherever it is listed.
-                NotificationCenter.default.post(name: .studioProjectsDidChange, object: nil)
                 guard let self else { return }
-                self.editor?.refreshBookkeeping(from: saved)
-                self.editor?.markExported(rendered)
-                self.isExporting = false
-                self.exportProgress = 1
-                SaveService.shared.handleSavedFile(url: url, type: .video)
-                if self.closesAfterExport {
-                    self.closesAfterExport = false
-                    self.requestClose?()
-                }
+                self.exportState = .idle
+                SaveService.shared.showNotice(
+                    "Saved \(output.url.lastPathComponent) to \(output.url.deletingLastPathComponent().lastPathComponent).",
+                    title: "Audio Exported"
+                )
             } catch is CancellationError {
                 self?.exportDidNotFinish(message: nil)
             } catch {
@@ -3825,13 +5052,248 @@ final class StudioViewModel: ObservableObject {
         }
     }
 
-    private func exportDidNotFinish(message: String?) {
-        isExporting = false
-        exportProgress = 0
-        closesAfterExport = false
-        if let message, !isTornDown {
-            SaveService.shared.showError("Studio export failed: \(message)")
+    // MARK: - Step export (section 17.7)
+
+    /// The segment whose Export Step popover is open.
+    @Published var segmentExportID: String?
+
+    func canExportSegment(_ id: String) -> Bool {
+        guard canExport, let manifest else { return false }
+        return StudioSegmentExport.canExport(manifest, segmentID: id)
+    }
+
+    func beginSegmentExport(_ id: String) {
+        commitSegmentText()
+        commitCaptionText()
+        guard canExportSegment(id) else { return }
+        pause()
+        segmentExportID = id
+    }
+
+    func endSegmentExport() {
+        segmentExportID = nil
+    }
+
+    func highlights(for segmentID: String) -> [StudioPlanHighlight] {
+        planSegments.first { $0.id == segmentID }?.highlights ?? []
+    }
+
+    /// Adds a highlight to a recorded step, from its start and at most 30 seconds of it, and
+    /// selects it on the Highlights lane, where it is adjusted.
+    func addStepHighlight(_ segmentID: String) {
+        commitSegmentText()
+        commitCaptionText()
+        guard canEditPlan, canExportSegment(segmentID), let manifest,
+              let step = segmentStep(segmentID, narrationIDs: []), step.duration > 0 else {
+            SaveService.shared.showError("Include and record this step before marking a highlight in it.")
+            return
         }
+        let id = UUID().uuidString
+        let name = StudioHighlights.nextName(existing: StudioHighlights.names(in: manifest))
+        let length = min(step.duration, StudioHighlights.defaultMaximumLength)
+        guard saveHighlight(for: step, narrationIDs: [], id: id, name: name, range: 0..<length) else { return }
+        let key = StudioHighlightKey(segmentID: segmentID, id: id)
+        selectHighlight(key)
+        guard let item = highlightItems.first(where: { $0.key == key }), let range = item.range else { return }
+        scrubProject(to: range.lowerBound)
+        announce("\(item.name) added, \(StudioEditorModel.formattedTime(range.lowerBound)) to \(StudioEditorModel.formattedTime(range.upperBound)). Adjust it on the timeline.")
+    }
+
+    func saveHighlight(
+        for step: StudioSegmentStep, narrationIDs: Set<String>, id: String, name: String, range: Range<Double>
+    ) -> Bool {
+        commitSegmentText()
+        commitCaptionText()
+        guard canEditPlan, let manifest, let segmentIndex = manifest.plan?.segments.firstIndex(where: {
+            $0.id == step.segmentID
+        }), segmentStep(step.segmentID, narrationIDs: narrationIDs) == step else {
+            SaveService.shared.showError("The step changed. Preview it again before saving the highlight.")
+            return false
+        }
+        do {
+            let highlight = try StudioSegmentExport.makeHighlight(step, id: id, name: name, range: range)
+            var updated = manifest
+            if let index = updated.plan?.segments[segmentIndex].highlights.firstIndex(where: { $0.id == id }) {
+                guard updated.plan?.segments[segmentIndex].highlights[index] != highlight else { return true }
+                updated.plan?.segments[segmentIndex].highlights[index] = highlight
+            } else {
+                updated.plan?.segments[segmentIndex].highlights.append(highlight)
+            }
+            try commitAssembly(updated, selecting: editor?.selectedClip?.id)
+            announce("Saved highlight “\(highlight.name)”.")
+            return true
+        } catch {
+            SaveService.shared.showError(error.localizedDescription)
+            return false
+        }
+    }
+
+    func removeHighlight(_ id: String, from segmentID: String) -> Bool {
+        commitSegmentText()
+        commitCaptionText()
+        guard canEditPlan, var updated = manifest, let segmentIndex = updated.plan?.segments.firstIndex(where: {
+            $0.id == segmentID && $0.highlights.contains { $0.id == id }
+        }) else {
+            SaveService.shared.showError("This highlight is no longer available.")
+            return false
+        }
+        updated.plan?.segments[segmentIndex].highlights.removeAll { $0.id == id }
+        do {
+            try commitAssembly(updated, selecting: editor?.selectedClip?.id)
+            announce("Removed highlight.")
+            return true
+        } catch {
+            SaveService.shared.showError(error.localizedDescription)
+            return false
+        }
+    }
+
+    /// The step as the current edit has it, with the chosen narration.
+    func segmentStep(_ id: String, narrationIDs: Set<String>) -> StudioSegmentStep? {
+        guard let manifest else { return nil }
+        return try? StudioSegmentExport.build(manifest, segmentID: id, narrationIDs: narrationIDs)
+    }
+
+    /// A player of its own for the step, so the editor's preview and playhead stay where they are.
+    /// Finished captions are drawn against the step's own mix so the user sees what they are asked
+    /// to review; that preview-only copy never approves them for export.
+    func makeSegmentPlayback(for step: StudioSegmentStep) -> StudioPlayback? {
+        guard let paths else { return nil }
+        var shown = step.project
+        if StudioFinishedCaptionTrack.wouldDrawStale(shown), let mix = try? StudioFinishedCaptionTrack.fingerprint(shown),
+           let reviewed = try? StudioSegmentExport.markingReviewed(shown, reviewedMix: mix) {
+            shown = reviewed
+        }
+        return StudioPlayback(project: shown, events: events, paths: paths,
+                              renderSize: Self.renderSize(for: shown, longSide: Self.posterLongSide))
+    }
+
+    func makeSegmentExportOptions(for step: StudioSegmentStep) -> StudioExportOptionsModel {
+        let settings = CaptureSettings.shared
+        return StudioExportOptionsModel(
+            project: step.project,
+            timelineMap: try? StudioTimelineMap(project: step.project),
+            isHEVC: settings.videoCodec == .hevc,
+            saved: settings.studioExportChoice
+        )
+    }
+
+    /// Writes the step to a new movie. The project, its timeline, its exports and its poster are
+    /// left as they are. `reviewedMix` is the step mix the user marked reviewed in the popover.
+    func exportSegment(
+        _ id: String,
+        narrationIDs: Set<String>,
+        options: StudioExportOptionsModel,
+        reviewedMix: String?,
+        omittingCaptions: Bool,
+        highlight: StudioPlanHighlight? = nil
+    ) {
+        commitCaptionText()
+        guard !isTornDown, canExportSegment(id), exportState.isIdle, !isChoosingDestination, let paths,
+              let step = segmentStep(id, narrationIDs: narrationIDs) else { return }
+        if let highlight,
+           !highlights(for: id).contains(highlight) || StudioSegmentExport.highlightRange(step, highlight: highlight) == nil {
+            SaveService.shared.showError("This highlight needs review. Mark new bounds and save it before exporting.")
+            return
+        }
+        let movie: StudioProject
+        do {
+            movie = try Self.segmentMovie(step.project, reviewedMix: reviewedMix, omittingCaptions: omittingCaptions)
+        } catch {
+            SaveService.shared.showError(error.localizedDescription)
+            return
+        }
+        segmentExportID = nil
+        pause()
+        // A modal panel opened from the popover's button would run with the popover still on screen.
+        DispatchQueue.main.async { [weak self] in
+            self?.runSegmentExport(id, narrationIDs: narrationIDs, options: options, step: step, movie: movie,
+                                   paths: paths, highlight: highlight)
+        }
+    }
+
+    private func runSegmentExport(
+        _ id: String,
+        narrationIDs: Set<String>,
+        options: StudioExportOptionsModel,
+        step: StudioSegmentStep,
+        movie: StudioProject,
+        paths: StudioProjectPaths,
+        highlight: StudioPlanHighlight?
+    ) {
+        guard !isTornDown, exportState.isIdle, !isChoosingDestination else { return }
+        let choice = options.choice
+        let title = StudioPlanChapters.publicTitle(highlight?.name ?? step.title) ?? clipName
+        guard let destination = chooseExportDestination(paths: paths, suggestedName: title) else { return }
+        // A step must not replace an existing movie, such as the project's own export.
+        guard !FileManager.default.fileExists(atPath: destination.url.path) else {
+            SaveService.shared.showError("Choose a new filename: a step export can’t replace an existing file.")
+            return
+        }
+        // The edit can change while the save panel is up. Export what the user reviewed or nothing.
+        guard !isTornDown, canExportSegment(id), self.paths == paths,
+              segmentStep(id, narrationIDs: narrationIDs) == step,
+              highlight.map({ highlights(for: id).contains($0) }) ?? true else {
+            SaveService.shared.showError("The step changed. Open Export Step again to review it.")
+            return
+        }
+        let range: Range<Double>?
+        if let highlight {
+            guard let resolved = StudioSegmentExport.highlightRange(step, highlight: highlight) else {
+                SaveService.shared.showError("This highlight needs review. Mark new bounds and save it before exporting.")
+                return
+            }
+            range = resolved
+        } else {
+            range = nil
+        }
+        CaptureSettings.shared.studioExportChoice = options.choiceToRemember
+
+        exportState = .exporting(.video, progress: 0, closingAfterward: false)
+        let outputURL = destination.url
+        let target = destination.target
+        let projectEvents = events
+        let exportedSize = StudioExportPresets.size(project: movie, resolution: choice.resolution)
+        let renderSize = CGSize(width: exportedSize.width, height: exportedSize.height)
+        let quality = choice.quality
+        let codec = CaptureSettings.shared.videoCodec
+        let reportProgress = exportProgressReporter()
+        exportTask = Task { [weak self] in
+            let hasAccess = outputURL.startAccessingSecurityScopedResource()
+            defer { if hasAccess { outputURL.stopAccessingSecurityScopedResource() } }
+            do {
+                let url = try await StudioExporter.export(
+                    project: movie,
+                    events: projectEvents,
+                    paths: paths,
+                    outputURL: outputURL,
+                    renderSize: renderSize,
+                    codec: codec,
+                    quality: quality,
+                    onProgress: reportProgress,
+                    destination: target,
+                    outputRange: range
+                ).url
+                guard let self else { return }
+                self.exportState = .idle
+                SaveService.shared.handleSavedFile(url: url, type: .video)
+                self.announce("Exported \(highlight?.name ?? (step.title.isEmpty ? "the step" : step.title)).")
+            } catch is CancellationError {
+                self?.exportDidNotFinish(message: nil)
+            } catch {
+                self?.exportDidNotFinish(message: error.localizedDescription)
+            }
+        }
+    }
+
+    /// Captions drawn in a step movie must have been reviewed against that step's own mix.
+    static func segmentMovie(_ step: StudioProject, reviewedMix: String?, omittingCaptions: Bool) throws -> StudioProject {
+        if omittingCaptions { return StudioFinishedCaptionTrack.omittingForMovie(step) }
+        guard StudioFinishedCaptionTrack.wouldDrawStale(step) else { return step }
+        guard let reviewedMix else {
+            throw StudioProjectError.invalidProject("Review the captions for this step, or export it without captions.")
+        }
+        return try StudioSegmentExport.markingReviewed(step, reviewedMix: reviewedMix)
     }
 
     // MARK: - Closing
@@ -3843,7 +5305,7 @@ final class StudioViewModel: ObservableObject {
     /// project is not asked here, because closing it asks what to do with it anyway.
     func confirmEscapeClose() -> Bool {
         guard CaptureSettings.shared.confirmEditorEscape,
-              isReady, editor != nil, closePrompt == .none
+              isReady, editor != nil, closePrompt == .none, finishedCaptionDraft == nil, !isGeneratingCaptions
         else {
             return true
         }
@@ -4009,7 +5471,7 @@ final class StudioViewModel: ObservableObject {
             alert.addButton(withTitle: "Delete Project")
             guard alert.runModal() == .alertSecondButtonReturn, self.canDeleteProject else { return }
 
-            self.closesAfterExport = false
+            self.exportState = self.exportState.notClosingAfterward
             self.exportTask?.cancel()
             self.deletesOnClose = true
             self.requestClose?()
@@ -4020,6 +5482,7 @@ final class StudioViewModel: ObservableObject {
 
     /// Asked when the user closes the window. Returns false to keep it open.
     func shouldClose() -> Bool {
+        if editorState.trimDraft != nil { endGesture() }
         commitCaptionText()
         if isChoosingDestination { return false }
         if isBusy {
@@ -4032,12 +5495,31 @@ final class StudioViewModel: ObservableObject {
             let alert = NSAlert()
             alert.messageText = "An export is still running."
             alert.informativeText = "Closing the window stops the export. Your edits are kept."
+            if finishedCaptionDraft != nil {
+                alert.informativeText += " Your unapplied caption draft will be discarded."
+            }
             alert.addButton(withTitle: "Keep Exporting")
             alert.addButton(withTitle: "Stop and Close")
             guard alert.runModal() == .alertSecondButtonReturn else { return false }
-            closesAfterExport = false
+            exportState = exportState.notClosingAfterward
             exportTask?.cancel()
             return true
+        }
+
+        if finishedCaptionDraft != nil || isGeneratingCaptions {
+            let alert = NSAlert()
+            alert.messageText = isGeneratingCaptions ? "Stop generating captions?" : "Close without applying the caption draft?"
+            alert.informativeText = "The existing captions are kept. The proposed captions won’t be saved."
+            alert.addButton(withTitle: "Keep Editing")
+            alert.addButton(withTitle: "Continue Closing")
+            guard alert.runModal() == .alertSecondButtonReturn else { return false }
+            if isGeneratingCaptions {
+                captionJob = nil
+                captionResultAfterGesture = nil
+                captionGenerationTask?.cancel()
+                captionGenerationTask = nil
+                isStoppingCaptionGeneration = false
+            }
         }
 
         switch closePrompt {
@@ -4067,6 +5549,15 @@ final class StudioViewModel: ObservableObject {
         return FileManager.default.fileExists(atPath: file.path)
     }
 
+    private func offerMovieWithoutCaptions(in alert: NSAlert, keepingDraft: Bool) -> Bool {
+        guard activeCaptionsStale, canExport else { return false }
+        let effect = keepingDraft ? "The project stays in your drafts."
+            : "After export, choose whether to save the project changes."
+        alert.informativeText += "\n\n\(StudioCaptionPanelText.stale). You can export just this movie without captions. \(effect)"
+        alert.addButton(withTitle: "Export without captions…")
+        return true
+    }
+
     private func askAboutDraft() -> Bool {
         pause()
         let alert = NSAlert()
@@ -4080,6 +5571,7 @@ final class StudioViewModel: ObservableObject {
         alert.addButton(withTitle: "Keep as Draft")
         // Standard styling keeps Delete legible against either alert appearance.
         alert.addButton(withTitle: "Delete")
+        let offersMovie = offerMovieWithoutCaptions(in: alert, keepingDraft: true)
         alert.addButton(withTitle: "Cancel")
 
         switch alert.runModal() {
@@ -4088,18 +5580,22 @@ final class StudioViewModel: ObservableObject {
         case .alertSecondButtonReturn:
             deletesOnClose = true
             return true
+        case .alertThirdButtonReturn where offersMovie:
+            requestExportOptions(closingAfterward: true)
+            return false
         default:
             return false
         }
     }
 
-    private func askAboutUnsavedChanges() -> Bool {
+    private func askAboutUnsavedChanges(offeringExport: Bool = true) -> Bool {
         pause()
         let alert = NSAlert()
         alert.messageText = "Save changes to “\(clipName)”?"
         alert.informativeText = "This project has changes that are not in its project folder. If you don’t save, the changes you made since it was last saved are lost."
         alert.addButton(withTitle: "Save")
         alert.addButton(withTitle: "Don’t Save")
+        let offersMovie = offeringExport && offerMovieWithoutCaptions(in: alert, keepingDraft: false)
         alert.addButton(withTitle: "Cancel")
 
         switch alert.runModal() {
@@ -4113,6 +5609,9 @@ final class StudioViewModel: ObservableObject {
                 hasUnsavedEdits = true
             }
             return true
+        case .alertThirdButtonReturn where offersMovie:
+            requestExportOptions(closingAfterward: true)
+            return false
         default:
             return false
         }
@@ -4121,17 +5620,30 @@ final class StudioViewModel: ObservableObject {
     /// Called once, when the window is closing for good.
     func tearDown() {
         guard !isTornDown else { return }
+        if !deletesOnClose, editorState.trimDraft != nil { endGesture() }
+        if !deletesOnClose { commitCaptionText() }
         isTornDown = true
         destinationScope?.stopAccessingSecurityScopedResource()
         destinationScope = nil
         saveTask?.cancel()
-        annotationPreviewTask?.cancel()
+        gesturePreviewTask?.cancel()
         previewTask?.cancel()
         sourceEventsTask?.cancel()
         assemblyTask?.cancel()
         takeNoticeTask?.cancel()
         exportTask?.cancel()
+        frameTask?.cancel()
+        gifTask?.cancel()
+        gifRequestID = nil
+        openGifRequests.removeAll()
+        // An editor opened from here stays open, and brings nothing back when it closes.
+        frameAnnotation.detach()
         captionGenerationTask?.cancel()
+        captionJob = nil
+        captionResultAfterGesture = nil
+        finishedCaptionDraft = nil
+        captionNoticeTimer?.cancel()
+        captionReplay = nil
         rateObservation?.invalidate()
         rateObservation = nil
         if let timeObserver, let player {
@@ -4143,7 +5655,11 @@ final class StudioViewModel: ObservableObject {
         isPlaying = false
 
         if deletesOnClose {
-            try? store.delete(id: projectID)
+            do {
+                try store.delete(id: projectID)
+            } catch {
+                SaveService.shared.showError("Studio could not delete the project: \(error.localizedDescription)")
+            }
             return
         }
 
@@ -4185,6 +5701,47 @@ final class StudioViewModel: ObservableObject {
 
         /// The edit knows where its annotation went, or that it is gone.
         case annotation(Int?)
+    }
+
+    /// The picture can change without re-planning the timeline, sound or selection.
+    private func editCanvasGesture<Value: Equatable>(
+        _ field: KeyPath<StudioEditorModel, Value>, _ change: (inout StudioEditorModel) -> Void
+    ) {
+        guard isEditable, !isTornDown else { return }
+        guard isInGesture, var model = editor, model.isGroupingEdits else {
+            edit(change)
+            return
+        }
+        model.sceneTime = playhead
+        let before = model[keyPath: field]
+        change(&model)
+        guard before != model[keyPath: field] else { return }
+        editorState.model = model
+        requestGesturePreview()
+    }
+
+    private func requestGesturePreview() {
+        hasUnsavedEdits = true
+        if !gestureChanged {
+            saveTask?.cancel()
+            saveTask = nil
+            gestureChanged = true
+            refreshPreview()
+            return
+        }
+
+        scheduleGesturePreview()
+    }
+
+    private func scheduleGesturePreview() {
+        // Never restart the delay on a new sample: even a continuous drag gets live frames.
+        guard gesturePreviewTask == nil else { return }
+        gesturePreviewTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 16_000_000)
+            guard !Task.isCancelled, let self, !self.isTornDown else { return }
+            self.gesturePreviewTask = nil
+            self.refreshPreview()
+        }
     }
 
     private func edit(_ change: (inout StudioEditorModel) -> Void) {
@@ -4463,7 +6020,10 @@ final class StudioViewModel: ObservableObject {
             let previousItem = playback.player.currentItem
             let newPaths = pendingPlaybackPaths
             pendingPlaybackPaths = nil
-            let item = try await playback.apply(project: model.previewProject, paths: newPaths, renderSize: newSize)
+            // A slider drag does not rebuild the composition for each new video annotation timing.
+            playback.setUnfadedAnnotation(unfadedAnnotation)
+            let item = try await playback.apply(project: model.previewProject, paths: newPaths, renderSize: newSize,
+                                                holdingVideoOverlayTiming: isInGesture)
             guard !isTornDown else { return }
             if item !== previousItem {
                 // A new player item starts at zero, so put the playhead back. Whether to go on
@@ -4500,6 +6060,8 @@ final class StudioViewModel: ObservableObject {
     /// closes no window, so without this the last change made before a quit would be lost.
     func saveBeforeQuitting() {
         guard !isTornDown else { return }
+        if editorState.trimDraft != nil { endGesture() }
+        commitCaptionText()
         saveNow()
         markLastUsed()
     }
@@ -4536,6 +6098,20 @@ final class StudioViewModel: ObservableObject {
     }
 
     // MARK: - Private: Playback
+
+    /// While paused, the selected annotation is drawn without its fades, so it can be seen and
+    /// edited at any playhead. Playing, and every export, fade it (section 6.10).
+    private var unfadedAnnotation: StudioUnfadedAnnotation? {
+        guard !isPlaying, let index = selectedAnnotationIndex, annotations.indices.contains(index) else { return nil }
+        return StudioUnfadedAnnotation(clipID: selectedClipID, index: index, id: annotations[index].id)
+    }
+
+    /// Tells the player which annotation to draw without its fades, and redraws the paused frame
+    /// when that changed. An edit tells it again before it redraws.
+    private func syncUnfadedAnnotation() {
+        guard let playback, playback.setUnfadedAnnotation(unfadedAnnotation), !isPlaying else { return }
+        playback.forceRedraw()
+    }
 
     private func makePlayback(for model: StudioEditorModel, paths: StudioProjectPaths) -> StudioPlayback {
         let size = Self.renderSize(for: model.manifest, longSide: Self.previewLongSide)
@@ -4615,6 +6191,54 @@ final class StudioViewModel: ObservableObject {
         )
     }
 
+    /// Shows the frame at a dragged trim handle without moving the playhead or the selection.
+    /// Only one seek is ever running, and the newest handle position waits for it, so the picture
+    /// follows the handle at the pace the player can seek and the last position is always shown.
+    private func chaseTrimPreview(_ draft: StudioTrimDraft) {
+        guard player != nil, let seconds = trimPreviewTime(for: draft), let next = trimChase.request(seconds) else { return }
+        seekChasing(next, draft: draft)
+    }
+
+    private func seekChasing(_ seconds: Double, draft: StudioTrimDraft) {
+        guard let player, let editor else {
+            trimChase.reset()
+            return
+        }
+        let generation = trimChase.generation
+        var tolerance: (before: Double, after: Double) = (0, 0)
+        if let id = draft.clipID, let clip = timelineMap?.clips.first(where: { $0.id == id }) {
+            let frame = 1 / max(1, editor.manifest.sources.screen.frameRate)
+            tolerance = StudioTrimPreview.dragTolerance(at: seconds, isStart: draft.isStart, clip: clip, frameDuration: frame)
+        }
+        player.seek(
+            to: CMTime(seconds: seconds, preferredTimescale: 48_000),
+            toleranceBefore: CMTime(seconds: tolerance.before, preferredTimescale: 48_000),
+            toleranceAfter: CMTime(seconds: tolerance.after, preferredTimescale: 48_000)
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, !self.isTornDown, let following = self.trimChase.finish(generation: generation) else { return }
+                guard let latest = self.editorState.trimDraft else {
+                    self.trimChase.reset()
+                    return
+                }
+                self.seekChasing(following, draft: latest)
+            }
+        }
+    }
+
+    /// Where the player is seeked for a trim handle: a time in the project for a clip on the
+    /// timeline, in the recording for a project the player still runs in source time.
+    private func trimPreviewTime(for draft: StudioTrimDraft) -> Double? {
+        guard let editor else { return nil }
+        if let id = draft.clipID, let clip = timelineMap?.clips.first(where: { $0.id == id }) {
+            return StudioTrimPreview.projectTime(
+                edge: draft.edge, isStart: draft.isStart, clip: clip,
+                frameDuration: 1 / max(1, editor.manifest.sources.screen.frameRate)
+            )
+        }
+        return editor.clampedSourceTime(draft.edge)
+    }
+
     private func observe(_ player: AVPlayer) {
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(value: 1, timescale: 30),
@@ -4636,6 +6260,8 @@ final class StudioViewModel: ObservableObject {
 
     private func playerDidReach(_ seconds: Double) {
         guard isPlaying, seconds.isFinite, let editor else { return }
+        if finishCaptionReplayIfNeeded(at: seconds, editor: editor) { return }
+        if finishHighlightPlaybackIfNeeded(at: seconds) { return }
         if let timelineMap {
             showProjectPosition(seconds)
             if seconds >= timelineMap.duration { pause() }
@@ -4673,12 +6299,26 @@ final class StudioViewModel: ObservableObject {
     private func playerRateDidChange() {
         guard isPlaying, let player, player.rate == 0 else { return }
         // The player stopped by itself: the end of the recording, or an interruption.
-        isPlaying = false
         let seconds = player.currentTime().seconds
+        if seconds.isFinite, let editor, finishCaptionReplayIfNeeded(at: seconds, editor: editor) { return }
+        if seconds.isFinite, restartHighlightLoopIfNeeded(at: seconds) { return }
+        captionReplay = nil
+        highlightPlayback = nil
+        isPlaying = false
         if seconds.isFinite, let editor {
             if timelineMap != nil { showProjectPosition(seconds) } else { playhead = editor.clampedSourceTime(seconds) }
         }
         applySpeedAndSound(at: playhead)
+    }
+
+    /// Stop at the end of the passage and leave both comparison texts at its start.
+    private func finishCaptionReplayIfNeeded(at playerTime: Double, editor: StudioEditorModel) -> Bool {
+        guard let replay = captionReplay else { return false }
+        let time = timelineMap == nil ? editor.outputTime(forSourceTime: playerTime) : playerTime
+        guard time >= replay.upperBound - 0.000_001 else { return false }
+        pause()
+        seekProject(to: replay.lowerBound)
+        return true
     }
 
     /// Starts the player at the speed the video has at a source time.
@@ -4727,5 +6367,869 @@ final class StudioViewModel: ObservableObject {
             Int((min(max(resolved.greenComponent, 0), 1) * 255).rounded()),
             Int((min(max(resolved.blueComponent, 0), 1) * 255).rounded())
         )
+    }
+}
+
+// MARK: - Demo Kit
+
+extension StudioViewModel {
+    var demoKitSnapshot: StudioDemoKitSnapshot? {
+        guard !isTornDown, canExport, !isInGesture,
+              let manifest, let paths else { return nil }
+        return StudioDemoKitSnapshot(project: manifest, events: events, paths: paths)
+    }
+
+    func prepareDemoKit() -> StudioDemoKitSnapshot? {
+        commitSegmentText()
+        commitCaptionText()
+        guard let snapshot = demoKitSnapshot else { return nil }
+        pause()
+        return snapshot
+    }
+
+    func demoKitOutputFolder(_ folder: URL) throws -> URL {
+        guard let paths else { throw StudioEditorInputError("The Studio project is no longer open.") }
+        var projectFolders = [paths.projectDirectory]
+        if let linked = (try? savedProjectFile()) ?? (try? store.savedDestination(id: projectID))?.file {
+            projectFolders.append(linked.deletingLastPathComponent())
+        }
+        return try StudioDemoKitFiles.outputFolder(folder, outside: projectFolders)
+    }
+}
+
+// MARK: - Frame and GIF
+
+extension StudioViewModel {
+    private static let gifFailureMessage = "Couldn't make the GIF. Try again."
+
+    /// Whether Annotate, Copy and Save Frame, and Make GIF can start: something is recorded, the
+    /// preview can be drawn, and no other frame, GIF or export is being prepared.
+    var canUseFrame: Bool {
+        canExport && !isPreparingFrame && !isPreparingGif
+            && !isChoosingExportOptions && !isChoosingAudioExportOptions && !isChoosingDestination
+    }
+
+    var makeGifHelp: String {
+        if isPlanOnly { return StudioExporter.Error.planOnly.errorDescription ?? "" }
+        return "Make a silent GIF of up to 30 seconds of the finished video and edit it in the GIF editor"
+    }
+
+    /// Opens the finished frame at the playhead in the screenshot editor. Studio stays open and
+    /// comes back to the front when the editor closes. One frame is open at a time.
+    func annotateFrame() {
+        if frameAnnotation.isOpen {
+            frameAnnotation.focus()
+            return
+        }
+        renderFrame(failure: FrameAnnotationHandoff.failureMessage) { viewModel, image in
+            viewModel.frameAnnotation.open(image) { [weak viewModel] error in
+                guard let viewModel, !viewModel.isTornDown else { return }
+                if let error {
+                    SaveService.shared.showError(error)
+                    return
+                }
+                viewModel.presentWindow?()
+                viewModel.announce("Back to Studio.")
+            }
+        }
+    }
+
+    func copyFrame() {
+        let failure = "Could not copy the frame to the clipboard."
+        renderFrame(failure: failure) { viewModel, image in
+            guard SaveService.shared.copyImageToClipboard(NSImage(cgImage: image, size: .zero)) else {
+                SaveService.shared.showError(failure)
+                return
+            }
+            viewModel.frameCopyFeedback.showToast(String(localized: "Copied frame"))
+        }
+    }
+
+    /// Saves the frame at the playhead into the screenshot folder, as the video editor's Save
+    /// Frame as Image does.
+    func saveFrame() {
+        renderFrame(failure: "Could not save the frame. Try Save Frame as Image again.") { viewModel, image in
+            let outputURL = SaveService.shared.generateURL(for: .screenshot, stemSuffix: "Frame")
+            do {
+                _ = try ScreenshotCapture.saveImage(image, to: outputURL)
+            } catch {
+                SaveService.shared.showError("Could not save the frame: \(error.localizedDescription)")
+                return
+            }
+            SaveService.shared.handleSavedFile(url: outputURL, type: .screenshot)
+            viewModel.frameCopyFeedback.showToast("Frame saved as \(outputURL.lastPathComponent).")
+        }
+    }
+
+    /// Draws the finished frame at the playhead as export draws it, then hands it to `use`.
+    private func renderFrame(failure: String, _ use: @escaping (StudioViewModel, CGImage) -> Void) {
+        commitSegmentText()
+        commitCaptionText()
+        guard canUseFrame, let snapshot = demoKitSnapshot else { return }
+        pause()
+        guard !snapshot.wouldDrawStaleCaptions else {
+            SaveService.shared.showError(StudioFinishedCaptionTrack.reviewMessage)
+            return
+        }
+        let time = projectPlayhead
+        isPreparingFrame = true
+        frameTask = Task { [weak self] in
+            do {
+                let image = try await StudioFrameExport.frame(
+                    project: snapshot.project, events: snapshot.events, paths: snapshot.paths, at: time
+                )
+                guard let self, self.finishFrameTask() else { return }
+                use(self, image)
+            } catch {
+                guard let self, self.finishFrameTask(), !(error is CancellationError) else { return }
+                SaveService.shared.showError(StudioViewModel.frameErrorMessage(error, fallback: failure))
+            }
+        }
+    }
+
+    private func finishFrameTask() -> Bool {
+        guard !isTornDown else { return false }
+        frameTask = nil
+        isPreparingFrame = false
+        return true
+    }
+
+    private static func frameErrorMessage(_ error: Error, fallback: String) -> String {
+        if let exportError = error as? StudioExporter.Error, case .staleFinishedCaptions = exportError {
+            return StudioFinishedCaptionTrack.reviewMessage
+        }
+        return fallback
+    }
+
+    // MARK: Make GIF
+
+    /// What the GIF editor suggests saving the GIF as.
+    var gifSuggestedName: String {
+        let name = project?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return name.isEmpty ? "Studio selection.gif" : StudioProjectStore.folderName(for: name) + " GIF.gif"
+    }
+
+    /// Make GIF: the selected highlight goes straight to the GIF editor. With none selected, a
+    /// new highlight of the scene under the playhead is kept, selected, and used.
+    func makeGif() {
+        commitSegmentText()
+        commitCaptionText()
+        guard canUseFrame, demoKitSnapshot != nil else { return }
+        pause()
+        if let item = selectedHighlight {
+            makeGif(of: item)
+            return
+        }
+        addHighlightAtPlayhead { [weak self] item in
+            self?.makeGif(of: item)
+        }
+    }
+
+    /// Opens the GIF editor on a highlight's range of the finished video.
+    func makeGif(of item: StudioHighlightItem) {
+        guard let range = item.range else {
+            SaveService.shared.showError(StudioHighlightText.needsReviewMessage)
+            return
+        }
+        let gif = StudioGifRange(range).clamped(to: videoDuration)
+        guard gif.problem == nil else {
+            SaveService.shared.showError(gif.length > StudioGifRange.longest ? StudioHighlightText.tooLongForGif : StudioHighlightText.emptyMessage)
+            return
+        }
+        startGif(gif)
+    }
+
+    /// Esc while the GIF is being made. A GIF that is ready by then is let go.
+    func cancelGifPreparation() {
+        guard isPreparingGif else { return }
+        gifTask?.cancel()
+        gifTask = nil
+        gifRequestID = nil
+        isPreparingGif = false
+        announce("Preparation cancelled.")
+    }
+
+    /// Renders `range` of the finished video, silent at 1x, at the GIF frame rate and width the
+    /// video editor's Make GIF from Selection uses, and opens it in the GIF editor. Saving there
+    /// records the GIF like any other.
+    private func startGif(_ range: StudioGifRange) {
+        commitCaptionText()
+        guard canUseFrame, let snapshot = demoKitSnapshot else { return }
+        pause()
+        guard !snapshot.wouldDrawStaleCaptions else {
+            SaveService.shared.showError(StudioFinishedCaptionTrack.reviewMessage)
+            return
+        }
+        let settings = CaptureSettings.shared
+        let framesPerSecond = settings.gifFrameRate
+        let maxWidth = settings.gifMaxWidth
+        let name = gifSuggestedName
+        let id = UUID()
+        let afterClose: @Sendable () -> Void = { [weak self] in
+            // The GIF editor closes the source only after its reads have drained.
+            Task { @MainActor in
+                guard let self else { return }
+                self.gifEditorDidClose(id)
+            }
+        }
+        gifRequestID = id
+        isPreparingGif = true
+        announce("Preparing GIF… Esc to cancel.")
+        gifTask = Task { [weak self] in
+            do {
+                let source = try await StudioFrameExport.gifSource(
+                    project: snapshot.project, events: snapshot.events, paths: snapshot.paths,
+                    range: range, framesPerSecond: framesPerSecond, maxWidth: maxWidth,
+                    suggestedName: name, onClose: afterClose
+                )
+                guard let self, self.finishGifTask(id) else {
+                    source.close()
+                    return
+                }
+                self.openGifRequests.insert(id)
+                guard let manager = CaptureManager.current, manager.openGifSelection(source) else {
+                    self.openGifRequests.remove(id)
+                    source.close()
+                    SaveService.shared.showError(StudioViewModel.gifFailureMessage)
+                    return
+                }
+            } catch {
+                guard let self, self.finishGifTask(id), !(error is CancellationError) else { return }
+                SaveService.shared.showError(StudioViewModel.frameErrorMessage(error, fallback: StudioViewModel.gifFailureMessage))
+            }
+        }
+    }
+
+    private func finishGifTask(_ id: UUID) -> Bool {
+        guard gifRequestID == id, !isTornDown else { return false }
+        gifRequestID = nil
+        gifTask = nil
+        isPreparingGif = false
+        return true
+    }
+
+    private func gifEditorDidClose(_ id: UUID) {
+        guard openGifRequests.remove(id) != nil, !isTornDown else { return }
+        presentWindow?()
+        announce("Back to Studio.")
+    }
+}
+
+// MARK: - Highlights
+
+/// The selected highlight playing in the main transport: from In to Out once, or round and round
+/// until it is stopped or another highlight is selected.
+struct StudioHighlightPlayback: Equatable {
+    var key: StudioHighlightKey
+    var range: Range<Double>
+    var loops: Bool
+    /// A loop has been sent back to In and the player has not reported a time before Out yet.
+    var restarting = false
+}
+
+/// What a new highlight covers: a range of the finished video, or the scene at the playhead.
+enum StudioHighlightRequest {
+    case range(Range<Double>)
+    /// The scene under the playhead, at most 30 seconds. Set In at Playhead starts it at the playhead.
+    case scene(startingAtPlayhead: Bool)
+    /// Set Out at Playhead with nothing selected: ends at the playhead, from the scene's start at
+    /// most 30 seconds earlier.
+    case endingAtPlayhead
+}
+
+/// A highlight edge or body being dragged on the Highlights lane, or a new highlight being drawn
+/// across it. Times are finished-video seconds.
+struct StudioHighlightDrag: Equatable {
+    /// Nil while a new highlight is drawn.
+    var key: StudioHighlightKey?
+    var part: StudioLaneBlockPart
+    var start: Double
+    var end: Double
+    var bounds: Range<Double>
+}
+
+extension StudioViewModel {
+    var selectedHighlight: StudioHighlightItem? {
+        guard let key = selectedHighlightKey else { return nil }
+        return highlightItems.first { $0.key == key }
+    }
+
+    /// Whether highlights can be added or changed now: something is recorded and nothing else is
+    /// being changed.
+    var canEditHighlights: Bool { canAssemble && !isPlanOnly && editor != nil && videoDuration > 0 }
+
+    /// Whether a highlight can be changed: step highlights are part of the plan.
+    func canEdit(_ item: StudioHighlightItem) -> Bool { item.isStep ? canEditPlan : canEditHighlights }
+
+    var isLoopingHighlight: Bool { highlightPlayback?.loops == true }
+
+    /// One frame of the finished video: the shortest a highlight can be, and a handle's step.
+    var highlightFrame: Double { 1 / max(1, editor?.manifest.sources.screen.frameRate ?? 30) }
+
+    /// Where the selected clip plays in the finished video.
+    var selectedClipProjectRange: Range<Double>? {
+        if let map = timelineMap {
+            guard let id = selectedClipID, let clip = map.clips.first(where: { $0.id == id }),
+                  clip.projectEnd > clip.projectStart else { return nil }
+            return clip.projectStart..<clip.projectEnd
+        }
+        return highlightVideoBounds
+    }
+
+    fileprivate func updateHighlights(_ map: StudioTimelineMap?, for manifest: StudioProject) {
+        let items = StudioHighlights.items(in: manifest, map: map)
+        if items != highlightItems { highlightItems = items }
+        if let key = selectedHighlightKey, !items.contains(where: { $0.key == key }) { selectedHighlightKey = nil }
+        if let playing = highlightPlayback,
+           items.first(where: { $0.key == playing.key })?.range != playing.range || playing.key != selectedHighlightKey {
+            pause()
+        }
+    }
+
+    // MARK: Selection
+
+    /// Selects a highlight, or none. Revealing moves the playhead to its In.
+    func selectHighlight(_ key: StudioHighlightKey?, revealing: Bool = false) {
+        if key != selectedHighlightKey, highlightPlayback != nil { pause() }
+        selectedHighlightKey = key
+        guard revealing, let key, let item = highlightItems.first(where: { $0.key == key }) else { return }
+        if let range = item.range {
+            scrubProject(to: range.lowerBound)
+        }
+        announce(StudioHighlightText.accessibilityLabel(item))
+    }
+
+    /// Puts the cursor in the selected highlight's name in the highlight bar.
+    func renameHighlight(_ item: StudioHighlightItem) {
+        selectHighlight(item.key)
+        highlightRenameRequest += 1
+    }
+
+    func jumpToHighlight(_ item: StudioHighlightItem, out: Bool) {
+        guard let range = item.range else {
+            SaveService.shared.showError(StudioHighlightText.needsReviewMessage)
+            return
+        }
+        selectHighlight(item.key)
+        scrubProject(to: out ? max(range.lowerBound, range.upperBound - highlightFrame) : range.lowerBound)
+    }
+
+    // MARK: Lane
+
+    /// The selected clip's highlights as the lane draws them, in the clip's source time.
+    var highlightBands: [StudioHighlightBand] {
+        guard let map = timelineMap, let id = selectedClipID, let clip = map.clips.first(where: { $0.id == id }) else { return [] }
+        return highlightItems.compactMap { StudioHighlights.band(for: $0, on: clip) }
+    }
+
+    /// The finished time of a point on the lane, which is in the selected clip's source time.
+    func highlightProjectTime(forLaneTime sourceTime: Double) -> Double? {
+        guard sourceTime.isFinite else { return nil }
+        if let map = timelineMap, let id = selectedClipID { return map.projectTime(clipID: id, sourceTime: sourceTime) }
+        return editor?.outputTime(forSourceTime: sourceTime)
+    }
+
+    /// Where a finished time is on the lane, kept to the selected clip. In takes the first frame
+    /// after a cut, Out the end of what played before it.
+    func highlightLaneTime(forProjectTime time: Double, isStart: Bool) -> Double? {
+        guard time.isFinite else { return nil }
+        if let map = timelineMap, let id = selectedClipID, let clip = map.clips.first(where: { $0.id == id }) {
+            let local = min(max(0, time - clip.projectStart), clip.timeMap.outputDuration)
+            return StudioHighlightAnchors.sourceTime(atOutput: local, in: clip.timeMap, isStart: isStart)
+        }
+        return editor?.sourceTime(forOutputTime: time)
+    }
+
+    /// The finished video, where a highlight that is not a step's can go.
+    var highlightVideoBounds: Range<Double>? { videoDuration > 0 ? 0..<videoDuration : nil }
+
+    /// Where a dragged edge can snap to on the lane, in the selected clip's source time: the
+    /// playhead, the trim edges, cut edges, scene changes, marked moments, other highlights' edges
+    /// and chapter boundaries.
+    func highlightSnapTargets(excluding key: StudioHighlightKey?) -> [Double] {
+        guard let editor else { return [] }
+        var targets: [Double] = [playhead, editor.trimStart, editor.trimEnd]
+        for cut in cuts { targets += [cut.start, cut.end] }
+        targets += scenes.map(\.start)
+        let clipID = selectedClipID ?? StudioTimelineMap.singleRecordingClipID
+        targets += markedMoments.filter { $0.clipID == clipID }.map(\.sourceTime)
+        for band in highlightBands where band.item.key != key { targets += [band.sourceStart, band.sourceEnd] }
+        if let clip = selectedClipID.flatMap({ id in timelineMap?.clips.first { $0.id == id } }) {
+            for chapter in highlightChapters {
+                for time in [chapter.start, chapter.end] where time >= clip.projectStart && time <= clip.projectEnd {
+                    if let lane = highlightLaneTime(forProjectTime: time, isStart: true) { targets.append(lane) }
+                }
+            }
+        }
+        return targets
+    }
+
+    /// The plan's chapters, for "From Chapter".
+    var highlightChapters: [StudioPlanChapter] {
+        manifest.flatMap { StudioPlanChapters(manifest: $0, map: timelineMap)?.rows } ?? []
+    }
+
+    /// Starts dragging on the lane. Playback stops; nothing is edited until the drag ends.
+    func beginHighlightDraft() {
+        if isPlaying { pause() }
+        highlightChase.reset()
+    }
+
+    /// Where the dragged highlight goes with the dragged edge at lane time `laneTime` (for the
+    /// body, its In). Shows that edge in the preview, at most one seek at a time. Not an edit.
+    func draftHighlight(_ drag: StudioHighlightDrag, edgeLaneTime laneTime: Double) -> Range<Double>? {
+        guard let time = highlightProjectTime(forLaneTime: laneTime) else { return nil }
+        return draftHighlight(drag, time: time)
+    }
+
+    /// As above, with the dragged edge at finished time `time`.
+    func draftHighlight(_ drag: StudioHighlightDrag, time: Double) -> Range<Double>? {
+        guard canEditHighlights || (drag.key?.segmentID != nil && canEditPlan),
+              let timing = StudioEditorModel.highlightTiming(
+                start: drag.start, end: drag.end, part: drag.part, time: time,
+                bounds: drag.bounds, frame: highlightFrame
+              ), timing.end > timing.start else { return nil }
+        let range = timing.start..<timing.end
+        let edge = drag.part == .end && time >= drag.start ? max(range.lowerBound, range.upperBound - highlightFrame) : range.lowerBound
+        chaseHighlightPreview(drag.part == .end && time < drag.start ? range.lowerBound : edge)
+        return range
+    }
+
+    /// Ends a drag on the lane with one edit: the new highlight, or the moved one. The playhead
+    /// goes to the edge last shown.
+    func commitHighlightDraft(_ drag: StudioHighlightDrag, range: Range<Double>?) {
+        highlightChase.reset()
+        guard let range, range.upperBound > range.lowerBound else {
+            // Back to the playhead's frame.
+            scrubProject(to: projectPlayhead)
+            return
+        }
+        let edge = drag.part == .end ? max(range.lowerBound, range.upperBound - highlightFrame) : range.lowerBound
+        if let key = drag.key {
+            _ = setHighlightRange(key, range)
+        } else {
+            createHighlight(.range(range))
+        }
+        if timelineMap != nil { scrubProject(to: edge) }
+    }
+
+    private func chaseHighlightPreview(_ time: Double) {
+        guard player != nil, let editor else { return }
+        let playerTime = timelineMap == nil ? editor.sourceTime(forOutputTime: time) : time
+        guard let next = highlightChase.request(playerTime) else { return }
+        seekHighlightChasing(next)
+    }
+
+    private func seekHighlightChasing(_ seconds: Double) {
+        guard let player else {
+            highlightChase.reset()
+            return
+        }
+        let generation = highlightChase.generation
+        player.seek(
+            to: CMTime(seconds: seconds, preferredTimescale: 48_000),
+            toleranceBefore: .zero,
+            toleranceAfter: .zero
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, !self.isTornDown,
+                      let following = self.highlightChase.finish(generation: generation) else { return }
+                self.seekHighlightChasing(following)
+            }
+        }
+    }
+
+    // MARK: Adding
+
+    /// Adds a highlight of the scene under the playhead, selects it, then hands it to `then`.
+    func addHighlightAtPlayhead(then: ((StudioHighlightItem) -> Void)? = nil) {
+        createHighlight(.scene(startingAtPlayhead: false), then: then)
+    }
+
+    /// The selected clip as it plays, trim and all.
+    func addHighlightFromTrimRange() {
+        if let map = timelineMap, let id = selectedClipID, let clip = map.clips.first(where: { $0.id == id }) {
+            createHighlight(.range(clip.projectStart..<clip.projectEnd))
+        } else if videoDuration > 0 {
+            createHighlight(.range(0..<videoDuration))
+        }
+    }
+
+    func addHighlight(fromChapter chapter: StudioPlanChapter) {
+        guard chapter.end > chapter.start else { return }
+        createHighlight(.range(chapter.start..<chapter.end), name: StudioPlanChapters.publicTitle(chapter.workingTitle))
+    }
+
+    /// Five seconds around a marked moment, inside the video.
+    func addHighlight(around moment: StudioTimelineMap.Moment) {
+        let lower = max(0, moment.projectTime - 2.5)
+        let upper = min(videoDuration, moment.projectTime + 2.5)
+        guard upper > lower else { return }
+        createHighlight(.range(lower..<upper))
+    }
+
+    /// Adds a project highlight, selects it, and hands it to `then`. A project below version 4
+    /// asks first, and is upgraded in the same undo step; a single recording becomes a one-clip
+    /// timeline in that step too.
+    func createHighlight(_ request: StudioHighlightRequest, name: String? = nil, then: ((StudioHighlightItem) -> Void)? = nil) {
+        commitSegmentText()
+        commitCaptionText()
+        guard canEditHighlights, let manifest, let editor else { return }
+        if let message = StudioHighlightText.upgradeMessage(manifest), !confirmHighlightUpgrade(message, project: manifest) { return }
+        let id = UUID().uuidString
+        let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let title = trimmed.isEmpty ? StudioHighlights.nextName(existing: StudioHighlights.names(in: manifest)) : trimmed
+        let frame = highlightFrame
+        let key = StudioHighlightKey(segmentID: nil, id: id)
+        let finish: () -> Void = { [weak self] in
+            guard let self, let item = self.highlightItems.first(where: { $0.key == key }) else { return }
+            self.selectHighlight(key)
+            if let range = item.range {
+                self.announce("\(item.name) added, \(StudioEditorModel.formattedTime(range.lowerBound)) to \(StudioEditorModel.formattedTime(range.upperBound)).")
+            } else {
+                self.announce("Added \(StudioHighlightText.accessibilityLabel(item)).")
+            }
+            guard let then else { return }
+            // An assembly is still finishing when it reports; what comes next starts after it.
+            DispatchQueue.main.async { then(item) }
+        }
+        guard let map = timelineMap else {
+            guard manifest.schemaVersion < 2, !manifest.isPlanOnly else { return }
+            let playheadTime = editor.outputTime(forSourceTime: playhead)
+            runAssembly(message: "Adding highlight…", didCommit: finish) { [self] destination in
+                let prepared = try await store.prepareTimelineBase(destination: destination)
+                guard let clipID = prepared.base.timeline?.clips.first?.id,
+                      let converted = try StudioTimelineMap(project: prepared.base) else {
+                    throw StudioEditorInputError("There is no video to add the highlight to.")
+                }
+                var model = StudioEditorModel(project: prepared.base)
+                model.selectClip(id: clipID)
+                guard let range = StudioViewModel.highlightRange(
+                        request, in: prepared.base, map: converted, playhead: playheadTime, frame: frame),
+                      model.setProjectHighlight(id: id, name: title, range: range) else {
+                    throw StudioEditorInputError("Couldn't add a highlight there.")
+                }
+                return (model.manifest, clipID, [prepared])
+            }
+            return
+        }
+        guard let range = Self.highlightRange(request, in: manifest, map: map, playhead: projectPlayhead, frame: frame) else {
+            SaveService.shared.showError("Couldn't add a highlight there.")
+            return
+        }
+        var added = false
+        edit { added = $0.setProjectHighlight(id: id, name: title, range: range) }
+        guard added else {
+            SaveService.shared.showError("Couldn't add a highlight there.")
+            return
+        }
+        finish()
+    }
+
+    private static func highlightRange(
+        _ request: StudioHighlightRequest, in project: StudioProject, map: StudioTimelineMap, playhead: Double, frame: Double
+    ) -> Range<Double>? {
+        switch request {
+        case .range(let range):
+            return range
+        case .scene(let startingAtPlayhead):
+            return StudioHighlights.defaultRange(in: project, map: map, playhead: playhead, frame: frame,
+                                                 startingAtPlayhead: startingAtPlayhead)
+        case .endingAtPlayhead:
+            return StudioHighlights.rangeEnding(in: project, map: map, playhead: playhead, frame: frame)
+        }
+    }
+
+    /// As finished captions confirm theirs: once, before the edit that upgrades the project.
+    private func confirmHighlightUpgrade(_ message: String, project: StudioProject) -> Bool {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Upgrade this Studio project?"
+        alert.informativeText = message
+        alert.addButton(withTitle: "Cancel")
+        let copy = project.schemaVersion == 1 && project.sources.screen.external
+        alert.addButton(withTitle: copy ? "Copy and Add" : "Upgrade and Add")
+        return alert.runModal() == .alertSecondButtonReturn
+    }
+
+    // MARK: Changing
+
+    /// Moves a highlight to finished-time `range`, as one edit. A step highlight stays in its step.
+    @discardableResult
+    func setHighlightRange(_ key: StudioHighlightKey, _ range: Range<Double>) -> Bool {
+        commitSegmentText()
+        commitCaptionText()
+        guard let item = highlightItems.first(where: { $0.key == key }) else { return false }
+        if let segmentID = key.segmentID {
+            guard canEditPlan, let step = segmentStep(segmentID, narrationIDs: []) else { return false }
+            let lower = min(max(0, range.lowerBound - step.origin), step.duration)
+            let upper = min(max(lower, range.upperBound - step.origin), step.duration)
+            guard upper > lower else { return false }
+            return saveHighlight(for: step, narrationIDs: [], id: key.id, name: item.name, range: lower..<upper)
+        }
+        guard canEditHighlights else { return false }
+        var changed = false
+        edit { changed = $0.setProjectHighlight(id: key.id, name: item.name, range: range) }
+        return changed || item.range == range
+    }
+
+    /// Set In at Playhead (Shift-I). With no highlight selected, starts a new one at the playhead
+    /// that ends with the scene, at most 30 seconds later.
+    func setHighlightInAtPlayhead() {
+        guard let item = selectedHighlight else {
+            createHighlight(.scene(startingAtPlayhead: true))
+            return
+        }
+        let bounds = item.bounds ?? highlightVideoBounds ?? 0..<0
+        let frame = highlightFrame
+        let start = min(max(projectPlayhead, bounds.lowerBound), bounds.upperBound - frame)
+        var end = item.range?.upperBound ?? min(bounds.upperBound, start + StudioHighlights.defaultMaximumLength)
+        if end - start < frame {
+            // In past Out keeps the highlight's length.
+            end = min(bounds.upperBound, start + max(frame, item.range.map { $0.upperBound - $0.lowerBound } ?? frame))
+        }
+        guard end > start else { return }
+        if setHighlightRange(item.key, start..<end) { announce("In set to \(StudioEditorModel.formattedTime(start)).") }
+    }
+
+    /// Set Out at Playhead (Shift-O). With no highlight selected, adds one that ends at the
+    /// playhead and starts with the scene, at most 30 seconds earlier. An Out before the In
+    /// keeps the highlight's length.
+    func setHighlightOutAtPlayhead() {
+        guard let item = selectedHighlight else {
+            createHighlight(.endingAtPlayhead)
+            return
+        }
+        let bounds = item.bounds ?? highlightVideoBounds ?? 0..<0
+        let frame = highlightFrame
+        let end = max(min(projectPlayhead, bounds.upperBound), bounds.lowerBound + frame)
+        var start = item.range?.lowerBound ?? max(bounds.lowerBound, end - StudioHighlights.defaultMaximumLength)
+        if end - start < frame {
+            start = max(bounds.lowerBound, end - max(frame, item.range.map { $0.upperBound - $0.lowerBound } ?? frame))
+        }
+        guard end > start else { return }
+        if setHighlightRange(item.key, start..<end) { announce("Out set to \(StudioEditorModel.formattedTime(end)).") }
+    }
+
+    func renameHighlight(_ key: StudioHighlightKey, to name: String) {
+        commitSegmentText()
+        commitCaptionText()
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let item = highlightItems.first(where: { $0.key == key }), item.name != trimmed else { return }
+        if let segmentID = key.segmentID {
+            guard canEditPlan, var updated = manifest,
+                  let segmentIndex = updated.plan?.segments.firstIndex(where: { $0.id == segmentID }),
+                  let index = updated.plan?.segments[segmentIndex].highlights.firstIndex(where: { $0.id == key.id }) else { return }
+            updated.plan?.segments[segmentIndex].highlights[index].name = trimmed
+            do { try commitAssembly(updated, selecting: selectedClipID) } catch { SaveService.shared.showError(error.localizedDescription) }
+            return
+        }
+        guard canEditHighlights else { return }
+        edit { _ = $0.renameProjectHighlight(id: key.id, to: trimmed) }
+    }
+
+    func removeHighlight(_ item: StudioHighlightItem) {
+        if let segmentID = item.key.segmentID {
+            if removeHighlight(item.key.id, from: segmentID), selectedHighlightKey == item.key { selectedHighlightKey = nil }
+            return
+        }
+        commitSegmentText()
+        commitCaptionText()
+        guard canEditHighlights else { return }
+        var removed = false
+        edit { removed = $0.removeProjectHighlight(id: item.key.id) }
+        guard removed else { return }
+        if selectedHighlightKey == item.key { selectedHighlightKey = nil }
+        announce("Removed \(item.name).")
+    }
+
+    func duplicateHighlight(_ item: StudioHighlightItem) {
+        commitSegmentText()
+        commitCaptionText()
+        guard let manifest else { return }
+        let newID = UUID().uuidString
+        if let segmentID = item.key.segmentID {
+            var updated = manifest
+            guard canEditPlan,
+                  let segmentIndex = updated.plan?.segments.firstIndex(where: { $0.id == segmentID }),
+                  let index = updated.plan?.segments[segmentIndex].highlights.firstIndex(where: { $0.id == item.key.id }),
+                  var copy = updated.plan?.segments[segmentIndex].highlights[index] else { return }
+            copy.id = newID
+            copy.name = StudioHighlights.nextName(existing: StudioHighlights.names(in: manifest))
+            updated.plan?.segments[segmentIndex].highlights.insert(copy, at: index + 1)
+            do {
+                try commitAssembly(updated, selecting: selectedClipID)
+                selectHighlight(StudioHighlightKey(segmentID: segmentID, id: newID))
+            } catch {
+                SaveService.shared.showError(error.localizedDescription)
+            }
+            return
+        }
+        guard canEditHighlights else { return }
+        var copied: String?
+        edit { copied = $0.duplicateProjectHighlight(id: item.key.id, newID: newID) }
+        if let copied { selectHighlight(StudioHighlightKey(segmentID: nil, id: copied)) }
+    }
+
+    /// Fix: keeps the end that still resolves and moves the other inside the clip or step, or
+    /// gives a step highlight from another take the same place in the current take. Then selects it.
+    func fixHighlight(_ item: StudioHighlightItem) {
+        guard item.needsReview, let manifest else { return }
+        let range: Range<Double>?
+        if let segmentID = item.key.segmentID {
+            guard let highlight = highlights(for: segmentID).first(where: { $0.id == item.key.id }),
+                  let step = segmentStep(segmentID, narrationIDs: []),
+                  let local = StudioHighlights.fixedStepRange(manifest, segmentID: segmentID, highlight: highlight) else {
+                SaveService.shared.showError("Couldn't find where this highlight belongs. Drag across the Highlights lane to mark it again.")
+                return
+            }
+            range = (local.lowerBound + step.origin)..<(local.upperBound + step.origin)
+        } else {
+            guard let map = timelineMap, let highlight = manifest.highlights.first(where: { $0.id == item.key.id }) else { return }
+            range = StudioHighlights.fixedProjectRange(highlight, in: map)
+        }
+        guard let range else {
+            SaveService.shared.showError("Couldn't find where this highlight belongs. Drag across the Highlights lane to mark it again.")
+            return
+        }
+        if setHighlightRange(item.key, range) {
+            selectHighlight(item.key, revealing: true)
+        }
+    }
+
+    // MARK: Playing
+
+    /// Plays a highlight from In to Out in the main transport, once or on a loop.
+    func playHighlight(_ item: StudioHighlightItem, loop: Bool) {
+        guard isEditable, !isPlanOnly, timelineMap != nil else { return }
+        guard let range = item.range else {
+            SaveService.shared.showError(StudioHighlightText.needsReviewMessage)
+            return
+        }
+        commitCaptionText()
+        selectHighlight(item.key)
+        pause()
+        seekProject(to: range.lowerBound)
+        togglePlayback()
+        if isPlaying {
+            highlightPlayback = StudioHighlightPlayback(key: item.key, range: range, loops: loop)
+        }
+    }
+
+    /// L: loops the selected highlight, or stops the loop.
+    func toggleHighlightLoop() {
+        if isLoopingHighlight {
+            pause()
+            return
+        }
+        guard let item = selectedHighlight else { return }
+        playHighlight(item, loop: true)
+    }
+
+    fileprivate func finishHighlightPlaybackIfNeeded(at seconds: Double) -> Bool {
+        guard let playing = highlightPlayback, timelineMap != nil else { return false }
+        guard seconds >= playing.range.upperBound - 0.000_001 else {
+            if playing.restarting { highlightPlayback?.restarting = false }
+            return false
+        }
+        if playing.loops {
+            if !playing.restarting {
+                highlightPlayback?.restarting = true
+                seekProject(to: playing.range.lowerBound)
+            }
+            return true
+        }
+        pause()
+        seekProject(to: playing.range.lowerBound)
+        return true
+    }
+
+    /// The player stopped by itself at the end of the video while a highlight that ends there loops.
+    fileprivate func restartHighlightLoopIfNeeded(at seconds: Double) -> Bool {
+        guard let playing = highlightPlayback, playing.loops, let player, timelineMap != nil,
+              seconds >= playing.range.upperBound - 0.05 else { return false }
+        highlightPlayback?.restarting = true
+        seekProject(to: playing.range.lowerBound)
+        play(player, from: playhead)
+        return true
+    }
+
+    // MARK: Exporting
+
+    /// Make GIF's help for the selected highlight: why it can't, or what it does.
+    var makeGifReason: String? {
+        guard let item = selectedHighlight else { return nil }
+        if item.needsReview { return StudioHighlightText.needsReviewMessage }
+        if item.duration > StudioGifRange.longest + 0.000_001 { return StudioHighlightText.tooLongForGif }
+        return nil
+    }
+
+    var canExportHighlightVideo: Bool { canExport && selectedHighlight?.range != nil }
+
+    /// Exports a highlight's range of the finished video as a new MP4, with the export choice
+    /// last used. The project's own export, poster and bookkeeping are left alone.
+    func exportHighlightVideo(_ chosen: StudioHighlightItem? = nil) {
+        commitSegmentText()
+        commitCaptionText()
+        guard let item = chosen ?? selectedHighlight, !isTornDown, canExport, exportState.isIdle, !isChoosingDestination,
+              let paths else { return }
+        guard let range = item.range else {
+            SaveService.shared.showError(StudioHighlightText.needsReviewMessage)
+            return
+        }
+        guard !activeCaptionsStale else {
+            reviewCaptionsBeforeExport()
+            return
+        }
+        pause()
+        let title = StudioPlanChapters.publicTitle(item.name) ?? clipName
+        guard let destination = chooseExportDestination(paths: paths, suggestedName: title, title: "Export Highlight Video") else { return }
+        guard !FileManager.default.fileExists(atPath: destination.url.path) else {
+            SaveService.shared.showError("Choose a new filename: a highlight export can’t replace an existing file.")
+            return
+        }
+        commitCaptionText()
+        guard !isTornDown, canExport, paths == self.paths, saveNow(), let editor,
+              highlightItems.first(where: { $0.key == item.key })?.range == range,
+              let movie = Self.movieProject(editor.manifest, omittingCaptions: false) else {
+            SaveService.shared.showError("The highlight changed. Export it again.")
+            return
+        }
+        let choice = CaptureSettings.shared.studioExportChoice
+        exportState = .exporting(.video, progress: 0, closingAfterward: false)
+        let outputURL = destination.url
+        let target = destination.target
+        let projectEvents = events
+        let exportedSize = StudioExportPresets.size(project: movie, resolution: choice.resolution)
+        let renderSize = CGSize(width: exportedSize.width, height: exportedSize.height)
+        let quality = choice.quality
+        let codec = CaptureSettings.shared.videoCodec
+        let reportProgress = exportProgressReporter()
+        exportTask = Task { [weak self] in
+            let hasAccess = outputURL.startAccessingSecurityScopedResource()
+            defer { if hasAccess { outputURL.stopAccessingSecurityScopedResource() } }
+            do {
+                let url = try await StudioExporter.export(
+                    project: movie,
+                    events: projectEvents,
+                    paths: paths,
+                    outputURL: outputURL,
+                    renderSize: renderSize,
+                    codec: codec,
+                    quality: quality,
+                    onProgress: reportProgress,
+                    destination: target,
+                    outputRange: range
+                ).url
+                guard let self else { return }
+                self.exportState = .idle
+                SaveService.shared.handleSavedFile(url: url, type: .video)
+                self.announce("Exported \(item.name).")
+            } catch is CancellationError {
+                self?.exportDidNotFinish(message: nil)
+            } catch {
+                self?.exportDidNotFinish(message: error.localizedDescription)
+            }
+        }
     }
 }

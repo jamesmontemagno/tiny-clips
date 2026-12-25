@@ -6,10 +6,46 @@ import SwiftUI
 private struct EditorCanvasState {
     let annotations: [ScreenshotAnnotation]
     let nextNumberLabel: Int
-    /// The image the annotations are normalized against. Applying a crop replaces it, so history
-    /// keeps the reference (not a copy) to restore the pre-crop pixels on undo.
+    let appliedCropPixelRect: CGRect?
     let image: NSImage?
-    let imagePixelSize: CGSize
+    let pixelSize: CGSize
+    let pixelScale: CGFloat
+    let replacementID: UUID?
+}
+
+private struct EditorLookAssociation {
+    let id: UUID
+    let saved: ScreenshotLookStyle
+    let applied: ScreenshotLookStyle
+}
+
+/// Preserve native colors for an exact undo. No image, markup, tool, or selection belongs to a switch.
+private struct EditorLookState {
+    let association: EditorLookAssociation?
+    let ink, fill, outline, numeral: Color
+    let gradient: MarkGradient?
+    let fillGradient: MarkGradient?
+    let width, outlineWidth: CGFloat
+    let textColor: Color?
+    let box: TextBoxStyle
+    let overrides: TextThemeOverrides
+    let background: ExportBackgroundStyle
+    let primary, secondary: Color
+    let direction: Double
+    let preset: String?
+    let padding, corners, shadow: CGFloat
+    let layout: ScreenshotLookCanvas.Layout
+    let recipe: ScreenshotLookStyle?
+    let usesDefaultTools: Bool
+    let sharedDefaults: ScreenshotToolStyles?
+    let strokeAlignment, outlineAlignment: StrokeAlignment
+    let startCap, endCap: StrokeCap
+    let join: StrokeJoin
+}
+
+private enum EditorHistoryEntry {
+    case canvas(EditorCanvasState)
+    indirect case look(before: EditorLookState, after: EditorLookState)
 }
 
 private enum AnnotationResizeHandle {
@@ -33,6 +69,21 @@ private enum CanvasDrag {
 @MainActor
 class ScreenshotEditorViewModel: ObservableObject {
     let sourceURL: URL
+    let isStyleDraft: Bool
+    /// Flips the toolbar Copy button after a copy, whether it came from the button or ⌘C.
+    let copyFeedback = CopyFeedback()
+    private var workingRecipe: ScreenshotLookStyle?
+    private var projectedSlot: ScreenshotStyleSlot = .other
+    private let toolPreferences: ScreenshotDefaultToolPreferences?
+    private var initialToolDefaults: ScreenshotToolStyles?
+    private var lastDefaultTools: ScreenshotToolStyles?
+    private var defaultToolsSaveScheduled = false
+    @Published private(set) var usesDefaultTools = false
+    @Published private(set) var defaultToolsError: String?
+    var hasToolStyles: Bool { workingRecipe != nil }
+    private var persistsShapeKind: Bool { !isStyleDraft && (!hasToolStyles || usesDefaultTools) && editableSelectionIndex == nil }
+    private var styleDefaults: UserDefaults { toolPreferences?.defaults ?? .standard }
+
     @Published var originalImage: NSImage? {
         didSet {
             invalidateSensitiveText()
@@ -43,21 +94,42 @@ class ScreenshotEditorViewModel: ObservableObject {
     @Published var selectedTool: EditTool = .move {
         didSet {
             guard oldValue != selectedTool else { return }
+            if isReviewingSensitiveText { invalidateSensitiveText() }
+            switchStyleSlot()
             cancelAnnotationDrag()
             selectedAnnotationIndex = nil
-            // The crop selection belongs to the Crop tool for the same reason.
-            if oldValue == .crop {
+            // The crop selection belongs to the Crop tool for the same reason. Opening Crop
+            // preselects the applied frame; leaving it drops any unapplied reframe.
+            if oldValue == .crop || selectedTool == .crop {
                 clearCropSelection()
             }
         }
     }
-    @Published var selectedColor: Color = .red
-    @Published var selectedFillColor: Color = .clear
+    /// The applied crop in original-image pixels (top-left origin, integral); nil shows the whole
+    /// source. Copy and Save flatten only this frame.
+    @Published private(set) var appliedCropPixelRect: CGRect? {
+        didSet {
+            guard oldValue != appliedCropPixelRect else { return }
+            if replacementSaves.protectsInputs { requiresPrivacyReview = true }
+            invalidateSensitiveText()
+            invalidateRedactionPatches()
+            lensPreviews.removeAll()
+        }
+    }
+    @Published var selectedColor: Color = .red { didSet { scheduleDefaultToolsSave() } }
+    @Published private(set) var strokeGradient: MarkGradient? { didSet { scheduleDefaultToolsSave() } }
+    @Published private(set) var fillGradient: MarkGradient? { didSet { scheduleDefaultToolsSave() } }
+    @Published var selectedFillColor: Color = .clear { didSet { scheduleDefaultToolsSave() } }
     /// New-annotation stroke width, in source-image pixels.
-    @Published var lineWidth: CGFloat = 4
+    @Published var lineWidth: CGFloat = 4 { didSet { scheduleDefaultToolsSave() } }
     @Published var annotations: [ScreenshotAnnotation] = [] {
         didSet {
             invalidateSensitiveText()
+            if replacementSaves.protectsInputs, !requiresPrivacyReview,
+               !oldValue.lazy.filter(\.affectsScreenshotPrivacy).elementsEqual(
+                    annotations.lazy.filter(\.affectsScreenshotPrivacy), by: { $0.hasSamePrivacySettings(as: $1) }) {
+                requiresPrivacyReview = true
+            }
             calloutRasters.prune(keeping: annotations)
             if !lensPreviews.isEmpty {
                 let ids = Set(annotations.map(\.id))
@@ -72,6 +144,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
     @Published private(set) var sensitiveTextSuggestions: [SensitiveTextSuggestion] = []
     @Published private(set) var isFindingSensitiveText = false
+    @Published private(set) var redactionPhrase: String?
     @Published private(set) var sensitiveTextStatus: String?
     @Published var selectedSensitiveTextID: UUID?
     private var sensitiveTextRequestID: UUID?
@@ -87,21 +160,22 @@ class ScreenshotEditorViewModel: ObservableObject {
     @Published var textEditValue: String = ""
     private var centerTextOnAnchor = false
     /// Text sizes offered while typing and in the inspector, in editor reference units.
-    static let textFontSizeRange: ClosedRange<CGFloat> = 10...72
-    @Published var textFontSize: CGFloat = 16
-    @Published var textFontFamily: String = textSystemFontFamily
-    @Published var textIsBold = false
-    @Published var textIsItalic = false
-    @Published var textIsUnderlined = false
-    @Published var textBoxStyle: TextBoxStyle = .plain
-    @Published private var defaultTextColor: Color?
-    @Published private var defaultTextOverrides: TextThemeOverrides = []
+    nonisolated static let textFontSizeRange: ClosedRange<CGFloat> = 10...72
+    @Published var textFontSize: CGFloat = 16 { didSet { scheduleDefaultToolsSave() } }
+    @Published var textFontFamily: String = textSystemFontFamily { didSet { scheduleDefaultToolsSave() } }
+    @Published var textIsBold = false { didSet { scheduleDefaultToolsSave() } }
+    @Published var textIsItalic = false { didSet { scheduleDefaultToolsSave() } }
+    @Published var textIsUnderlined = false { didSet { scheduleDefaultToolsSave() } }
+    @Published var textBoxStyle: TextBoxStyle = .plain { didSet { scheduleDefaultToolsSave() } }
+    @Published private var defaultTextColor: Color? { didSet { scheduleDefaultToolsSave() } }
+    @Published private var defaultTextOverrides: TextThemeOverrides = [] { didSet { scheduleDefaultToolsSave() } }
+    @Published private var lookAssociation: EditorLookAssociation?
     @Published private(set) var defaultCalloutShape: CalloutShape?
     @Published var calloutPointerWidth: CGFloat = 24 {
         didSet { hasChosenPointerWidth = true }
     }
     /// False until a pointer size is set, so new callouts get a pointer in proportion to their text.
-    private var hasChosenPointerWidth = false
+    private var hasChosenPointerWidth = false { didSet { scheduleDefaultToolsSave() } }
     @Published var calloutError: String?
     @Published var selectedAnnotationIndex: Int?
     @Published var saveFormat: ImageFormat
@@ -109,36 +183,43 @@ class ScreenshotEditorViewModel: ObservableObject {
     @Published var saveJpegQuality: Double
 
     @Published var nextNumberLabel: Int = 1
-    @Published var numberSizeMultiplier: CGFloat = 1.0
-    @Published var numberTextColor: Color = .white
-    @Published var redactionStrength: RedactionStrength = .medium
-    @Published var arrowShape: ArrowShapeOptions = .classic
-    @Published var startCap: StrokeCap = .round
-    @Published var endCap: StrokeCap = .round
-    @Published var lineJoin: StrokeJoin = .round
-    @Published var strokeAlignment: StrokeAlignment = .center
+    @Published var numberSizeMultiplier: CGFloat = 1.0 { didSet { scheduleDefaultToolsSave() } }
+    @Published var numberTextColor: Color = .white { didSet { scheduleDefaultToolsSave() } }
+    @Published var redactionStrength: RedactionStrength = .medium { didSet { scheduleDefaultToolsSave() } }
+    @Published private var pixelate = false { didSet { scheduleDefaultToolsSave() } }
+    @Published var arrowShape: ArrowShapeOptions = .classic { didSet { scheduleDefaultToolsSave() } }
+    @Published var startCap: StrokeCap = .round { didSet { scheduleDefaultToolsSave() } }
+    @Published var endCap: StrokeCap = .round { didSet { scheduleDefaultToolsSave() } }
+    @Published var lineJoin: StrokeJoin = .round { didSet { scheduleDefaultToolsSave() } }
+    @Published var strokeAlignment: StrokeAlignment = .center { didSet { scheduleDefaultToolsSave() } }
     /// New arrows and lines start without an outline.
-    @Published var outlineColor: Color = .black
-    @Published var outlineWidth: CGFloat = 0
+    @Published var outlineColor: Color = .black { didSet { scheduleDefaultToolsSave() } }
+    @Published var outlineWidth: CGFloat = 0 { didSet { scheduleDefaultToolsSave() } }
     /// Arrow and line outlines start outside the body, so they frame it rather than cover it.
-    @Published var outlineAlignment: StrokeAlignment = .outside
-    @Published var selectedEmoji: String = EmojiPalette.defaultEmoji
-    @Published private var lensDefault = MagnifyLens()
-    @Published private var lensSizeDefault = MagnifyLens.defaultSizePercent
-    @Published var pointerDefault = PointerAppearance()
-    @Published private var defaultPointerSize = PointerGeometry.defaultSidePixels
+    @Published var outlineAlignment: StrokeAlignment = .outside { didSet { scheduleDefaultToolsSave() } }
+    @Published var selectedEmoji: String = EmojiPalette.defaultEmoji { didSet { scheduleDefaultToolsSave() } }
+    @Published private var lensDefault = MagnifyLens() { didSet { scheduleDefaultToolsSave() } }
+    @Published private var lensSizeDefault = MagnifyLens.defaultSizePercent { didSet { scheduleDefaultToolsSave() } }
+    @Published var pointerDefault = PointerAppearance() { didSet { scheduleDefaultToolsSave() } }
+    @Published private var defaultPointerSize = PointerGeometry.defaultSidePixels { didSet { scheduleDefaultToolsSave() } }
     @Published var recentEmoji: [String] = []
     /// The kind the Shape button picks, which may be a rectangle or ellipse.
     @Published private(set) var lastShapeKind: ShapeKind = .rectangle {
-        didSet { UserDefaults.standard.set(lastShapeKind.rawValue, forKey: Self.lastShapeKindDefaultsKey) }
+        didSet {
+            if persistsShapeKind { styleDefaults.set(lastShapeKind.rawValue, forKey: Self.lastShapeKindDefaultsKey) }
+        }
     }
     /// The kind the Shape tool draws; never a rectangle or ellipse, which keep their own tools.
     @Published private(set) var shapeToolKind: ShapeKind = .star {
-        didSet { UserDefaults.standard.set(shapeToolKind.rawValue, forKey: Self.shapeToolKindDefaultsKey) }
+        didSet {
+            if persistsShapeKind { styleDefaults.set(shapeToolKind.rawValue, forKey: Self.shapeToolKindDefaultsKey) }
+        }
     }
     /// Outline options for new shapes.
     @Published private(set) var shapeParameters = ShapeParameters() {
         didSet {
+            scheduleDefaultToolsSave()
+            guard !isStyleDraft && !hasToolStyles else { return }
             let defaults = UserDefaults.standard
             defaults.set(shapeParameters.starPoints, forKey: Self.starPointsDefaultsKey)
             defaults.set(Double(shapeParameters.starInnerRatio), forKey: Self.starInnerRatioDefaultsKey)
@@ -165,18 +246,24 @@ class ScreenshotEditorViewModel: ObservableObject {
     /// The canvas size is held while a drag is in progress so the image does not rescale under the pointer.
     @Published private var frozenAnnotationOverflow: AnnotationOverflowInsets?
     private var pencilPoints: [CGPoint] = []
-    private var isAdjustingSelectedLineWidth = false
+    @Published private var isAdjustingSelectedLineWidth = false
     private var didRecordLineWidthAdjustment = false
-    private var isAdjustingSelectedFillOpacity = false
-    private var didRecordFillOpacityAdjustment = false
-    private var isAdjustingSelectedArrowShape = false
+    @Published private var isAdjustingSelectedPaint = false
+    private var didRecordPaintAdjustment = false
+    @Published private var isAdjustingSelectedArrowShape = false
     private var didRecordArrowShapeAdjustment = false
     private var isAdjustingLens = false
     private var didRecordLensAdjustment = false
     private var lensPreviews: [UUID: LensPreview] = [:]
-    private var isAdjustingPointer = false
+    @Published private var isAdjustingPointer = false
     private var didRecordPointerAdjustment = false
-    private var imagePixelSize: CGSize = .zero
+    private(set) var imagePixelSize: CGSize = .zero
+    @Published var isReplacingImage = false
+    @Published private(set) var replacementID: UUID?
+    @Published private(set) var requiresPrivacyReview = false
+    private(set) var replacementSaves = ScreenshotReplacementSaves()
+    private(set) var replacementCropClipped = false
+    private(set) var replacementCropEmpty = false
     private var sourcePixelScale: CGFloat = 1
     private var redactionSourceImage: CGImage?
     private var redactionPatches: [RedactionPatchKey: RedactionPatch] = [:]
@@ -192,11 +279,11 @@ class ScreenshotEditorViewModel: ObservableObject {
     private var wasDirtyBeforeDrag = false
     private var cropDragMode: CropDragMode?
     private var cropDragOriginalRect: CGRect?
-    private var undoStack: [EditorCanvasState] = []
-    private var redoStack: [EditorCanvasState] = []
+    private var undoStack: [EditorHistoryEntry] = []
+    private var redoStack: [EditorHistoryEntry] = []
     private var pendingDragHistoryState: EditorCanvasState?
     private var didChangePendingDrag = false
-    private var isGroupingTextStyleEdit = false
+    @Published private var isGroupingTextStyleEdit = false
 
     private var initialBackgroundStyle: ExportBackgroundStyle
     private var initialBackgroundColor: Color
@@ -213,15 +300,26 @@ class ScreenshotEditorViewModel: ObservableObject {
     private var initialExpandsCanvasForAnnotations: Bool
     private var hasPendingChanges = false
 
-    init(url: URL) {
+    convenience init(url: URL, toolPreferences: ScreenshotDefaultToolPreferences? = nil) {
+        self.init(url: url, image: ImagePixelDensity.loadImage(contentsOf: url), toolPreferences: toolPreferences)
+    }
+
+    convenience init(style: ScreenshotLookStyle) {
+        self.init(url: URL(string: "tinyclips:style-sample")!, image: nil, draft: style)
+    }
+
+    private init(url: URL, image: NSImage?, draft: ScreenshotLookStyle? = nil,
+                 toolPreferences: ScreenshotDefaultToolPreferences? = nil) {
         self.sourceURL = url
+        self.isStyleDraft = draft != nil
+        self.toolPreferences = toolPreferences
         let settings = CaptureSettings.shared
         self.saveFormat = settings.imageFormat
         self.saveScale = settings.screenshotScale
         self.saveJpegQuality = settings.jpegQuality
         self.expandsCanvasForAnnotations = settings.screenshotEditorExpandCanvasForAnnotations
         self.initialExpandsCanvasForAnnotations = settings.screenshotEditorExpandCanvasForAnnotations
-        if let image = ImagePixelDensity.loadImage(contentsOf: url) {
+        if let image {
             self.originalImage = image
             self.sourcePixelScale = ImagePixelDensity.scaleFactor(for: image)
             if let rep = image.representations.first {
@@ -245,11 +343,18 @@ class ScreenshotEditorViewModel: ObservableObject {
         self.initialExportFramePreset = .original
         self.initialHorizontalExportAlignment = .center
         self.initialVerticalExportAlignment = .center
-        self.recentEmoji = UserDefaults.standard.stringArray(forKey: Self.recentEmojiDefaultsKey) ?? []
-        if let lastUsed = recentEmoji.first {
+        if let draft {
+            imagePixelSize = CGSize(width: 800, height: 400)
+            selectedTool = .background
+            installRecipe(draft)
+            setLookCanvas(draft.canvas)
+            return
+        }
+        let defaults = styleDefaults
+        self.recentEmoji = defaults.stringArray(forKey: Self.recentEmojiDefaultsKey) ?? []
+        if toolPreferences == nil, let lastUsed = recentEmoji.first {
             self.selectedEmoji = lastUsed
         }
-        let defaults = UserDefaults.standard
         if let kind = defaults.string(forKey: Self.lastShapeKindDefaultsKey).flatMap(ShapeKind.init(rawValue:)) {
             self.lastShapeKind = kind
         }
@@ -282,6 +387,10 @@ class ScreenshotEditorViewModel: ObservableObject {
             self.shapeToolKind = lastShapeKind
         }
         self.defaultCalloutShape = tool == .callout ? .rectangle : nil
+        if toolPreferences != nil {
+            initialToolDefaults = lookStyle.tools
+            applyDefaultTools()
+        }
     }
 
     private static let recentEmojiDefaultsKey = "screenshotEditor.recentEmoji"
@@ -301,30 +410,63 @@ class ScreenshotEditorViewModel: ObservableObject {
         sensitiveTextSuggestions.filter(\.isApproved).count
     }
 
+    var isReviewingSensitiveText: Bool {
+        redactionPhrase != nil || isFindingSensitiveText || !sensitiveTextSuggestions.isEmpty
+    }
+
+    var hidesLensesForReview: Bool {
+        redactionPhrase != nil && (isFindingSensitiveText || !sensitiveTextSuggestions.isEmpty)
+    }
+
+    var canSubmitRedactionPhrase: Bool {
+        canFindSensitiveText && redactionPhrase?.allSatisfy(\.isWhitespace) == false
+    }
+
+    func setRedactionPhrase(_ phrase: String) {
+        guard redactionPhrase != phrase else { return }
+        clearSensitiveTextResults()
+        redactionPhrase = phrase
+    }
+
     func findSensitiveText() {
-        findSensitiveText(recognize: TextRecognitionService.findSensitiveText)
+        let phrase = redactionPhrase
+        findSensitiveText { image in
+            try await TextRecognitionService.findSensitiveText(in: image, phrase: phrase)
+        }
     }
 
     func findSensitiveText(recognize: @escaping (CGImage) async throws -> [SensitiveTextSuggestion]) {
-        guard canFindSensitiveText else { return }
-        invalidateSensitiveText()
-        guard let image = renderFinalImage(includesExportDecorations: false)?.cgImage else {
+        let searchesPhrase = redactionPhrase != nil
+        guard canFindSensitiveText, !searchesPhrase || canSubmitRedactionPhrase else { return }
+        clearSensitiveTextResults()
+        guard let image = renderFinalImage(includesExportDecorations: false, includesLenses: !searchesPhrase)?.cgImage else {
             sensitiveTextStatus = "Could not read this image. Try again."
             return
         }
         let requestID = UUID()
         sensitiveTextRequestID = requestID
         isFindingSensitiveText = true
-        sensitiveTextStatus = "Finding sensitive text on this Mac…"
+        sensitiveTextStatus = searchesPhrase ? "Finding matches on this Mac…" : "Finding sensitive text on this Mac…"
+        // Only the applied frame is scanned; results map back to full-source coordinates.
+        let frame = visibleNormalizedRect
         sensitiveTextTask = Task { [weak self] in
             do {
-                let suggestions = try await recognize(image)
+                let suggestions = try await recognize(image).map { suggestion in
+                    // Keep the suggestion's identity; only map its rect from the crop to the source.
+                    var mapped = suggestion
+                    mapped.rect = Self.sourceNormalizedRect(suggestion.rect, inFrame: frame)
+                    return mapped
+                }
                 guard !Task.isCancelled, let self, self.sensitiveTextRequestID == requestID else { return }
                 self.sensitiveTextSuggestions = suggestions
                 self.selectedSensitiveTextID = suggestions.first?.id
-                self.sensitiveTextStatus = suggestions.isEmpty
-                    ? "No likely sensitive text found. Review the image manually."
-                    : "\(suggestions.count) suggestions. Review each before applying."
+                if suggestions.isEmpty {
+                    self.sensitiveTextStatus = searchesPhrase
+                        ? "No matches. Try a shorter phrase or redact manually."
+                        : "No likely sensitive text found. Review the image manually."
+                } else {
+                    self.sensitiveTextStatus = "\(suggestions.count) suggestions. Review each before applying."
+                }
                 self.isFindingSensitiveText = false
                 self.sensitiveTextTask = nil
             } catch {
@@ -336,24 +478,46 @@ class ScreenshotEditorViewModel: ObservableObject {
         }
     }
 
-    func invalidateSensitiveText() {
-        guard sensitiveTextRequestID != nil || !sensitiveTextSuggestions.isEmpty || isFindingSensitiveText else {
-            if sensitiveTextStatus != nil { sensitiveTextStatus = nil }
-            return
-        }
+    private func clearSensitiveTextResults() {
         sensitiveTextTask?.cancel()
         sensitiveTextTask = nil
         sensitiveTextRequestID = nil
         if isFindingSensitiveText { isFindingSensitiveText = false }
-        sensitiveTextSuggestions = []
-        selectedSensitiveTextID = nil
-        sensitiveTextStatus = "Image changed or review cancelled. Find sensitive text again to review."
+        if !sensitiveTextSuggestions.isEmpty { sensitiveTextSuggestions = [] }
+        if selectedSensitiveTextID != nil { selectedSensitiveTextID = nil }
+        if sensitiveTextStatus != nil { sensitiveTextStatus = nil }
+    }
+
+    func cancelSensitiveText() {
+        clearSensitiveTextResults()
+        if redactionPhrase != nil { redactionPhrase = nil }
+    }
+
+    func invalidateSensitiveText() {
+        let wasReviewing = isReviewingSensitiveText
+        cancelSensitiveText()
+        if wasReviewing { sensitiveTextStatus = "Review cleared. Search again to review the current image." }
+    }
+
+    /// Highlights and masks use source coordinates; review navigation uses the displayed crop.
+    func displayedRect(for suggestion: SensitiveTextSuggestion) -> CGRect {
+        let frame = displayedNormalizedRect
+        return Self.normalizedRect(suggestion.rect.offsetBy(dx: -frame.minX, dy: -frame.minY), in: frame.size)
     }
 
     func approveSensitiveText(_ id: UUID) {
         guard let index = sensitiveTextSuggestions.firstIndex(where: { $0.id == id }) else { return }
         sensitiveTextSuggestions[index].isApproved.toggle()
         selectedSensitiveTextID = id
+    }
+
+    func approveAllSensitiveText() {
+        guard sensitiveTextRequestID != nil, canFindSensitiveText else { return }
+        sensitiveTextSuggestions = sensitiveTextSuggestions.map { suggestion in
+            var approved = suggestion
+            approved.isApproved = true
+            return approved
+        }
     }
 
     func dismissSensitiveText(_ id: UUID) {
@@ -364,7 +528,7 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     func applyApprovedSensitiveText() {
         let approved = sensitiveTextSuggestions.filter(\.isApproved)
-        guard !approved.isEmpty, currentAnnotation == nil, !isEditingText, pendingDragHistoryState == nil else { return }
+        guard sensitiveTextRequestID != nil, canFindSensitiveText, !approved.isEmpty else { return }
         recordHistory()
         annotations.append(contentsOf: approved.map {
             ScreenshotAnnotation(tool: .blur, rect: $0.rect, color: .black, lineWidth: 0,
@@ -421,6 +585,71 @@ class ScreenshotEditorViewModel: ObservableObject {
         )
     }
 
+    // MARK: Applied crop
+
+    /// The pixels Copy and Save use: the applied crop, or the whole source.
+    var visiblePixelRect: CGRect? {
+        appliedCropPixelRect ?? fullImagePixelRect
+    }
+
+    /// The applied frame normalized to the full source; the unit rect when uncropped.
+    var visibleNormalizedRect: CGRect {
+        guard let crop = appliedCropPixelRect, imagePixelSize.width > 0, imagePixelSize.height > 0 else {
+            return ScreenshotEditorCropMath.fullImage
+        }
+        return Self.normalizedRect(crop, in: imagePixelSize)
+    }
+
+    /// The part of the source the canvas shows. Crop mode shows the whole original to reframe.
+    var displayedNormalizedRect: CGRect {
+        selectedTool == .crop ? ScreenshotEditorCropMath.fullImage : visibleNormalizedRect
+    }
+
+    /// An applied crop turns off canvas expansion without changing the saved preference.
+    var effectiveExpandsCanvasForAnnotations: Bool {
+        expandsCanvasForAnnotations && appliedCropPixelRect == nil
+    }
+
+    nonisolated static func normalizedRect(_ pixelRect: CGRect, in size: CGSize) -> CGRect {
+        CGRect(
+            x: pixelRect.minX / size.width,
+            y: pixelRect.minY / size.height,
+            width: pixelRect.width / size.width,
+            height: pixelRect.height / size.height
+        )
+    }
+
+    /// Maps a rect normalized to a cropped frame back to full-source normalized coordinates.
+    nonisolated static func sourceNormalizedRect(_ rect: CGRect, inFrame frame: CGRect) -> CGRect {
+        CGRect(
+            x: frame.minX + rect.minX * frame.width,
+            y: frame.minY + rect.minY * frame.height,
+            width: rect.width * frame.width,
+            height: rect.height * frame.height
+        )
+    }
+
+    func isInsideVisibleFrame(_ point: CGPoint) -> Bool {
+        let frame = visibleNormalizedRect
+        return point.x >= frame.minX && point.x <= frame.maxX && point.y >= frame.minY && point.y <= frame.maxY
+    }
+
+    /// True when a crop leaves no part of the annotation on screen. Hidden marks are kept, not deleted,
+    /// so widening the crop or Undo brings them back.
+    func isAnnotationHidden(_ annotation: ScreenshotAnnotation) -> Bool {
+        guard let crop = appliedCropPixelRect else { return false }
+        return isAnnotation(annotation, outside: crop)
+    }
+
+    /// True when a crop smaller than the source leaves no part of the annotation inside it.
+    private func isAnnotation(_ annotation: ScreenshotAnnotation, outside crop: CGRect) -> Bool {
+        guard imagePixelSize.width > 0, imagePixelSize.height > 0, crop != fullImagePixelRect else {
+            return false
+        }
+        // Zero-width lines still count when they cross the frame.
+        return !markBounds(annotation).insetBy(dx: -0.5, dy: -0.5).intersects(crop)
+    }
+
     func displayLayout(
         in containerSize: CGSize,
         zoomScale: CGFloat = 1,
@@ -436,8 +665,13 @@ class ScreenshotEditorViewModel: ObservableObject {
             )
         }
 
+        let shown = displayedNormalizedRect
+        let shownPixelSize = CGSize(
+            width: max(1, shown.width * imagePixelSize.width),
+            height: max(1, shown.height * imagePixelSize.height)
+        )
         let pixelLayout = ExportFrameLayout.make(
-            imageSize: imagePixelSize,
+            imageSize: shownPixelSize,
             padding: canvasPadding,
             overflow: annotationOverflow,
             preset: exportFramePreset,
@@ -454,8 +688,8 @@ class ScreenshotEditorViewModel: ObservableObject {
 
         return ExportFrameLayout.make(
             imageSize: CGSize(
-                width: imagePixelSize.width * displayScale,
-                height: imagePixelSize.height * displayScale
+                width: shownPixelSize.width * displayScale,
+                height: shownPixelSize.height * displayScale
             ),
             padding: canvasPadding * displayScale,
             overflow: annotationOverflow.scaled(by: displayScale),
@@ -476,7 +710,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         let fitScale = displayLayout(
             in: containerSize,
             backingScale: backingScale
-        ).imageRect.width / imagePixelSize.width
+        ).imageRect.width / max(1, displayedNormalizedRect.width * imagePixelSize.width)
         return ScreenshotEditorZoomMath.nativeSizeScale(fitScale: fitScale, backingScale: backingScale)
     }
 
@@ -502,7 +736,11 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     // Find which annotation is at a normalized point
     func annotationIndex(at point: CGPoint) -> Int? {
-        annotations.drawOrderIndices.reversed().first { contains(point, in: annotations[$0]) }
+        // With a crop applied, only the visible part of a mark can be picked.
+        if appliedCropPixelRect != nil, !isInsideVisibleFrame(point) { return nil }
+        return annotations.drawOrderIndices.reversed().first {
+            !isAnnotationHidden(annotations[$0]) && contains(point, in: annotations[$0])
+        }
     }
 
     private func contains(_ point: CGPoint, in ann: ScreenshotAnnotation) -> Bool {
@@ -556,10 +794,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         let end = CGPoint(x: line.end.x * size.width, y: line.end.y * size.height)
         let outline: [CGPoint]
         if ann.tool == .arrow {
-            outline = ArrowGeometry.build(
-                start: start, end: end, width: ann.lineWidth, options: ann.arrow,
-                startCap: ann.startCap, join: ann.lineJoin
-            ).points
+            outline = ann.arrowOutline(start: start, end: end).points
         } else {
             outline = LineGeometry.outline(
                 start: start, end: end, width: ann.lineWidth, startCap: ann.startCap, endCap: ann.endCap
@@ -666,6 +901,7 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     /// Picks the kind new shapes draw, or turns the selected shape into it.
     func chooseShapeKind(_ kind: ShapeKind) {
+        defer { switchStyleSlot() }
         lastShapeKind = kind
         if kind.editTool == .shape { shapeToolKind = kind }
         if let index = editableSelectionIndex, annotations[index].drawnShapeKind != nil {
@@ -715,7 +951,8 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     var editableSelectionIndex: Int? {
         guard selectedTool != .crop, selectedTool != .background, !isEditingText,
-              let index = selectedAnnotationIndex, annotations.indices.contains(index) else { return nil }
+              let index = selectedAnnotationIndex, annotations.indices.contains(index),
+              !isAnnotationHidden(annotations[index]) else { return nil }
         return index
     }
 
@@ -820,7 +1057,7 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     func placeLens(at center: CGPoint) {
         guard imagePixelSize.width > 0, imagePixelSize.height > 0,
-              (0...1).contains(center.x), (0...1).contains(center.y) else { return }
+              (0...1).contains(center.x), (0...1).contains(center.y), isInsideVisibleFrame(center) else { return }
         let rect = MagnifyLens.place(at: center, percent: lensSizeDefault, imageSize: imagePixelSize)
         commitAnnotation(ScreenshotAnnotation(tool: .magnify, rect: rect, color: .clear,
                                               lineWidth: 0, text: "", points: [], lens: lensDefault))
@@ -829,14 +1066,20 @@ class ScreenshotEditorViewModel: ObservableObject {
     @discardableResult
     func placeLensAtCenter() -> Bool {
         guard selectedTool == .magnify, canvasDrag == nil, originalImage != nil else { return false }
-        placeLens(at: CGPoint(x: 0.5, y: 0.5))
+        placeLens(at: visibleCenter)
         return true
+    }
+
+    /// The center of what Copy and Save include, where keyboard-placed objects land.
+    var visibleCenter: CGPoint {
+        let frame = visibleNormalizedRect
+        return CGPoint(x: frame.midX, y: frame.midY)
     }
 
     @discardableResult
     func cycleLensSelection(backwards: Bool = false) -> Bool {
         guard canvasDrag == nil else { return false }
-        let lenses = annotations.indices.filter { annotations[$0].tool == .magnify }
+        let lenses = annotations.indices.filter { annotations[$0].tool == .magnify && !isAnnotationHidden(annotations[$0]) }
         guard !lenses.isEmpty else { return false }
         if let index = selectedLensIndex, let current = lenses.firstIndex(of: index) {
             let step = backwards ? -1 : 1
@@ -884,7 +1127,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     func lensHandle(_ rect: CGRect) -> CGPoint {
-        CGPoint(x: !expandsCanvasForAnnotations && rect.maxX > 1 ? rect.minX : rect.maxX, y: rect.midY)
+        CGPoint(x: !effectiveExpandsCanvasForAnnotations && rect.maxX > visibleNormalizedRect.maxX ? rect.minX : rect.maxX, y: rect.midY)
     }
 
     private var selectedPointerIndex: Int? {
@@ -892,11 +1135,11 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     var pointerSizeRange: ClosedRange<CGFloat> {
-        EmojiAnnotationMath.sideRange(forImageSize: imagePixelSize)
+        isStyleDraft ? ScreenshotToolStyles.Pointer.sizeRange : EmojiAnnotationMath.sideRange(forImageSize: imagePixelSize)
     }
 
     var pointerSizeForInspector: CGFloat {
-        guard let index = selectedPointerIndex else { return newPointerSize }
+        guard let index = selectedPointerIndex else { return isStyleDraft ? defaultPointerSize : newPointerSize }
         let bounds = RotatableAnnotationGeometry.scaledRect(annotations[index].rect, in: imagePixelSize)
         return PointerGeometry.fittedRect(in: bounds).width
     }
@@ -907,7 +1150,7 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     func setPointerSize(_ value: CGFloat) {
         guard imagePixelSize.width > 0, imagePixelSize.height > 0 else { return }
-        let side = EmojiAnnotationMath.clampSidePixels(value.rounded(), imageSize: imagePixelSize)
+        let side = max(pointerSizeRange.lowerBound, min(value.rounded(), pointerSizeRange.upperBound))
         guard let index = selectedPointerIndex else {
             defaultPointerSize = side
             return
@@ -965,7 +1208,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     func placePointerAtCenter() {
-        placePointerAnnotation(at: CGPoint(x: 0.5, y: 0.5))
+        placePointerAnnotation(at: visibleCenter)
     }
 
     private func normalizedPointerRect(_ rect: CGRect) -> CGRect {
@@ -974,6 +1217,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     private func rememberRecentEmoji(_ emoji: String) {
+        guard !isStyleDraft else { return }
         var updated = recentEmoji.filter { $0 != emoji }
         updated.insert(emoji, at: 0)
         if updated.count > EmojiPalette.maximumRecent {
@@ -981,7 +1225,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         }
         guard updated != recentEmoji else { return }
         recentEmoji = updated
-        UserDefaults.standard.set(updated, forKey: Self.recentEmojiDefaultsKey)
+        styleDefaults.set(updated, forKey: Self.recentEmojiDefaultsKey)
     }
 
     var inspectorTool: EditTool {
@@ -1003,14 +1247,467 @@ class ScreenshotEditorViewModel: ObservableObject {
         return creationCalloutShape
     }
 
-    var defaultTextAppearance: (style: TextBoxStyle, textColor: Color) {
+    var defaultTextAppearance: (style: TextBoxStyle, textColor: Color, overrides: TextThemeOverrides) {
         let color = defaultTextColor ?? selectedColor
-        guard let theme = creationCalloutShape?.theme(key: selectedColor, fontSize: textFontSize,
-                                                      imageWidth: imagePixelSize.width) else { return (textBoxStyle, color) }
-        var style = defaultTextOverrides.contains(.box) ? textBoxStyle : theme.style
+        let theme = creationCalloutShape?.theme(key: selectedColor, fontSize: textFontSize, imageWidth: imagePixelSize.width)
+        var style = defaultTextOverrides.contains(.box) ? textBoxStyle : theme?.style ?? textBoxStyle
+        if hasToolStyles && defaultTextOverrides == [.box] {
+            let automatic = ScreenshotLookColor(style.backgroundColor).isClear ? selectedColor
+                : TextBoxStyle.contrastText(on: style.backgroundColor, fontPixels: textFontSize * imagePixelSize.width / 800)
+            return (style, automatic, defaultTextOverrides)
+        }
+        if defaultTextOverrides == [.box] {
+            let paint = lookMarks.textPaint(on: style, shape: creationCalloutShape, overrides: defaultTextOverrides,
+                                            fontSize: textFontSize, imageWidth: imagePixelSize.width)
+            return (paint.style, paint.color, paint.overrides)
+        }
+        guard let theme else { return (style, color, defaultTextOverrides) }
         if defaultTextOverrides.contains(.foreground), !defaultTextOverrides.contains(.box) { style.preset = .custom }
-        return (style, defaultTextOverrides.contains(.foreground) ? color : theme.textColor)
+        return (style, defaultTextOverrides.contains(.foreground) ? color : theme.textColor, defaultTextOverrides)
     }
+
+    // MARK: - Screenshot Looks
+
+    var canApplyLook: Bool {
+        originalImage != nil && !hasCropDraftChanges && !isAdjustingCropSelection && !isEditingText
+            && canvasDrag == nil && currentAnnotation == nil && pendingDragHistoryState == nil
+            && !isGroupingTextStyleEdit && !isAdjustingSelectedLineWidth && !isAdjustingSelectedPaint
+            && !isAdjustingSelectedArrowShape && !isAdjustingPointer && !isAdjustingLens
+    }
+
+    private var lookMarks: ScreenshotLookMarks {
+        let box = defaultTextOverrides.contains(.box)
+        let fill = ScreenshotLookColor(textBoxStyle.backgroundColor)
+        let border = ScreenshotLookColor(textBoxStyle.borderColor)
+        return ScreenshotLookMarks(
+            ink: ScreenshotLookColor(selectedColor), gradient: strokeGradient, fillGradient: fillGradient, width: lineWidth, fill: ScreenshotLookColor(selectedFillColor),
+            outline: ScreenshotLookColor(outlineColor), outlineWidth: outlineWidth, numeral: ScreenshotLookColor(numberTextColor),
+            foreground: defaultTextOverrides.contains(.foreground) ? defaultTextColor.map(ScreenshotLookColor.init) : nil,
+            boxFill: box && !fill.isClear ? fill : nil,
+            boxBorder: box && textBoxStyle.borderWidth > 0 && !border.isClear ? border : nil
+        )
+    }
+
+    private var lookCanvas: ScreenshotLookCanvas {
+        let backdrop: ScreenshotLookCanvas.Backdrop
+        switch backgroundStyle {
+        case .transparent: backdrop = .none
+        case .solid: backdrop = .solid(ScreenshotLookColor(backgroundColor))
+        case .gradient:
+            backdrop = .gradient(ScreenshotLookColor(backgroundColor), ScreenshotLookColor(backgroundSecondaryColor),
+                                 gradientDirectionDegrees)
+        case .wallpaper: backdrop = .keep
+        }
+        return ScreenshotLookCanvas(backdrop: backdrop, padding: canvasPadding, corners: canvasCornerRadius,
+                                    shadow: canvasShadowRadius, layout: canvasLayout)
+    }
+
+    private var canvasLayout: ScreenshotLookCanvas.Layout {
+        .init(frame: exportFramePreset, horizontal: horizontalExportAlignment,
+              vertical: verticalExportAlignment, expand: expandsCanvasForAnnotations)
+    }
+
+    private func setLayout(_ layout: ScreenshotLookCanvas.Layout) {
+        exportFramePreset = layout.frame
+        horizontalExportAlignment = layout.horizontal
+        verticalExportAlignment = layout.vertical
+        expandsCanvasForAnnotations = layout.expand
+    }
+
+    private var styleSlot: ScreenshotStyleSlot {
+        ScreenshotStyleSlot(selectedTool, shape: shapeToolKind, callout: creationCalloutShape)
+    }
+
+    private var labelDefaults: ScreenshotToolStyles.Label {
+        .init(accent: ScreenshotLookColor(selectedColor),
+              foreground: defaultTextOverrides.contains(.foreground) ? defaultTextColor.map(ScreenshotLookColor.init) : nil,
+              box: defaultTextOverrides.contains(.box) ? .init(textBoxStyle) : nil,
+              family: textFontFamily, size: textFontSize, bold: textIsBold, italic: textIsItalic,
+              underline: textIsUnderlined, pointerWidth: hasChosenPointerWidth ? calloutPointerWidth : nil)
+    }
+
+    private func captureDefaults(into tools: inout ScreenshotToolStyles) {
+        tools.shapes = shapeParameters
+        tools.arrow = arrowShape
+        tools.numeral = ScreenshotLookColor(numberTextColor)
+        tools.numberSize = numberSizeMultiplier
+        tools.pointer = .init(pointerDefault, size: defaultPointerSize)
+        tools.lens = lensDefault
+        tools.lensSize = lensSizeDefault
+        tools.emoji = selectedEmoji
+        tools.redaction = redactionStrength
+        tools.pixelate = redactionStrength != .solid && pixelate
+    }
+
+    var lookStyle: ScreenshotLookStyle {
+        var tools = workingRecipe?.tools ?? ScreenshotToolStyles(marks: lookMarks)
+        captureDefaults(into: &tools)
+        // Read the previous projection even if the toolbar has already switched to a new kind.
+        switch workingRecipe == nil ? styleSlot : projectedSlot {
+        case .stroke(let key):
+            let outlined = key == "arrow" || key == "line"
+            let ink = key == EditTool.pencil.settingID ? nil : strokeGradient
+            tools.strokes[key] = .init(ink: ScreenshotLookColor(selectedColor),
+                                       gradient: ink?.preset, strokeGradient: ink?.custom,
+                                       fillGradient: ShapeKind(rawValue: key)?.isClosed == true ? fillGradient : nil, width: lineWidth,
+                                       fill: ScreenshotLookColor(selectedFillColor), outline: ScreenshotLookColor(outlineColor),
+                                       outlineWidth: outlineWidth, alignment: outlined ? outlineAlignment : strokeAlignment,
+                                       start: startCap, end: endCap, join: lineJoin)
+        case .text(let key): tools.labels[key] = labelDefaults
+        case .number: tools.badge = ScreenshotLookColor(selectedColor)
+        case .other: break
+        }
+        return ScreenshotLookStyle(canvas: lookCanvas, tools: tools)
+    }
+
+    private func switchStyleSlot() {
+        guard workingRecipe != nil, projectedSlot != styleSlot else { return }
+        let updated = lookStyle
+        workingRecipe = updated
+        loadSlot(from: updated.tools)
+    }
+
+    private func loadSlot(from tools: ScreenshotToolStyles) {
+        projectedSlot = styleSlot
+        switch projectedSlot {
+        case .stroke(let key):
+            guard let stroke = tools.strokes[key] else { return }
+            selectedColor = stroke.ink.color
+            strokeGradient = stroke.paint
+            fillGradient = stroke.fillGradient
+            lineWidth = stroke.width
+            selectedFillColor = stroke.fill.color
+            outlineColor = stroke.outline.color
+            outlineWidth = stroke.outlineWidth
+            if selectedTool.usesOutline { outlineAlignment = stroke.alignment }
+            else { strokeAlignment = stroke.alignment }
+            startCap = stroke.start
+            endCap = stroke.end
+            lineJoin = stroke.join
+        case .text(let key):
+            guard let label = tools.labels[key] else { return }
+            loadLabel(label)
+        case .number: selectedColor = tools.badge.color
+        case .other: break
+        }
+    }
+
+    private func loadLabel(_ label: ScreenshotToolStyles.Label) {
+        selectedColor = label.accent.color
+        textFontFamily = label.family
+        textFontSize = label.size
+        textIsBold = label.bold
+        textIsItalic = label.italic
+        textIsUnderlined = label.underline
+        defaultTextColor = label.foreground?.color
+        defaultTextOverrides = []
+        if label.foreground != nil { defaultTextOverrides.insert(.foreground) }
+        if label.box != nil { defaultTextOverrides.insert(.box) }
+        textBoxStyle = label.box?.style ?? .plain
+        calloutPointerWidth = label.pointerWidth ?? 24 * 800 / max(1, imagePixelSize.width)
+        hasChosenPointerWidth = label.pointerWidth != nil
+    }
+
+    private func loadDefaults(_ tools: ScreenshotToolStyles) {
+        shapeParameters = tools.shapes
+        arrowShape = tools.arrow
+        numberTextColor = tools.numeral.color
+        numberSizeMultiplier = tools.numberSize
+        pointerDefault = tools.pointer.appearance
+        defaultPointerSize = tools.pointer.size
+        lensDefault = tools.lens
+        lensSizeDefault = tools.lensSize
+        selectedEmoji = tools.emoji
+        redactionStrength = tools.redaction
+        pixelate = tools.pixelate
+    }
+
+    private func installRecipe(_ recipe: ScreenshotLookStyle) {
+        workingRecipe = recipe
+        loadDefaults(recipe.tools)
+        loadSlot(from: recipe.tools)
+    }
+
+    /// Called on a disposable sample model, never the Settings draft or an open document.
+    func renderStyleSample(on window: NSImage, tool: EditTool, shape: ShapeKind? = nil, callout: CalloutShape? = nil) -> CGImage? {
+        precondition(isStyleDraft && originalImage == nil)
+        originalImage = window
+        if backgroundStyle == .wallpaper {
+            backgroundStyle = .solid
+            backgroundColor = ScreenshotLookColor(rawValue: 0xFF697790).color
+        }
+        let center = CGPoint(x: 0.5, y: 0.72)
+        let button = CGPoint(x: 0.78, y: 0.39)
+        func drag(_ kind: EditTool, _ start: CGPoint, _ end: CGPoint) {
+            selectedTool = kind
+            updateToolDrag(kind, start: start, current: end, isAspectLocked: false, displaySize: imagePixelSize)
+            if let mark = currentAnnotation { commitAnnotation(mark) }
+            currentAnnotation = nil
+        }
+        func label(_ text: String, at point: CGPoint) {
+            selectedTool = .text
+            setCalloutShape(callout)
+            beginText(at: point, centered: true)
+            textEditValue = text
+            commitTextAnnotation()
+        }
+        selectedTool = tool
+        switch tool {
+        case .background:
+            drag(.rectangle, CGPoint(x: 0.63, y: 0.24), CGPoint(x: 0.93, y: 0.55))
+            drag(.arrow, CGPoint(x: 0.52, y: 0.8), CGPoint(x: 0.64, y: 0.53))
+            selectedTool = .number
+            // Straddle the image edge so the expand-to-fit switch has a visible effect.
+            placeNumberAnnotation(at: CGPoint(x: 0.01, y: 0.75))
+            label("Share", at: CGPoint(x: 0.32, y: 0.75))
+        case .rectangle, .circle, .shape:
+            if let shape { selectShapeTool(shape) }
+            drag(selectedTool, CGPoint(x: 0.62, y: 0.15), CGPoint(x: 0.94, y: 0.64))
+        case .arrow, .line:
+            drag(tool, CGPoint(x: 0.45, y: 0.68), CGPoint(x: 0.68, y: 0.44))
+        case .pencil:
+            let start = CGPoint(x: 0.35, y: 0.75)
+            for step in 1...24 {
+                let t = CGFloat(step) / 24
+                let point = CGPoint(x: start.x + 0.3 * t, y: start.y - 0.1 * sin(2 * .pi * t))
+                updateToolDrag(tool, start: start, current: point, isAspectLocked: false, displaySize: imagePixelSize)
+            }
+            if let mark = currentAnnotation { commitAnnotation(mark) }
+        case .text, .callout:
+            label("Share", at: center)
+        case .number: placeNumberAnnotation(at: center)
+        case .emoji: placeEmojiAnnotation(at: center)
+        case .pointer:
+            let tip = PointerGeometry.hotspot(for: pointerDefault.style)
+            let centered = CGPoint(x: 0.5 + (tip.x - 0.5) * newPointerSize / imagePixelSize.width,
+                                   y: 0.5 + (tip.y - 0.5) * newPointerSize / imagePixelSize.height)
+            placePointerAnnotation(at: newPointerSize <= 135 ? button : centered)
+        case .magnify:
+            placeLens(at: lensSizePercent <= 60 ? button : CGPoint(x: 0.65, y: 0.5))
+        case .blur:
+            drag(.blur, CGPoint(x: 0.06, y: 0.23), CGPoint(x: 0.43, y: 0.4))
+        case .move, .crop: return nil
+        }
+        guard let mark = annotations.first,
+              let image = renderFinalImage(includesExportDecorations: tool == .background)?.cgImage else { return nil }
+        if tool == .background { return image }
+        let bounds = tool == .blur ? scaledRect(mark.rect, imageSize: imagePixelSize, origin: .zero) : annotationPixelBounds(mark)
+        let width = min(imagePixelSize.width, max(240, bounds.width + 64))
+        let height = min(imagePixelSize.height, max(140, bounds.height + 64))
+        let detail = CGRect(x: max(0, min(bounds.midX - width / 2, imagePixelSize.width - width)),
+                            y: max(0, min(bounds.midY - height / 2, imagePixelSize.height - height)),
+                            width: width, height: height)
+        return image.cropping(to: detail.integral)
+    }
+
+    func activeLook(in catalog: ScreenshotLookCatalog) -> ScreenshotLook? {
+        guard let id = lookAssociation?.id else { return nil }
+        return catalog.looks.first { $0.id == id }
+    }
+
+    func isModified(_ look: ScreenshotLook) -> Bool {
+        guard let active = lookAssociation, active.id == look.id else { return false }
+        // A local image can remain in place of the saved background. A changed recipe in another
+        // window, on the other hand, should compare against that window's new saved values.
+        return lookStyle != (active.saved == look.style ? active.applied : look.style)
+    }
+
+    func associateLook(_ look: ScreenshotLook?) {
+        flushDefaultTools()
+        usesDefaultTools = false
+        lookAssociation = look.map { EditorLookAssociation(id: $0.id, saved: $0.style, applied: lookStyle) }
+    }
+
+    func defaultLookPreview() -> ScreenshotLookStyle? {
+        guard let toolPreferences, let initialToolDefaults else { return nil }
+        do {
+            let tools = try toolPreferences.load(over: initialToolDefaults)
+            return ScreenshotLookStyle(canvas: lookCanvas, tools: tools)
+        } catch {
+            reportDefaultToolsError("Could not load default annotation settings.", error)
+            return nil
+        }
+    }
+
+    func applyDefaultTools() {
+        flushDefaultTools()
+        guard let recipe = defaultLookPreview() else { return }
+        usesDefaultTools = false
+        installRecipe(recipe)
+        lookAssociation = nil
+        lastDefaultTools = lookStyle.tools
+        usesDefaultTools = true
+        defaultToolsError = nil
+    }
+
+    private func scheduleDefaultToolsSave() {
+        guard usesDefaultTools && !defaultToolsSaveScheduled else { return }
+        defaultToolsSaveScheduled = true
+        // One action can set related properties (like text color and its override flag).
+        Task { @MainActor in
+            defaultToolsSaveScheduled = false
+            flushDefaultTools()
+        }
+    }
+
+    func flushDefaultTools() {
+        guard usesDefaultTools, let toolPreferences, let initialToolDefaults, let lastDefaultTools else { return }
+        let tools = lookStyle.tools
+        guard tools != lastDefaultTools else { return }
+        do {
+            try toolPreferences.remember(from: lastDefaultTools, to: tools, fallback: initialToolDefaults)
+            self.lastDefaultTools = tools
+            defaultToolsError = nil
+        } catch {
+            reportDefaultToolsError("Could not remember default annotation settings.", error)
+        }
+    }
+
+    private func reportDefaultToolsError(_ message: String, _ error: Error) {
+        let description = "\(message) \(error.localizedDescription)"
+        guard defaultToolsError != description else { return }
+        defaultToolsError = description
+        AccessibilityAnnouncementService.shared.announce(description, priority: .medium)
+    }
+
+    func applyLook(_ look: ScreenshotLook) {
+        guard canApplyLook else { return }
+        flushDefaultTools()
+        let current = lookCanvas
+        let next = look.style.canvas.over(current)
+        let before = next != current ? lookState(includingSharedDefaults: true) : nil
+        usesDefaultTools = false
+        installRecipe(look.style)
+        setLookCanvas(next)
+        associateLook(look)
+        if let before {
+            pushHistory(.look(before: before, after: lookState()))
+            markDirty()
+        }
+    }
+
+    private func setLookCanvas(_ next: ScreenshotLookCanvas) {
+        isBrowsingBackgroundImages = false
+        if lookCanvas.backdrop != next.backdrop {
+            switch next.backdrop {
+            case .none:
+                backgroundStyle = .transparent
+                selectedBackgroundPresetID = "transparent"
+            case .solid(let color):
+                backgroundStyle = .solid
+                selectedBackgroundPresetID = "custom-solid"
+                backgroundColor = color.color
+            case .gradient(let first, let second, let direction):
+                backgroundStyle = .gradient
+                selectedBackgroundPresetID = "custom-gradient"
+                backgroundColor = first.color
+                backgroundSecondaryColor = second.color
+                gradientDirectionDegrees = direction
+            case .keep:
+                if isStyleDraft { backgroundStyle = .wallpaper }
+            }
+        }
+        setLayout(next.layout)
+        // Bypass the manual background picker's starter padding, including for an explicit zero.
+        canvasPadding = next.padding
+        canvasCornerRadius = next.corners
+        canvasShadowRadius = next.shadow
+    }
+
+    private func lookState(includingSharedDefaults: Bool = false) -> EditorLookState {
+        var shared: ScreenshotToolStyles?
+        if includingSharedDefaults && workingRecipe == nil {
+            var defaults = ScreenshotToolStyles(marks: lookMarks)
+            captureDefaults(into: &defaults)
+            defaults.labels["plain"] = labelDefaults
+            shared = defaults
+        }
+        return EditorLookState(
+            association: lookAssociation, ink: selectedColor, fill: selectedFillColor,
+            outline: outlineColor, numeral: numberTextColor, gradient: strokeGradient, fillGradient: fillGradient, width: lineWidth, outlineWidth: outlineWidth,
+            textColor: defaultTextColor, box: textBoxStyle, overrides: defaultTextOverrides,
+            background: backgroundStyle, primary: backgroundColor, secondary: backgroundSecondaryColor,
+            direction: gradientDirectionDegrees,
+            preset: backgroundStyle == .wallpaper ? nil : selectedBackgroundPresetID,
+            padding: canvasPadding, corners: canvasCornerRadius, shadow: canvasShadowRadius,
+            layout: canvasLayout, recipe: hasToolStyles ? lookStyle : nil,
+            usesDefaultTools: usesDefaultTools,
+            sharedDefaults: shared, strokeAlignment: strokeAlignment, outlineAlignment: outlineAlignment,
+            startCap: startCap, endCap: endCap, join: lineJoin
+        )
+    }
+
+    private func restoreLook(_ state: EditorLookState) {
+        flushDefaultTools()
+        usesDefaultTools = false
+        if let defaults = state.sharedDefaults {
+            loadDefaults(defaults)
+            if let label = defaults.labels["plain"] { loadLabel(label) }
+            strokeAlignment = state.strokeAlignment
+            outlineAlignment = state.outlineAlignment
+            startCap = state.startCap
+            endCap = state.endCap
+            lineJoin = state.join
+            textBoxStyle = state.box
+        }
+        workingRecipe = nil
+        projectedSlot = .other
+        lookAssociation = state.association
+        selectedColor = state.ink
+        strokeGradient = state.gradient
+        fillGradient = state.fillGradient
+        selectedFillColor = state.fill
+        lineWidth = state.width
+        outlineColor = state.outline
+        outlineWidth = state.outlineWidth
+        numberTextColor = state.numeral
+        defaultTextColor = state.textColor
+        defaultTextOverrides = state.overrides
+        textBoxStyle.backgroundColor = state.box.backgroundColor
+        textBoxStyle.borderColor = state.box.borderColor
+        textBoxStyle.preset = state.box.preset
+        isBrowsingBackgroundImages = false
+        if backgroundStyle != .wallpaper, let preset = state.preset {
+            backgroundStyle = state.background
+            selectedBackgroundPresetID = preset
+            backgroundColor = state.primary
+            backgroundSecondaryColor = state.secondary
+            gradientDirectionDegrees = state.direction
+        }
+        canvasPadding = state.padding
+        canvasCornerRadius = state.corners
+        setLayout(state.layout)
+        canvasShadowRadius = state.shadow
+        if let recipe = state.recipe { installRecipe(recipe) }
+        if state.usesDefaultTools {
+            lastDefaultTools = lookStyle.tools
+            usesDefaultTools = true
+        }
+    }
+
+    var restyleCount: Int {
+        let marks = lookStyle
+        return annotations.count { marks.restyled($0, imageWidth: imagePixelSize.width) != nil }
+    }
+
+    func restyleExistingMarkup() {
+        guard canApplyLook else { return }
+        let marks = lookStyle
+        var result = annotations
+        var changed = false
+        for (index, annotation) in annotations.enumerated() {
+            if let restyled = marks.restyled(annotation, imageWidth: imagePixelSize.width) {
+                result[index] = restyled
+                changed = true
+            }
+        }
+        guard changed else { return }
+        recordHistory()
+        annotations = result
+        markDirty()
+    }
+
+    // MARK: - Background
 
     func applyBackgroundPreset(_ preset: ExportBackgroundPreset) {
         isBrowsingBackgroundImages = false
@@ -1086,6 +1783,11 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     func setBackgroundStyle(_ style: ExportBackgroundStyle) {
+        if isStyleDraft {
+            backgroundStyle = style
+            selectedBackgroundPresetID = "custom"
+            return
+        }
         isBrowsingBackgroundImages = style == .wallpaper && wallpaperImage == nil
         guard !isBrowsingBackgroundImages,
               style != backgroundStyle || (style != .transparent && canvasPadding == 0) else { return }
@@ -1107,7 +1809,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     private func ensureBackgroundPadding() {
-        if backgroundStyle != .transparent && canvasPadding == 0 {
+        if !isStyleDraft && backgroundStyle != .transparent && canvasPadding == 0 {
             canvasPadding = 48
         }
     }
@@ -1118,6 +1820,13 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     var hasCropSelection: Bool {
         cropRect != nil
+    }
+
+    /// True when the crop draft differs from the applied frame, so Apply would change the output.
+    var hasCropDraftChanges: Bool {
+        guard cropRect != nil else { return false }
+        guard let pixels = cropSelectionPixelRect else { return true }
+        return pixels != (appliedCropPixelRect ?? fullImagePixelRect)
     }
 
     /// The pending selection in image pixels, exactly as Apply Crop would cut it.
@@ -1136,11 +1845,11 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     var canApplyCrop: Bool {
-        !isEditingText && !isAdjustingCropSelection && cropSelectionPixelSize != nil
+        !isEditingText && !isAdjustingCropSelection && cropSelectionPixelSize != nil && hasCropDraftChanges
     }
 
     var hasUnsavedChanges: Bool {
-        if hasPendingChanges || hasCropSelection {
+        if hasPendingChanges || hasCropDraftChanges {
             return true
         }
 
@@ -1175,7 +1884,8 @@ class ScreenshotEditorViewModel: ObservableObject {
         }
 
         // The toggle only changes the export when there are annotations it could expand or clip.
-        if expandsCanvasForAnnotations != initialExpandsCanvasForAnnotations && !annotations.isEmpty {
+        if effectiveExpandsCanvasForAnnotations != (initialExpandsCanvasForAnnotations && appliedCropPixelRect == nil)
+            && !annotations.isEmpty {
             return true
         }
 
@@ -1242,15 +1952,38 @@ class ScreenshotEditorViewModel: ObservableObject {
         selectedShapeColor()
     }
 
-    @discardableResult
-    func updateSelectedShapeColor(_ color: Color) -> Bool {
-        guard let index = selectedShapeIndex else { return false }
-        guard !colorsEqual(annotations[index].color, color) else { return true }
-        if !isAdjustingSelectedFillOpacity || !didRecordFillOpacityAdjustment {
-            recordHistory()
-            didRecordFillOpacityAdjustment = isAdjustingSelectedFillOpacity
+    var inspectorGradient: MarkGradient? {
+        guard inspectorTool.usesGradient else { return nil }
+        if let index = selectedShapeIndex { return annotations[index].gradient }
+        return strokeGradient
+    }
+
+    func setStrokeGradient(_ gradient: MarkGradient?) {
+        guard inspectorTool.usesGradient, inspectorGradient != gradient else { return }
+        if let index = selectedShapeIndex {
+            recordPaintHistory()
+            annotations[index].gradient = gradient
+            markDirty()
+        } else {
+            strokeGradient = gradient
         }
+    }
+
+    func setStrokeColor(_ color: Color, keepingGradient: Bool = false) {
+        if !updateSelectedShapeColor(color, keepingGradient: keepingGradient) {
+            selectedColor = color
+            if !keepingGradient { strokeGradient = nil }
+        }
+    }
+
+    @discardableResult
+    func updateSelectedShapeColor(_ color: Color, keepingGradient: Bool = false) -> Bool {
+        guard let index = selectedShapeIndex else { return false }
+        let gradient = keepingGradient ? annotations[index].gradient : nil
+        guard gradient != annotations[index].gradient || !colorsEqual(annotations[index].color, color) else { return true }
+        recordPaintHistory()
         annotations[index].color = color
+        annotations[index].gradient = gradient
         markDirty()
         return true
     }
@@ -1265,17 +1998,45 @@ class ScreenshotEditorViewModel: ObservableObject {
         return annotations[index].fillColor
     }
 
-    @discardableResult
-    func updateSelectedShapeFillColor(_ color: Color) -> Bool {
-        guard let index = selectedFillableShapeIndex else { return false }
-        guard !colorsEqual(annotations[index].fillColor, color) else { return true }
-        if !isAdjustingSelectedFillOpacity || !didRecordFillOpacityAdjustment {
-            recordHistory()
-            didRecordFillOpacityAdjustment = isAdjustingSelectedFillOpacity
+    var inspectorFillGradient: MarkGradient? {
+        if let index = selectedFillableShapeIndex { return annotations[index].fillGradient }
+        return fillGradient
+    }
+
+    func setFillGradient(_ gradient: MarkGradient?) {
+        let current = selectedShapeFillColor() ?? selectedFillColor
+        let color: Color
+        if let gradient, inspectorFillGradient == nil, ScreenshotLookColor(current).isClear {
+            color = Color(studioHex: gradient.start)
+        } else {
+            color = current
         }
+        setShapeFill(color, gradient: gradient)
+    }
+
+    func setShapeFill(_ color: Color, gradient: MarkGradient? = nil) {
+        if !updateSelectedShapeFillColor(color, gradient: gradient) {
+            selectedFillColor = color
+            fillGradient = gradient
+        }
+    }
+
+    @discardableResult
+    func updateSelectedShapeFillColor(_ color: Color, gradient: MarkGradient? = nil) -> Bool {
+        guard let index = selectedFillableShapeIndex else { return false }
+        guard annotations[index].fillGradient != gradient || !colorsEqual(annotations[index].fillColor, color) else { return true }
+        recordPaintHistory()
         annotations[index].fillColor = color
+        annotations[index].fillGradient = gradient
         markDirty()
         return true
+    }
+
+    private func recordPaintHistory() {
+        if !isAdjustingSelectedPaint || !didRecordPaintAdjustment {
+            recordHistory()
+            didRecordPaintAdjustment = isAdjustingSelectedPaint
+        }
     }
 
     func selectedShapeLineWidth() -> CGFloat? {
@@ -1303,13 +2064,45 @@ class ScreenshotEditorViewModel: ObservableObject {
         return annotations[index].textBoxStyle
     }
 
+    private func textAccent(for shape: CalloutShape?) -> Color {
+        let key = shape?.rawValue ?? "plain"
+        if projectedSlot == .text(key) { return selectedColor }
+        return workingRecipe?.tools.labels[key]?.accent.color ?? selectedColor
+    }
+
     func resolvedTextPreset(_ preset: TextBoxPreset) -> (style: TextBoxStyle, textColor: Color) {
         TextBoxStyle.resolved(preset, currentTextColor: selectedTextColor() ?? defaultTextAppearance.textColor,
-                              key: selectedColor, fontSize: selectedTextFontSize() ?? textFontSize,
+                              key: textAccent(for: inspectorCalloutShape), fontSize: selectedTextFontSize() ?? textFontSize,
                               imageWidth: imagePixelSize.width)
     }
 
-    /// A pointer in proportion to the text, unless a pointer size has been chosen for new callouts.
+    var usesAutomaticPointerWidth: Bool { !hasChosenPointerWidth }
+    var usesAutomaticTextColor: Bool { !defaultTextOverrides.contains(.foreground) }
+
+    func setTextAccent(_ color: Color) {
+        selectedColor = color
+        let preset = textBoxStyle.preset
+        if defaultTextOverrides.contains(.box) && (preset == .solid || preset == .outline) {
+            textBoxStyle = resolvedTextPreset(preset).style
+        }
+    }
+
+    func resetCalloutPointerWidth() {
+        calloutPointerWidth = 24 * 800 / max(1, imagePixelSize.width)
+        hasChosenPointerWidth = false
+    }
+
+    func useAutomaticTextColor() {
+        defaultTextColor = nil
+        defaultTextOverrides.remove(.foreground)
+    }
+
+    func resetTextAppearance() {
+        useAutomaticTextColor()
+        defaultTextOverrides.remove(.box)
+        textBoxStyle = .plain
+    }
+
     private func startingPointerWidth(fontSize: CGFloat) -> CGFloat {
         hasChosenPointerWidth ? calloutPointerWidth : max(calloutPointerWidth, min(120, 0.75 * fontSize))
     }
@@ -1328,9 +2121,14 @@ class ScreenshotEditorViewModel: ObservableObject {
             applyCalloutReflowOrAssign(candidate, at: index)
         } else if selectedTool.toolbarTool == .text {
             textBoxStyle = resolved.style
-            defaultTextColor = resolved.textColor
-            if preset == .plain { defaultTextOverrides.remove(.box) }
-            else { defaultTextOverrides = [.box, .foreground] }
+            if hasToolStyles {
+                defaultTextColor = nil
+                defaultTextOverrides = preset == .plain ? [] : [.box]
+            } else {
+                defaultTextColor = resolved.textColor
+                if preset == .plain { defaultTextOverrides.remove(.box) }
+                else { defaultTextOverrides = [.box, .foreground] }
+            }
         }
     }
 
@@ -1421,9 +2219,12 @@ class ScreenshotEditorViewModel: ObservableObject {
         } else if selectedTool.toolbarTool == .text {
             let appearance = defaultTextAppearance
             textBoxStyle = appearance.style
-            defaultTextColor = appearance.textColor
+            if !hasToolStyles || !usesAutomaticTextColor {
+                defaultTextColor = appearance.textColor
+                defaultTextOverrides.insert(.foreground)
+            }
             mutation(&textBoxStyle)
-            defaultTextOverrides = [.box, .foreground]
+            defaultTextOverrides.insert(.box)
         }
     }
 
@@ -1520,9 +2321,9 @@ class ScreenshotEditorViewModel: ObservableObject {
         didRecordLineWidthAdjustment = false
     }
 
-    func setAdjustingSelectedFillOpacity(_ isAdjusting: Bool) {
-        isAdjustingSelectedFillOpacity = isAdjusting
-        didRecordFillOpacityAdjustment = false
+    func setAdjustingSelectedPaint(_ isAdjusting: Bool) {
+        isAdjustingSelectedPaint = isAdjusting
+        didRecordPaintAdjustment = false
     }
 
     private func selectedIndex(using uses: (EditTool) -> Bool) -> Int? {
@@ -1655,6 +2456,8 @@ class ScreenshotEditorViewModel: ObservableObject {
     private func dragOwner(at point: CGPoint, displaySize: CGSize) -> CanvasDrag {
         guard textEditPosition == nil else { return .ignored }
         if selectedTool == .crop { return .tool(.crop) }
+        // Outside an applied crop nothing is shown, so nothing there responds, handles included.
+        if appliedCropPixelRect != nil, !isInsideVisibleFrame(point) { return .ignored }
         if let index = editableSelectionIndex {
             let annotation = annotations[index]
             if let handle = handleTarget(at: point, for: annotation, displaySize: displaySize, selected: true) {
@@ -1809,6 +2612,8 @@ class ScreenshotEditorViewModel: ObservableObject {
                 tool: tool,
                 rect: rect,
                 color: selectedColor,
+                gradient: tool.usesGradient ? strokeGradient : nil,
+                fillGradient: tool == .rectangle || tool == .circle || (tool == .shape && shapeToolKind.isClosed) ? fillGradient : nil,
                 textColor: numberTextColor,
                 fillColor: selectedFillColor,
                 lineWidth: lineWidth,
@@ -1816,6 +2621,7 @@ class ScreenshotEditorViewModel: ObservableObject {
                 points: (tool == .arrow || tool == .line) ? [start, current] : [],
                 redactionBlurPreset: redactionStrength.blurPreset ?? .medium,
                 isOpaqueRedaction: tool == .blur && redactionStrength == .solid,
+                isPixelatedRedaction: tool == .blur && redactionStrength != .solid && pixelate,
                 arrow: arrowShape,
                 startCap: startCap,
                 endCap: endCap,
@@ -2221,19 +3027,31 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     func undo() {
-        guard let previousState = undoStack.popLast() else { return }
+        guard let entry = undoStack.popLast() else { return }
         cancelAnnotationDrag()
-        redoStack.append(canvasState())
-        restoreCanvasState(previousState)
+        switch entry {
+        case .canvas(let previous):
+            redoStack.append(.canvas(canvasState()))
+            restoreCanvasState(previous)
+        case .look(let before, _):
+            redoStack.append(entry)
+            restoreLook(before)
+        }
         updateHistoryAvailability()
         markDirty()
     }
 
     func redo() {
-        guard let nextState = redoStack.popLast() else { return }
+        guard let entry = redoStack.popLast() else { return }
         cancelAnnotationDrag()
-        undoStack.append(canvasState())
-        restoreCanvasState(nextState)
+        switch entry {
+        case .canvas(let next):
+            undoStack.append(.canvas(canvasState()))
+            restoreCanvasState(next)
+        case .look(_, let after):
+            undoStack.append(entry)
+            restoreLook(after)
+        }
         updateHistoryAvailability()
         markDirty()
     }
@@ -2269,38 +3087,27 @@ class ScreenshotEditorViewModel: ObservableObject {
     @discardableResult
     func applyCrop() -> Bool {
         guard canApplyCrop,
-              let selectedCropRect = cropRect,
-              let cropPixelRect = ScreenshotEditorCropMath.pixelRect(for: selectedCropRect, imageSize: imagePixelSize),
-              let flattenedCrop = renderFinalImage(
-                croppingTo: cropPixelRect,
-                includesExportDecorations: false
-              ) else {
+              let cropPixelRect = cropSelectionPixelRect,
+              let fullRect = fullImagePixelRect else {
             return false
         }
+        // Selecting the whole source removes the crop.
+        let newCrop: CGRect? = cropPixelRect == fullRect ? nil : cropPixelRect
+        guard newCrop != appliedCropPixelRect else { return false }
 
-        // Snapshot the uncropped image together with its annotations so Undo can bring both back.
+        // One history step per changed Apply; the source pixels and every mark stay as they are.
         pendingDragHistoryState = nil
         didChangePendingDrag = false
         recordHistory()
-
-        let croppedImage = NSImage(
-            size: ImagePixelDensity.logicalSize(
-                pixelWidth: flattenedCrop.pixelsWide,
-                pixelHeight: flattenedCrop.pixelsHigh,
-                scaleFactor: sourcePixelScale
-            )
-        )
-        flattenedCrop.size = croppedImage.size
-        croppedImage.addRepresentation(flattenedCrop)
-        originalImage = croppedImage
-        imagePixelSize = CGSize(width: flattenedCrop.pixelsWide, height: flattenedCrop.pixelsHigh)
-
-        annotations.removeAll()
+        appliedCropPixelRect = newCrop
         currentAnnotation = nil
-        selectedAnnotationIndex = nil
         pencilPoints = []
-        clearCropSelection()
+        if let index = selectedAnnotationIndex,
+           !annotations.indices.contains(index) || isAnnotationHidden(annotations[index]) {
+            selectedAnnotationIndex = nil
+        }
         selectedTool = .move
+        clearCropSelection()
         cancelTextAnnotation()
         markDirty()
         return true
@@ -2308,12 +3115,14 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     // MARK: - Crop selection
 
+    /// Returns the draft to the applied frame: preselected while Crop is open, otherwise none.
     func clearCropSelection() {
         if case .tool(.crop) = canvasDrag { canvasDrag = .ignored }
         cropDragMode = nil
         cropDragOriginalRect = nil
-        if cropRect != nil {
-            cropRect = nil
+        let draft: CGRect? = selectedTool == .crop && appliedCropPixelRect != nil ? visibleNormalizedRect : nil
+        if cropRect != draft {
+            cropRect = draft
         }
         if isAdjustingCropSelection {
             isAdjustingCropSelection = false
@@ -2411,19 +3220,119 @@ class ScreenshotEditorViewModel: ObservableObject {
         isAdjustingCropSelection = false
     }
 
-    func copyToClipboard() {
-        guard let output = buildOutputImage() else {
-            SaveService.shared.showError("Could not render the edited image for the clipboard.")
-            return
-        }
+    // MARK: - Replacement
 
-        if !SaveService.shared.copyImageToClipboard(output.image) {
-            SaveService.shared.showError("Could not copy the edited image to the clipboard.")
+    var canPublishImage: Bool {
+        !isReplacingImage && !requiresPrivacyReview && (!replacementSaves.protectsInputs || canApplyLook)
+    }
+
+    func confirmPrivacyReview() {
+        guard !isReplacingImage, canApplyLook else { return }
+        requiresPrivacyReview = false
+    }
+
+    func replacementPreview(_ source: ScreenshotReplacement) -> ScreenshotEditorViewModel {
+        let draft = ScreenshotEditorViewModel(url: sourceURL, image: source.image)
+        draft.replacementID = source.id
+        draft.requiresPrivacyReview = true
+        draft.selectedTool = .move
+        draft.nextNumberLabel = nextNumberLabel
+        draft.backgroundStyle = backgroundStyle
+        draft.backgroundColor = backgroundColor
+        draft.backgroundSecondaryColor = backgroundSecondaryColor
+        draft.gradientDirectionDegrees = gradientDirectionDegrees
+        draft.wallpaperImage = wallpaperImage
+        draft.canvasPadding = canvasPadding
+        draft.canvasCornerRadius = canvasCornerRadius
+        draft.canvasShadowRadius = canvasShadowRadius
+        draft.exportFramePreset = exportFramePreset
+        draft.horizontalExportAlignment = horizontalExportAlignment
+        draft.verticalExportAlignment = verticalExportAlignment
+        draft.expandsCanvasForAnnotations = expandsCanvasForAnnotations
+        draft.placeMarks(from: self, placement: .fit)
+        return draft
+    }
+
+    func placeMarks(from editor: ScreenshotEditorViewModel, placement: ScreenshotPlacement) {
+        let mapping = ScreenshotReplacementTransform(from: editor.imagePixelSize, to: imagePixelSize, placement: placement)
+        let full = CGRect(origin: .zero, size: imagePixelSize)
+        let crop = editor.appliedCropPixelRect.map(mapping.mapCrop) ?? full
+        let clipped = crop.intersection(full)
+        replacementCropEmpty = clipped.isNull || clipped.isEmpty
+        replacementCropClipped = clipped != crop
+        appliedCropPixelRect = clipped == full || replacementCropEmpty ? nil : clipped
+        annotations = editor.annotations.map(mapping.map)
+    }
+
+    func applyReplacement(_ source: ScreenshotReplacement, preview: ScreenshotEditorViewModel) -> Bool {
+        guard canApplyLook, preview.replacementID == source.id, !preview.replacementCropEmpty else { return false }
+        recordHistory()
+        replacementSaves.protect(sourceURL)
+        if let url = source.fileURL { replacementSaves.protect(url) }
+        restoreCanvasState(preview.canvasState())
+        markDirty()
+        return true
+    }
+
+    func markBounds(_ mark: ScreenshotAnnotation) -> CGRect {
+        let visual = annotationPixelBounds(mark)
+        return visual.isNull || visual.isEmpty ? scaledRect(mark.rect.standardized, imageSize: imagePixelSize, origin: .zero) : visual
+    }
+
+    var marksOutsideFrame: [Int] {
+        guard let frame = visiblePixelRect else { return [] }
+        return annotations.indices.filter { !frame.insetBy(dx: -0.001, dy: -0.001).contains(markBounds(annotations[$0])) }
+    }
+
+    func bringIntoFrame(_ id: UUID, inPreview: Bool = false) {
+        guard canApplyLook, let frame = visiblePixelRect,
+              let index = annotations.firstIndex(where: { $0.id == id }) else { return }
+        var mark = annotations[index]
+        let bounds = markBounds(mark)
+        func shift(_ start: CGFloat, _ length: CGFloat, _ minEdge: CGFloat, _ extent: CGFloat) -> CGFloat {
+            if bounds.width > frame.width || bounds.height > frame.height { return minEdge + (extent - length) / 2 - start }
+            return min(max(start, minEdge), minEdge + extent - length) - start
+        }
+        let dx = shift(bounds.minX, bounds.width, frame.minX, frame.width) / imagePixelSize.width
+        let dy = shift(bounds.minY, bounds.height, frame.minY, frame.height) / imagePixelSize.height
+        if dx != 0 || dy != 0 {
+            if !inPreview { recordHistory() }
+            mark.rect.origin.x += dx
+            mark.rect.origin.y += dy
+            mark.points = mark.points.map { CGPoint(x: $0.x + dx, y: $0.y + dy) }
+            annotations[index] = mark
+            markDirty()
+        }
+        if !inPreview {
+            selectedTool = .move
+            selectedAnnotationIndex = index
         }
     }
 
+    func saveReplacement(to url: URL, createNew: Bool) throws {
+        guard canPublishImage, replacementSaves.protectsInputs else { throw ScreenshotReplacementError.reviewRequired }
+        guard let output = buildOutputImage() else { throw ScreenshotReplacementError.renderFailed }
+        try replacementSaves.write(output.data, to: url, createNew: createNew)
+    }
+
+    @discardableResult
+    func copyToClipboard() -> Bool {
+        guard canPublishImage else { return false }
+        guard let output = buildOutputImage() else {
+            SaveService.shared.showError("Could not render the edited image for the clipboard.")
+            return false
+        }
+
+        guard SaveService.shared.copyImageToClipboard(output.image) else {
+            SaveService.shared.showError("Could not copy the edited image to the clipboard.")
+            return false
+        }
+        copyFeedback.didCopy()
+        return true
+    }
+
     func save(to destinationURL: URL? = nil) -> URL? {
-        guard let output = buildOutputImage() else { return nil }
+        guard canPublishImage, !replacementSaves.protectsInputs, let output = buildOutputImage() else { return nil }
 
         let saveURL = destinationURL ?? SaveService.shared.generateURL(for: .screenshot, fileExtension: saveFormat.rawValue)
         do {
@@ -2437,6 +3346,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     func markDirty() {
+        if isReviewingSensitiveText { invalidateSensitiveText() }
         hasPendingChanges = true
     }
 
@@ -2461,21 +3371,31 @@ class ScreenshotEditorViewModel: ObservableObject {
         EditorCanvasState(
             annotations: annotations,
             nextNumberLabel: nextNumberLabel,
+            appliedCropPixelRect: appliedCropPixelRect,
             image: originalImage,
-            imagePixelSize: imagePixelSize
+            pixelSize: imagePixelSize,
+            pixelScale: sourcePixelScale,
+            replacementID: replacementID
         )
     }
 
     private func restoreCanvasState(_ state: EditorCanvasState) {
-        // Annotations are normalized to the image they were drawn on, so both are restored together.
-        if originalImage !== state.image {
-            imagePixelSize = state.imagePixelSize
+        let selectedID = selectedAnnotationIsText || selectedLensIndex != nil ? selectedAnnotationIndex.map { annotations[$0].id } : nil
+        if replacementID != state.replacementID {
+            selectedTool = .move
+            replacementID = state.replacementID
+            requiresPrivacyReview = true
+            replacementSaves.resetDestination()
+            imagePixelSize = state.pixelSize
+            sourcePixelScale = state.pixelScale
             originalImage = state.image
         }
-        let selectedID = selectedAnnotationIsText || selectedLensIndex != nil ? selectedAnnotationIndex.map { annotations[$0].id } : nil
+        appliedCropPixelRect = state.appliedCropPixelRect
         annotations = state.annotations
         nextNumberLabel = state.nextNumberLabel
-        selectedAnnotationIndex = selectedID.flatMap { id in annotations.firstIndex { $0.id == id } }
+        selectedAnnotationIndex = selectedID.flatMap { id in
+            annotations.firstIndex { $0.id == id && !isAnnotationHidden($0) }
+        }
         calloutError = nil
         currentAnnotation = nil
         pencilPoints = []
@@ -2483,7 +3403,11 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     private func recordHistory() {
-        undoStack.append(canvasState())
+        pushHistory(.canvas(canvasState()))
+    }
+
+    private func pushHistory(_ entry: EditorHistoryEntry) {
+        undoStack.append(entry)
         redoStack.removeAll()
         updateHistoryAvailability()
     }
@@ -2500,9 +3424,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             didChangePendingDrag = false
         }
         guard didChangePendingDrag, let state = pendingDragHistoryState else { return }
-        undoStack.append(state)
-        redoStack.removeAll()
-        updateHistoryAvailability()
+        pushHistory(.canvas(state))
     }
 
     private func updateHistoryAvailability() {
@@ -2592,7 +3514,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     // MARK: - Private
 
     private func exportBasePixelSize() -> CGSize {
-        guard let imagePixelRect = fullImagePixelRect else { return .zero }
+        guard let imagePixelRect = visiblePixelRect else { return .zero }
         return exportLayout(for: imagePixelRect.size, overflow: liveAnnotationOverflow).frameSize
     }
 
@@ -2603,7 +3525,7 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     /// Room the current annotations need past each image edge, in image pixels.
     var liveAnnotationOverflow: AnnotationOverflowInsets {
-        guard expandsCanvasForAnnotations, imagePixelSize.width > 0, imagePixelSize.height > 0 else { return .zero }
+        guard effectiveExpandsCanvasForAnnotations, imagePixelSize.width > 0, imagePixelSize.height > 0 else { return .zero }
         var bounds = CGRect.null
         for annotation in annotations where annotation.tool.canOverflowImage {
             bounds = bounds.union(annotationPixelBounds(annotation))
@@ -2615,7 +3537,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     /// can grow on every side.
     var annotationReach: CGRect {
         let unit = CGRect(x: 0, y: 0, width: 1, height: 1)
-        guard expandsCanvasForAnnotations, imagePixelSize.width > 0, imagePixelSize.height > 0 else { return unit }
+        guard effectiveExpandsCanvasForAnnotations, imagePixelSize.width > 0, imagePixelSize.height > 0 else { return unit }
         let reach = AnnotationOverflowInsets.maximumPixels(for: imagePixelSize)
         return unit.insetBy(dx: -reach / imagePixelSize.width, dy: -reach / imagePixelSize.height)
     }
@@ -2640,15 +3562,19 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     private func clampedToReach(_ point: CGPoint, for tool: EditTool) -> CGPoint {
-        let area = tool.canOverflowImage ? annotationReach : CGRect(x: 0, y: 0, width: 1, height: 1)
+        let area = appliedCropPixelRect != nil
+            ? visibleNormalizedRect
+            : tool.canOverflowImage ? annotationReach : CGRect(x: 0, y: 0, width: 1, height: 1)
         return CGPoint(x: min(area.maxX, max(area.minX, point.x)), y: min(area.maxY, max(area.minY, point.y)))
     }
 
     /// Where a press may start drawing or select something: the image, or, when the canvas
     /// grows to fit annotations, the whole visible canvas for tools that may leave the image.
+    /// With a crop applied, only the applied frame is shown, so only it accepts presses.
     private func acceptsPress(at point: CGPoint, for tool: EditTool) -> Bool {
+        if appliedCropPixelRect != nil, selectedTool != .crop { return isInsideVisibleFrame(point) }
         if (0...1).contains(point.x) && (0...1).contains(point.y) { return true }
-        guard expandsCanvasForAnnotations, tool.canOverflowImage || tool == .move else { return false }
+        guard effectiveExpandsCanvasForAnnotations, tool.canOverflowImage || tool == .move else { return false }
         return visibleCanvasArea.contains(point)
     }
 
@@ -2665,8 +3591,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         case .arrow, .line:
             let line = scaledLinePoints(for: annotation, imageSize: size, origin: .zero)
             let outline = annotation.tool == .arrow
-                ? ArrowGeometry.build(start: line.start, end: line.end, width: annotation.lineWidth, options: annotation.arrow,
-                                      startCap: annotation.startCap, join: annotation.lineJoin).points
+                ? annotation.arrowOutline(start: line.start, end: line.end).points
                 : LineGeometry.outline(start: line.start, end: line.end, width: annotation.lineWidth,
                                        startCap: annotation.startCap, endCap: annotation.endCap)
             let reach = annotation.strokeAlignment == .inside ? 0 : annotation.outlineWidth
@@ -2794,7 +3719,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     }
 
     func beginTextAtCenter() {
-        beginText(at: CGPoint(x: 0.5, y: 0.5), centered: true)
+        beginText(at: visibleCenter, centered: true)
     }
 
     private func beginText(at point: CGPoint, centered: Bool = false) {
@@ -2819,10 +3744,11 @@ class ScreenshotEditorViewModel: ObservableObject {
         let textWidth = max(0.05, CGFloat(textEditValue.count) * normFontHeight * 0.6)
         let rect = CGRect(x: pos.x - (centerTextOnAnchor ? textWidth / 2 : 0), y: pos.y - normFontHeight / 2,
                           width: textWidth, height: normFontHeight)
+        let appearance = defaultTextAppearance
         commitAnnotation(ScreenshotAnnotation(
             tool: .text,
             rect: rect,
-            color: defaultTextAppearance.textColor,
+            color: appearance.textColor,
             textColor: numberTextColor,
             lineWidth: lineWidth,
             text: textEditValue,
@@ -2832,8 +3758,8 @@ class ScreenshotEditorViewModel: ObservableObject {
             isBold: textIsBold,
             isItalic: textIsItalic,
             isUnderlined: textIsUnderlined,
-            textBoxStyle: textBoxStyle,
-            textThemeOverrides: defaultTextOverrides,
+            textBoxStyle: appearance.style,
+            textThemeOverrides: appearance.overrides,
             redactionBlurPreset: redactionStrength.blurPreset ?? .medium,
             arrow: arrowShape
         ))
@@ -2947,6 +3873,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             guard selectedTool.toolbarTool == .text else { return }
             selectedTool = .text
             defaultCalloutShape = shape
+            switchStyleSlot()
             return
         }
 
@@ -2961,7 +3888,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             ? CalloutTextLayout.contentRect(for: candidate, body: oldBody, scale: size.width / 800)
             : oldBody
         if candidate.tool == .text { candidate.plainTextColor = candidate.color }
-        let theme = shape?.theme(key: selectedColor, fontSize: candidate.fontSize, imageWidth: size.width)
+        let theme = shape?.theme(key: textAccent(for: shape), fontSize: candidate.fontSize, imageWidth: size.width)
         if !candidate.textThemeOverrides.contains(.box) { candidate.textBoxStyle = theme?.style ?? .plain }
         if !candidate.textThemeOverrides.contains(.foreground) {
             candidate.color = theme?.textColor ?? candidate.plainTextColor ?? selectedColor
@@ -3014,7 +3941,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             tool: .callout, rect: .zero, color: appearance.textColor, lineWidth: 0, text: text, points: [],
             fontSize: textFontSize, fontFamily: textFontFamily, isBold: textIsBold,
             isItalic: textIsItalic, isUnderlined: textIsUnderlined, textBoxStyle: appearance.style,
-            textThemeOverrides: defaultTextOverrides, plainTextColor: defaultTextColor ?? selectedColor,
+            textThemeOverrides: appearance.overrides, plainTextColor: defaultTextColor ?? selectedColor,
             calloutShape: creationCalloutShape ?? .rectangle,
             calloutPointerWidth: startingPointerWidth(fontSize: textFontSize)
         )
@@ -3249,6 +4176,30 @@ class ScreenshotEditorViewModel: ObservableObject {
         nextNumberLabel += 1
     }
 
+    enum RedactMode: String, CaseIterable { case blur = "Blur", pixelate = "Pixelate", solid = "Solid" }
+
+    var redactMode: RedactMode {
+        if let index = editableSelectionIndex, annotations[index].tool == .blur {
+            let mark = annotations[index]
+            return mark.isOpaqueRedaction ? .solid : (mark.isPixelatedRedaction ? .pixelate : .blur)
+        }
+        return redactionStrength == .solid ? .solid : (pixelate ? .pixelate : .blur)
+    }
+
+    func setRedactMode(_ mode: RedactMode) {
+        guard mode != redactMode else { return }
+        if let index = editableSelectionIndex, annotations[index].tool == .blur {
+            recordHistory()
+            annotations[index].isOpaqueRedaction = mode == .solid
+            annotations[index].isPixelatedRedaction = mode == .pixelate
+            markDirty()
+        } else {
+            pixelate = mode == .pixelate
+            if mode == .solid { redactionStrength = .solid }
+            else if redactionStrength == .solid { redactionStrength = .medium }
+        }
+    }
+
     func selectedRedactionStrength() -> RedactionStrength? {
         guard selectedAnnotationIsBlur, let index = selectedAnnotationIndex else { return nil }
         return annotations[index].redactionStrength
@@ -3304,10 +4255,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             return false
         }
 
-        if !isAdjustingSelectedFillOpacity || !didRecordFillOpacityAdjustment {
-            recordHistory()
-            didRecordFillOpacityAdjustment = isAdjustingSelectedFillOpacity
-        }
+        recordPaintHistory()
         annotations[index].color = color
         markDirty()
         return true
@@ -3358,7 +4306,8 @@ class ScreenshotEditorViewModel: ObservableObject {
         let limit = preview ? (adjusting ? Self.inlineLensPreviewSide : 2048) : Int.max
         return MagnifyRaster(bounds: bounds, lens: annotation.lens,
                              masks: masks.map { scaledRect($0.standardized, imageSize: imagePixelSize, origin: .zero) },
-                             side: min(limit, Int(ceil(MagnifyLens.visualBounds(bounds).width))))
+                             side: min(limit, Int(ceil(MagnifyLens.visualBounds(bounds).width))),
+                             sourceBounds: replacementID == nil ? appliedCropPixelRect : visiblePixelRect)
     }
 
     func lensPreview(for annotation: ScreenshotAnnotation) -> CGImage? {
@@ -3427,7 +4376,11 @@ class ScreenshotEditorViewModel: ObservableObject {
         if let currentAnnotation {
             preview.append(currentAnnotation)
         }
-        return preview.drawOrderIndices.map { preview[$0] }
+        // Crop mode shows the whole source, so marks outside the applied frame appear there too.
+        let showsHidden = selectedTool == .crop || appliedCropPixelRect == nil
+        return preview.drawOrderIndices.map { preview[$0] }.filter {
+            ($0.tool != .magnify || !hidesLensesForReview) && (showsHidden || !isAnnotationHidden($0))
+        }
     }
 
     /// Everything below the opaque redactions, in the order the export stacks it.
@@ -3447,7 +4400,8 @@ class ScreenshotEditorViewModel: ObservableObject {
                 source: source,
                 preset: annotation.redactionBlurPreset,
                 isPixelated: annotation.isPixelatedRedaction,
-                pixelDensity: sourcePixelScale
+                pixelDensity: sourcePixelScale,
+                sourceBounds: appliedCropPixelRect
               ) else {
             return nil
         }
@@ -3490,19 +4444,20 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     func renderFinalImage(
         croppingTo explicitCropPixelRect: CGRect? = nil,
-        includesExportDecorations: Bool = true
+        includesExportDecorations: Bool = true,
+        includesLenses: Bool = true
     ) -> NSBitmapImageRep? {
         precondition(Thread.isMainThread, "Screenshot export rendering must run on the main thread.")
 
         guard let original = originalImage, imagePixelSize.width > 0 else { return nil }
 
         // A pending crop selection never changes the output; only an applied crop does.
-        guard let cropPixelRect = explicitCropPixelRect ?? fullImagePixelRect else {
+        guard let cropPixelRect = explicitCropPixelRect ?? visiblePixelRect else {
             return nil
         }
         // Annotations past the image edges are drawn over the whole canvas, which grows to fit them.
         let drawsAnnotationsOverCanvas = includesExportDecorations && explicitCropPixelRect == nil
-            && expandsCanvasForAnnotations
+            && effectiveExpandsCanvasForAnnotations
         let layout = includesExportDecorations
             ? exportLayout(for: cropPixelRect.size,
                            overflow: drawsAnnotationsOverCanvas ? liveAnnotationOverflow : .zero)
@@ -3616,7 +4571,8 @@ class ScreenshotEditorViewModel: ObservableObject {
 
         // Draw annotations
         func drawAnnotations() -> Bool {
-            for annotation in annotations.drawOrderIndices.map({ annotations[$0] }) {
+            for annotation in annotations.drawOrderIndices.map({ annotations[$0] })
+            where (includesLenses || annotation.tool != .magnify) && !isAnnotation(annotation, outside: cropPixelRect) {
                 let clipsToImage = drawsAnnotationsOverCanvas && !annotation.tool.canOverflowImage
                 if clipsToImage {
                     context.saveGState()
@@ -3722,37 +4678,25 @@ class ScreenshotEditorViewModel: ObservableObject {
                 ctx.saveGState()
                 defer { ctx.restoreGState() }
                 let path = ShapeGeometry.path(for: .rectangle, in: rect, parameters: annotation.shapeParameters, flipped: true)
-                if annotation.fillColor != .clear {
-                    ctx.setFillColor(NSColor(annotation.fillColor).cgColor)
-                    ctx.addPath(path)
-                    ctx.fillPath()
-                }
+                fillShapeCG(path, annotation: annotation, rect: rect, in: ctx)
                 ctx.setLineJoin(annotation.lineJoin.cgLineJoin)
-                strokeAlignedCG(path, alignment: annotation.strokeAlignment, width: strokeWidth, in: ctx)
+                strokeAlignedCG(path, alignment: annotation.strokeAlignment, width: strokeWidth, gradient: annotation.gradientPaint(in: rect), in: ctx)
             }
 
         case .rectangle:
             withRotation(annotation, around: pixelRect, in: ctx) { rect in
-                if annotation.fillColor != .clear {
-                    let fillCGColor = NSColor(annotation.fillColor).cgColor
-                    ctx.setFillColor(fillCGColor)
-                    ctx.fill(rect)
-                }
+                fillShapeCG(CGPath(rect: rect, transform: nil), annotation: annotation, rect: rect, in: ctx)
 
                 let ring = RectStrokeRing(bounds: rect.standardized, width: strokeWidth, alignment: annotation.strokeAlignment, join: annotation.lineJoin)
                 ctx.setFillColor(cgColor)
                 ctx.addPath(ring.path)
-                ctx.fillPath(using: .evenOdd)
+                fillInkCG(annotation.gradientPaint(in: rect), rule: .evenOdd, in: ctx)
             }
 
         case .circle:
             withRotation(annotation, around: pixelRect, in: ctx) { rect in
-                if annotation.fillColor != .clear {
-                    let fillCGColor = NSColor(annotation.fillColor).cgColor
-                    ctx.setFillColor(fillCGColor)
-                    ctx.fillEllipse(in: rect)
-                }
-                strokeAlignedCG(CGPath(ellipseIn: rect, transform: nil), alignment: annotation.strokeAlignment, width: strokeWidth, in: ctx)
+                fillShapeCG(CGPath(ellipseIn: rect, transform: nil), annotation: annotation, rect: rect, in: ctx)
+                strokeAlignedCG(CGPath(ellipseIn: rect, transform: nil), alignment: annotation.strokeAlignment, width: strokeWidth, gradient: annotation.gradientPaint(in: rect), in: ctx)
             }
 
         case .shape:
@@ -3763,17 +4707,11 @@ class ScreenshotEditorViewModel: ObservableObject {
                 let path = ShapeGeometry.path(for: kind, in: rect.standardized, parameters: annotation.shapeParameters, flipped: true)
                 ctx.setLineJoin(annotation.lineJoin.cgLineJoin)
                 if kind.isClosed {
-                    if annotation.fillColor != .clear {
-                        ctx.setFillColor(NSColor(annotation.fillColor).cgColor)
-                        ctx.addPath(path)
-                        ctx.fillPath()
-                    }
-                    strokeAlignedCG(path, alignment: annotation.strokeAlignment, width: strokeWidth, in: ctx)
+                    fillShapeCG(path, annotation: annotation, rect: rect, in: ctx)
+                    strokeAlignedCG(path, alignment: annotation.strokeAlignment, width: strokeWidth, gradient: annotation.gradientPaint(in: rect), in: ctx)
                 } else {
                     ctx.setLineCap(annotation.startCap.cgLineCap)
-                    ctx.setMiterLimit(ShapeGeometry.miterLimit)
-                    ctx.addPath(path)
-                    ctx.strokePath()
+                    strokeAlignedCG(path, alignment: .center, width: strokeWidth, gradient: annotation.gradientPaint(in: rect), in: ctx)
                 }
             }
 
@@ -3790,17 +4728,10 @@ class ScreenshotEditorViewModel: ObservableObject {
             // Build in the y-down space the geometry is defined in, then flip into the context.
             // `contentOffset.y` is the bottom inset, so flip around the image's top edge, which
             // stays correct when the top and bottom insets differ.
-            let outline = ArrowGeometry.build(
-                start: startTopLeft,
-                end: endTopLeft,
-                width: strokeWidth,
-                options: annotation.arrow,
-                startCap: annotation.startCap,
-                join: annotation.lineJoin
-            )
+            let outline = annotation.arrowOutline(start: startTopLeft, end: endTopLeft)
             var flip = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: imageOutputHeight + contentOffset.y)
             if let flipped = outline.path.copy(using: &flip) {
-                drawBodyCG(flipped, annotation: annotation, in: ctx)
+                drawBodyCG(flipped, annotation: annotation, start: startTopLeft.applying(flip), end: endTopLeft.applying(flip), in: ctx)
             }
 
         case .line:
@@ -3823,7 +4754,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             )
             var flip = CGAffineTransform(a: 1, b: 0, c: 0, d: -1, tx: 0, ty: imageOutputHeight + contentOffset.y)
             if let flipped = LineGeometry.path(outline).copy(using: &flip) {
-                drawBodyCG(flipped, annotation: annotation, in: ctx)
+                drawBodyCG(flipped, annotation: annotation, start: start.applying(flip), end: end.applying(flip), in: ctx)
             }
 
         case .pencil:
@@ -4031,16 +4962,11 @@ class ScreenshotEditorViewModel: ObservableObject {
     /// Strokes a closed `shape` at its alignment with the context's stroke color and join. Inside
     /// and outside strokes are drawn at double width clipped to the shape (or to everything outside
     /// it), since an offset curve is generally not the same shape.
-    private func strokeAlignedCG(_ shape: CGPath, alignment: StrokeAlignment, width: CGFloat, in ctx: CGContext) {
+    private func strokeAlignedCG(_ shape: CGPath, alignment: StrokeAlignment, width: CGFloat, gradient: ScreenshotGradientPaint? = nil, in ctx: CGContext) {
         ctx.saveGState()
         defer { ctx.restoreGState() }
         ctx.setLineWidth(width)
         ctx.setMiterLimit(ShapeGeometry.miterLimit)
-        guard alignment != .center else {
-            ctx.addPath(shape)
-            ctx.strokePath()
-            return
-        }
         if alignment == .outside {
             // Cover everything the doubled stroke can reach, mitered points included.
             let reach = shape.copy(
@@ -4048,20 +4974,43 @@ class ScreenshotEditorViewModel: ObservableObject {
             ).boundingBoxOfPath
             ctx.addRect(reach.insetBy(dx: -1, dy: -1))
         }
+        if alignment != .center {
+            ctx.addPath(shape)
+            ctx.clip(using: .evenOdd)
+            ctx.setLineWidth(width * 2)
+        }
         ctx.addPath(shape)
-        ctx.clip(using: .evenOdd)
-        ctx.setLineWidth(width * 2)
-        ctx.addPath(shape)
-        ctx.strokePath()
+        if let gradient {
+            ctx.replacePathWithStrokedPath()
+            fillInkCG(gradient, in: ctx)
+        } else {
+            ctx.strokePath()
+        }
+    }
+
+    private func fillShapeCG(_ path: CGPath, annotation: ScreenshotAnnotation, rect: CGRect, in ctx: CGContext) {
+        guard annotation.fillColor != .clear else { return }
+        ctx.setFillColor(NSColor(annotation.fillColor).cgColor)
+        ctx.addPath(path)
+        fillInkCG(annotation.gradientPaint(in: rect, inside: true), in: ctx)
+    }
+
+    private func fillInkCG(_ paint: ScreenshotGradientPaint?, rule: CGPathFillRule = .winding, in ctx: CGContext) {
+        guard let paint else { ctx.fillPath(using: rule); return }
+        ctx.saveGState()
+        defer { ctx.restoreGState() }
+        ctx.clip(using: rule)
+        ctx.drawLinearGradient(paint.colors, start: paint.start, end: paint.end,
+                               options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
     }
 
     /// Fills an arrow's or line's body and draws its outline, if it has one.
-    private func drawBodyCG(_ body: CGPath, annotation: ScreenshotAnnotation, in ctx: CGContext) {
+    private func drawBodyCG(_ body: CGPath, annotation: ScreenshotAnnotation, start: CGPoint, end: CGPoint, in ctx: CGContext) {
         ctx.saveGState()
         defer { ctx.restoreGState() }
         ctx.setFillColor(NSColor(annotation.color).cgColor)
         ctx.addPath(body)
-        ctx.fillPath()
+        fillInkCG(annotation.gradientPaint(start: start, end: end), in: ctx)
         guard annotation.outlineWidth > 0 else { return }
         ctx.setStrokeColor(NSColor(annotation.outlineColor).cgColor)
         ctx.setLineJoin(annotation.lineJoin.cgLineJoin)

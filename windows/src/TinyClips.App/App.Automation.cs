@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -26,6 +27,8 @@ public partial class App : IAutomationAppActions
     private bool _agentControlWired;
     private AutomationException? _timelineRecordingError;
     private AutomationStudioTake? _timelineRecordingTake;
+    // studio.export.start jobs, kept until the app quits.
+    private readonly AutomationExportJobs _studioExportJobs = new();
 
     internal AgentControlService AgentControl => Services.GetRequiredService<AgentControlService>();
 
@@ -67,6 +70,15 @@ public partial class App : IAutomationAppActions
 
     private async Task StopAgentControlForExitAsync()
     {
+        try
+        {
+            await _studioExportJobs.ShutdownAsync();
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Studio export cancellation failed during exit: {ex}");
+        }
+
         if (!_agentControlWired)
         {
             return;
@@ -101,12 +113,21 @@ public partial class App : IAutomationAppActions
     /// <summary>The tray popup's title row, with a button that shows agent control state and toggles it.</summary>
     private Grid BuildTrayHeader(TextBlock title)
     {
-        var header = new Grid { Margin = title.Margin, ColumnSpacing = 8 };
+        // The pin and preview buttons come and go; a row as tall as they are never changes height.
+        var header = new Grid { Margin = title.Margin, ColumnSpacing = 8, MinHeight = TrayPopupFooterButtonSize };
         title.Margin = new Thickness(0);
         title.VerticalAlignment = VerticalAlignment.Center;
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        header.Children.Add(title);
+        var titleActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+        titleActions.Children.Add(title);
+        _pinnedScreenshotsButton = CreatePinnedScreenshotsButton(() => _trayPopup?.Hide());
+        _focusScreenshotPreviewButton = CreateScreenshotPreviewButton(() => _trayPopup?.Hide());
+        var titleButtons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        titleButtons.Children.Add(_pinnedScreenshotsButton);
+        titleButtons.Children.Add(_focusScreenshotPreviewButton);
+        titleActions.Children.Add(titleButtons);
+        header.Children.Add(titleActions);
 
         var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         label.Children.Add(new FontIcon { Glyph = GlyphAgent, FontFamily = FluentIconFont, FontSize = 14 });
@@ -208,28 +229,34 @@ public partial class App : IAutomationAppActions
                 true);
         }
 
-        if (video.IsRecording)
+        var phase = _recording.Phase;
+        var kind = _recording.Kind;
+        switch (phase)
         {
-            return new(video.IsPaused ? "paused" : "recording", true, CaptureType.Video,
-                video.IsMicrophoneCapturing,
-                Services.GetRequiredService<IWebcamCaptureService>().IsRunning
-                    && _activeVideoRecordingOptions.WebcamEnabled != false);
+            case RecordingPhase.Countdown:
+                return new("countdown", true, kind);
+            case RecordingPhase.Recording or RecordingPhase.Paused when kind == CaptureType.Video && video.IsRecording:
+                return new(RecordingLifecycle.ContractState(phase), true, CaptureType.Video,
+                    video.IsMicrophoneCapturing,
+                    Services.GetRequiredService<IWebcamCaptureService>().IsRunning
+                        && _activeVideoRecordingOptions.WebcamEnabled != false);
+            case RecordingPhase.Recording or RecordingPhase.Paused when kind == CaptureType.Gif && gif.IsRecording:
+                return new(RecordingLifecycle.ContractState(phase), true, CaptureType.Gif);
+            case RecordingPhase.Recording or RecordingPhase.Paused or RecordingPhase.Finalizing:
+                // Stopping, or a recorder that stopped by itself (a limit or a failure): the take
+                // stays busy until OnRecordingEnded handles its result, with or without a
+                // processing window.
+                return new("processing", true, kind);
         }
 
-        if (gif.IsRecording)
-        {
-            return new(gif.IsPaused ? "paused" : "recording", true, CaptureType.Gif);
-        }
-
-        // An automatic stop has no processing window. The UI still owns the take until
-        // OnRecordingEnded publishes its result, even while Studio is moving the files.
-        if (_processingIndicator is not null || HasPendingStudioDraftCompletion ||
-            (_activeRecordingWasStartedByAutomation && _activeRecordingType == CaptureType.Video))
+        // Studio may still be moving a finished take's files.
+        if (_processingIndicator is not null || HasPendingStudioDraftCompletion)
         {
             return new("processing", true, _activeRecordingType);
         }
 
-        var busy = _captureFlowCts is not null || _scrollingPanel is not null || _isExiting;
+        // A take that is starting, including a restarted one, reads idle but busy.
+        var busy = phase != RecordingPhase.Idle || _captureFlowCts is not null || _scrollingPanel is not null || _isExiting;
         return new("idle", busy, null, Error: _timelineRecordingError, StudioTake: _timelineRecordingTake);
     }
 
@@ -380,7 +407,6 @@ public partial class App : IAutomationAppActions
         try
         {
             var frame = await service.StopAsync();
-            FinishScrollingCapture(null);
             var settings = Services.GetRequiredService<ICaptureSettings>();
             if (settings.ShowBrandingOverlay)
             {
@@ -391,6 +417,7 @@ public partial class App : IAutomationAppActions
                 Services.GetRequiredService<IScreenshotService>(),
                 frame,
                 alreadyBranded: true);
+            FinishScrollingCapture(null);
             ShowSaveToast(path);
             return path;
         }
@@ -429,6 +456,12 @@ public partial class App : IAutomationAppActions
             throw new AutomationException(AutomationErrorCodes.Busy, "No automated scrolling capture is active.");
         }
 
+        // Stitching has begun and its file will be saved; cancelling now would race it.
+        if (_scrollingStopping)
+        {
+            throw new AutomationException(AutomationErrorCodes.Busy, "The scrolling capture is stopping and will be saved.");
+        }
+
         Services.GetRequiredService<IScrollingCaptureService>().Cancel();
         FinishScrollingCapture(new PanoramaCaptureException(PanoramaCaptureError.Cancelled));
     }
@@ -450,7 +483,8 @@ public partial class App : IAutomationAppActions
         return true;
     }
 
-    Task IAutomationAppActions.DiscardRecordingForAutomationAsync() => DiscardActiveRecordingAsync();
+    Task IAutomationAppActions.DiscardRecordingForAutomationAsync() =>
+        DiscardActiveRecordingAsync(clearActiveSelection: true, throwOnFailure: true);
 
     async Task<string> IAutomationAppActions.OpenEditorForAutomationAsync(string path, CaptureType? type, bool studio, CancellationToken cancellationToken)
     {
@@ -508,19 +542,14 @@ public partial class App : IAutomationAppActions
             case "studio.project.get":
             {
                 var projectId = RequiredStudioString(parameters, "projectId");
-                var project = ReadAutomationProject(projectId, store, allowTimeline: true);
-                return new JsonObject
-                {
-                    ["project"] = ProjectNode(project),
-                    ["revision"] = ProjectRevision(project),
-                };
+                return StudioTimelineAutomation.ProjectResult(ReadAutomationProject(projectId, store));
             }
             case "studio.project.saveCopy":
             {
                 var projectId = RequiredStudioString(parameters, "projectId");
                 var folderName = RequiredStudioString(parameters, "folderName");
                 using var projectUse = store.AcquireProjectUse(projectId);
-                _ = ReadAutomationProject(projectId, store, allowTimeline: true);
+                _ = ReadAutomationProject(projectId, store);
                 if (StudioWindows().FindOpenViewModel(projectId) is { } openEditor
                     && !openEditor.PrepareAutomationProjectCopy())
                 {
@@ -537,7 +566,7 @@ public partial class App : IAutomationAppActions
                 var projectId = RequiredStudioString(parameters, "projectId");
                 if (StudioWindows().FindOpenViewModel(projectId) is null)
                 {
-                    _ = ReadAutomationProject(projectId, store, allowTimeline: true);
+                    _ = ReadAutomationProject(projectId, store);
                 }
 
                 if (OpenStudioWindow(projectId) is null)
@@ -581,56 +610,57 @@ public partial class App : IAutomationAppActions
                     throw new AutomationException(AutomationErrorCodes.InvalidParams, "patch must be a non-empty object.");
                 }
 
-                var allowed = new HashSet<string>(StringComparer.Ordinal)
-                {
-                    "canvas", "screen", "camera", "scenes", "zooms", "edits", "audio", "overlays", "captions",
-                };
-                if (patch.Any(item => !allowed.Contains(item.Key)))
-                {
-                    throw new AutomationException(AutomationErrorCodes.InvalidParams,
-                        "patch may contain editable Studio properties only.");
-                }
-
-                var current = ReadAutomationProject(projectId, store, allowTimeline: true);
+                var current = ReadAutomationProject(projectId, store);
                 if (current.SchemaVersion >= 2)
                 {
-                    if (patch.Count != 1 || patch["canvas"] is not JsonObject)
-                        throw new AutomationException(AutomationErrorCodes.NotSupported,
-                            "Only the canvas can be patched globally; other timeline properties belong to individual clips.");
                     return await CreateTimelineAutomation().ExecuteAsync(TimelineRequest.From(context), null, cancellationToken);
                 }
-                var currentNode = ProjectNode(current).AsObject();
-                if (!string.Equals(currentNode["modifiedAt"]?.GetValue<string>(), expectedModifiedAt, StringComparison.Ordinal)
+                if (!string.Equals(AutomationStudioTimeline.ModifiedAt(current), expectedModifiedAt, StringComparison.Ordinal)
                     || !string.Equals(ProjectRevision(current), expectedRevision, StringComparison.Ordinal))
                 {
                     throw new AutomationException(AutomationErrorCodes.Conflict,
                         "The Studio project changed since it was read. Get it again before editing.");
                 }
 
-                AutomationStudioTimeline.ValidateAnnotationLenses(patch);
-                StudioTimelineAutomation.MergeEditableFields(patch, currentNode);
                 StudioProject updated;
                 try
                 {
-                    updated = StudioProjectJson.ReadProject(currentNode.ToJsonString());
+                    updated = StudioTimelineAutomation.PatchProject(current, patch);
                 }
                 catch (StudioProjectInvalidException ex)
                 {
                     throw new AutomationException(AutomationErrorCodes.InvalidParams,
                         $"The Studio patch is invalid: {ex.Message}");
                 }
-                StudioProject saved = ApplyAutomationEdit(projectId, current, updated, store);
-
-                return new JsonObject
+                return StudioTimelineAutomation.ProjectResult(ApplyAutomationEdit(projectId, current, updated, store));
+            }
+            case "studio.style.apply":
+            {
+                var projectId = RequiredStudioString(parameters, "projectId");
+                var expectedModifiedAt = RequiredStudioString(parameters, "expectedModifiedAt");
+                var expectedRevision = RequiredStudioString(parameters, "expectedRevision");
+                var styleId = RequiredStudioString(parameters, "styleId");
+                var current = ReadAutomationProject(projectId, store);
+                if (current.SchemaVersion >= 2)
                 {
-                    ["project"] = ProjectNode(saved),
-                    ["revision"] = ProjectRevision(saved),
-                };
+                    return await CreateTimelineAutomation().ExecuteAsync(TimelineRequest.From(context), null, cancellationToken);
+                }
+                if (!string.Equals(AutomationStudioTimeline.ModifiedAt(current), expectedModifiedAt, StringComparison.Ordinal)
+                    || !string.Equals(ProjectRevision(current), expectedRevision, StringComparison.Ordinal))
+                {
+                    throw new AutomationException(AutomationErrorCodes.Conflict,
+                        "The Studio project changed since it was read. Get it again before editing.");
+                }
+
+                var style = AutomationStudioStyles.Require(Services.GetRequiredService<StudioStyleCatalog>(), styleId).Style;
+                var outcome = AutomationStudioStyles.Apply(current, style, AutomationStudioStyles.ParseSections(parameters["sections"]));
+                var saved = ReferenceEquals(outcome.Project, current) ? current : ApplyAutomationEdit(projectId, current, outcome.Project, store);
+                return AutomationStudioStyles.ApplyResult(saved, outcome);
             }
             case "studio.captions.check":
             {
                 var projectId = RequiredStudioString(parameters, "projectId");
-                var project = ReadAutomationProject(projectId, store);
+                var project = StudioTimelineAutomation.RequireRecording(ReadAutomationProject(projectId, store));
                 var findings = StudioCaptionQuality.Check(project.Captions.Cues, project.Sources.Screen.Duration);
                 var result = CaptionFindingsNode(findings);
                 result["projectId"] = projectId;
@@ -641,22 +671,20 @@ public partial class App : IAutomationAppActions
             {
                 var projectId = RequiredStudioString(parameters, "projectId");
                 var timing = AutomationCaptionTiming.Parse(parameters["timing"]);
-                var current = ReadCheckedProject(parameters, projectId, store);
+                var (current, recording) = ReadCheckedRecording(parameters, projectId, store);
                 var contents = StudioCaptionFiles.Read(
-                    RequiredStudioString(parameters, "text"), timing, StudioTimeMap.FromProject(current));
+                    RequiredStudioString(parameters, "text"), timing, StudioTimeMap.FromProject(recording));
                 if (contents.Cues.Length == 0)
                 {
                     throw new AutomationException(AutomationErrorCodes.InvalidParams,
                         "No captions could be read from that text.");
                 }
 
-                var saved = ApplyAutomationEdit(projectId, current, current with
-                {
-                    Captions = current.Captions with { Language = null, Cues = StudioCaptionQuality.InOrder(contents.Cues) },
-                }, store);
+                var captions = recording.Captions with { Language = null, Cues = StudioCaptionQuality.InOrder(contents.Cues) };
+                var saved = ApplyAutomationEdit(projectId, current, StudioTimelineAutomation.WithRecordingCaptions(current, captions), store);
                 return new JsonObject
                 {
-                    ["project"] = ProjectNode(saved),
+                    ["project"] = StudioTimelineAutomation.ProjectNode(saved),
                     ["revision"] = ProjectRevision(saved),
                     ["cueCount"] = contents.Cues.Length,
                     ["skipped"] = contents.SkippedBlocks,
@@ -665,17 +693,15 @@ public partial class App : IAutomationAppActions
             case "studio.captions.fix":
             {
                 var projectId = RequiredStudioString(parameters, "projectId");
-                var current = ReadCheckedProject(parameters, projectId, store);
-                var duration = current.Sources.Screen.Duration;
-                var fixes = StudioCaptionQuality.Fix(current.Captions.Cues, duration);
+                var (current, recording) = ReadCheckedRecording(parameters, projectId, store);
+                var duration = recording.Sources.Screen.Duration;
+                var fixes = StudioCaptionQuality.Fix(recording.Captions.Cues, duration);
                 var saved = fixes.Applied == 0
                     ? current
-                    : ApplyAutomationEdit(projectId, current, current with
-                    {
-                        Captions = current.Captions with { Cues = fixes.Cues },
-                    }, store);
-                var result = CaptionFindingsNode(StudioCaptionQuality.Check(saved.Captions.Cues, duration));
-                result["project"] = ProjectNode(saved);
+                    : ApplyAutomationEdit(projectId, current, StudioTimelineAutomation.WithRecordingCaptions(
+                        current, recording.Captions with { Cues = fixes.Cues }), store);
+                var result = CaptionFindingsNode(StudioCaptionQuality.Check(StudioTimelineAutomation.RequireRecording(saved).Captions.Cues, duration));
+                result["project"] = StudioTimelineAutomation.ProjectNode(saved);
                 result["revision"] = ProjectRevision(saved);
                 result["applied"] = fixes.Applied;
                 return result;
@@ -701,7 +727,7 @@ public partial class App : IAutomationAppActions
             case "studio.captions.generate":
             {
                 var projectId = RequiredStudioString(parameters, "projectId");
-                var current = ReadCheckedProject(parameters, projectId, store);
+                var (current, recording) = ReadCheckedRecording(parameters, projectId, store);
                 var model = parameters["model"]?.GetValue<string>() is { } modelId
                     ? StudioCaptionModels.Find(modelId)
                         ?? throw new AutomationException(AutomationErrorCodes.InvalidParams, $"There is no speech model called {modelId}.")
@@ -716,7 +742,10 @@ public partial class App : IAutomationAppActions
                 StudioGeneratedCaptions heard;
                 try
                 {
-                    heard = await generator.GenerateAsync(current, store.GetPaths(current), model, progress: null, cancellationToken);
+                    var paths = store.GetPaths(recording);
+                    if (current.SchemaVersion >= 2)
+                        paths = StudioTimelineProjection.PathsForClip(current, paths, current.Timeline!.Clips[0].Id);
+                    heard = await generator.GenerateAsync(recording, paths, model, progress: null, cancellationToken);
                 }
                 catch (StudioCaptionException ex)
                 {
@@ -733,13 +762,15 @@ public partial class App : IAutomationAppActions
                 // open editor's, with what is being typed in it, or else the saved project.
                 StudioWindows().FindOpenViewModel(projectId)?.CommitCaptionText();
                 var latest = ReadAutomationProject(projectId, store);
-                var saved = ApplyAutomationEdit(projectId, latest, latest with
-                {
-                    Captions = latest.Captions with { Language = heard.Language, Cues = heard.Cues },
-                }, store);
+                var source = StudioTimelineAutomation.RequireRecording(latest);
+                if (current.Timeline?.Clips.FirstOrDefault()?.SourceId != latest.Timeline?.Clips.FirstOrDefault()?.SourceId
+                    || recording.Sources.Screen.File != source.Sources.Screen.File)
+                    throw new AutomationException(AutomationErrorCodes.Conflict, "The recording changed during caption generation.");
+                var captions = source.Captions with { Language = heard.Language, Cues = heard.Cues };
+                var saved = ApplyAutomationEdit(projectId, latest, StudioTimelineAutomation.WithRecordingCaptions(latest, captions), store);
                 return new JsonObject
                 {
-                    ["project"] = ProjectNode(saved),
+                    ["project"] = StudioTimelineAutomation.ProjectNode(saved),
                     ["revision"] = ProjectRevision(saved),
                     ["cueCount"] = heard.Cues.Length,
                     ["language"] = heard.Language,
@@ -766,7 +797,8 @@ public partial class App : IAutomationAppActions
                 }
 
                 StudioWindows().FindOpenViewModel(projectId)?.CommitCaptionText();
-                var captions = StudioCaptionResolver.Resolve(ReadAutomationProject(projectId, store));
+                var recording = StudioTimelineAutomation.RequireRecording(ReadAutomationProject(projectId, store));
+                var captions = StudioCaptionResolver.Resolve(recording);
                 if (captions.Length == 0)
                 {
                     throw new AutomationException(AutomationErrorCodes.InvalidParams,
@@ -797,20 +829,12 @@ public partial class App : IAutomationAppActions
             case "studio.zoom.suggest":
             {
                 var projectId = RequiredStudioString(parameters, "projectId");
-                var project = ReadAutomationProject(projectId, store);
-                var suggestions = StudioZoomSuggestions.Suggest(project, store.LoadEvents(projectId));
-                var result = ProjectNode(project with { Zooms = suggestions }).AsObject();
-                return new JsonObject
-                {
-                    ["projectId"] = projectId,
-                    ["suggestions"] = result["zooms"]?.DeepClone(),
-                    ["count"] = suggestions.Length,
-                };
+                return StudioTimelineAutomation.SuggestZooms(ReadAutomationProject(projectId, store), store);
             }
             case "studio.export.options":
             {
                 var projectId = RequiredStudioString(parameters, "projectId");
-                var project = ReadAutomationProject(projectId, store, allowTimeline: true);
+                var project = ReadAutomationProject(projectId, store);
                 var choice = ReadStudioExportChoice(parameters, settings);
                 var natural = StudioCanvasMath.NaturalSize(project);
                 var options = StudioExportPresets.CreateOptions(project, settings.VideoCodec, choice);
@@ -854,23 +878,49 @@ public partial class App : IAutomationAppActions
             }
             case "studio.export":
             {
-                var projectId = RequiredStudioString(parameters, "projectId");
-                var choice = ReadStudioExportChoice(parameters, settings);
-                var outputPath = Path.GetFullPath(RequiredStudioString(parameters, "outputPath"));
-                var outputDirectory = Path.GetFullPath(
-                    Services.GetRequiredService<IClipStorageService>().OutputDirectory(CaptureType.Video));
-                if (!string.Equals(Path.GetExtension(outputPath), ".mp4", StringComparison.OrdinalIgnoreCase)
-                    || !string.Equals(Path.GetDirectoryName(outputPath), outputDirectory, StringComparison.OrdinalIgnoreCase))
+                var export = PrepareStudioAutomationExport(parameters, settings, store);
+                using (export.ProjectUse)
                 {
-                    throw new AutomationException(AutomationErrorCodes.InvalidParams,
-                        "outputPath must be an MP4 directly inside the configured video folder.");
+                    return await export.RenderAsync(null, cancellationToken);
+                }
+            }
+            case "studio.export.start":
+            {
+                if (_studioExportJobs.HasRunningJob)
+                {
+                    throw new AutomationException(AutomationErrorCodes.Busy,
+                        "Another Studio export job is running. Wait for it with studio.export.status, or cancel it.");
                 }
 
-                if (File.Exists(outputPath))
+                var export = PrepareStudioAutomationExport(parameters, settings, store);
+                try
                 {
-                    throw new AutomationException(AutomationErrorCodes.InvalidParams,
-                        "The export destination already exists; choose a new filename.");
+                    return _studioExportJobs.Start(export.ProjectId, export.OutputPath, async (progress, token) =>
+                    {
+                        using (export.ProjectUse)
+                        {
+                            return await export.RenderAsync(progress, token);
+                        }
+                    });
                 }
+                catch
+                {
+                    export.ProjectUse.Dispose();
+                    throw;
+                }
+            }
+            case "studio.export.status":
+                return _studioExportJobs.Status(RequiredStudioString(parameters, "jobId"));
+            case "studio.export.cancel":
+                return _studioExportJobs.Cancel(RequiredStudioString(parameters, "jobId"));
+            case "studio.export.audio":
+            {
+                var projectId = RequiredStudioString(parameters, "projectId");
+                var outputDirectory = Path.GetFullPath(
+                    Services.GetRequiredService<IClipStorageService>().OutputDirectory(CaptureType.Video));
+                var (outputPath, format) = AutomationStudioAudioExport.Destination(
+                    RequiredStudioString(parameters, "outputPath"), outputDirectory);
+                var quality = AutomationStudioAudioExport.Quality(parameters, settings.StudioAudioExportQuality);
                 if (!Directory.Exists(outputDirectory))
                 {
                     throw new AutomationException(AutomationErrorCodes.Internal,
@@ -878,7 +928,7 @@ public partial class App : IAutomationAppActions
                 }
 
                 using var projectUse = store.AcquireProjectUse(projectId);
-                var project = ReadAutomationProject(projectId, store, allowTimeline: true);
+                var project = ReadAutomationProject(projectId, store);
                 var openEditor = StudioWindows().FindOpenViewModel(projectId);
                 openEditor?.CommitCaptionText();
                 if (openEditor is not null)
@@ -898,11 +948,87 @@ public partial class App : IAutomationAppActions
                         "This project has nothing recorded yet. Record a segment before exporting.");
                 }
 
+                // Captions are not heard, so finished captions never stop an audio export.
+                AutomationStudioAudioExport.RequireExportable(project, format);
                 var paths = store.GetPaths(project);
-                var target = StudioExportTarget.Capture(outputPath);
                 try
                 {
-                    target.Validate(project, paths, savedProjectFile: null);
+                    StudioExportTarget.Capture(outputPath).Validate(project, paths, savedProjectFile: null);
+                }
+                catch (IOException ex)
+                {
+                    throw new AutomationException(AutomationErrorCodes.InvalidParams, ex.Message);
+                }
+
+                try
+                {
+                    // Not an export of the project, a capture or a video: no export link, Library
+                    // entry, recent capture, toast or video analytics.
+                    var exported = await Services.GetRequiredService<IStudioExportService>().ExportAudioAsync(
+                        project, paths, outputPath, quality, progress: null, cancellationToken);
+                    return AutomationStudioAudioExport.Result(projectId, exported);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (StudioProjectInvalidException ex)
+                {
+                    throw new AutomationException(AutomationErrorCodes.InvalidParams, ex.Message);
+                }
+                catch (Exception) when (File.Exists(outputPath))
+                {
+                    // The exporter names its file only as its last step, so a file there now is someone else's.
+                    throw new AutomationException(AutomationErrorCodes.InvalidParams,
+                        "The export destination was created by another process; choose a new filename.");
+                }
+                catch (Exception ex)
+                {
+                    throw new AutomationException(AutomationErrorCodes.Internal, $"Studio audio export failed: {ex.Message}");
+                }
+            }
+            case "studio.export.frame":
+            {
+                var projectId = RequiredStudioString(parameters, "projectId");
+                var outputDirectory = Path.GetFullPath(
+                    Services.GetRequiredService<IClipStorageService>().OutputDirectory(CaptureType.Video));
+                var outputPath = AutomationStudioFrameExport.Destination(
+                    RequiredStudioString(parameters, "outputPath"), outputDirectory);
+                if (!Directory.Exists(outputDirectory))
+                {
+                    throw new AutomationException(AutomationErrorCodes.Internal,
+                        "The configured video-save folder does not exist.");
+                }
+
+                using var projectUse = store.AcquireProjectUse(projectId);
+                var project = ReadAutomationProject(projectId, store);
+                var openEditor = StudioWindows().FindOpenViewModel(projectId);
+                openEditor?.CommitCaptionText();
+                if (openEditor is not null)
+                {
+                    if (!openEditor.SaveForAutomationExport() || openEditor.Manifest is not { } current)
+                    {
+                        throw new AutomationException(AutomationErrorCodes.Busy,
+                            "The Studio project is not ready to export.");
+                    }
+
+                    project = current;
+                }
+
+                if (AutomationStudioPlan.IsPlanOnly(project))
+                {
+                    throw new AutomationException(AutomationErrorCodes.InvalidParams,
+                        "This project has nothing recorded yet. Record a segment before exporting.");
+                }
+
+                var time = AutomationStudioFrameExport.Time(parameters, StudioTimelineProjection.Duration(project));
+                if (StudioFinishedCaptionTrack.WouldDrawStale(project))
+                    throw new AutomationException(AutomationErrorCodes.Conflict, StudioFinishedCaptionTrack.ReviewMessage);
+
+                var paths = store.GetPaths(project);
+                try
+                {
+                    StudioExportTarget.Capture(outputPath).Validate(project, paths, savedProjectFile: null);
                 }
                 catch (IOException ex)
                 {
@@ -910,19 +1036,13 @@ public partial class App : IAutomationAppActions
                 }
 
                 var temporaryPath = Path.Combine(outputDirectory,
-                    $".{Path.GetFileNameWithoutExtension(outputPath)}.{Guid.NewGuid():N}.export.mp4");
-                var codec = settings.VideoCodec;
+                    $".{Path.GetFileNameWithoutExtension(outputPath)}.{Guid.NewGuid():N}.frame.png");
                 try
                 {
-                    await Services.GetRequiredService<IStudioExportService>().ExportAsync(
-                        project,
+                    var png = await new TinyClips.Core.Studio.Rendering.StudioExporter().RenderPngAsync(project,
                         project.SchemaVersion >= 2 ? new StudioEvents() : store.LoadEvents(projectId),
-                        paths,
-                        temporaryPath,
-                        codec,
-                        choice,
-                        progress: null,
-                        cancellationToken: cancellationToken);
+                        paths, time, cancellationToken);
+                    await File.WriteAllBytesAsync(temporaryPath, png, cancellationToken);
                     try
                     {
                         File.Move(temporaryPath, outputPath, overwrite: false);
@@ -933,22 +1053,10 @@ public partial class App : IAutomationAppActions
                             "The export destination was created by another process; choose a new filename.");
                     }
 
-                    var saved = store.RecordExport(projectId, outputPath);
-                    StudioWindows().FindOpenViewModel(projectId)?.RefreshExportBookkeeping(saved);
-                    Services.GetRequiredService<IRecentCaptureService>().Record(outputPath, CaptureType.Video);
-                    ShowSaveToast(outputPath);
-                    var natural = StudioCanvasMath.NaturalSize(project);
-                    var exported = StudioExportPresets.GetSize(natural, choice.Resolution);
-                    return new JsonObject
-                    {
-                        ["projectId"] = projectId,
-                        ["path"] = outputPath,
-                        ["resolution"] = StudioExportPresets.Id(StudioExportPresets.Effective(natural, choice.Resolution)),
-                        ["quality"] = StudioExportPresets.Id(choice.Quality),
-                        ["width"] = (int)exported.Width,
-                        ["height"] = (int)exported.Height,
-                        ["codec"] = codec == VideoCodec.Hevc ? "hevc" : "h264",
-                    };
+                    // Not an export of the project or a capture: no export link, Library entry,
+                    // recent capture, toast or analytics.
+                    return AutomationStudioFrameExport.Result(projectId, outputPath, time,
+                        BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(16)), BinaryPrimitives.ReadInt32BigEndian(png.AsSpan(20)));
                 }
                 catch (OperationCanceledException)
                 {
@@ -958,9 +1066,13 @@ public partial class App : IAutomationAppActions
                 {
                     throw;
                 }
+                catch (StudioProjectInvalidException ex)
+                {
+                    throw new AutomationException(AutomationErrorCodes.InvalidParams, ex.Message);
+                }
                 catch (Exception ex)
                 {
-                    throw new AutomationException(AutomationErrorCodes.Internal, $"Studio export failed: {ex.Message}");
+                    throw new AutomationException(AutomationErrorCodes.Internal, $"Studio frame export failed: {ex.Message}");
                 }
                 finally
                 {
@@ -973,30 +1085,148 @@ public partial class App : IAutomationAppActions
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                     {
-                        Debug.WriteLine($"Studio automation export could not remove its temporary file: {ex.Message}");
+                        Debug.WriteLine($"Studio automation frame export could not remove its temporary file: {ex.Message}");
                     }
                 }
             }
+            case AutomationStudioHighlights.ExportCommand:
+                return await ExportStudioHighlightAsync(parameters, settings, store, cancellationToken);
             default:
                 throw new AutomationException(AutomationErrorCodes.NotSupported, $"Studio command {commandName} is not supported.");
         }
     }
 
+    // studio.highlight.export: a highlight's range of the finished video as a new MP4 or GIF. Not
+    // an export of the project or a capture: no export link, Library entry, toast or analytics.
+    private async Task<JsonNode> ExportStudioHighlightAsync(
+        JsonObject parameters, ICaptureSettings settings, IStudioProjectStore store, CancellationToken cancellationToken)
+    {
+        var projectId = RequiredStudioString(parameters, "projectId");
+        var highlightId = RequiredStudioString(parameters, "id");
+        var segmentId = parameters["segmentId"] is null ? null : RequiredStudioString(parameters, "segmentId");
+        var outputDirectory = Path.GetFullPath(
+            Services.GetRequiredService<IClipStorageService>().OutputDirectory(CaptureType.Video));
+        var (outputPath, isGif) = AutomationStudioHighlights.Destination(
+            parameters, RequiredStudioString(parameters, "outputPath"), outputDirectory);
+        var choice = isGif ? StudioExportChoice.Default : ReadStudioExportChoice(parameters, settings);
+        var limit = AutomationStudioHighlights.GifLimit(parameters);
+        if (!Directory.Exists(outputDirectory))
+        {
+            throw new AutomationException(AutomationErrorCodes.Internal, "The configured video-save folder does not exist.");
+        }
+
+        using var projectUse = store.AcquireProjectUse(projectId);
+        var project = ReadAutomationProject(projectId, store);
+        var openEditor = StudioWindows().FindOpenViewModel(projectId);
+        openEditor?.CommitCaptionText();
+        if (openEditor is not null)
+        {
+            if (!openEditor.SaveForAutomationExport() || openEditor.Manifest is not { } current)
+            {
+                throw new AutomationException(AutomationErrorCodes.Busy, "The Studio project is not ready to export.");
+            }
+
+            project = current;
+        }
+
+        if (AutomationStudioPlan.IsPlanOnly(project))
+        {
+            throw new AutomationException(AutomationErrorCodes.InvalidParams,
+                "This project has nothing recorded yet. Record a segment before exporting.");
+        }
+
+        var range = AutomationStudioHighlights.ExportRange(project, highlightId, segmentId, isGif);
+        var paths = store.GetPaths(project);
+        try
+        {
+            StudioExportTarget.Capture(outputPath).Validate(project, paths, savedProjectFile: null);
+        }
+        catch (IOException ex)
+        {
+            throw new AutomationException(AutomationErrorCodes.InvalidParams, ex.Message);
+        }
+
+        var temporaryPath = Path.Combine(outputDirectory,
+            $".{Path.GetFileNameWithoutExtension(outputPath)}.{Guid.NewGuid():N}.highlight{Path.GetExtension(outputPath)}");
+        try
+        {
+            int width, height;
+            if (isGif)
+            {
+                var gif = await AutomationStudioHighlights.RenderGifAsync(project, paths, range, limit, cancellationToken);
+                temporaryPath = await gif.SaveNewAsync(temporaryPath, cancellationToken);
+                (width, height) = (gif.Width, gif.Height);
+            }
+            else
+            {
+                var exported = await new TinyClips.Core.Studio.Rendering.StudioExporter().ExportAsync(project, new StudioEvents(), paths,
+                    temporaryPath,
+                    new TinyClips.Core.Studio.Rendering.StudioExportOptions(
+                        Codec: settings.VideoCodec, Resolution: choice.Resolution, Quality: choice.Quality, Excerpt: range),
+                    progress: null, cancellationToken);
+                (width, height) = (exported.Width, exported.Height);
+            }
+
+            try
+            {
+                File.Move(temporaryPath, outputPath, overwrite: false);
+            }
+            catch (IOException) when (File.Exists(outputPath))
+            {
+                throw new AutomationException(AutomationErrorCodes.InvalidParams,
+                    "The export destination was created by another process; choose a new filename.");
+            }
+
+            return AutomationStudioHighlights.ExportResult(projectId, outputPath, isGif, range, width, height,
+                new FileInfo(outputPath).Length);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (AutomationException)
+        {
+            throw;
+        }
+        catch (StudioProjectInvalidException ex)
+        {
+            throw new AutomationException(AutomationErrorCodes.InvalidParams, ex.Message);
+        }
+        catch (Exception ex)
+        {
+            throw new AutomationException(AutomationErrorCodes.Internal, $"Studio highlight export failed: {ex.Message}");
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(temporaryPath))
+                {
+                    File.Delete(temporaryPath);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Debug.WriteLine($"Studio automation highlight export could not remove its temporary file: {ex.Message}");
+            }
+        }
+    }
+
     // The project an edit is to change, when it is still the one the agent read.
-    private StudioProject ReadCheckedProject(JsonObject parameters, string projectId, IStudioProjectStore store)
+    private (StudioProject Manifest, StudioProject Recording) ReadCheckedRecording(
+        JsonObject parameters, string projectId, IStudioProjectStore store)
     {
         var expectedModifiedAt = RequiredStudioString(parameters, "expectedModifiedAt");
         var expectedRevision = RequiredStudioString(parameters, "expectedRevision");
         var current = ReadAutomationProject(projectId, store);
-        var currentNode = ProjectNode(current).AsObject();
-        if (!string.Equals(currentNode["modifiedAt"]?.GetValue<string>(), expectedModifiedAt, StringComparison.Ordinal)
+        if (!string.Equals(AutomationStudioTimeline.ModifiedAt(current), expectedModifiedAt, StringComparison.Ordinal)
             || !string.Equals(ProjectRevision(current), expectedRevision, StringComparison.Ordinal))
         {
             throw new AutomationException(AutomationErrorCodes.Conflict,
                 "The Studio project changed since it was read. Get it again before editing.");
         }
 
-        return current;
+        return (current, StudioTimelineAutomation.RequireRecording(current));
     }
 
     // Saves an edit: through the undo history of an open editor, and directly otherwise.
@@ -1004,7 +1234,14 @@ public partial class App : IAutomationAppActions
     {
         if (StudioWindows().FindOpenViewModel(projectId) is not { } openEditor)
         {
-            return store.Save(updated);
+            try
+            {
+                return store.Save(updated, StudioEditableState.From(current));
+            }
+            catch (StudioProjectStaleException ex)
+            {
+                throw new AutomationException(AutomationErrorCodes.Conflict, ex.Message);
+            }
         }
 
         if (!openEditor.ApplyAutomationProject(updated, current.ModifiedAt))
@@ -1032,26 +1269,189 @@ public partial class App : IAutomationAppActions
         return new JsonObject { ["findings"] = items, ["summary"] = StudioCaptionQuality.GetSummary(findings) };
     }
 
-    private StudioProject ReadAutomationProject(string projectId, IStudioProjectStore store, bool allowTimeline = false)
-    {
-        return CheckAutomationTimeline(StudioTimelineAutomation.ReadProject(projectId, store,
-            StudioWindows().FindOpenViewModel(projectId)), allowTimeline);
-    }
+    private StudioProject ReadAutomationProject(string projectId, IStudioProjectStore store) =>
+        StudioTimelineAutomation.ReadProject(projectId, store, StudioWindows().FindOpenViewModel(projectId));
 
-    private static StudioProject CheckAutomationTimeline(StudioProject project, bool allowTimeline)
+    /// <summary>A Studio export an agent asked for, checked and ready to render.</summary>
+    private sealed record StudioAutomationExport(
+        string ProjectId,
+        string OutputPath,
+        IDisposable ProjectUse,
+        Func<IProgress<double>?, CancellationToken, Task<JsonObject>> RenderAsync);
+
+    /// <summary>
+    /// Makes every check studio.export makes before it renders, so studio.export.start reports
+    /// their errors at once. The project stays in use until the render's lease is disposed.
+    /// </summary>
+    private StudioAutomationExport PrepareStudioAutomationExport(JsonObject parameters, ICaptureSettings settings, IStudioProjectStore store)
     {
-        if (!allowTimeline && project.SchemaVersion >= 2)
+        var projectId = RequiredStudioString(parameters, "projectId");
+        var choice = ReadStudioExportChoice(parameters, settings);
+        var outputPath = Path.GetFullPath(RequiredStudioString(parameters, "outputPath"));
+        var outputDirectory = Path.GetFullPath(
+            Services.GetRequiredService<IClipStorageService>().OutputDirectory(CaptureType.Video));
+        if (!string.Equals(Path.GetExtension(outputPath), ".mp4", StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(Path.GetDirectoryName(outputPath), outputDirectory, StringComparison.OrdinalIgnoreCase))
         {
-            throw new AutomationException(AutomationErrorCodes.NotSupported,
-                "This command works on a single recording, not on a multi-clip timeline.");
+            throw new AutomationException(AutomationErrorCodes.InvalidParams,
+                "outputPath must be an MP4 directly inside the configured video folder.");
         }
 
-        return project;
+        if (File.Exists(outputPath))
+        {
+            throw new AutomationException(AutomationErrorCodes.InvalidParams,
+                "The export destination already exists; choose a new filename.");
+        }
+        if (!Directory.Exists(outputDirectory))
+        {
+            throw new AutomationException(AutomationErrorCodes.Internal,
+                "The configured video-save folder does not exist.");
+        }
+
+        var projectUse = store.AcquireProjectUse(projectId);
+        try
+        {
+            var project = ReadAutomationProject(projectId, store);
+            var openEditor = StudioWindows().FindOpenViewModel(projectId);
+            openEditor?.CommitCaptionText();
+            if (openEditor is not null)
+            {
+                if (!openEditor.SaveForAutomationExport() || openEditor.Manifest is not { } current)
+                {
+                    throw new AutomationException(AutomationErrorCodes.Busy,
+                        "The Studio project is not ready to export.");
+                }
+
+                project = current;
+            }
+
+            if (AutomationStudioPlan.IsPlanOnly(project))
+            {
+                throw new AutomationException(AutomationErrorCodes.InvalidParams,
+                    "This project has nothing recorded yet. Record a segment before exporting.");
+            }
+
+            var step = AutomationStep(project, parameters);
+            var movie = step?.Movie ?? project;
+            if (StudioFinishedCaptionTrack.WouldDrawStale(movie))
+                throw new AutomationException(AutomationErrorCodes.Conflict, StudioFinishedCaptionTrack.ReviewMessage);
+
+            var paths = store.GetPaths(project);
+            var target = StudioExportTarget.Capture(outputPath);
+            try
+            {
+                target.Validate(project, paths, savedProjectFile: null);
+            }
+            catch (IOException ex)
+            {
+                throw new AutomationException(AutomationErrorCodes.InvalidParams, ex.Message);
+            }
+
+            var events = project.SchemaVersion >= 2 ? new StudioEvents() : store.LoadEvents(projectId);
+            return new StudioAutomationExport(projectId, outputPath, projectUse,
+                (progress, cancellationToken) => RenderStudioAutomationExportAsync(
+                    projectId, outputPath, outputDirectory, movie, events, paths, choice, step, settings, store, progress, cancellationToken));
+        }
+        catch
+        {
+            projectUse.Dispose();
+            throw;
+        }
     }
 
-    private static JsonNode ProjectNode(StudioProject project) =>
-        JsonNode.Parse(StudioProjectJson.WriteProject(project))
-        ?? throw new InvalidOperationException("Studio project serialization returned no JSON.");
+    private async Task<JsonObject> RenderStudioAutomationExportAsync(
+        string projectId,
+        string outputPath,
+        string outputDirectory,
+        StudioProject movie,
+        StudioEvents events,
+        StudioProjectPaths paths,
+        StudioExportChoice choice,
+        (string SegmentId, string[] NarrationIds, StudioProject Movie)? step,
+        ICaptureSettings settings,
+        IStudioProjectStore store,
+        IProgress<double>? progress,
+        CancellationToken cancellationToken)
+    {
+        var temporaryPath = Path.Combine(outputDirectory,
+            $".{Path.GetFileNameWithoutExtension(outputPath)}.{Guid.NewGuid():N}.export.mp4");
+        var codec = settings.VideoCodec;
+        try
+        {
+            await Services.GetRequiredService<IStudioExportService>().ExportAsync(
+                movie,
+                events,
+                paths,
+                temporaryPath,
+                codec,
+                choice,
+                progress,
+                cancellationToken);
+            try
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                File.Move(temporaryPath, outputPath, overwrite: false);
+            }
+            catch (IOException) when (File.Exists(outputPath))
+            {
+                throw new AutomationException(AutomationErrorCodes.InvalidParams,
+                    "The export destination was created by another process; choose a new filename.");
+            }
+
+            // A step is not an export of the project's edit (studio-project-format.md section 17.7).
+            if (step is null)
+            {
+                var saved = store.RecordExport(projectId, outputPath);
+                StudioWindows().FindOpenViewModel(projectId)?.RefreshExportBookkeeping(saved);
+            }
+            Services.GetRequiredService<IRecentCaptureService>().Record(outputPath, CaptureType.Video);
+            ShowSaveToast(outputPath);
+            var natural = StudioCanvasMath.NaturalSize(movie);
+            var exported = StudioExportPresets.GetSize(natural, choice.Resolution);
+            var result = new JsonObject
+            {
+                ["projectId"] = projectId,
+                ["path"] = outputPath,
+                ["resolution"] = StudioExportPresets.Id(StudioExportPresets.Effective(natural, choice.Resolution)),
+                ["quality"] = StudioExportPresets.Id(choice.Quality),
+                ["width"] = (int)exported.Width,
+                ["height"] = (int)exported.Height,
+                ["codec"] = codec == VideoCodec.Hevc ? "hevc" : "h264",
+            };
+            if (step is { } exportedStep)
+            {
+                result["segmentId"] = exportedStep.SegmentId;
+                result["narration"] = new JsonArray(exportedStep.NarrationIds.Select(id => (JsonNode?)JsonValue.Create(id)).ToArray());
+            }
+            return result;
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (AutomationException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            throw new AutomationException(AutomationErrorCodes.Internal, $"Studio export failed: {ex.Message}");
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(temporaryPath))
+                {
+                    File.Delete(temporaryPath);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Debug.WriteLine($"Studio automation export could not remove its temporary file: {ex.Message}");
+            }
+        }
+    }
 
     private static string ProjectRevision(StudioProject project) => AutomationStudioTimeline.Revision(project);
 
@@ -1077,6 +1477,31 @@ public partial class App : IAutomationAppActions
         return new StudioExportChoice(resolution, quality);
     }
 
+    // The movie for studio.export with a segmentId, or null for the whole project.
+    private static (string SegmentId, string[] NarrationIds, StudioProject Movie)? AutomationStep(StudioProject project, JsonObject parameters)
+    {
+        if (!parameters.ContainsKey("segmentId"))
+        {
+            if (parameters.ContainsKey("captions") || parameters.ContainsKey("includeNarration"))
+                throw new AutomationException(AutomationErrorCodes.InvalidParams, "includeNarration and captions are only used with segmentId.");
+            return null;
+        }
+
+        var segmentId = RequiredStudioString(parameters, "segmentId");
+        var found = StudioSegmentExport.Find(project, segmentId)
+            ?? throw new AutomationException(AutomationErrorCodes.InvalidParams, "Only an included, recorded segment can be exported on its own.");
+        var narration = parameters["includeNarration"]?.GetValue<bool>() == true
+            ? found.OverlappingNarration.Select(clip => clip.Id).ToArray()
+            : [];
+        var movie = StudioSegmentExport.Build(project, segmentId, narration).Project;
+        if (parameters["captions"]?.GetValue<bool>() == false)
+            movie = StudioFinishedCaptionTrack.OmitForMovie(movie);
+        else if (StudioFinishedCaptionTrack.WouldDrawStale(movie))
+            throw new AutomationException(AutomationErrorCodes.Conflict,
+                "The finished captions were reviewed for the full video, not this step. Export it with captions false, or review the step in Studio.");
+        return (segmentId, narration, movie);
+    }
+
     private static string RequiredStudioString(JsonObject parameters, string key) =>
         parameters[key]?.GetValue<string>() is { Length: > 0 } value
             ? value
@@ -1091,7 +1516,16 @@ public partial class App : IAutomationAppActions
             Services.GetRequiredService<IClipLibraryService>().GetLibraryDirectories(),
             Services.GetRequiredService<IRecentCaptureService>().GetRecentCaptures().Select(item => item.Path)),
         request => request.RequireAccess(!_isExiting && AgentControl.IsEnabled, AgentControl.Clients),
-        id => Services.GetRequiredService<StudioPlanTemplateStore>().Get(id).Template);
+        id => Services.GetRequiredService<StudioPlanTemplateStore>().Get(id).Template,
+        id => AutomationStudioStyles.Require(Services.GetRequiredService<StudioStyleCatalog>(), id).Style,
+        (path, kind) => AutomationStudioAnnotationMedia.ResolvePath(path, kind,
+            Services.GetRequiredService<IClipLibraryService>().GetLibraryDirectories(),
+            Services.GetRequiredService<IRecentCaptureService>().GetRecentCaptures().Select(item => item.Path)));
+
+    private StudioStyleAutomation CreateStyleAutomation() => new(
+        Services.GetRequiredService<IStudioProjectStore>(), Services.GetRequiredService<StudioStyleCatalog>(),
+        Services.GetRequiredService<ScreenshotLookCatalog>(), StudioWindows().FindOpenViewModel,
+        request => request.RequireAccess(!_isExiting && AgentControl.IsEnabled, AgentControl.Clients));
 
     private StudioPlanTemplateAutomation CreatePlanTemplateAutomation() => new(
         Services.GetRequiredService<IStudioProjectStore>(), Services.GetRequiredService<StudioPlanTemplateStore>(),
@@ -1103,6 +1537,8 @@ public partial class App : IAutomationAppActions
     Task<JsonNode> IAutomationAppActions.ExecuteTimelineCommandAsync(AutomationCommandContext context, CancellationToken cancellationToken)
     {
         var request = TimelineRequest.From(context);
+        if (StudioStyleAutomation.Handles(request))
+            return Task.FromResult(CreateStyleAutomation().Execute(request));
         return StudioPlanTemplateAutomation.Handles(request)
             ? Task.FromResult(CreatePlanTemplateAutomation().Execute(request))
             : CreateTimelineAutomation().ExecuteAsync(request, null, cancellationToken);

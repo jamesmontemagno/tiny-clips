@@ -3,6 +3,7 @@
     x:Class="TinyClips.App.Views.Studio.StudioWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:app="using:TinyClips.App.Controls"
     xmlns:editing="using:TinyClips.Core.Studio.Editing"
     xmlns:studio="using:TinyClips.App.Controls.Studio"
     Title="Tiny Clips — Studio">
@@ -209,7 +210,8 @@
                         Spacing="12">
                         <StackPanel
                             Orientation="Horizontal"
-                            Spacing="4">
+                            Spacing="4"
+                            Visibility="{x:Bind ViewModel.IsPlanned, Mode=OneWay}">
                             <!--
                                 Shows or hides the plan beside the preview. Only a planned project has
                                 one. The picture and the word say nothing of their own to a screen
@@ -217,15 +219,12 @@
                             -->
                             <ToggleButton
                                 x:Name="PlanToggleButton"
-                                Margin="0,0,8,0"
                                 VerticalAlignment="Stretch"
                                 AutomationProperties.AutomationId="StudioPlanToggleButton"
-                                AutomationProperties.HelpText="Shows or hides the plan's segments beside the preview."
+                                AutomationProperties.HelpText="Show or hide the plan. In a narrow window choose Plan or a panel on the right."
                                 AutomationProperties.Name="Plan"
-                                Click="OnPlanToggleClick"
-                                IsChecked="True"
-                                ToolTipService.ToolTip="Show or hide the plan"
-                                Visibility="{x:Bind ViewModel.IsPlanned, Mode=OneWay}">
+                                IsChecked="{x:Bind ViewModel.IsPlanExpanded, Mode=TwoWay}"
+                                ToolTipService.ToolTip="Show or hide the plan">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
                                     <FontIcon
                                         AutomationProperties.AccessibilityView="Raw"
@@ -234,6 +233,18 @@
                                     <TextBlock AutomationProperties.AccessibilityView="Raw" Text="Plan" />
                                 </StackPanel>
                             </ToggleButton>
+                            <ToggleButton
+                                x:Name="BothPanesToggleButton"
+                                VerticalAlignment="Stretch"
+                                AutomationProperties.AutomationId="StudioBothPanesToggleButton"
+                                AutomationProperties.Name="Both panes"
+                                AutomationProperties.HelpText="Keep Plan and the inspector open together in a narrow window."
+                                Content="Both panes"
+                                IsChecked="{x:Bind ViewModel.ShowBothPanes, Mode=TwoWay}"
+                                ToolTipService.ToolTip="Show Plan and the inspector together instead of switching between them"
+                                Visibility="{x:Bind ViewModel.OffersBothPanes, Mode=OneWay}" />
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="4">
                             <!--
                                 The project as a whole: opening another, saving this one as a folder,
                                 deleting it. One button with a menu, left of Undo, as on the Mac: four
@@ -345,42 +356,324 @@
                             </Button>
                         </StackPanel>
 
+                        <!--
+                            Styles: the saved looks of a project, as in the screenshot editor's command
+                            bar. The button says which style the look stands for, and Modified when it has
+                            moved away from it. A long name trims so that the header keeps its room at the
+                            window's smallest width. The words of the button are its content; a screen
+                            reader reads its name.
+                        -->
                         <DropDownButton
+                            x:Name="StylesButton"
                             VerticalAlignment="Stretch"
-                            AutomationProperties.Name="Canvas size"
+                            AutomationProperties.AutomationId="StudioStylesButton"
+                            AutomationProperties.HelpText="{x:Bind ViewModel.StylesToolTip, Mode=OneWay}"
+                            AutomationProperties.Name="{x:Bind ViewModel.StylesAutomationName, Mode=OneWay}"
+                            IsEnabled="{x:Bind ViewModel.CanUseStyles, Mode=OneWay}"
+                            ToolTipService.ToolTip="{x:Bind ViewModel.StylesToolTip, Mode=OneWay}">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon
+                                    AutomationProperties.AccessibilityView="Raw"
+                                    FontSize="14"
+                                    Glyph="{x:Bind editing:StudioGlyphs.Styles}" />
+                                <TextBlock
+                                    AutomationProperties.AccessibilityView="Raw"
+                                    FontWeight="SemiBold"
+                                    Text="Styles" />
+                                <TextBlock
+                                    MaxWidth="96"
+                                    AutomationProperties.AccessibilityView="Raw"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                    Text="{x:Bind ViewModel.StylesButtonName, Mode=OneWay}"
+                                    TextTrimming="CharacterEllipsis" />
+                                <TextBlock
+                                    AutomationProperties.AccessibilityView="Raw"
+                                    Style="{StaticResource CaptionTextBlockStyle}"
+                                    Text="Modified"
+                                    Visibility="{x:Bind ViewModel.StylesModified, Mode=OneWay}" />
+                            </StackPanel>
+                        </DropDownButton>
+
+                        <!--
+                            One Canvas button for the shape and the size of the whole project, as on
+                            the Mac. The aspect ratio is on the button, so it is known without opening.
+                            Each choice is made as it is clicked, and the flyout stays open for the next.
+                        -->
+                        <DropDownButton
+                            x:Name="CanvasButton"
+                            VerticalAlignment="Stretch"
                             AutomationProperties.AutomationId="StudioCanvasSizeButton"
-                            Content="Canvas size"
+                            AutomationProperties.HelpText="Choose the aspect ratio and the base resolution of the whole project"
+                            AutomationProperties.Name="{x:Bind ViewModel.CanvasButtonAccessibleName, Mode=OneWay}"
                             IsEnabled="{x:Bind ViewModel.IsEditable, Mode=OneWay}"
-                            ToolTipService.ToolTip="Set the base resolution for the whole project">
+                            ToolTipService.ToolTip="Canvas: the aspect ratio and the base resolution of the whole project">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <FontIcon FontSize="14" Glyph="&#xE799;" />
+                                <TextBlock Text="{x:Bind ViewModel.CanvasButtonText, Mode=OneWay}" />
+                            </StackPanel>
                             <DropDownButton.Flyout>
-                                <Flyout x:Name="CanvasSizeFlyout" Opening="OnCanvasSizeOpening">
-                                    <StackPanel Width="260" Spacing="8">
-                                        <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Project canvas size" />
-                                        <TextBlock Text="Clips fit inside this frame. Original recordings are unchanged." TextWrapping="Wrap" />
-                                        <ComboBox x:Name="CanvasSizePreset" Header="Base resolution" HorizontalAlignment="Stretch"
-                                                  SelectionChanged="OnCanvasSizePresetChanged" />
-                                        <StackPanel x:Name="CustomCanvasFields" Spacing="8">
-                                            <StackPanel Orientation="Horizontal" Spacing="12">
-                                                <TextBox x:Name="CustomCanvasWidth" Header="Width (px)" Width="120" TextChanged="OnCanvasDimensionChanged" />
-                                                <TextBox x:Name="CustomCanvasHeight" Header="Height (px)" Width="120" TextChanged="OnCanvasDimensionChanged" />
-                                            </StackPanel>
-                                            <TextBlock Text="Use even numbers from 2 to 8192." Style="{StaticResource CaptionTextBlockStyle}" />
+                                <Flyout x:Name="CanvasFlyout" Opening="OnCanvasOpening">
+                                    <Flyout.FlyoutPresenterStyle>
+                                        <Style BasedOn="{StaticResource DefaultFlyoutPresenterStyle}" TargetType="FlyoutPresenter">
+                                            <Setter Property="Padding" Value="4" />
+                                        </Style>
+                                    </Flyout.FlyoutPresenterStyle>
+                                    <StackPanel Width="264">
+                                        <StackPanel.Resources>
+                                            <Style x:Key="CanvasRowStyle" BasedOn="{StaticResource DefaultListViewItemStyle}" TargetType="ListViewItem">
+                                                <Setter Property="MinHeight" Value="32" />
+                                                <Setter Property="Padding" Value="8,0" />
+                                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                            </Style>
+                                            <Style x:Key="CanvasShapeStyle" TargetType="Rectangle">
+                                                <Setter Property="Stroke" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+                                                <Setter Property="StrokeThickness" Value="1.5" />
+                                                <Setter Property="RadiusX" Value="2" />
+                                                <Setter Property="RadiusY" Value="2" />
+                                                <Setter Property="HorizontalAlignment" Value="Center" />
+                                                <Setter Property="VerticalAlignment" Value="Center" />
+                                            </Style>
+                                            <Style x:Key="CanvasCheckStyle" TargetType="FontIcon">
+                                                <Setter Property="FontSize" Value="12" />
+                                                <Setter Property="Glyph" Value="&#xE73E;" />
+                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                <Setter Property="AutomationProperties.AccessibilityView" Value="Raw" />
+                                            </Style>
+                                        </StackPanel.Resources>
+
+                                        <TextBlock
+                                            Margin="12,6,12,2"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                            Text="Aspect ratio" />
+                                        <ListView
+                                            x:Name="CanvasAspectList"
+                                            AutomationProperties.AutomationId="StudioCanvasAspectList"
+                                            AutomationProperties.Name="Aspect ratio"
+                                            ItemContainerStyle="{StaticResource CanvasRowStyle}"
+                                            ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                                            ScrollViewer.VerticalScrollMode="Disabled"
+                                            SelectionChanged="OnCanvasAspectChosen"
+                                            SelectionMode="Single"
+                                            SingleSelectionFollowsFocus="False">
+                                            <ListViewItem AutomationProperties.Name="Auto, the shape of the recording" Tag="0">
+                                                <Grid ColumnSpacing="12">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="20" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Rectangle Width="16" Height="12" Style="{StaticResource CanvasShapeStyle}" StrokeDashArray="2 1.5" />
+                                                    <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="Auto" />
+                                                    <FontIcon Grid.Column="2" Style="{StaticResource CanvasCheckStyle}" />
+                                                </Grid>
+                                            </ListViewItem>
+                                            <ListViewItem AutomationProperties.Name="Square, 1:1" Tag="1">
+                                                <Grid ColumnSpacing="12">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="20" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Rectangle Width="14" Height="14" Style="{StaticResource CanvasShapeStyle}" />
+                                                    <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="1:1" />
+                                                    <FontIcon Grid.Column="2" Style="{StaticResource CanvasCheckStyle}" />
+                                                </Grid>
+                                            </ListViewItem>
+                                            <ListViewItem AutomationProperties.Name="4:3" Tag="2">
+                                                <Grid ColumnSpacing="12">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="20" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Rectangle Width="16" Height="12" Style="{StaticResource CanvasShapeStyle}" />
+                                                    <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="4:3" />
+                                                    <FontIcon Grid.Column="2" Style="{StaticResource CanvasCheckStyle}" />
+                                                </Grid>
+                                            </ListViewItem>
+                                            <ListViewItem AutomationProperties.Name="16:9" Tag="3">
+                                                <Grid ColumnSpacing="12">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="20" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Rectangle Width="18" Height="10" Style="{StaticResource CanvasShapeStyle}" />
+                                                    <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="16:9" />
+                                                    <FontIcon Grid.Column="2" Style="{StaticResource CanvasCheckStyle}" />
+                                                </Grid>
+                                            </ListViewItem>
+                                            <ListViewItem AutomationProperties.Name="3:4" Tag="4">
+                                                <Grid ColumnSpacing="12">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="20" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Rectangle Width="12" Height="16" Style="{StaticResource CanvasShapeStyle}" />
+                                                    <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="3:4" />
+                                                    <FontIcon Grid.Column="2" Style="{StaticResource CanvasCheckStyle}" />
+                                                </Grid>
+                                            </ListViewItem>
+                                            <ListViewItem AutomationProperties.Name="9:16" Tag="5">
+                                                <Grid ColumnSpacing="12">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="20" />
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <Rectangle Width="10" Height="18" Style="{StaticResource CanvasShapeStyle}" />
+                                                    <TextBlock Grid.Column="1" VerticalAlignment="Center" Text="9:16" />
+                                                    <FontIcon Grid.Column="2" Style="{StaticResource CanvasCheckStyle}" />
+                                                </Grid>
+                                            </ListViewItem>
+                                        </ListView>
+
+                                        <Border
+                                            Height="1"
+                                            Margin="8,6"
+                                            Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
+
+                                        <TextBlock
+                                            Margin="12,0,12,2"
+                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                            Text="Base resolution" />
+                                        <ListView
+                                            x:Name="CanvasSizeList"
+                                            AutomationProperties.AutomationId="StudioCanvasSizeList"
+                                            AutomationProperties.HelpText="Clips fit inside this frame. Original recordings are unchanged."
+                                            AutomationProperties.Name="Base resolution"
+                                            ItemContainerStyle="{StaticResource CanvasRowStyle}"
+                                            ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                                            ScrollViewer.VerticalScrollMode="Disabled"
+                                            SelectionChanged="OnCanvasSizeChosen"
+                                            SelectionMode="Single"
+                                            SingleSelectionFollowsFocus="False">
+                                            <ListViewItem AutomationProperties.Name="1920 × 1080, Full HD" Tag="0">
+                                                <Grid ColumnSpacing="12">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock VerticalAlignment="Center" Text="1920 × 1080" />
+                                                    <TextBlock Grid.Column="1" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="Full HD" />
+                                                    <FontIcon Grid.Column="2" Style="{StaticResource CanvasCheckStyle}" />
+                                                </Grid>
+                                            </ListViewItem>
+                                            <ListViewItem AutomationProperties.Name="1280 × 720, HD" Tag="1">
+                                                <Grid ColumnSpacing="12">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock VerticalAlignment="Center" Text="1280 × 720" />
+                                                    <TextBlock Grid.Column="1" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="HD" />
+                                                    <FontIcon Grid.Column="2" Style="{StaticResource CanvasCheckStyle}" />
+                                                </Grid>
+                                            </ListViewItem>
+                                            <ListViewItem AutomationProperties.Name="3840 × 2160, 4K" Tag="2">
+                                                <Grid ColumnSpacing="12">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock VerticalAlignment="Center" Text="3840 × 2160" />
+                                                    <TextBlock Grid.Column="1" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="4K" />
+                                                    <FontIcon Grid.Column="2" Style="{StaticResource CanvasCheckStyle}" />
+                                                </Grid>
+                                            </ListViewItem>
+                                            <ListViewItem AutomationProperties.Name="1080 × 1920, Portrait" Tag="3">
+                                                <Grid ColumnSpacing="12">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock VerticalAlignment="Center" Text="1080 × 1920" />
+                                                    <TextBlock Grid.Column="1" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="Portrait" />
+                                                    <FontIcon Grid.Column="2" Style="{StaticResource CanvasCheckStyle}" />
+                                                </Grid>
+                                            </ListViewItem>
+                                            <ListViewItem AutomationProperties.Name="1080 × 1080, Square" Tag="4">
+                                                <Grid ColumnSpacing="12">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock VerticalAlignment="Center" Text="1080 × 1080" />
+                                                    <TextBlock Grid.Column="1" VerticalAlignment="Center" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" Text="Square" />
+                                                    <FontIcon Grid.Column="2" Style="{StaticResource CanvasCheckStyle}" />
+                                                </Grid>
+                                            </ListViewItem>
+                                            <ListViewItem AutomationProperties.Name="Match source, the size of the recording" Tag="5">
+                                                <Grid ColumnSpacing="12">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock VerticalAlignment="Center" Text="Match source" />
+                                                    <FontIcon Grid.Column="1" Style="{StaticResource CanvasCheckStyle}" />
+                                                </Grid>
+                                            </ListViewItem>
+                                            <ListViewItem AutomationProperties.Name="Custom size" Tag="6">
+                                                <Grid ColumnSpacing="12">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock x:Name="CanvasCustomLabel" VerticalAlignment="Center" Text="Custom…" />
+                                                    <FontIcon Grid.Column="1" Style="{StaticResource CanvasCheckStyle}" />
+                                                </Grid>
+                                            </ListViewItem>
+                                        </ListView>
+
+                                        <StackPanel x:Name="CustomCanvasFields" Margin="8,4,8,8" Spacing="8" Visibility="Collapsed">
+                                            <Grid ColumnSpacing="8">
+                                                <Grid.ColumnDefinitions>
+                                                    <ColumnDefinition Width="*" />
+                                                    <ColumnDefinition Width="*" />
+                                                </Grid.ColumnDefinitions>
+                                                <TextBox
+                                                    x:Name="CustomCanvasWidth"
+                                                    AutomationProperties.AutomationId="StudioCanvasWidthBox"
+                                                    Header="Width (px)"
+                                                    InputScope="Number"
+                                                    KeyDown="OnCanvasDimensionKeyDown"
+                                                    TextChanged="OnCanvasDimensionChanged" />
+                                                <TextBox
+                                                    x:Name="CustomCanvasHeight"
+                                                    Grid.Column="1"
+                                                    AutomationProperties.AutomationId="StudioCanvasHeightBox"
+                                                    Header="Height (px)"
+                                                    InputScope="Number"
+                                                    KeyDown="OnCanvasDimensionKeyDown"
+                                                    TextChanged="OnCanvasDimensionChanged" />
+                                            </Grid>
+                                            <TextBlock
+                                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                                                Style="{StaticResource CaptionTextBlockStyle}"
+                                                Text="Use even numbers from 2 to 8192."
+                                                TextWrapping="Wrap" />
+                                            <Button
+                                                x:Name="ApplyCanvasSize"
+                                                HorizontalAlignment="Stretch"
+                                                AutomationProperties.AutomationId="StudioCanvasApplyButton"
+                                                Click="OnApplyCanvasSize"
+                                                Content="Apply"
+                                                Style="{StaticResource AccentButtonStyle}" />
                                         </StackPanel>
-                                        <Button x:Name="ApplyCanvasSize" Content="Apply" Click="OnApplyCanvasSize" Style="{StaticResource AccentButtonStyle}" />
                                     </StackPanel>
                                 </Flyout>
                             </DropDownButton.Flyout>
                         </DropDownButton>
-                        <ComboBox
-                            x:Name="CanvasChoice"
-                            MinWidth="104"
-                            VerticalAlignment="Stretch"
-                            AutomationProperties.AutomationId="StudioCanvasComboBox"
-                            AutomationProperties.Name="Canvas aspect ratio"
-                            SelectedIndex="{x:Bind ViewModel.CanvasAspectIndex, Mode=TwoWay}"
-                            ToolTipService.ToolTip="The shape of the exported video" />
 
-                        <Button
+                        <SplitButton
                             x:Name="ExportButton"
                             VerticalAlignment="Stretch"
                             AutomationProperties.AcceleratorKey="Ctrl+E"
@@ -388,13 +681,130 @@
                             AutomationProperties.Name="Export"
                             Click="OnExportClick"
                             IsEnabled="{x:Bind ViewModel.CanExport, Mode=OneWay}"
-                            Style="{StaticResource AccentButtonStyle}"
-                            ToolTipService.ToolTip="Export the video (Ctrl+E)">
+                            AutomationProperties.HelpText="Export the video. Open the menu to export a Demo Kit."
+                            ToolTipService.ToolTip="Export the video (Ctrl+E) or open the menu for Demo Kit">
+                            <!--
+                                Export is the primary action, so it takes the accent look of an accent
+                                button. A split button has none of its own, but the one it has for its
+                                checked state is that look, with its own divider, chevron, pressed and
+                                disabled colors, and a contrast theme's. So each state is the checked one.
+                                Each theme has its own dictionary: an alias under Default keeps the
+                                colors of the theme the window was opened in.
+                            -->
+                            <SplitButton.Resources>
+                                <ResourceDictionary>
+                                    <ResourceDictionary.ThemeDictionaries>
+                                        <ResourceDictionary x:Key="Light">
+                                            <StaticResource x:Key="SplitButtonBackground" ResourceKey="SplitButtonBackgroundChecked" />
+                                            <StaticResource x:Key="SplitButtonBackgroundPointerOver" ResourceKey="SplitButtonBackgroundCheckedPointerOver" />
+                                            <StaticResource x:Key="SplitButtonBackgroundPressed" ResourceKey="SplitButtonBackgroundCheckedPressed" />
+                                            <StaticResource x:Key="SplitButtonBackgroundDisabled" ResourceKey="SplitButtonBackgroundCheckedDisabled" />
+                                            <StaticResource x:Key="SplitButtonForeground" ResourceKey="SplitButtonForegroundChecked" />
+                                            <StaticResource x:Key="SplitButtonForegroundPointerOver" ResourceKey="SplitButtonForegroundCheckedPointerOver" />
+                                            <StaticResource x:Key="SplitButtonForegroundPressed" ResourceKey="SplitButtonForegroundCheckedPressed" />
+                                            <StaticResource x:Key="SplitButtonForegroundDisabled" ResourceKey="SplitButtonForegroundCheckedDisabled" />
+                                            <StaticResource x:Key="SplitButtonForegroundSecondary" ResourceKey="SplitButtonForegroundChecked" />
+                                            <StaticResource x:Key="SplitButtonForegroundSecondaryPressed" ResourceKey="SplitButtonForegroundCheckedPressed" />
+                                            <StaticResource x:Key="SplitButtonBorderBrush" ResourceKey="SplitButtonBorderBrushChecked" />
+                                            <StaticResource x:Key="SplitButtonBorderBrushPointerOver" ResourceKey="SplitButtonBorderBrushCheckedPointerOver" />
+                                            <StaticResource x:Key="SplitButtonBorderBrushPressed" ResourceKey="SplitButtonBorderBrushCheckedPressed" />
+                                            <StaticResource x:Key="SplitButtonBorderBrushDisabled" ResourceKey="SplitButtonBorderBrushCheckedDisabled" />
+                                            <StaticResource x:Key="SplitButtonBorderBrushDivider" ResourceKey="SplitButtonBorderBrushCheckedDivider" />
+                                        </ResourceDictionary>
+                                        <ResourceDictionary x:Key="Dark">
+                                            <StaticResource x:Key="SplitButtonBackground" ResourceKey="SplitButtonBackgroundChecked" />
+                                            <StaticResource x:Key="SplitButtonBackgroundPointerOver" ResourceKey="SplitButtonBackgroundCheckedPointerOver" />
+                                            <StaticResource x:Key="SplitButtonBackgroundPressed" ResourceKey="SplitButtonBackgroundCheckedPressed" />
+                                            <StaticResource x:Key="SplitButtonBackgroundDisabled" ResourceKey="SplitButtonBackgroundCheckedDisabled" />
+                                            <StaticResource x:Key="SplitButtonForeground" ResourceKey="SplitButtonForegroundChecked" />
+                                            <StaticResource x:Key="SplitButtonForegroundPointerOver" ResourceKey="SplitButtonForegroundCheckedPointerOver" />
+                                            <StaticResource x:Key="SplitButtonForegroundPressed" ResourceKey="SplitButtonForegroundCheckedPressed" />
+                                            <StaticResource x:Key="SplitButtonForegroundDisabled" ResourceKey="SplitButtonForegroundCheckedDisabled" />
+                                            <StaticResource x:Key="SplitButtonForegroundSecondary" ResourceKey="SplitButtonForegroundChecked" />
+                                            <StaticResource x:Key="SplitButtonForegroundSecondaryPressed" ResourceKey="SplitButtonForegroundCheckedPressed" />
+                                            <StaticResource x:Key="SplitButtonBorderBrush" ResourceKey="SplitButtonBorderBrushChecked" />
+                                            <StaticResource x:Key="SplitButtonBorderBrushPointerOver" ResourceKey="SplitButtonBorderBrushCheckedPointerOver" />
+                                            <StaticResource x:Key="SplitButtonBorderBrushPressed" ResourceKey="SplitButtonBorderBrushCheckedPressed" />
+                                            <StaticResource x:Key="SplitButtonBorderBrushDisabled" ResourceKey="SplitButtonBorderBrushCheckedDisabled" />
+                                            <StaticResource x:Key="SplitButtonBorderBrushDivider" ResourceKey="SplitButtonBorderBrushCheckedDivider" />
+                                        </ResourceDictionary>
+                                        <ResourceDictionary x:Key="HighContrast">
+                                            <StaticResource x:Key="SplitButtonBackground" ResourceKey="SplitButtonBackgroundChecked" />
+                                            <StaticResource x:Key="SplitButtonBackgroundPointerOver" ResourceKey="SplitButtonBackgroundCheckedPointerOver" />
+                                            <StaticResource x:Key="SplitButtonBackgroundPressed" ResourceKey="SplitButtonBackgroundCheckedPressed" />
+                                            <StaticResource x:Key="SplitButtonBackgroundDisabled" ResourceKey="SplitButtonBackgroundCheckedDisabled" />
+                                            <StaticResource x:Key="SplitButtonForeground" ResourceKey="SplitButtonForegroundChecked" />
+                                            <StaticResource x:Key="SplitButtonForegroundPointerOver" ResourceKey="SplitButtonForegroundCheckedPointerOver" />
+                                            <StaticResource x:Key="SplitButtonForegroundPressed" ResourceKey="SplitButtonForegroundCheckedPressed" />
+                                            <StaticResource x:Key="SplitButtonForegroundDisabled" ResourceKey="SplitButtonForegroundCheckedDisabled" />
+                                            <StaticResource x:Key="SplitButtonForegroundSecondary" ResourceKey="SplitButtonForegroundChecked" />
+                                            <StaticResource x:Key="SplitButtonForegroundSecondaryPressed" ResourceKey="SplitButtonForegroundCheckedPressed" />
+                                            <StaticResource x:Key="SplitButtonBorderBrush" ResourceKey="SplitButtonBorderBrushChecked" />
+                                            <StaticResource x:Key="SplitButtonBorderBrushPointerOver" ResourceKey="SplitButtonBorderBrushCheckedPointerOver" />
+                                            <StaticResource x:Key="SplitButtonBorderBrushPressed" ResourceKey="SplitButtonBorderBrushCheckedPressed" />
+                                            <StaticResource x:Key="SplitButtonBorderBrushDisabled" ResourceKey="SplitButtonBorderBrushCheckedDisabled" />
+                                            <StaticResource x:Key="SplitButtonBorderBrushDivider" ResourceKey="SplitButtonBorderBrushCheckedDivider" />
+                                        </ResourceDictionary>
+                                    </ResourceDictionary.ThemeDictionaries>
+                                </ResourceDictionary>
+                            </SplitButton.Resources>
                             <StackPanel Orientation="Horizontal" Spacing="6">
                                 <FontIcon FontSize="14" Glyph="&#xEDE1;" />
                                 <TextBlock Text="Export" />
                             </StackPanel>
-                        </Button>
+                            <SplitButton.Flyout>
+                                <MenuFlyout>
+                                    <MenuFlyoutItem Text="Export video…" Click="OnExportVideoMenuClick" KeyboardAcceleratorTextOverride="Ctrl+E">
+                                        <MenuFlyoutItem.Icon>
+                                            <FontIcon Glyph="{x:Bind editing:StudioGlyphs.AddVideo}" />
+                                        </MenuFlyoutItem.Icon>
+                                    </MenuFlyoutItem>
+                                    <!--  A disabled menu item shows no tooltip, so why it is off is also its help text.  -->
+                                    <MenuFlyoutItem
+                                        AutomationProperties.AutomationId="StudioExportAudioButton"
+                                        AutomationProperties.HelpText="{x:Bind ViewModel.ExportAudioToolTip, Mode=OneWay}"
+                                        AutomationProperties.Name="Export audio"
+                                        Click="OnExportAudioMenuClick"
+                                        IsEnabled="{x:Bind ViewModel.CanExportAudio, Mode=OneWay}"
+                                        Text="Export audio…"
+                                        ToolTipService.ToolTip="{x:Bind ViewModel.ExportAudioToolTip, Mode=OneWay}">
+                                        <MenuFlyoutItem.Icon>
+                                            <FontIcon Glyph="&#xE8D6;" />
+                                        </MenuFlyoutItem.Icon>
+                                    </MenuFlyoutItem>
+                                    <!--  The selected highlight, or a new one of the scene at the playhead, in the GIF editor, which comes back here.  -->
+                                    <MenuFlyoutItem
+                                        AutomationProperties.AutomationId="StudioMakeGifButton"
+                                        AutomationProperties.HelpText="{x:Bind ViewModel.MakeGifToolTip, Mode=OneWay}"
+                                        Click="OnMakeGifMenuClick"
+                                        IsEnabled="{x:Bind ViewModel.CanMakeHighlightGif, Mode=OneWay}"
+                                        Text="Make GIF…"
+                                        ToolTipService.ToolTip="{x:Bind ViewModel.MakeGifToolTip, Mode=OneWay}">
+                                        <MenuFlyoutItem.Icon>
+                                            <FontIcon Glyph="&#xE91B;" />
+                                        </MenuFlyoutItem.Icon>
+                                    </MenuFlyoutItem>
+                                    <MenuFlyoutItem
+                                        AutomationProperties.AutomationId="StudioExportHighlightButton"
+                                        AutomationProperties.HelpText="{x:Bind ViewModel.ExportHighlightToolTip, Mode=OneWay}"
+                                        Click="OnExportHighlightMenuClick"
+                                        IsEnabled="{x:Bind ViewModel.CanExportHighlight, Mode=OneWay}"
+                                        Text="Export highlight video…"
+                                        ToolTipService.ToolTip="{x:Bind ViewModel.ExportHighlightToolTip, Mode=OneWay}">
+                                        <MenuFlyoutItem.Icon>
+                                            <FontIcon Glyph="{x:Bind editing:StudioGlyphs.Highlight}" />
+                                        </MenuFlyoutItem.Icon>
+                                    </MenuFlyoutItem>
+                                    <MenuFlyoutItem AutomationProperties.AutomationId="StudioDemoKitButton"
+                                        Text="Demo Kit…" Click="OnDemoKitClick"
+                                        AutomationProperties.HelpText="Choose local release files: video, subtitles, GIF, PNG or chapters">
+                                        <MenuFlyoutItem.Icon>
+                                            <FontIcon Glyph="&#xE7B8;" />
+                                        </MenuFlyoutItem.Icon>
+                                    </MenuFlyoutItem>
+                                </MenuFlyout>
+                            </SplitButton.Flyout>
+                        </SplitButton>
                     </StackPanel>
                 </Grid>
 
@@ -436,6 +846,39 @@
                                 Content="Show in Library" />
                         </InfoBar.ActionButton>
                     </InfoBar>
+
+                    <!--
+                        Where an audio export went. Audio is not added to the Library, so this is
+                        the way to it. It is read out when it opens and stays until it is closed.
+                    -->
+                    <InfoBar
+                        x:Name="AudioExportedBar"
+                        Margin="16,8,16,0"
+                        AutomationProperties.AutomationId="StudioAudioExportedBar"
+                        AutomationProperties.Name="Audio exported"
+                        IsOpen="{x:Bind ViewModel.IsAudioExportedOpen, Mode=TwoWay}"
+                        Message="{x:Bind ViewModel.AudioExportedMessage, Mode=OneWay}"
+                        Severity="Success"
+                        Title="Audio exported"
+                        Visibility="{x:Bind ViewModel.IsAudioExportedOpen, Mode=OneWay}">
+                        <InfoBar.Content>
+                            <StackPanel
+                                Margin="0,0,0,12"
+                                Orientation="Horizontal"
+                                Spacing="8">
+                                <Button
+                                    AutomationProperties.AutomationId="StudioAudioExportedShowInFolder"
+                                    AutomationProperties.HelpText="Opens File Explorer with the audio file selected."
+                                    Click="OnShowAudioExportInFolder"
+                                    Content="Show in folder" />
+                                <Button
+                                    AutomationProperties.AutomationId="StudioAudioExportedOpen"
+                                    AutomationProperties.HelpText="Plays the audio file in the default app."
+                                    Click="OnOpenAudioExport"
+                                    Content="Open" />
+                            </StackPanel>
+                        </InfoBar.Content>
+                    </InfoBar>
                 </StackPanel>
 
                 <!--
@@ -458,7 +901,7 @@
                         Background="{ThemeResource LayerFillColorDefaultBrush}"
                         BorderBrush="{ThemeResource DividerStrokeColorDefaultBrush}"
                         BorderThickness="0,0,1,0"
-                        Visibility="Collapsed">
+                        Visibility="{x:Bind ViewModel.IsPlanExpanded, Mode=OneWay}">
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="Auto" />
@@ -493,6 +936,8 @@
                             AutomationProperties.Name="Preview"
                             CanvasAspectRatio="{x:Bind ViewModel.CanvasAspectRatio, Mode=OneWay}" />
                     </Border>
+                    <!--  Copy frame is a menu item, so its copy is confirmed over the preview.  -->
+                    <app:CopiedToast x:Name="FrameCopiedToast" Grid.Column="1" />
 
                     <!--
                         A plan with nothing recorded yet has nothing to preview. In its place the
@@ -613,15 +1058,77 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <Button
-                        x:Name="CollapsedPlayPauseButton"
-                        Grid.Column="0"
-                        AutomationProperties.AutomationId="StudioCollapsedPlayPauseButton"
-                        AutomationProperties.Name="{x:Bind ViewModel.PlayPauseLabel, Mode=OneWay}"
-                        Click="{x:Bind ViewModel.TogglePlayback}"
-                        ToolTipService.ToolTip="Play or pause (Space)">
-                        <FontIcon FontSize="14" Glyph="{x:Bind ViewModel.PlayPauseGlyph, Mode=OneWay}" />
-                    </Button>
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="6">
+                        <Button
+                            x:Name="CollapsedPlayPauseButton"
+                            AutomationProperties.AutomationId="StudioCollapsedPlayPauseButton"
+                            AutomationProperties.Name="{x:Bind ViewModel.PlayPauseLabel, Mode=OneWay}"
+                            Click="{x:Bind ViewModel.TogglePlayback}"
+                            ToolTipService.ToolTip="Play or pause (Space)">
+                            <FontIcon FontSize="14" Glyph="{x:Bind ViewModel.PlayPauseGlyph, Mode=OneWay}" />
+                        </Button>
+                        <Button
+                            AutomationProperties.AutomationId="StudioCollapsedPreviousFrameButton"
+                            AutomationProperties.Name="Previous frame"
+                            Click="{x:Bind ViewModel.StepPreviousFrame}"
+                            ToolTipService.ToolTip="Previous frame (Left arrow)">
+                            <FontIcon FontSize="14" Glyph="&#xE76B;" />
+                        </Button>
+                        <Button
+                            AutomationProperties.AutomationId="StudioCollapsedNextFrameButton"
+                            AutomationProperties.Name="Next frame"
+                            Click="{x:Bind ViewModel.StepNextFrame}"
+                            ToolTipService.ToolTip="Next frame (Right arrow)">
+                            <FontIcon FontSize="14" Glyph="&#xE76C;" />
+                        </Button>
+                        <DropDownButton
+                            x:Name="CollapsedFrameMenuButton"
+                            VerticalAlignment="Stretch"
+                            AutomationProperties.AutomationId="StudioCollapsedFrameMenuButton"
+                            AutomationProperties.HelpText="{x:Bind ViewModel.FrameActionsToolTip, Mode=OneWay}"
+                            AutomationProperties.Name="Frame actions"
+                            IsEnabled="{x:Bind ViewModel.CanUseFinishedFrames, Mode=OneWay}"
+                            ToolTipService.ToolTip="{x:Bind ViewModel.FrameActionsToolTip, Mode=OneWay}">
+                            <FontIcon AutomationProperties.AccessibilityView="Raw" FontSize="14" Glyph="&#xE722;" />
+                            <DropDownButton.Flyout>
+                                <MenuFlyout Placement="BottomEdgeAlignedLeft">
+                                    <MenuFlyoutItem
+                                        AutomationProperties.AutomationId="StudioCollapsedAnnotateFrameItem"
+                                        AutomationProperties.HelpText="Open the finished frame at the playhead in the screenshot editor"
+                                        Click="OnCollapsedAnnotateFrameClick"
+                                        Icon="Edit"
+                                        Text="Annotate this frame" />
+                                    <MenuFlyoutSeparator />
+                                    <MenuFlyoutItem
+                                        AutomationProperties.AutomationId="StudioCollapsedCopyFrameItem"
+                                        Click="OnCollapsedCopyFrameClick"
+                                        Icon="Copy"
+                                        Text="Copy frame" />
+                                    <MenuFlyoutItem
+                                        AutomationProperties.AutomationId="StudioCollapsedSaveFrameItem"
+                                        Click="OnCollapsedSaveFrameClick"
+                                        Icon="Save"
+                                        Text="Save frame as PNG" />
+                                </MenuFlyout>
+                            </DropDownButton.Flyout>
+                        </DropDownButton>
+                        <!--  The highlights while the timeline is put away: go to one, play it, or make a GIF of it.  -->
+                        <DropDownButton
+                            x:Name="CollapsedHighlightsButton"
+                            VerticalAlignment="Stretch"
+                            AutomationProperties.AutomationId="StudioCollapsedHighlightsButton"
+                            AutomationProperties.Name="Highlights"
+                            IsEnabled="{x:Bind ViewModel.IsHighlightLaneShown, Mode=OneWay}"
+                            ToolTipService.ToolTip="Highlights">
+                            <FontIcon
+                                AutomationProperties.AccessibilityView="Raw"
+                                FontSize="14"
+                                Glyph="{x:Bind editing:StudioGlyphs.Highlight}" />
+                            <DropDownButton.Flyout>
+                                <MenuFlyout x:Name="CollapsedHighlightsMenu" Opening="OnCollapsedHighlightsOpening" Placement="BottomEdgeAlignedLeft" />
+                            </DropDownButton.Flyout>
+                        </DropDownButton>
+                    </StackPanel>
                     <TextBlock
                         Grid.Column="1"
                         Margin="4,0,0,0"
@@ -698,7 +1205,7 @@
             </StackPanel>
         </Border>
 
-        <!--  Over the disabled editor while a video is being rendered.  -->
+        <!--  Over the disabled editor while a video or its audio is being rendered.  -->
         <Grid
             x:Name="ExportOverlay"
             Grid.Row="1"
@@ -718,7 +1225,7 @@
                         AutomationProperties.AutomationId="StudioExportingText"
                         AutomationProperties.HeadingLevel="Level1"
                         Style="{StaticResource BodyStrongTextBlockStyle}"
-                        Text="Exporting&#x2026;" />
+                        Text="{x:Bind ViewModel.ExportingText, Mode=OneWay}" />
                     <ProgressBar
                         AutomationProperties.AutomationId="StudioExportProgressBar"
                         AutomationProperties.Name="Export progress"
