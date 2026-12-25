@@ -291,6 +291,33 @@ namespace TinyClips.Core.Tests
         }
 
         [Fact]
+        public async Task CtrlStartsTheSlowPointerOnTheOverlayThatGetsTheMoves()
+        {
+            var frame = new CapturedFrame(new byte[4], 1, 1);
+            using var services = new ServiceCollection()
+                .AddSingleton<ICaptureSettings>(new CaptureSettings(new MemorySettings()))
+                .AddSingleton<IScreenCaptureService>(new FakeCapture(frame, frame))
+                .BuildServiceProvider();
+            TinyClips.App.App.Services = services;
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            RegionSelectWindow.Windows.Clear();
+            var selection = RegionSelectController.RunAsync(new[] { Monitor(0, 1), Monitor(800, 2) }, cancellation.Token);
+            var left = RegionSelectWindow.Windows[0];
+            var right = RegionSelectWindow.Windows[1];
+
+            // Without a drag each overlay checks whether the cursor is on its display.
+            left.PrecisionKey();
+            Assert.Equal((1, 1), (left.PrecisionStarts, right.PrecisionStarts));
+            // A drag captures the pointer, so only the dragging overlay gets the moves.
+            right.IsDragging = true;
+            left.PrecisionKey();
+            Assert.Equal((1, 2), (left.PrecisionStarts, right.PrecisionStarts));
+
+            cancellation.Cancel();
+            Assert.Null(await selection);
+        }
+
+        [Fact]
         public async Task KeysOnAnyOverlayRouteToTheSelectionOwner()
         {
             var frame = new CapturedFrame(new byte[4], 1, 1);
@@ -638,6 +665,7 @@ namespace TinyClips.App
         private readonly Func<RegionSelectWindow, bool> _tryClaimMonitor;
         private readonly Action<RegionSelectWindow> _keyboardSelectionStarted;
         private readonly Action _selectionReview;
+        private readonly Action _precisionKey;
         private bool _snapMode;
 
         public static List<RegionSelectWindow> Windows { get; } = [];
@@ -655,6 +683,7 @@ namespace TinyClips.App
         public PixelRect? Highlight { get; private set; }
         public bool Closed { get; private set; }
         public int ActivationCount { get; private set; }
+        public int PrecisionStarts { get; private set; }
 
         public RegionSelectWindow(
             MonitorInfo monitor, Task<CapturedFrame?> backdrop, Action<RegionSelectResult?> complete,
@@ -665,6 +694,7 @@ namespace TinyClips.App
             Func<RegionSelectWindow, bool> tryClaimMonitor,
             Action<RegionSelectWindow> keyboardSelectionStarted,
             Action selectionReview,
+            Action precisionKey,
             bool confirmRegionSelection, bool showInstructions, int initialX, int initialY, bool requireFrozenBackdrop)
         {
             _monitor = monitor;
@@ -679,6 +709,7 @@ namespace TinyClips.App
             _tryClaimMonitor = tryClaimMonitor;
             _keyboardSelectionStarted = keyboardSelectionStarted;
             _selectionReview = selectionReview;
+            _precisionKey = precisionKey;
             ShowInstructions = showInstructions;
             WindowHandle = 100 + Windows.Count;
             Windows.Add(this);
@@ -708,6 +739,8 @@ namespace TinyClips.App
         public RegionSelectWindow? KeyboardOwner => _keyboardOwner();
         public void StartKeyboardSelection() => _keyboardSelectionStarted(this);
         public void StartMouseReview() => _selectionReview();
+        public void PrecisionKey() => _precisionKey();
+        public void BeginPrecisionPointer() => PrecisionStarts++;
         public bool SnapWheel(int delta) => _snapWheel(this, delta);
         public void Hover(int x, int y) => _hover(this, x, y);
         public void PressEnter()

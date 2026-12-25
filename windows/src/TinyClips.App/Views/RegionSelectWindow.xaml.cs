@@ -54,6 +54,7 @@ public sealed partial class RegionSelectWindow : Window
     private readonly Func<RegionSelectWindow, bool> _tryClaimMonitor;
     private readonly Action<RegionSelectWindow> _onKeyboardSelectionStarted;
     private readonly Action _onSelectionReview;
+    private readonly Action _onPrecisionKeyDown;
     private readonly RegionSelectionInteraction _interaction;
     private readonly bool _confirmRegionSelection;
     private readonly bool _showInstructions;
@@ -106,6 +107,7 @@ public sealed partial class RegionSelectWindow : Window
         Func<RegionSelectWindow, bool> tryClaimMonitor,
         Action<RegionSelectWindow> onKeyboardSelectionStarted,
         Action onSelectionReview,
+        Action onPrecisionKeyDown,
         bool confirmRegionSelection,
         bool showInstructions,
         int initialX,
@@ -126,6 +128,7 @@ public sealed partial class RegionSelectWindow : Window
         _tryClaimMonitor = tryClaimMonitor;
         _onKeyboardSelectionStarted = onKeyboardSelectionStarted;
         _onSelectionReview = onSelectionReview;
+        _onPrecisionKeyDown = onPrecisionKeyDown;
         _confirmRegionSelection = confirmRegionSelection;
         _showInstructions = showInstructions;
         _requireFrozenBackdrop = requireFrozenBackdrop;
@@ -605,6 +608,28 @@ public sealed partial class RegionSelectWindow : Window
         return cursor;
     }
 
+    /// <summary>
+    /// Starts the slow pointer from where the cursor is when Ctrl goes down, so the first move
+    /// after it is slowed too. Only the overlay that gets the moves needs it.
+    /// </summary>
+    internal void BeginPrecisionPointer()
+    {
+        if (_completed || _closedByController || !GetCursorPos(out var cursor))
+        {
+            return;
+        }
+
+        var onMonitor = cursor.X >= _monitor.X && cursor.X < _monitor.X + _monitor.Width
+            && cursor.Y >= _monitor.Y && cursor.Y < _monitor.Y + _monitor.Height;
+        if (!_dragging && !onMonitor)
+        {
+            return;
+        }
+
+        _precision.Reset();
+        _precision.Next(cursor.X, cursor.Y);
+    }
+
     private void EndPrecisionPointer()
     {
         _precision.Reset();
@@ -1018,6 +1043,15 @@ public sealed partial class RegionSelectWindow : Window
         {
             e.Handled = true;
             _onMagnifierKeyDown(e.KeyStatus.WasKeyDown);
+            return;
+        }
+
+        if (e.Key == VirtualKey.Control)
+        {
+            if (!e.KeyStatus.WasKeyDown)
+            {
+                _onPrecisionKeyDown();
+            }
             return;
         }
 

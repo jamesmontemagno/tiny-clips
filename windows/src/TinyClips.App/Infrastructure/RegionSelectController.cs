@@ -226,6 +226,19 @@ public static class RegionSelectController
 
         void OnSelectionReview() => SetSnapActive(false);
 
+        void OnPrecisionKeyDown()
+        {
+            // Moves go to the overlay that is dragging, else to the one under the cursor.
+            var dragging = windows.FirstOrDefault(window => window.IsDragging);
+            foreach (var window in windows)
+            {
+                if (dragging is null || window == dragging)
+                {
+                    window.BeginPrecisionPointer();
+                }
+            }
+        }
+
         void OnMagnifierKeyDown(bool isRepeat)
         {
             var active = RegionMagnifierInteraction.ActiveAfterKeyDown(magnifierActive, isRepeat);
@@ -459,7 +472,7 @@ public static class RegionSelectController
                     monitor, backdrops[i], Complete, OnMagnifierKeyDown, OnDeactivated,
                     OnSnapKeyDown, OnHover, OnSnapStep, OnSnapWheel, OnSnapCommit,
                     KeyboardOwner, TryClaimMonitor, OnKeyboardSelectionStarted, OnSelectionReview,
-                    confirmRegionSelection, showInstructions, initialX, initialY, requireFrozenBackdrop));
+                    OnPrecisionKeyDown, confirmRegionSelection, showInstructions, initialX, initialY, requireFrozenBackdrop));
             }
 
             if (requireFrozenBackdrop)
