@@ -15,9 +15,10 @@ enum RegionLabelFont {
 struct RegionMagnifierState {
     private(set) var isActive = false
     private(set) var generation = 0
-    /// Samples requested at or before this token are stale: the latest one shown, or the last
-    /// toggle or stop.
-    private var oldestAccepted = 0
+    /// Samples requested at or before this token are stale: the last toggle or stop.
+    private var invalidated = 0
+    /// The request of the sample on screen. Later screen frames for it refresh the image.
+    private var shown = 0
 
     mutating func setActive(_ active: Bool) {
         guard isActive != active else { return }
@@ -28,7 +29,7 @@ struct RegionMagnifierState {
     /// Drops every sample requested so far, such as when the sampler stops.
     mutating func invalidate() {
         generation += 1
-        oldestAccepted = generation
+        invalidated = generation
     }
 
     func activeAfterKeyDown(isRepeat: Bool) -> Bool {
@@ -40,11 +41,13 @@ struct RegionMagnifierState {
         return generation
     }
 
-    /// Accepts a sample that is newer than the one shown. Samples arrive after the pointer has
-    /// moved on, so waiting for the latest request would drop nearly all of them while it moves.
+    /// Accepts a sample for the shown request or a newer one. Samples arrive after the pointer has
+    /// moved on, so waiting for the latest request would drop nearly all of them while it moves,
+    /// and the sampler sends each new screen frame for the same request, which refreshes the
+    /// image while the pointer stays still.
     mutating func accept(_ token: Int) -> Bool {
-        guard isActive, token > oldestAccepted, token <= generation else { return false }
-        oldestAccepted = token
+        guard isActive, token > invalidated, token >= shown, token <= generation else { return false }
+        shown = token
         return true
     }
 }
