@@ -873,6 +873,8 @@ public sealed partial class RegionSelectWindow : Window
     internal void SetInputOwner(bool isOwner)
     {
         _isInputOwner = isOwner;
+        // The ratio may have been picked on another display's overlay.
+        _aspect = RegionDragGeometry.AspectRatio(_settings.RegionAspectRatio);
         if (isOwner && !_interaction.IsKeyboardOwned && _interaction.State == RegionSelectionState.Aiming)
         {
             _current = PointForEdge(_interaction.Aim);
