@@ -40,6 +40,10 @@ In [Xcode](../CONTRIBUTING.md#project-setup), run **TinyClips** (Cmd-R). Allow s
    a second display, disconnect it, and reopen the picker: all controls should be reachable.
    Try scrolling capture and a camera-only take, too. With VoiceOver, use the **Move panel**
    handle's actions to move to a corner. Moving controls should not move the capture target.
+5. Add a mark in the screenshot editor and choose **More → Pin to Screen** without saving.
+   The edited image should float in the center of the display under the pointer. Move it with
+   an arrow key, resize with Shift and an arrow key, then press Esc. Only the pin should close.
+   Repeat with a saved screenshot from **Recent Captures** or the **Clips Library**.
 
 ## Precision tools
 

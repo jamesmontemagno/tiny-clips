@@ -81,9 +81,9 @@ final class ScreenshotPinPanel: NSPanel, NSWindowDelegate {
                             height: CGFloat(image.height) / screen.backingScaleFactor)
         let fraction = min(1, visible.width * 0.55 / native.width, visible.height * 0.55 / native.height)
         let size = NSSize(width: native.width * fraction, height: native.height * fraction)
+        // The screen: initializer calls back into an initializer this subclass doesn't inherit.
         super.init(contentRect: NSRect(origin: .zero, size: size),
-                   styleMask: [.borderless, .resizable, .nonactivatingPanel], backing: .buffered,
-                   defer: false, screen: screen)
+                   styleMask: [.borderless, .resizable, .nonactivatingPanel], backing: .buffered, defer: false)
         self.title = title
         isReleasedWhenClosed = false
         level = .floating
