@@ -128,13 +128,14 @@ report() { # report ok|missing|optional name [fix]
 setup_windows() {
     [ $# -eq 0 ] || { usage >&2; exit 2; }
 
-    # The .NET SDK that global.json selects.
+    # The .NET SDK that global.json selects. Run from the repository root, `dotnet --version`
+    # resolves it with global.json's roll-forward rules and fails when no installed SDK matches.
     sdk=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' global.json | head -n 1)
     major=${sdk%%.*}
-    if command -v dotnet >/dev/null && dotnet --list-sdks | grep -q "^$major\."; then
-        report ok ".NET $major SDK (global.json: $sdk)"
+    if command -v dotnet >/dev/null && resolved=$(dotnet --version 2>/dev/null); then
+        report ok ".NET SDK $resolved (global.json: $sdk)"
     else
-        report missing ".NET $major SDK (global.json: $sdk)" \
+        report missing ".NET SDK $sdk or a later ${sdk%??}xx patch (global.json)" \
             "install it from https://dotnet.microsoft.com/download/dotnet/$major.0"
     fi
 
