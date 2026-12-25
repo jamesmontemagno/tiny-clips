@@ -184,10 +184,8 @@ public static class RegionSelectController
                 window.SetInputOwner(window == owner);
             }
 
-            if (magnifierActive)
-            {
-                SetMagnifierActive(true);
-            }
+            // Space shows the magnifiers even with M off, so the owner needs permission either way.
+            SetMagnifierActive(magnifierActive);
         }
 
         RegionSelectWindow? KeyboardOwner() =>

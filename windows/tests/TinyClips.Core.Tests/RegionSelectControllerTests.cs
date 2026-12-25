@@ -291,6 +291,34 @@ namespace TinyClips.Core.Tests
         }
 
         [Fact]
+        public async Task MagnifierPermissionFollowsTheOwnerWithTheMagnifierOff()
+        {
+            var frame = new CapturedFrame(new byte[4], 1, 1);
+            using var services = new ServiceCollection()
+                .AddSingleton<ICaptureSettings>(new CaptureSettings(new MemorySettings()) { RegionMagnifierEnabled = false })
+                .AddSingleton<IScreenCaptureService>(new FakeCapture(frame, frame))
+                .BuildServiceProvider();
+            TinyClips.App.App.Services = services;
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            RegionSelectWindow.Windows.Clear();
+            var selection = RegionSelectController.RunAsync(new[] { Monitor(0, 1), Monitor(800, 2) }, cancellation.Token);
+            var left = RegionSelectWindow.Windows[0];
+            var right = RegionSelectWindow.Windows[1];
+
+            // Space shows the magnifiers on the dragging overlay even when M is off.
+            Assert.True(right.TryClaim());
+            Assert.True(right.MagnifierAllowed);
+            Assert.False(left.MagnifierAllowed);
+            Assert.False(right.Magnifier);
+            Assert.True(left.TryClaim());
+            Assert.True(left.MagnifierAllowed);
+            Assert.False(right.MagnifierAllowed);
+
+            cancellation.Cancel();
+            Assert.Null(await selection);
+        }
+
+        [Fact]
         public async Task CtrlStartsTheSlowPointerOnTheOverlayThatGetsTheMoves()
         {
             var frame = new CapturedFrame(new byte[4], 1, 1);
@@ -680,6 +708,7 @@ namespace TinyClips.App
         public bool HasSnapHighlight => _snapMode && Highlight is not null;
         public bool SnapMode => _snapMode;
         public bool Magnifier { get; private set; }
+        public bool MagnifierAllowed { get; private set; }
         public PixelRect? Highlight { get; private set; }
         public bool Closed { get; private set; }
         public int ActivationCount { get; private set; }
@@ -715,7 +744,11 @@ namespace TinyClips.App
             Windows.Add(this);
         }
 
-        public void SetMagnifierActive(bool active, bool allowed) => Magnifier = active && allowed;
+        public void SetMagnifierActive(bool active, bool allowed)
+        {
+            Magnifier = active && allowed;
+            MagnifierAllowed = allowed;
+        }
         public void SetInputOwner(bool isOwner) => IsInputOwner = isOwner;
         public void SetSnapMode(bool active)
         {
