@@ -382,6 +382,38 @@ struct InspectorMenuPicker<Options: View>: View {
     }
 }
 
+/// Snap the value instead of passing `step` to Slider, which draws a tick for every increment.
+struct EditorStepSlider<Value: BinaryFloatingPoint>: View where Value.Stride: BinaryFloatingPoint {
+    @Binding var value: Value
+    let range: ClosedRange<Value>
+    let step: Value
+    var onEditingChanged: (Bool) -> Void = { _ in }
+
+    var body: some View {
+        Slider(value: Binding(get: { value }, set: setValue), in: range, onEditingChanged: onEditingChanged)
+            .focusable()
+            .onMoveCommand { direction in
+                switch direction {
+                case .up, .right: setValue(value + step)
+                case .down, .left: setValue(value - step)
+                @unknown default: break
+                }
+            }
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: setValue(value + step)
+                case .decrement: setValue(value - step)
+                @unknown default: break
+                }
+            }
+    }
+
+    private func setValue(_ proposed: Value) {
+        let snapped = StudioEditorModel.snapped(Double(proposed), toStep: Double(step))
+        value = min(range.upperBound, max(range.lowerBound, Value(snapped)))
+    }
+}
+
 struct SwatchColorPicker: View {
     let label: String
     @Binding var color: Color
@@ -590,8 +622,8 @@ struct MarkGradientEditor: View {
                     .help("Auto: follow the shape diagonal or the direction of the arrow or line")
                     .accessibilityLabel("Reset \(label) gradient angle to Auto")
             }
-            Slider(value: Binding(get: { paint.angle ?? 45 }, set: { paint.angle = $0.rounded() }),
-                   in: 0...360, step: 1, onEditingChanged: onEditingChanged)
+            EditorStepSlider(value: Binding(get: { paint.angle ?? 45 }, set: { paint.angle = $0 }),
+                             range: 0...360, step: 1, onEditingChanged: onEditingChanged)
                 .help("Clockwise from left to right, before rotating the mark")
                 .accessibilityLabel("\(label) gradient angle")
                 .accessibilityValue(angleText)

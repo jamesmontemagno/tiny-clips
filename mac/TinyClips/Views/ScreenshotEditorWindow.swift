@@ -2195,7 +2195,7 @@ extension ScreenshotPropertyInspector {
             }
             Group {
                 if let step {
-                    Slider(value: value, in: range, step: step, onEditingChanged: onEditingChanged)
+                    EditorStepSlider(value: value, range: range, step: step, onEditingChanged: onEditingChanged)
                 } else {
                     Slider(value: value, in: range, onEditingChanged: onEditingChanged)
                 }
@@ -2874,7 +2874,7 @@ extension ScreenshotPropertyInspector {
                         Text("Direction: \(Int(viewModel.gradientDirectionDegrees))°")
                             .font(.caption)
                             .foregroundStyle(.secondary)
-                        Slider(value: $viewModel.gradientDirectionDegrees, in: 0...360, step: 1)
+                        EditorStepSlider(value: $viewModel.gradientDirectionDegrees, range: 0...360, step: 1)
                             .accessibilityLabel("Gradient direction")
                             .accessibilityValue("\(Int(viewModel.gradientDirectionDegrees)) degrees")
                             .accessibilityHint("Direction from the first color to the second. 0 degrees is left to right; 90 degrees is top to bottom.")
@@ -2886,7 +2886,9 @@ extension ScreenshotPropertyInspector {
                 Text("Padding: \(Int(viewModel.canvasPadding)) px")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Slider(value: $viewModel.canvasPadding, in: 0...160, step: 2)
+                EditorStepSlider(value: $viewModel.canvasPadding, range: 0...160, step: 2)
+                    .accessibilityLabel("Padding")
+                    .accessibilityValue("\(Int(viewModel.canvasPadding)) pixels")
             }
 
             Toggle("Expand canvas to fit annotations", isOn: Binding(
@@ -2929,14 +2931,18 @@ extension ScreenshotPropertyInspector {
                 Text("Image corners: \(Int(viewModel.canvasCornerRadius)) px")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Slider(value: $viewModel.canvasCornerRadius, in: 0...60, step: 1)
+                EditorStepSlider(value: $viewModel.canvasCornerRadius, range: 0...60, step: 1)
+                    .accessibilityLabel("Image corners")
+                    .accessibilityValue("\(Int(viewModel.canvasCornerRadius)) pixels")
             }
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("Shadow: \(Int(viewModel.canvasShadowRadius))")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                Slider(value: $viewModel.canvasShadowRadius, in: 0...40, step: 1)
+                EditorStepSlider(value: $viewModel.canvasShadowRadius, range: 0...40, step: 1)
+                    .accessibilityLabel("Shadow")
+                    .accessibilityValue("\(Int(viewModel.canvasShadowRadius))")
             }
         }
     }
@@ -3069,10 +3075,9 @@ extension ScreenshotEditorView {
 
     private var scaleSliderRow: some View {
         HStack(spacing: 8) {
-            Slider(value: scaleBinding, in: 10...100, step: 1) {
-                Text("Image scale")
-            }
-            .accessibilityValue("\(viewModel.saveScale) percent")
+            EditorStepSlider(value: scaleBinding, range: 10...100, step: 1)
+                .accessibilityLabel("Image scale")
+                .accessibilityValue("\(viewModel.saveScale) percent")
 
             Text("\(viewModel.saveScale)%")
                 .font(.caption.monospacedDigit())
@@ -3125,7 +3130,9 @@ extension ScreenshotEditorView {
                     Text("\(viewModel.saveFormat.label) quality: \(Int(viewModel.saveJpegQuality * 100))%")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                    Slider(value: $viewModel.saveJpegQuality, in: 0.1...1.0, step: 0.05)
+                    EditorStepSlider(value: $viewModel.saveJpegQuality, range: 0.1...1.0, step: 0.05)
+                        .accessibilityLabel("\(viewModel.saveFormat.label) quality")
+                        .accessibilityValue("\(Int(viewModel.saveJpegQuality * 100)) percent")
                 }
             }
 
