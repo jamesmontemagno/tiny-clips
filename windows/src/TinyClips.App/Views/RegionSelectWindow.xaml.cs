@@ -690,6 +690,12 @@ public sealed partial class RegionSelectWindow : Window
 
     private void OnPointerExited(object sender, PointerRoutedEventArgs e)
     {
+        // The next overlay hides the cursor itself; showing it here keeps the hides balanced.
+        if (!_dragging)
+        {
+            EndPrecisionPointer();
+        }
+
         if (!_dragging && !_interaction.IsKeyboardOwned && _interaction.State != RegionSelectionState.Ready)
         {
             Magnifier.Visibility = Visibility.Collapsed;
