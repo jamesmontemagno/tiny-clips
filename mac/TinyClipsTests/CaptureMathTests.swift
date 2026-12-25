@@ -203,30 +203,43 @@ final class CaptureMathTests: XCTestCase {
         }
     }
 
-    func testRegionMagnifierTogglesWithoutRepeatingAndRejectsLateFrames() {
+    func testRegionMagnifierTogglesWithoutRepeatingAndRejectsStaleFrames() {
         var state = RegionMagnifierState()
         var next = state.activeAfterKeyDown(isRepeat: false)
         state.setActive(next)
         XCTAssertTrue(state.isActive)
         let first = state.nextRequest()
-        XCTAssertTrue(state.accepts(first))
         next = state.activeAfterKeyDown(isRepeat: true)
         state.setActive(next)
-        XCTAssertTrue(state.accepts(first))
+        XCTAssertTrue(state.accept(first))
+        XCTAssertFalse(state.accept(first), "A frame is shown once")
         let latest = state.nextRequest()
-        XCTAssertFalse(state.accepts(first))
-        XCTAssertTrue(state.accepts(latest))
         next = state.activeAfterKeyDown(isRepeat: false)
         state.setActive(next)
         XCTAssertFalse(state.isActive)
-        XCTAssertFalse(state.accepts(latest))
+        XCTAssertFalse(state.accept(latest))
         next = state.activeAfterKeyDown(isRepeat: true)
         state.setActive(next)
         XCTAssertFalse(state.isActive)
         next = state.activeAfterKeyDown(isRepeat: false)
         state.setActive(next)
         XCTAssertTrue(state.isActive)
-        XCTAssertFalse(state.accepts(latest))
+        XCTAssertFalse(state.accept(latest), "Frames from before a toggle stay dropped")
+    }
+
+    func testRegionMagnifierShowsFramesThatArriveAfterNewerRequests() {
+        var state = RegionMagnifierState()
+        state.setActive(true)
+        let first = state.nextRequest()
+        let second = state.nextRequest()
+        let third = state.nextRequest()
+        XCTAssertTrue(state.accept(second), "The pointer moved on, but this frame is newer than the shown one")
+        XCTAssertFalse(state.accept(first), "Older than the shown frame")
+        XCTAssertTrue(state.accept(third))
+        let pending = state.nextRequest()
+        state.invalidate()
+        XCTAssertFalse(state.accept(pending), "Stopping the sampler drops frames in flight")
+        XCTAssertTrue(state.accept(state.nextRequest()))
     }
 
     func testRegionSnapWindowConvertsFramesAndPicksTopmostWindow() {

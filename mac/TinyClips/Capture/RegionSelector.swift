@@ -6,11 +6,20 @@ import ScreenCaptureKit
 struct RegionMagnifierState {
     private(set) var isActive = false
     private(set) var generation = 0
+    /// Samples requested at or before this token are stale: the latest one shown, or the last
+    /// toggle or stop.
+    private var oldestAccepted = 0
 
     mutating func setActive(_ active: Bool) {
         guard isActive != active else { return }
         isActive = active
+        invalidate()
+    }
+
+    /// Drops every sample requested so far, such as when the sampler stops.
+    mutating func invalidate() {
         generation += 1
+        oldestAccepted = generation
     }
 
     func activeAfterKeyDown(isRepeat: Bool) -> Bool {
@@ -22,8 +31,12 @@ struct RegionMagnifierState {
         return generation
     }
 
-    func accepts(_ token: Int) -> Bool {
-        isActive && token == generation
+    /// Accepts a sample that is newer than the one shown. Samples arrive after the pointer has
+    /// moved on, so waiting for the latest request would drop nearly all of them while it moves.
+    mutating func accept(_ token: Int) -> Bool {
+        guard isActive, token > oldestAccepted, token <= generation else { return false }
+        oldestAccepted = token
+        return true
     }
 }
 
@@ -1157,7 +1170,7 @@ private class RegionSelectorController {
             includeTinyClips: CaptureSettings.shared.includeTinyClipsInCapture,
             onSample: { [weak self, weak view] sample in
                 guard let self, let view, self.magnifierView === view,
-                      self.magnifierState.accepts(sample.token) else { return }
+                      self.magnifierState.accept(sample.token) else { return }
                 view.setMagnifierSample(sample)
             },
             onFailure: { [weak self, weak view] error in
@@ -1199,7 +1212,7 @@ private class RegionSelectorController {
     private func failMagnifier(in view: RegionSelectionView, error: Error) {
         guard magnifierState.isActive, magnifierView === view, !samplerFailed else { return }
         samplerFailed = true
-        _ = magnifierState.nextRequest()
+        magnifierState.invalidate()
         sampler?.stop()
         NSLog("Region magnifier unavailable: %@", error.localizedDescription)
         view.showMagnifierUnavailable()
@@ -1209,7 +1222,7 @@ private class RegionSelectorController {
     }
 
     private func stopSampler() {
-        _ = magnifierState.nextRequest()
+        magnifierState.invalidate()
         sampler?.stop()
         sampler = nil
         samplerSession = nil
