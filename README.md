@@ -104,12 +104,12 @@ TinyClips requires **Screen Recording** permission. On first launch, macOS will 
 | Action | Shortcut |
 |--------|----------|
 | Screenshot | ⌃⌥⌘5 |
-| Record Video | Not set by default; configure in Settings → Shortcuts |
-| Record GIF | Not set by default; configure in Settings → Shortcuts |
-| Screenshot Region (no picker) | Not set by default; configure in Settings → Shortcuts |
-| Screenshot Window (no picker) | Not set by default; configure in Settings → Shortcuts |
-| Screenshot Screen (no picker) | Not set by default; configure in Settings → Shortcuts |
-| Copy Text from Region | Not set by default; configure in Settings → Shortcuts |
+| Record Video | Not set by default; configure in Settings → Keyboard Shortcuts |
+| Record GIF | Not set by default; configure in Settings → Keyboard Shortcuts |
+| Screenshot Region (no picker) | Not set by default; configure in Settings → Keyboard Shortcuts |
+| Screenshot Window (no picker) | Not set by default; configure in Settings → Keyboard Shortcuts |
+| Screenshot Screen (no picker) | Not set by default; configure in Settings → Keyboard Shortcuts |
+| Copy Text from Region | Not set by default; configure in Settings → Keyboard Shortcuts |
 | Picker: Region / Screen / Window | R / S / W |
 | Region selection: Move 1 / 10 pixels | Arrows / Shift+Arrows |
 | Region selection: Start / finish | Space / Space or click |
@@ -167,12 +167,12 @@ See the [Windows README](windows/README.md) for full build, layout, and CI detai
 | Action | Shortcut |
 |--------|----------|
 | Screenshot | Ctrl+Shift+5 |
-| Screenshot Region (no picker) | Not set by default; configure in Settings → Keyboard shortcuts |
-| Screenshot Window (no picker) | Not set by default; configure in Settings → Keyboard shortcuts |
-| Screenshot Screen (no picker) | Not set by default; configure in Settings → Keyboard shortcuts |
-| Record Video | Not set by default; configure in Settings → Keyboard shortcuts |
-| Record GIF | Not set by default; configure in Settings → Keyboard shortcuts |
-| Recognize Text | Not set by default; configure in Settings → Keyboard shortcuts |
+| Screenshot Region (no picker) | Not set by default; configure in Settings → Keyboard Shortcuts |
+| Screenshot Window (no picker) | Not set by default; configure in Settings → Keyboard Shortcuts |
+| Screenshot Screen (no picker) | Not set by default; configure in Settings → Keyboard Shortcuts |
+| Record Video | Not set by default; configure in Settings → Keyboard Shortcuts |
+| Record GIF | Not set by default; configure in Settings → Keyboard Shortcuts |
+| Recognize Text | Not set by default; configure in Settings → Keyboard Shortcuts |
 | Picker: Region / Screen / Window | R / S / W |
 | Region selection: Move / set corners / capture | Arrows / Shift+Arrows / Space / Enter |
 | Region selection: Magnify | M |
@@ -180,7 +180,7 @@ See the [Windows README](windows/README.md) for full build, layout, and CI detai
 | Stop Recording | Not set by default; optional, active only during recording |
 
 Only Screenshot has a global binding by default. Edit or clear any global shortcut, including
-Stop Recording, in **Settings → Keyboard shortcuts**. Existing saved bindings are preserved.
+Stop Recording, in **Settings → Keyboard Shortcuts**. Existing saved bindings are preserved.
 The same categorized layout separates global shortcuts from fixed window-only references.
 Onboarding offers only Screenshot, Record Video, and Record GIF.
 

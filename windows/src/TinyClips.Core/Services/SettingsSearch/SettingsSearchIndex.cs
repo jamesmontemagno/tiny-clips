@@ -36,6 +36,7 @@ public sealed class SettingsSearchIndex
         ["agent", "agents", "mcp", "automation", "cli"],
         ["update", "updates", "upgrade"],
         ["watermark", "branding"],
+        ["analytics", "stats", "statistics"],
         ["library", "clips", "manager"],
         ["screenshot", "screenshots", "capture"],
         ["video", "recording", "record"],

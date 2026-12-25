@@ -1132,7 +1132,7 @@ public sealed partial class SettingsViewModel : ObservableObject
         catch (Exception ex)
         {
             Debug.WriteLine($"Unable to load capture analytics: {ex}");
-            AnalyticsLoadError = "Couldn't load capture analytics. Reopen Settings to try again.";
+            AnalyticsLoadError = "Couldn't load capture stats. Reopen Settings to try again.";
         }
 
         return Task.CompletedTask;

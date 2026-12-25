@@ -18,7 +18,7 @@
                 Margin="4,8,0,4"
                 AutomationProperties.HeadingLevel="Level1"
                 Style="{StaticResource SubtitleTextBlockStyle}"
-                Text="Keyboard shortcuts" />
+                Text="Keyboard Shortcuts" />
 
             <InfoBar
                 AutomationProperties.AutomationId="HotKeyInstructionsInfoBar"

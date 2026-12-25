@@ -43,7 +43,7 @@ public sealed partial class AnalyticsSettingsSection : UserControl, ISettingsSec
     {
         var dialog = new ContentDialog
         {
-            Title = "Reset capture analytics?",
+            Title = "Reset capture stats?",
             Content = "This clears all local screenshot, video, and GIF counts — including lifetime totals. This can't be undone.",
             PrimaryButtonText = "Reset",
             CloseButtonText = "Cancel",

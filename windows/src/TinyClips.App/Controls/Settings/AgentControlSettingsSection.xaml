@@ -19,7 +19,7 @@
                 <TextBlock
                     AutomationProperties.HeadingLevel="Level1"
                     Style="{StaticResource SubtitleTextBlockStyle}"
-                    Text="Agent control" />
+                    Text="Agent Control" />
                 <TextBlock
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Style="{StaticResource CaptionTextBlockStyle}"

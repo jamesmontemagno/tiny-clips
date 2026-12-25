@@ -45,7 +45,7 @@ struct SettingsSearchEntry: Identifiable, Hashable {
     /// Where the setting is, for example "Video › Audio".
     var location: String {
         if isTab { return "Settings tab" }
-        guard let group, group != title else { return tabTitle }
+        guard let group, group != title, group != tabTitle else { return tabTitle }
         return "\(tabTitle) › \(group)"
     }
 
@@ -169,6 +169,7 @@ struct SettingsSearchIndex {
         ["agent", "agents", "mcp", "automation", "cli"],
         ["update", "updates", "upgrade"],
         ["watermark", "branding"],
+        ["analytics", "stats", "statistics"],
         ["library", "clips", "manager"],
         ["screenshot", "screenshots", "capture"],
         ["video", "recording", "record"],
@@ -436,6 +437,7 @@ enum SettingsSearchCatalog {
                 row(.captureBehavior, "Capture Behavior", "Show region capture instructions", "Show keyboard hints, coordinates, and dimensions while selecting a region."),
                 row(.captureBehavior, "Capture Behavior", "Confirm region selection", "Review the selected region and press Return to capture it."),
                 row(.captureBehavior, "Capture Behavior", "Include TinyClips in captures", "For demos and development. TinyClips windows can appear in captures and in window selection."),
+                row(.captureBehavior, "Capture Behavior", "Show watermark", "Adds 'Captured on Tiny Clips' to the bottom-right corner of screenshots, recordings, and GIFs.", keywords: ["branding", "overlay", "logo"]),
             ]
         case .filesAndSaving:
             return [
@@ -449,8 +451,8 @@ enum SettingsSearchCatalog {
             ]
         case .analytics:
             return [
-                row(.analytics, "Capture Analytics", "Time range"),
-                row(.analytics, "Capture Analytics", "Reset analytics", "Clears all local counts, including lifetime totals."),
+                row(.analytics, "Capture Stats", "Time range"),
+                row(.analytics, "Capture Stats", "Reset stats", "Clears all local counts, including lifetime totals."),
                 group(.analytics, "Lifetime Totals", keywords: ["statistics", "stats", "counts"]),
                 group(.analytics, "Insights", keywords: ["statistics", "stats"]),
                 row(.analytics, "Share", "Share a summary", "A quick text summary of your capture activity for the selected range."),
@@ -552,10 +554,6 @@ enum SettingsSearchCatalog {
                 row(.mouseClicks, "GIF", "Use Video click settings", "GIF recordings use the same click effect as Video."),
                 row(.mouseClicks, "Live Click Animations", "ClickLight", "For the best live click animations while you record, install ClickLight."),
             ]
-        case .branding:
-            return [
-                row(.branding, "Branding", "Show 'Captured on Tiny Clips' overlay", "Adds a small watermark to the bottom-right corner of screenshots, recordings, and GIFs.", keywords: ["watermark", "logo"]),
-            ]
         case .shortcuts:
             return shortcutEntries
         case .agentControl:
@@ -585,7 +583,7 @@ enum SettingsSearchCatalog {
         }
     }
 
-    /// The global shortcuts, grouped as the Shortcuts tab shows them, plus its reference groups.
+    /// The global shortcuts, grouped as the Keyboard Shortcuts tab shows them, plus its reference groups.
     static let shortcutGroups: [(title: String, actions: [HotKeyAction])] = [
         ("Screenshots", [.screenshot, .screenshotRegion, .screenshotScreen, .screenshotWindow]),
         ("Recording", [.recordVideo, .studioRecording, .recordGif, .stopRecording]),

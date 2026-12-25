@@ -305,7 +305,7 @@ private struct GuideWindowView: View {
                 ])
             }
             sectionCard(title: "Your current global shortcuts", icon: "command") {
-                Text("Only Screenshot is assigned by default. Change, clear, or reset bindings in Settings → Shortcuts. An unassigned action is still available from the menu bar.")
+                Text("Only Screenshot is assigned by default. Change, clear, or reset bindings in Settings → Keyboard Shortcuts. An unassigned action is still available from the menu bar.")
                 shortcutRow(title: "Screenshot", action: .screenshot)
                 shortcutRow(title: "Screenshot Region (no picker)", action: .screenshotRegion)
                 shortcutRow(title: "Screenshot Window (no picker)", action: .screenshotWindow)
@@ -320,7 +320,7 @@ private struct GuideWindowView: View {
                 feature("Picker", "R: Region · S: Screen · W: Window · P: Scroll (screenshots) · Esc: Cancel. Window selection also supports Tab/Shift-Tab and Enter.")
                 feature("Menus and tooltips", "With the countdown off, hover over the item and press your Screenshot Region shortcut to freeze the screen. Then select the area to capture. For a delayed freeze, turn on Freeze before selecting in the countdown menu.")
                 feature("Region selection", "Drag to select a region, or press Space to start and Space or click to finish. Arrow keys move the crosshair by one capture pixel; hold Shift to move ten. The readout shows capture-pixel coordinates and size. Press M to magnify or S to snap to an area under the pointer. Scroll or press Up or Down Arrow to change the area, then click or press Return to select it. Selections capture immediately by default. Turn on Confirm region selection in Settings → Capture Behavior to review the region and press Return to capture. Esc cancels.")
-                feature("Editors, Studio, and library", "Their fixed shortcuts work only in the relevant window; they are not global bindings. See the separate references in Settings → Shortcuts and each feature's menus.")
+                feature("Editors, Studio, and library", "Their fixed shortcuts work only in the relevant window; they are not global bindings. See the separate references in Settings → Keyboard Shortcuts and each feature's menus.")
                 feature("Settings and Quit", "⌘, opens Settings; ⌘Q quits Tiny Clips. Use the floating Stop button if you have not assigned a recording shortcut.")
             }
             sectionCard(title: "Preferences and permissions", icon: "slider.horizontal.3") {

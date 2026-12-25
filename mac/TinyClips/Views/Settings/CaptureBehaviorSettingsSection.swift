@@ -33,6 +33,13 @@ struct CaptureBehaviorSettingsSection: View {
                 isOn: $settings.includeTinyClipsInCapture,
                 help: "For developer/demo use. When enabled, TinyClips windows can appear in screenshots, recordings, and window selection."
             )
+
+            SettingsToggleRow(
+                title: "Show watermark",
+                description: "Adds 'Captured on Tiny Clips' to the bottom-right corner of screenshots, recordings, and GIFs.",
+                isOn: $settings.showBrandingOverlay,
+                help: "Adds a 'Captured on Tiny Clips' watermark to the bottom-right corner of screenshots, recordings, and GIFs."
+            )
         }
     }
 }

@@ -23,7 +23,6 @@ final class SettingsSearchTests: XCTestCase {
     func testCommonSynonymsAndPhrases() throws {
         let cases = [
             ("fps", "Frame rate"),
-            ("watermark", "Show 'Captured on Tiny Clips' overlay"),
             ("mic", "Microphone input"),
         ]
         for (query, expected) in cases {
@@ -32,10 +31,43 @@ final class SettingsSearchTests: XCTestCase {
         }
     }
 
-    func testTabNameRanksTheTabFirst() throws {
-        let top = try XCTUnwrap(index.search("shortcuts").first)
-        XCTAssertTrue(top.entry.isTab)
-        XCTAssertEqual(top.entry.destination, .tab(.shortcuts))
+    func testCurrentAndPreviousPageNamesRankThePageFirst() throws {
+        let names: [(String, SettingsTab)] = [
+            ("keyboard shortcuts", .shortcuts), ("shortcuts", .shortcuts), ("hotkeys", .shortcuts),
+            ("capture stats", .analytics), ("analytics", .analytics), ("agent control", .agentControl),
+        ]
+        for (query, tab) in names {
+            let top = try XCTUnwrap(index.search(query).first, query)
+            XCTAssertFalse(top.isClosestMatch, query)
+            XCTAssertTrue(top.entry.isTab, query)
+            XCTAssertEqual(top.entry.destination, .tab(tab), query)
+        }
+        XCTAssertEqual(index.search("reset analytics").first?.entry.title, "Reset stats")
+    }
+
+    func testSidebarGroupsKeepEveryVisiblePageInSearch() {
+        var pages: [SettingsTab] = [
+            .general, .shortcuts,
+            .captureBehavior, .screenshot, .video, .gif,
+            .studio, .styles, .teleprompter, .mouseClicks,
+            .filesAndSaving, .analytics, .agentControl,
+        ]
+#if APPSTORE
+        pages.append(.pro)
+#endif
+        pages.append(.about)
+        XCTAssertEqual(index.entries.filter(\.isTab).map(\.destination), pages.map { .tab($0) })
+    }
+
+    func testBrandingRevealsTheWatermarkInCaptureBehavior() throws {
+        for query in ["branding", "watermark", "Show 'Captured on Tiny Clips' overlay"] {
+            let top = try XCTUnwrap(index.search(query).first, query)
+            XCTAssertEqual(top.entry.destination, .tab(.captureBehavior))
+            XCTAssertEqual(top.entry.location, "Capture Behavior")
+            XCTAssertFalse(top.isClosestMatch)
+            XCTAssertEqual(top.entry.title, "Show watermark")
+            XCTAssertTrue(top.entry.anchorsRow)
+        }
     }
 
     func testTypoReturnsClosestMatches() throws {
@@ -118,7 +150,7 @@ final class SettingsSearchTests: XCTestCase {
 
     private static func sourceFiles(for tab: SettingsTab) -> [String] {
         switch tab {
-        case .general, .branding: return ["GeneralSettingsSection.swift"]
+        case .general: return ["GeneralSettingsSection.swift"]
         case .captureBehavior: return ["CaptureBehaviorSettingsSection.swift"]
         case .filesAndSaving: return ["FilesAndSavingSettingsSection.swift"]
         case .analytics: return ["AnalyticsSettingsSection.swift"]

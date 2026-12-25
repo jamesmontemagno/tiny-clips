@@ -122,15 +122,24 @@ public sealed class SettingsCaptureGroupingTests
     }
 
     [Fact]
-    public void CaptureAndFilesPages_FollowGeneralAndOwnTheirMovedControls()
+    public void Navigation_GroupsPagesWithoutNestingThem()
     {
-        var items = SettingsMarkup.Elements("SettingsWindow.xaml")
-            .Where(element => element.Name.LocalName == "NavigationViewItem")
-            .Take(3);
+        var navigation = SettingsMarkup.Elements("SettingsWindow.xaml");
+        var menu = navigation.Single(element => element.Name.LocalName == "NavigationView.MenuItems");
+        var footer = navigation.Single(element => element.Name.LocalName == "NavigationView.FooterMenuItems");
         Assert.Equal(
-            ["GeneralNavigationItem", "CaptureBehaviorNavigationItem", "FilesAndSavingNavigationItem"],
-            items.Select(item => item.Attr(Id)));
+            ["General", "Hotkeys",
+             "Capture", "CaptureBehavior", "Screenshot", "Video", "Gif",
+             "Recording & Editing", "Studio", "Styles", "Teleprompter", "MouseClicks",
+             "Files & Activity", "FilesAndSaving", "ClipsLibrary", "Analytics"],
+            menu.Elements().Select(item => item.Name.LocalName == "NavigationViewItemHeader"
+                ? item.Attr("Content") : item.Attr("Tag")));
+        Assert.Equal(["AgentControl", "Support", "About"], footer.Elements().Select(item => item.Attr("Tag")));
+    }
 
+    [Fact]
+    public void CaptureAndFilesPages_OwnTheirMovedControls()
+    {
         var general = SettingsMarkup.AutomationIds("GeneralSettingsSection.xaml");
         var files = SettingsMarkup.AutomationIds("FilesAndSavingSettingsSection.xaml");
         var capture = Groups("CaptureBehaviorSettingsSection.xaml", "Capture Behavior");

@@ -101,18 +101,3 @@ struct GeneralSettingsSection: View {
         notificationPermission = await PermissionManager.shared.notificationPermissionState()
     }
 }
-
-struct BrandingSettingsSection: View {
-    @ObservedObject var settings: CaptureSettings
-
-    var body: some View {
-        SettingsFormSection("Branding", icon: "flag") {
-            SettingsToggleRow(
-                title: "Show 'Captured on Tiny Clips' overlay",
-                description: "Adds a small watermark to the bottom-right corner of screenshots, recordings, and GIFs.",
-                isOn: $settings.showBrandingOverlay,
-                help: "Adds a 'Captured on Tiny Clips' watermark to the bottom-right corner of screenshots, recordings, and GIFs."
-            )
-        }
-    }
-}

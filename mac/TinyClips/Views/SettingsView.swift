@@ -5,21 +5,33 @@ import Combine
 
 enum SettingsTab: String, CaseIterable {
     case general = "General"
+    case shortcuts = "Keyboard Shortcuts"
+
     case captureBehavior = "Capture Behavior"
-    case filesAndSaving = "Files & Saving"
-    case analytics = "Analytics"
     case screenshot = "Screenshot"
-    case styles = "Styles"
     case video = "Video"
-    case studio = "Studio"
-    case teleprompter = "Teleprompter"
     case gif = "GIF"
+
+    case studio = "Studio"
+    case styles = "Styles"
+    case teleprompter = "Teleprompter"
     case mouseClicks = "Mouse Clicks"
-    case branding = "Branding"
-    case shortcuts = "Shortcuts"
+
+    case filesAndSaving = "Files & Saving"
+    case analytics = "Capture Stats"
+
     case agentControl = "Agent Control"
     case pro = "Support"
     case about = "About"
+
+    var headingBefore: String? {
+        switch self {
+        case .captureBehavior: "Capture"
+        case .studio: "Recording & Editing"
+        case .filesAndSaving: "Files & Activity"
+        default: nil
+        }
+    }
 
     var icon: String {
         switch self {
@@ -34,7 +46,6 @@ enum SettingsTab: String, CaseIterable {
         case .teleprompter: return "text.alignleft"
         case .gif: return "photo.on.rectangle"
         case .mouseClicks: return "cursorarrow.rays"
-        case .branding: return "flag"
         case .shortcuts: return "command"
         case .agentControl: return "terminal"
         case .pro: return "star"
@@ -123,8 +134,6 @@ struct SettingsView: View {
                 )
             case .mouseClicks:
                 MouseClicksSettingsSection(settings: settings)
-            case .branding:
-                BrandingSettingsSection(settings: settings)
             case .shortcuts:
                 ShortcutsSettingsSection(settings: settings, captureManager: captureManager)
             case .agentControl:
@@ -150,9 +159,24 @@ struct SettingsView: View {
 
     private var tabList: some View {
         List(selection: $selectedTab) {
-            ForEach(SettingsTab.displayCases, id: \.self) { tab in
+            // Reserve the tab ID for the selectable row, not its preceding heading or divider.
+            ForEach(SettingsTab.displayCases, id: \.rawValue) { tab in
+                // Sidebar Sections get disclosure controls. Keep every page one click away.
+                if let heading = tab.headingBefore {
+                    Text(heading)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.primary.opacity(0.65))
+                        .padding(.top, 8)
+                        .accessibilityAddTraits(.isHeader)
+                        .selectionDisabled()
+                } else if tab == .agentControl {
+                    Divider()
+                        .accessibilityHidden(true)
+                        .selectionDisabled()
+                }
                 Label(tab.rawValue, systemImage: tab.icon)
                     .tag(tab as SettingsTab?)
+                    .id(tab)
             }
         }
     }
@@ -244,23 +268,22 @@ struct SettingsView: View {
                 if isSearching {
                     searchResultsList
                 } else {
-                    tabList
+                    ScrollViewReader { proxy in
+                        tabList
+                            .onChange(of: selectedTab, initial: true) { _, tab in
+                                guard let tab else { return }
+                                // After search, the list's insets are applied on the next turn.
+                                DispatchQueue.main.async { proxy.scrollTo(tab) }
+                            }
+                    }
                 }
             }
             .listStyle(.sidebar)
-            .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 260)
+            .frame(minWidth: 208)
+            .navigationSplitViewColumnWidth(min: 208, ideal: 220, max: 260)
             .searchable(text: $searchText, placement: .sidebar, prompt: "Search settings")
             .searchFocused($isSearchFocused)
             .onChange(of: searchText) { _, _ in selectedSearchResult = nil }
-            .onSubmit(of: .search) {
-                guard let first = searchResults.first else { return }
-                if selectedSearchResult == first.entry.id {
-                    openSearchResult(first.entry)
-                } else {
-                    // Selecting it opens it, and leaves the arrow keys at the top of the list.
-                    selectedSearchResult = first.entry.id
-                }
-            }
             .background {
                 // ⌘F moves to the search field, as in other Mac apps.
                 Button("Search Settings") { isSearchFocused = true }
@@ -289,6 +312,15 @@ struct SettingsView: View {
             }
         }
         .navigationSplitViewStyle(.balanced)
+        // The split view, not the sidebar list, receives Return from the search field.
+        .onSubmit(of: .search) {
+            guard let first = searchResults.first else { return }
+            if selectedSearchResult == first.entry.id {
+                openSearchResult(first.entry)
+            } else {
+                selectedSearchResult = first.entry.id
+            }
+        }
         .frame(
             minWidth: 820,
             idealWidth: 860,
@@ -323,9 +355,10 @@ struct SettingsView: View {
         .onAppear {
             PerformanceSignposts.endSettingsOpenIfNeeded()
             refreshCaptureDevicesIfNeeded()
-            applyRequestedTabIfNeeded()
         }
-        .onReceive(settingsWindowManager.$selectedTab.compactMap { $0 }) { requestedTab in
+        .onChange(of: settingsWindowManager.selectedTab, initial: true) { _, requestedTab in
+            guard let requestedTab else { return }
+            searchText = ""
             selectedTab = requestedTab
             settingsWindowManager.selectedTab = nil
         }
@@ -348,12 +381,6 @@ struct SettingsView: View {
     }
 
     // MARK: - Helpers
-
-    private func applyRequestedTabIfNeeded() {
-        guard let requestedTab = settingsWindowManager.selectedTab else { return }
-        selectedTab = requestedTab
-        settingsWindowManager.selectedTab = nil
-    }
 
     private func chooseSaveDirectory(for captureType: CaptureType) {
         DispatchQueue.main.async {

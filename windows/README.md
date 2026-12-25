@@ -36,7 +36,7 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   **Up**/**Down** to pick a larger or smaller area, then click or press **Enter** to capture it.
   A chosen area stays selected while it remains available and the pointer stays inside it.
   Snapping turns off when the region selector closes.
-- **Screenshot region** — assign this optional shortcut in **Settings → Keyboard shortcuts**.
+- **Screenshot region** — assign this optional shortcut in **Settings → Keyboard Shortcuts**.
   With the countdown off, hover over a menu or tooltip and press the shortcut. All displays allowed
   by your monitor preference freeze before selection starts. **S** uses current window or pane
   boundaries, but the crop and magnifier always use the frozen image. With the countdown on,
@@ -305,7 +305,7 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
 - **Global hotkeys** — only Screenshot (`Ctrl+Shift+5`) is assigned by default. Record video, Studio recording,
   Record GIF, Stop recording, Recognize Text (OCR), Pick screen color (HEX), and direct Screenshot region, screen, and
   window shortcuts start unassigned. All can be edited, cleared, or reset in
-  **Settings → Keyboard shortcuts**, grouped into Screenshots, Recording, and Precision tools and text recognition.
+  **Settings → Keyboard Shortcuts**, grouped into Screenshots, Recording, and Precision tools and text recognition.
   Existing saved choices are preserved. An assigned Stop recording shortcut is registered only
   during recording and released afterward; it never reserves a key while idle. The floating
   Stop button and tray remain available without a shortcut. Record video always makes an ordinary

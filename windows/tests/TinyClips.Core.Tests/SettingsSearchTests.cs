@@ -1,32 +1,19 @@
+using System.Xml.Linq;
 using TinyClips.Core.Services.SettingsSearch;
 
 namespace TinyClips.Core.Tests;
 
 public sealed class SettingsSearchTests
 {
-    private static readonly (string Key, string Title)[] Sections =
-    [
-        ("General", "General"),
-        ("CaptureBehavior", "Capture Behavior"),
-        ("FilesAndSaving", "Files & Saving"),
-        ("Analytics", "Analytics"),
-        ("Screenshot", "Screenshot"),
-        ("Video", "Video"),
-        ("Studio", "Studio"),
-        ("Teleprompter", "Teleprompter"),
-        ("Gif", "GIF"),
-        ("MouseClicks", "Mouse Clicks"),
-        ("Styles", "Styles"),
-        ("Hotkeys", "Hotkeys"),
-        ("ClipsLibrary", "Clips Library"),
-        ("AgentControl", "Agent control"),
-        ("Support", "Support"),
-        ("About", "About"),
-    ];
+    private static readonly (string Key, string Title)[] Sections = XDocument.Parse(ReadMarkup("SettingsWindow"))
+        .Descendants()
+        .Where(element => element.Name.LocalName == "NavigationViewItem")
+        .Select(item => (item.Attribute("Tag")!.Value, item.Attribute("Content")!.Value))
+        .ToArray();
 
     private static readonly Lazy<SettingsSearchIndex> RealIndex = new(() =>
         new SettingsSearchIndex(Sections.SelectMany(section =>
-            SettingsXamlIndexer.Index(ReadSectionMarkup(section.Key), section.Key, section.Title))));
+            SettingsXamlIndexer.Index(ReadMarkup($"{section.Key}SettingsSection"), section.Key, section.Title))));
 
     [Theory]
     [InlineData("confirm")]
@@ -55,6 +42,7 @@ public sealed class SettingsSearchTests
     [InlineData("fps", "Frame rate")]
     [InlineData("dark mode", "Theme")]
     [InlineData("watermark", "Branding overlay")]
+    [InlineData("share analytics", "Share stats")]
     [InlineData("mic", "Microphone")]
     public void Search_MatchesCommonSynonymsAndPhrases(string query, string expectedTitle)
     {
@@ -72,13 +60,20 @@ public sealed class SettingsSearchTests
         Assert.DoesNotContain(results, result => result.Entry.SectionKey == "Support");
     }
 
-    [Fact]
-    public void Search_RanksTheSectionItselfFirstForItsName()
+    [Theory]
+    [InlineData("clips library", "ClipsLibrary")]
+    [InlineData("agent control", "AgentControl")]
+    [InlineData("keyboard shortcuts", "Hotkeys")]
+    [InlineData("hotkeys", "Hotkeys")]
+    [InlineData("capture stats", "Analytics")]
+    [InlineData("analytics", "Analytics")]
+    public void Search_RanksTheSectionFirstForItsCurrentOrPreviousName(string query, string key)
     {
-        var top = RealIndex.Value.Search("clips library")[0];
+        var top = RealIndex.Value.Search(query)[0];
 
+        Assert.False(top.IsClosestMatch);
         Assert.True(top.Entry.IsSection);
-        Assert.Equal("ClipsLibrary", top.Entry.SectionKey);
+        Assert.Equal(key, top.Entry.SectionKey);
     }
 
     [Fact]
@@ -177,10 +172,10 @@ public sealed class SettingsSearchTests
             });
     }
 
-    private static string ReadSectionMarkup(string key)
+    private static string ReadMarkup(string name)
     {
-        using var stream = typeof(SettingsSearchTests).Assembly.GetManifestResourceStream($"SettingsSearch.{key}SettingsSection.xaml")
-            ?? throw new InvalidOperationException($"Settings section markup for {key} is not embedded.");
+        using var stream = typeof(SettingsSearchTests).Assembly.GetManifestResourceStream($"SettingsSearch.{name}.xaml")
+            ?? throw new InvalidOperationException($"Settings markup for {name} is not embedded.");
         using var reader = new StreamReader(stream);
         return reader.ReadToEnd();
     }

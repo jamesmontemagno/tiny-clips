@@ -31,7 +31,7 @@ struct AnalyticsSettingsSection: View {
 
     var body: some View {
         SettingsFormSection(
-            "Capture Analytics",
+            "Capture Stats",
             icon: "chart.bar",
             footer: summaries.allSatisfy({ $0.counts.totalCount == 0 })
                 ? "No captures yet for this range. Take a screenshot, video, or GIF to start the chart."
@@ -72,17 +72,17 @@ struct AnalyticsSettingsSection: View {
             .padding(.vertical, 4)
 
             SettingsActionRow(
-                title: "Reset analytics",
+                title: "Reset stats",
                 description: "Clears all local counts, including lifetime totals."
             ) {
                 Button("Reset…", role: .destructive) {
                     showResetConfirmation = true
                 }
-                .accessibilityLabel("Reset capture analytics")
+                .accessibilityLabel("Reset capture stats")
             }
         }
         .confirmationDialog(
-            "Reset capture analytics?",
+            "Reset capture stats?",
             isPresented: $showResetConfirmation,
             titleVisibility: .visible
         ) {
@@ -202,7 +202,7 @@ struct AnalyticsSettingsSection: View {
         }
         .chartYScale(domain: 0...maxDailyTotal)
         .frame(height: 220)
-        .accessibilityLabel("Capture analytics chart")
+        .accessibilityLabel("Capture stats chart")
         .chartOverlay { proxy in
             GeometryReader { geometry in
                 Rectangle()

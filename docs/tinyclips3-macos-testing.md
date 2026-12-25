@@ -55,7 +55,7 @@ Folder** with both a shared save folder and separate folders. **Precision Tools*
    and Return to copy without the mouse, or click without moving the pointer after using the
    arrows to copy the same highlighted pixel. Cancel selection with Esc to leave the clipboard alone.
    Verify HEX, RGB, HSL and **Copy All**, then pick a nearby shade and return to the original.
-   Set a global HEX shortcut in **Settings → Shortcuts**.
+   Set a global HEX shortcut in **Settings → Keyboard Shortcuts**.
 2. Choose **Measure Area** and drag, or press **S** to snap to a window or nearby edge. The
    result shows the size, aspect ratio and a to-scale diagram. Copy width, height, size, area,
    diagonal, position, region and edges individually (plus point size on a Retina display), or use
