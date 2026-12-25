@@ -940,11 +940,11 @@ public sealed partial class RegionSelectWindow : Window
             return;
         }
 
-        var point = e.GetCurrentPoint(OverlayCanvas).Position;
-        if (e.Pointer.PointerDeviceType == PointerDeviceType.Mouse && GetCursorPos(out var cursor))
-        {
-            point = ScreenToOverlay(cursor.X, cursor.Y);
-        }
+        // For the mouse, the last handled move already has the arrow nudges and the slowed pointer
+        // in it; the real cursor may have moved on since the button went up.
+        var point = e.Pointer.PointerDeviceType == PointerDeviceType.Mouse
+            ? _current
+            : e.GetCurrentPoint(OverlayCanvas).Position;
 
         // The region is the last one drawn, so Space, Alt and Shift still apply at release.
         _dragging = true;
