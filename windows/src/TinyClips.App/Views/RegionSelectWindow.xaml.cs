@@ -15,7 +15,6 @@ using System.Runtime.InteropServices.WindowsRuntime;
 using Windows.Foundation;
 using Windows.Graphics;
 using Windows.Graphics.DirectX;
-using Windows.Graphics.Imaging;
 using Windows.System;
 using Windows.UI;
 using TinyClips.Core.Capture;
@@ -35,7 +34,6 @@ public sealed partial class RegionSelectWindow : Window
     private const int MagnifierPixels = 16;
     private const double MagnifierSize = 160;
     private const double MagnifierWidth = 180;
-    private const double MagnifierHeight = 204;
     private const double SnapClickSlop = 4;
     private const string DefaultHint = "Drag or use arrows · Space to start · Esc to cancel";
     private const string SnapHint = "Click to capture the highlighted area · Scroll or ↑ ↓ for larger or smaller · Drag for a custom region · S to stop snapping · Esc to cancel";
@@ -242,8 +240,7 @@ public sealed partial class RegionSelectWindow : Window
 
     /// <summary>
     /// Paints the pre-captured monitor snapshot behind the dim overlay so the user sees a true
-    /// view of the screen, with only the area outside the selection darkened. The pixel upload
-    /// happens off the UI thread; only the (async) source assignment runs here.
+    /// view of the screen, with only the area outside the selection darkened.
     /// </summary>
     private async Task ShowBackdropWhenReadyAsync()
     {
@@ -268,23 +265,14 @@ public sealed partial class RegionSelectWindow : Window
             }
 
             CaptureFlowTrace.Mark($"region: backdrop frame available ({frame.Width}x{frame.Height})");
-            using var softwareBitmap = await Task.Run(() => SoftwareBitmap.CreateCopyFromBuffer(
-                frame.BgraPixels.AsBuffer(),
-                BitmapPixelFormat.Bgra8,
-                frame.Width,
-                frame.Height,
-                BitmapAlphaMode.Premultiplied));
-            if (_completed || _closedByController)
+            // CapturedFrame already has tightly packed BGRA8 pixels. Copy directly into the
+            // XAML bitmap instead of staging a second full display through SetBitmapAsync.
+            var source = new WriteableBitmap(frame.Width, frame.Height);
+            using (var buffer = source.PixelBuffer.AsStream())
             {
-                return;
+                buffer.Write(frame.BgraPixels);
             }
-
-            var source = new SoftwareBitmapSource();
-            await source.SetBitmapAsync(softwareBitmap);
-            if (_completed || _closedByController)
-            {
-                return;
-            }
+            source.Invalidate();
             Backdrop.Source = source;
             CaptureFlowTrace.Mark("region: backdrop source set");
         }
@@ -468,13 +456,12 @@ public sealed partial class RegionSelectWindow : Window
             BeginFreeform();
         }
 
-        var region = _drag.Update(_current.Edge, _moveHeld, IsKeyDown(VirtualKey.Menu),
+        var region = _drag.Update(_current.Edge, _moveHeld, IsKeyDown(VirtualKey.C) || IsKeyDown(VirtualKey.Menu),
             IsKeyDown(VirtualKey.Shift) ? _aspect : null);
         RenderSelection(region);
-        UpdateCoordinateReadout(region);
         UpdateCrosshair();
-        UpdateSelectionHint();
         UpdateMagnifier();
+        UpdateSelectionHint();
     }
 
     private bool UsesStoredEdge =>
@@ -724,13 +711,9 @@ public sealed partial class RegionSelectWindow : Window
             RightDim.Visibility = Visibility.Collapsed;
         }
 
-        UpdateCoordinateReadout(region);
         UpdateCrosshair();
+        UpdateMagnifier();
         UpdateSelectionHint();
-        if (_magnifierActive)
-        {
-            UpdateMagnifier();
-        }
     }
 
     private void RenderSelection(PixelRect region)
@@ -753,9 +736,11 @@ public sealed partial class RegionSelectWindow : Window
         UpdateDimPanels(x, y, width, height);
     }
 
-    private void UpdateCoordinateReadout(PixelRect? region)
+    private void UpdateCoordinateReadout(bool edgeInMagnifier)
     {
-        SelectionReadoutPanel.Visibility = _isInputOwner && _showInstructions ? Visibility.Visible : Visibility.Collapsed;
+        var region = IsMouseDragging ? _drag.Region : _interaction.Region;
+        SelectionReadoutPanel.Visibility = _isInputOwner && _showInstructions && (!edgeInMagnifier || region is not null)
+            ? Visibility.Visible : Visibility.Collapsed;
         if (!_isInputOwner)
         {
             return;
@@ -764,14 +749,16 @@ public sealed partial class RegionSelectWindow : Window
         var point = EffectiveEdge;
         var width = region?.Width ?? 0;
         var height = region?.Height ?? 0;
-        var text = _precisionTool == PrecisionTool.Measure && region is { } measurement
+        var dimensions = _precisionTool == PrecisionTool.Measure && region is { } measurement
             ? PrecisionCapture.Measure(measurement, CurrentScale)
-            : $"X {point.X} · Y {point.Y} · {width} × {height} capture px";
+            : $"{width} × {height} capture px";
         if (IsMouseDragging && IsKeyDown(VirtualKey.Shift))
         {
-            text += $" · {_aspect.Id}";
+            dimensions += $" · {_aspect.Id}";
         }
-        SelectionReadout.Text = text;
+        var text = $"X {point.X} · Y {point.Y} · {dimensions}";
+        SelectionReadout.Text = edgeInMagnifier || (_precisionTool == PrecisionTool.Measure && region is not null)
+            ? dimensions : text;
         AutomationProperties.SetName(SelectionReadout, text);
     }
 
@@ -806,7 +793,7 @@ public sealed partial class RegionSelectWindow : Window
                 RegionSelectionState.Ready =>
                     "Enter to capture · Esc to cancel",
                 _ when _dragging =>
-                    $"Space moves · Shift locks {_aspect.Id} (1–5 change) · Alt from center · Arrows nudge · Ctrl slows · "
+                    $"Space moves · Shift locks {_aspect.Id} (1–5 change) · Hold C for center · Arrows nudge · Ctrl slows · "
                     + (_confirmRegionSelection ? "Release to review · Enter to capture" : $"Release to {verb}") + " · Esc cancels",
                 _ when _interaction.IsKeyboardOwned =>
                     "Arrows to move · Shift for 10 px · Space to start · Esc to cancel",
@@ -818,7 +805,7 @@ public sealed partial class RegionSelectWindow : Window
             text = "Screen frozen · " + text;
         }
         HintText.Text = text;
-        var readout = _isInputOwner ? SelectionReadout.Text : string.Empty;
+        var readout = _isInputOwner ? AutomationProperties.GetName(SelectionReadout) : string.Empty;
         AutomationProperties.SetHelpText(FocusSurface,
             $"{text} Arrow keys move one capture pixel, also while dragging; hold Shift to move ten. Hold Ctrl to slow the mouse pointer. {readout}".Trim());
     }
@@ -1017,11 +1004,11 @@ public sealed partial class RegionSelectWindow : Window
             return;
         }
 
-        if (e.Key is VirtualKey.Shift or VirtualKey.Menu)
+        if (e.Key is VirtualKey.Shift or VirtualKey.Menu or VirtualKey.C)
         {
             // Alt alone would otherwise put the window into menu mode.
-            e.Handled = e.Key == VirtualKey.Menu;
-            if (IsMouseDragging)
+            e.Handled = e.Key != VirtualKey.Shift;
+            if (IsMouseDragging && !e.KeyStatus.WasKeyDown)
             {
                 UpdateDrag();
             }
@@ -1187,11 +1174,11 @@ public sealed partial class RegionSelectWindow : Window
                     UpdateDrag();
                 }
                 break;
-            case VirtualKey.Shift or VirtualKey.Menu:
-                e.Handled = e.Key == VirtualKey.Menu;
-                if (IsMouseDragging)
+            case VirtualKey.Shift or VirtualKey.Menu or VirtualKey.C:
+                e.Handled = e.Key != VirtualKey.Shift;
+                if (_keyboardOwner() is { IsMouseDragging: true } owner)
                 {
-                    UpdateDrag();
+                    owner.UpdateDrag();
                 }
                 break;
         }
@@ -1315,24 +1302,13 @@ public sealed partial class RegionSelectWindow : Window
     {
         _magnifierActive = active;
         _magnifierAllowed = allowed;
-        if (!active || !allowed)
-        {
-            Magnifier.Visibility = Visibility.Collapsed;
-            StartMagnifier.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        if (UsesStoredEdge || _dragging)
-        {
-            UpdateMagnifier();
-        }
-        else if (GetCursorPos(out var cursor)
+        if (active && allowed && !UsesStoredEdge && !_dragging && GetCursorPos(out var cursor)
             && cursor.X >= _monitor.X && cursor.X < _monitor.X + _monitor.Width
             && cursor.Y >= _monitor.Y && cursor.Y < _monitor.Y + _monitor.Height)
         {
             _current = MousePosition(cursor.X, cursor.Y);
-            UpdateMagnifier();
         }
+        UpdateMagnifier();
     }
 
     private double CurrentScale => RootGrid.XamlRoot?.RasterizationScale is > 0 and var scale
@@ -1366,10 +1342,20 @@ public sealed partial class RegionSelectWindow : Window
         {
             Magnifier.Visibility = Visibility.Collapsed;
             StartMagnifier.Visibility = Visibility.Collapsed;
+            UpdateCoordinateReadout(edgeInMagnifier: false);
             return;
         }
 
         var available = MagnifierAvailable;
+        var showEdge = _showInstructions && available;
+        var height = showEdge ? 204 : 180;
+        UpdateCoordinateReadout(showEdge);
+        MagnifierFooter.Visibility = StartMagnifierFooter.Visibility = showEdge ? Visibility.Visible : Visibility.Collapsed;
+        if (showEdge)
+        {
+            var edge = EffectiveEdge;
+            MagnifierFooter.Content = $"{edge.X}, {edge.Y} px";
+        }
 
         if (!available && !_magnifierFailureLogged)
         {
@@ -1389,16 +1375,21 @@ public sealed partial class RegionSelectWindow : Window
         (double X, double Y)? secondary = null;
         if (ShowsMoveMagnifiers && available && _drag.Region is { } region)
         {
-            var opposite = PointForEdge(RegionDragGeometry.OppositeCorner(region, _drag.ActiveEdge).Edge);
+            var edge = RegionDragGeometry.OppositeCorner(region, _drag.ActiveEdge).Edge;
+            var opposite = PointForEdge(edge);
+            if (showEdge)
+            {
+                StartMagnifierFooter.Content = $"{edge.X}, {edge.Y} px";
+            }
             (location, secondary) = RegionSelectionGeometry.PlaceMagnifiers(
                 (position.X, position.Y), (opposite.X, opposite.Y), OverlayCanvas.ActualWidth, OverlayCanvas.ActualHeight,
-                MagnifierWidth, MagnifierHeight, 20);
+                MagnifierWidth, height, 20);
         }
         else
         {
             location = RegionSelectionGeometry.PlaceMagnifier(
                 position.X, position.Y, OverlayCanvas.ActualWidth, OverlayCanvas.ActualHeight,
-                MagnifierWidth, MagnifierHeight, 20);
+                MagnifierWidth, height, 20);
         }
         if (secondary is { } start)
         {

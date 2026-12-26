@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Threading.Channels;
 using TinyClips.Core.Services;
 
 namespace TinyClips.Core.Capture;
@@ -14,8 +15,9 @@ namespace TinyClips.Core.Capture;
 /// </summary>
 public static class CaptureFlowTrace
 {
+    private const int QueueCapacity = 256;
     private static readonly object Gate = new();
-    private static readonly bool FileLoggingEnabled = ResolveFileLogging();
+    private static readonly Channel<string>? FileLog = ResolveFileLogging() ? StartFileLog() : null;
     private static long _flowStart;
     private static long _lastMark;
     private static string _flowName = string.Empty;
@@ -37,54 +39,63 @@ public static class CaptureFlowTrace
             _flowName = flowName;
             _flowStart = Stopwatch.GetTimestamp();
             _lastMark = _flowStart;
+            Write($"[{flowName}] begin");
         }
-
-        Write($"[{flowName}] begin");
     }
 
     /// <summary>Records a named point in the current flow with total and delta elapsed time.</summary>
     public static void Mark(string label)
     {
-        long now = Stopwatch.GetTimestamp();
-        double totalMs;
-        double deltaMs;
-        string flow;
         lock (Gate)
         {
+            var now = Stopwatch.GetTimestamp();
             if (_flowStart == 0)
             {
                 _flowStart = now;
                 _lastMark = now;
             }
 
-            totalMs = Stopwatch.GetElapsedTime(_flowStart, now).TotalMilliseconds;
-            deltaMs = Stopwatch.GetElapsedTime(_lastMark, now).TotalMilliseconds;
+            var totalMs = Stopwatch.GetElapsedTime(_flowStart, now).TotalMilliseconds;
+            var deltaMs = Stopwatch.GetElapsedTime(_lastMark, now).TotalMilliseconds;
             _lastMark = now;
-            flow = _flowName;
+            Write($"[{_flowName}] +{deltaMs,7:F1} ms  (t={totalMs,8:F1} ms)  {label}");
         }
-
-        Write($"[{flow}] +{deltaMs,7:F1} ms  (t={totalMs,8:F1} ms)  {label}");
     }
 
     private static void Write(string line)
     {
         Debug.WriteLine($"CaptureFlowTrace {line}");
-        if (!FileLoggingEnabled)
+        if (FileLog is not null && !FileLog.Writer.TryWrite($"{DateTimeOffset.Now:HH:mm:ss.fff}  {line}"))
         {
-            return;
+            Debug.WriteLine("CaptureFlowTrace file queue full; skipped trace entry.");
         }
+    }
 
-        lock (Gate)
+    // Timestamp on the caller, but never make the picker wait for disk I/O between frames.
+    private static Channel<string> StartFileLog()
+    {
+        var log = Channel.CreateBounded<string>(new BoundedChannelOptions(QueueCapacity) { SingleReader = true });
+        _ = Task.Run(async () =>
         {
-            try
+            var batch = new List<string>();
+            while (await log.Reader.WaitToReadAsync().ConfigureAwait(false))
             {
-                var path = Path.Combine(TinyClipsTemporaryFiles.EnsureDirectoryExists(), "capture-flow-trace.log");
-                File.AppendAllText(path, $"{DateTimeOffset.Now:HH:mm:ss.fff}  {line}{Environment.NewLine}");
+                batch.Clear();
+                while (batch.Count < QueueCapacity && log.Reader.TryRead(out var entry))
+                {
+                    batch.Add(entry);
+                }
+                try
+                {
+                    var path = Path.Combine(TinyClipsTemporaryFiles.EnsureDirectoryExists(), "capture-flow-trace.log");
+                    File.AppendAllLines(path, batch);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Debug.WriteLine($"CaptureFlowTrace file write failed: {ex.Message}");
+                }
             }
-            catch
-            {
-                // Best-effort only.
-            }
-        }
+        });
+        return log;
     }
 }

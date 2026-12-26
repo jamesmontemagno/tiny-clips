@@ -1828,6 +1828,7 @@ public partial class App : Application
         var recordingStarted = false;
         // This flow began a video or GIF take, and ends it if its recorder never starts.
         var ownsRecordingTake = false;
+        var returnToPicker = false;
         try
         {
             CaptureFlowTrace.Begin(type.ToString().ToLowerInvariant() + (forcedMode is null ? string.Empty : $"/{forcedMode}"));
@@ -1913,6 +1914,10 @@ public partial class App : Application
             CaptureFlowTrace.Mark($"target: {(resolved is null ? "cancelled" : "resolved")}");
             if (resolved is not { } selection)
             {
+                // Esc in a selector chosen from the picker goes back to the picker, as on macOS.
+                // A flow cancelled from outside (another capture, exit) does not.
+                returnToPicker = wasPickerInitiated && replacementSink is null && studioTake is null
+                    && studioSegment is null && !captureFlowCts.IsCancellationRequested;
                 return;
             }
             frozenBackdrops = null;
@@ -2278,6 +2283,12 @@ public partial class App : Application
 
             captureFlowCts.Dispose();
             captureFlowEnded.TrySetResult();
+
+            // After the flow is cleared, so the reopened picker can start a new one.
+            if (returnToPicker && !_isExiting)
+            {
+                _ = ReopenPickerAfterCaptureAsync(type);
+            }
         }
     }
 

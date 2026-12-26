@@ -22,6 +22,32 @@
             PointerExited="OnPointerExited"
             PointerReleased="OnPointerReleased"
             PointerWheelChanged="OnPointerWheelChanged">
+            <Grid.Resources>
+                <DataTemplate x:Key="PixelEdgeFooter">
+                    <Viewbox Width="160" Height="20" StretchDirection="DownOnly">
+                        <Grid MinWidth="160" ColumnSpacing="6">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock
+                                VerticalAlignment="Center"
+                                FontSize="10"
+                                FontWeight="Medium"
+                                Foreground="#FFBFBFBF"
+                                Text="PIXEL EDGE" />
+                            <TextBlock
+                                Grid.Column="1"
+                                HorizontalAlignment="Right"
+                                VerticalAlignment="Center"
+                                FontFamily="Consolas"
+                                FontSize="11"
+                                Foreground="White"
+                                Text="{Binding}" />
+                        </Grid>
+                    </Viewbox>
+                </DataTemplate>
+            </Grid.Resources>
             <Image
                 x:Name="Backdrop"
                 Stretch="Fill" />
@@ -109,6 +135,10 @@
                                 TextWrapping="Wrap"
                                 Visibility="Collapsed" />
                         </Grid>
+                        <ContentPresenter
+                            x:Name="MagnifierFooter"
+                            ContentTemplate="{StaticResource PixelEdgeFooter}"
+                            Visibility="Collapsed" />
                     </StackPanel>
                 </Border>
                 <!--  Second magnifier on the opposite corner while Space moves the region  -->
@@ -129,6 +159,10 @@
                                 Height="160"
                                 Draw="OnStartMagnifierDraw" />
                         </Grid>
+                        <ContentPresenter
+                            x:Name="StartMagnifierFooter"
+                            ContentTemplate="{StaticResource PixelEdgeFooter}"
+                            Visibility="Collapsed" />
                     </StackPanel>
                 </Border>
             </Canvas>
@@ -148,7 +182,9 @@
                 Visibility="Collapsed">
                 <TextBlock
                     x:Name="HintText"
-                    Style="{StaticResource BodyTextBlockStyle}"
+                    Style="{StaticResource CaptionTextBlockStyle}"
+                    TextAlignment="Center"
+                    TextWrapping="Wrap"
                     Text="Drag or use arrows · Space to start · Esc to cancel" />
             </Border>
             <Border
@@ -164,7 +200,7 @@
                     AutomationProperties.AutomationId="RegionSelectionReadout"
                     AutomationProperties.Name="Region selection coordinates"
                     FontFamily="Consolas"
-                    Style="{StaticResource BodyTextBlockStyle}"
+                    Style="{StaticResource CaptionTextBlockStyle}"
                     Text="X 0 · Y 0 · 0 × 0 px" />
             </Border>
             </StackPanel>

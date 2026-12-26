@@ -1178,7 +1178,7 @@ private class RegionSelectorController {
             view.setAccessibilityLabel(
                 precisionTool?.picksPixel == true
                     ? "Pick a color. Click or press Return to copy. Arrow keys move one capture pixel; hold Shift to move ten. Hold Command to slow the pointer. Escape cancels."
-                    : "Choose a screen region. Use arrow keys to move one capture pixel, or Shift and an arrow key to move ten pixels. Press Space to start, then press Space or click to finish. You can also drag with the mouse. While dragging, arrow keys move the pointer one capture pixel, Shift and an arrow key ten pixels. Hold Command to slow the pointer, Space to move the whole region, Shift to lock it to a ratio, and Option to draw it from the center. Press 1 to 5 to choose 1 to 1, 16 to 9, 9 to 16, 4 to 3 or 3 to 2. \(modeHint) \(precisionTool == nil ? confirmation : "") Press M to toggle the pixel magnifier, or Escape to cancel."
+                    : "Choose a screen region. Use arrow keys to move one capture pixel, or Shift and an arrow key to move ten pixels. Press Space to start, then press Space or click to finish. You can also drag with the mouse. While dragging, arrow keys move the pointer one capture pixel, Shift and an arrow key ten pixels. Hold Command to slow the pointer, Space to move the whole region, Shift to lock it to a ratio, and C to draw it from the center. Press 1 to 5 to choose 1 to 1, 16 to 9, 9 to 16, 4 to 3 or 3 to 2. \(modeHint) \(precisionTool == nil ? confirmation : "") Press M to toggle the pixel magnifier, or Escape to cancel."
             )
             view.onComplete = { [weak self] region in
                 self?.finish(with: region)
@@ -1463,9 +1463,16 @@ private class RegionSelectorController {
         return view.handleKeyboardEvent(event) ? nil : event
     }
 
-    /// Keys while a mouse drag is in progress: arrows nudge the pointer, Space moves the region.
+    /// While dragging, arrows nudge the pointer, Space moves the region and C draws from the center.
     /// Returns nil for keys the drag does not use.
     private func handleDragKey(_ event: NSEvent, in view: RegionSelectionView) -> Bool? {
+        if event.charactersIgnoringModifiers?.lowercased() == "c" {
+            if event.type == .keyDown, !event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
+                return nil
+            }
+            view.setCenterHeld(event.type == .keyDown)
+            return true
+        }
         let keyCode = Int(event.keyCode)
         switch event.type {
         case .keyDown where [123, 124, 125, 126].contains(keyCode):
@@ -1981,6 +1988,7 @@ private class RegionSelectionView: NSView {
     private var drag: RegionDrag?
     private var modifiers: NSEvent.ModifierFlags = []
     private(set) var moveHeld = false
+    private var centerHeld = false
 
     private var startPoint: NSPoint?
     private var currentPoint: NSPoint?
@@ -2067,11 +2075,17 @@ private class RegionSelectionView: NSView {
         needsDisplay = true
     }
 
-    /// Shift, Option and Command changed; the region follows at once, without a mouse move.
+    /// Shift or Command changed; the region follows at once, without a mouse move.
     func setModifiers(_ flags: NSEvent.ModifierFlags) {
         modifiers = flags
         refreshDrag()
         needsDisplay = true
+    }
+
+    func setCenterHeld(_ held: Bool) {
+        guard held != centerHeld else { return }
+        centerHeld = held
+        refreshDrag()
     }
 
     func setMoveHeld(_ held: Bool) {
@@ -2130,7 +2144,7 @@ private class RegionSelectionView: NSView {
     private func updateDragRegion() {
         guard freeform, let point = currentPoint else { return }
         drag?.update(
-            to: point, moving: moveHeld, fromCenter: modifiers.contains(.option),
+            to: point, moving: moveHeld, fromCenter: centerHeld,
             ratio: modifiers.contains(.shift) ? aspectRatio : nil
         )
     }
@@ -2566,7 +2580,7 @@ private class RegionSelectionView: NSView {
                 text = "Return to capture · Esc to cancel"
             }
         } else if isMouseDragging && freeform {
-            text = "Space moves · Shift locks \(aspectRatio.id) (1–5 change) · ⌥ from center · Arrows nudge · ⌘ slows · Release to \(action) · Esc to cancel"
+            text = "Space moves · Shift locks \(aspectRatio.id) (1–5 change) · Hold C for center · Arrows nudge · ⌘ slows · Release to \(action) · Esc to cancel"
         } else if snapMode {
             text = "Click or Return to \(action)  ·  Scroll or ↑ ↓ for a larger or smaller area  ·  Drag to select  ·  S to stop snapping  ·  Esc to cancel"
         } else {
@@ -2575,7 +2589,7 @@ private class RegionSelectionView: NSView {
                 + "Drag or use arrows · Space to start · ⌘ to slow · Shift locks \(aspectRatio.id) (1–5) · S to snap · M to magnify · Esc to cancel"
         }
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 12, weight: .medium),
+            .font: NSFont.systemFont(ofSize: 11, weight: .medium),
             .foregroundColor: NSColor.white,
         ]
         let size = (text as NSString).size(withAttributes: attributes)
@@ -3009,7 +3023,7 @@ private class RegionSelectionView: NSView {
     override func mouseUp(with event: NSEvent) {
         guard let start = startPoint else { return }
         let end = pointerPoint(for: event)
-        // The region is the last one drawn, so Space, Shift and Option still apply at release.
+        // The region is the last one drawn, so Space, Shift and C still apply at release.
         dragPointer(to: end)
         let region = drag?.region
         let geometry = pointerGeometry
@@ -3018,6 +3032,7 @@ private class RegionSelectionView: NSView {
         currentPoint = nil
         drag = nil
         moveHeld = false
+        centerHeld = false
         if wasMoving {
             onMoveHeldChanged?(false)
         }

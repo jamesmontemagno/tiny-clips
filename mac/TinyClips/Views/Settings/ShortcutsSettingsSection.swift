@@ -109,7 +109,7 @@ struct ShortcutsSettingsSection: View {
                 fixedShortcutRow(label: "Region selection: confirm", iconName: "checkmark.circle", keys: "Return")
             }
             fixedShortcutRow(label: "Dragging a region: nudge / slow pointer", iconName: "scope", keys: "Arrows / hold ⌘")
-            fixedShortcutRow(label: "Dragging a region: move / lock ratio / from center", iconName: "rectangle.dashed", keys: "hold Space / ⇧ / ⌥")
+            fixedShortcutRow(label: "Dragging a region: move / lock ratio / from center", iconName: "rectangle.dashed", keys: "hold Space / ⇧ / C")
             fixedShortcutRow(label: "Region selection: ratio for ⇧", iconName: "aspectratio", keys: "1–5")
             fixedShortcutRow(label: "Scrolling capture: done / cancel", iconName: "scroll", keys: "Return / Esc")
             fixedShortcutRow(label: "Recording panel: pause / restart / discard", iconName: "record.circle", keys: "P / R / Delete")
