@@ -294,6 +294,21 @@ final class CaptureMathTests: XCTestCase {
         )
     }
 
+    func testRegionMagnifierLiveSamplesCoverThePanelAfterAFastMove() {
+        let geometry = RegionMagnifierGeometry(
+            screenFrame: CGRect(x: 0, y: 0, width: 400, height: 300),
+            contentRect: CGRect(x: 0, y: 0, width: 400, height: 300),
+            scale: 2
+        )
+        let sampled = geometry.liveSampleBounds(forImageBoundary: CGPoint(x: 400, y: 300))
+        XCTAssertEqual(sampled, CGRect(x: 344, y: 244, width: 112, height: 112))
+        // The pointer moved 40 pixels before the sample arrived: the panel is still inside it.
+        XCTAssertTrue(sampled.contains(geometry.sampleBounds(forImageBoundary: CGPoint(x: 440, y: 260))))
+        // Near the screen edge the sample stays on screen and still covers the panel.
+        let corner = CGPoint(x: 799, y: 599)
+        XCTAssertTrue(geometry.liveSampleBounds(forImageBoundary: corner).contains(geometry.sampleBounds(forImageBoundary: corner)))
+    }
+
     func testRegionMagnifierUsesCropBoundariesAfterFlippingY() {
         let geometry = RegionMagnifierGeometry(
             screenFrame: CGRect(x: -1920, y: 300, width: 100, height: 50),
@@ -353,30 +368,45 @@ final class CaptureMathTests: XCTestCase {
         }
     }
 
-    func testRegionMagnifierTogglesWithoutRepeatingAndRejectsLateFrames() {
+    func testRegionMagnifierTogglesWithoutRepeatingAndRejectsStaleFrames() {
         var state = RegionMagnifierState()
         var next = state.activeAfterKeyDown(isRepeat: false)
         state.setActive(next)
         XCTAssertTrue(state.isActive)
         let first = state.nextRequest()
-        XCTAssertTrue(state.accepts(first))
         next = state.activeAfterKeyDown(isRepeat: true)
         state.setActive(next)
-        XCTAssertTrue(state.accepts(first))
+        XCTAssertTrue(state.accept(first))
+        XCTAssertTrue(state.accept(first), "A new screen frame for a still pointer refreshes the image")
         let latest = state.nextRequest()
-        XCTAssertFalse(state.accepts(first))
-        XCTAssertTrue(state.accepts(latest))
         next = state.activeAfterKeyDown(isRepeat: false)
         state.setActive(next)
         XCTAssertFalse(state.isActive)
-        XCTAssertFalse(state.accepts(latest))
+        XCTAssertFalse(state.accept(latest))
         next = state.activeAfterKeyDown(isRepeat: true)
         state.setActive(next)
         XCTAssertFalse(state.isActive)
         next = state.activeAfterKeyDown(isRepeat: false)
         state.setActive(next)
         XCTAssertTrue(state.isActive)
-        XCTAssertFalse(state.accepts(latest))
+        XCTAssertFalse(state.accept(latest), "Frames from before a toggle stay dropped")
+    }
+
+    func testRegionMagnifierShowsFramesThatArriveAfterNewerRequests() {
+        var state = RegionMagnifierState()
+        state.setActive(true)
+        let first = state.nextRequest()
+        let second = state.nextRequest()
+        let third = state.nextRequest()
+        XCTAssertTrue(state.accept(second), "The pointer moved on, but this frame is newer than the shown one")
+        XCTAssertFalse(state.accept(first), "Older than the shown frame")
+        XCTAssertTrue(state.accept(third))
+        XCTAssertTrue(state.accept(third), "Later frames for the shown request still refresh it")
+        XCTAssertFalse(state.accept(second))
+        let pending = state.nextRequest()
+        state.invalidate()
+        XCTAssertFalse(state.accept(pending), "Stopping the sampler drops frames in flight")
+        XCTAssertTrue(state.accept(state.nextRequest()))
     }
 
     func testRegionSnapWindowConvertsFramesAndPicksTopmostWindow() {

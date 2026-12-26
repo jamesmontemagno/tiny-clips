@@ -3,14 +3,33 @@ import CoreMedia
 import CoreVideo
 import ScreenCaptureKit
 
+/// The selector's monospaced label fonts, created once. On macOS 27, measuring text in a
+/// monospaced system font that was released and created again can throw inside CoreText and
+/// crash; the magnifier redraws its labels many times a second, so it hit this within seconds.
+enum RegionLabelFont {
+    static let monospaced10 = NSFont.monospacedSystemFont(ofSize: 10, weight: .medium)
+    static let monospaced11 = NSFont.monospacedSystemFont(ofSize: 11, weight: .medium)
+    static let monospaced12 = NSFont.monospacedSystemFont(ofSize: 12, weight: .medium)
+}
+
 struct RegionMagnifierState {
     private(set) var isActive = false
     private(set) var generation = 0
+    /// Samples requested at or before this token are stale: the last toggle or stop.
+    private var invalidated = 0
+    /// The request of the sample on screen. Later screen frames for it refresh the image.
+    private var shown = 0
 
     mutating func setActive(_ active: Bool) {
         guard isActive != active else { return }
         isActive = active
+        invalidate()
+    }
+
+    /// Drops every sample requested so far, such as when the sampler stops.
+    mutating func invalidate() {
         generation += 1
+        invalidated = generation
     }
 
     func activeAfterKeyDown(isRepeat: Bool) -> Bool {
@@ -22,8 +41,14 @@ struct RegionMagnifierState {
         return generation
     }
 
-    func accepts(_ token: Int) -> Bool {
-        isActive && token == generation
+    /// Accepts a sample for the shown request or a newer one. Samples arrive after the pointer has
+    /// moved on, so waiting for the latest request would drop nearly all of them while it moves,
+    /// and the sampler sends each new screen frame for the same request, which refreshes the
+    /// image while the pointer stays still.
+    mutating func accept(_ token: Int) -> Bool {
+        guard isActive, token > invalidated, token >= shown, token <= generation else { return false }
+        shown = token
+        return true
     }
 }
 
@@ -103,6 +128,12 @@ struct RegionMagnifierGeometry: Equatable {
 
     func sampleBounds(forViewPoint point: CGPoint, side: Int = 16) -> CGRect {
         sampleBounds(forImageBoundary: imageBoundary(forViewPoint: point), side: side)
+    }
+
+    /// Live samples cover more than the panel shows: a sample taken a frame before a fast move still
+    /// holds the pixels the panel needs now, so the panel stays filled instead of going dark at the edges.
+    func liveSampleBounds(forImageBoundary edge: CGPoint) -> CGRect {
+        sampleBounds(forImageBoundary: edge, side: 112)
     }
 
     func sampleBounds(forImageBoundary edge: CGPoint, side: Int = 16) -> CGRect {
@@ -1403,7 +1434,7 @@ private class RegionSelectorController {
         guard !samplerFailed, samplerReady, let sampler, let geometry = view.magnifierGeometry else { return }
         let request = RegionMagnifierRequest(
             token: magnifierState.nextRequest(),
-            bounds: geometry.sampleBounds(forImageBoundary: view.magnifierImageBoundary(geometry))
+            bounds: geometry.liveSampleBounds(forImageBoundary: view.magnifierImageBoundary(geometry))
         )
         sampler.update(request)
     }
@@ -1437,7 +1468,7 @@ private class RegionSelectorController {
             includeTinyClips: CaptureSettings.shared.includeTinyClipsInCapture,
             onSample: { [weak self, weak view] sample in
                 guard let self, let view, self.magnifierView === view,
-                      self.magnifierState.accepts(sample.token) else { return }
+                      self.magnifierState.accept(sample.token) else { return }
                 view.setMagnifierSample(sample)
             },
             onFailure: { [weak self, weak view] error in
@@ -1479,7 +1510,7 @@ private class RegionSelectorController {
     private func failMagnifier(in view: RegionSelectionView, error: Error) {
         guard magnifierState.isActive, magnifierView === view, !samplerFailed else { return }
         samplerFailed = true
-        _ = magnifierState.nextRequest()
+        magnifierState.invalidate()
         sampler?.stop()
         NSLog("Region magnifier unavailable: %@", error.localizedDescription)
         view.showMagnifierUnavailable()
@@ -1489,7 +1520,7 @@ private class RegionSelectorController {
     }
 
     private func stopSampler() {
-        _ = magnifierState.nextRequest()
+        magnifierState.invalidate()
         sampler?.stop()
         sampler = nil
         samplerSession = nil
@@ -1904,7 +1935,7 @@ private class RegionSelectionView: NSView {
             text = "X \(selection.point.x), Y \(selection.point.y)  ·  \(preview?.width ?? 0) × \(preview?.height ?? 0) px"
         }
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedSystemFont(ofSize: 11, weight: .medium),
+            .font: RegionLabelFont.monospaced11,
             .foregroundColor: NSColor.white,
         ]
         let size = (text as NSString).size(withAttributes: attributes)
@@ -2101,7 +2132,7 @@ private class RegionSelectionView: NSView {
         guard showRegionCaptureInstructions, let region = captureRegion(for: frame) else { return }
         let text = "\(snapLabel) · \(region.pixelWidth) × \(region.pixelHeight)"
         let attributes: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .medium),
+            .font: RegionLabelFont.monospaced12,
             .foregroundColor: NSColor.white,
         ]
         let size = (text as NSString).size(withAttributes: attributes)
@@ -2129,7 +2160,6 @@ private class RegionSelectionView: NSView {
         NSColor(white: 0.06, alpha: 1).setFill()
         imageRect.fill()
         if let geometry = magnifierGeometry, let sample = magnifierSample,
-           sample.bounds.contains(magnifierPixel(geometry, at: magnifierPoint)),
            let context = NSGraphicsContext.current?.cgContext {
             drawMagnifierSample(sample, geometry: geometry, in: imageRect, context: context)
         } else {
@@ -2162,7 +2192,7 @@ private class RegionSelectionView: NSView {
             }
             let text = "\(Int(edge.x)), \(Int(edge.y)) px"
             let attributes: [NSAttributedString.Key: Any] = [
-                .font: NSFont.monospacedSystemFont(ofSize: 10, weight: .medium),
+                .font: RegionLabelFont.monospaced10,
                 .foregroundColor: NSColor.white,
             ]
             let size = (text as NSString).size(withAttributes: attributes)
@@ -2176,13 +2206,23 @@ private class RegionSelectionView: NSView {
         _ sample: RegionMagnifierSample, geometry: RegionMagnifierGeometry,
         in imageRect: NSRect, context: CGContext
     ) {
-        let cellWidth = imageRect.width / sample.bounds.width
-        let cellHeight = imageRect.height / sample.bounds.height
+        // Samples arrive after the pointer moves. Lay out the panel for where the pointer is now and
+        // put the latest sample at its own place in it, so the crosshair and pixel box stay locked
+        // to the pointer instead of jumping ahead of a stale image for a frame.
+        let edge = magnifierImageBoundary(geometry)
+        let frame = geometry.sampleBounds(forImageBoundary: edge)
+        let cellWidth = imageRect.width / frame.width
+        let cellHeight = imageRect.height / frame.height
         context.saveGState()
         context.clip(to: imageRect)
         context.interpolationQuality = .none
         context.setShouldAntialias(false)
-        context.draw(sample.image, in: imageRect)
+        context.draw(sample.image, in: NSRect(
+            x: imageRect.minX + (sample.bounds.minX - frame.minX) * cellWidth,
+            y: imageRect.maxY - (sample.bounds.maxY - frame.minY) * cellHeight,
+            width: sample.bounds.width * cellWidth,
+            height: sample.bounds.height * cellHeight
+        ))
 
         let highlightedRegion: CaptureRegion?
         if keyboardSelectionActive, let keyboardGeometry,
@@ -2199,12 +2239,12 @@ private class RegionSelectionView: NSView {
                 contentOrigin: geometry.contentRect.origin,
                 scaleFactor: geometry.scale,
                 imagePixelSize: CGSize(width: geometry.pixelWidth, height: geometry.pixelHeight)
-            ).intersection(sample.bounds)
+            ).intersection(frame)
             if !selection.isNull, !selection.isEmpty {
                 NSColor.systemBlue.withAlphaComponent(0.19).setFill()
                 NSRect(
-                    x: imageRect.minX + (selection.minX - sample.bounds.minX) * cellWidth,
-                    y: imageRect.maxY - (selection.maxY - sample.bounds.minY) * cellHeight,
+                    x: imageRect.minX + (selection.minX - frame.minX) * cellWidth,
+                    y: imageRect.maxY - (selection.maxY - frame.minY) * cellHeight,
                     width: selection.width * cellWidth,
                     height: selection.height * cellHeight
                 ).fill()
@@ -2212,12 +2252,12 @@ private class RegionSelectionView: NSView {
         }
 
         let grid = NSBezierPath()
-        for column in 1..<sample.image.width {
+        for column in 1..<Int(frame.width) {
             let x = imageRect.minX + CGFloat(column) * cellWidth
             grid.move(to: NSPoint(x: x, y: imageRect.minY))
             grid.line(to: NSPoint(x: x, y: imageRect.maxY))
         }
-        for row in 1..<sample.image.height {
+        for row in 1..<Int(frame.height) {
             let y = imageRect.minY + CGFloat(row) * cellHeight
             grid.move(to: NSPoint(x: imageRect.minX, y: y))
             grid.line(to: NSPoint(x: imageRect.maxX, y: y))
@@ -2228,17 +2268,16 @@ private class RegionSelectionView: NSView {
 
         let pixel = magnifierPixel(geometry, at: magnifierPoint)
         let pixelRect = NSRect(
-            x: imageRect.minX + (pixel.x - sample.bounds.minX) * cellWidth,
-            y: imageRect.maxY - (pixel.y - sample.bounds.minY + 1) * cellHeight,
+            x: imageRect.minX + (pixel.x - frame.minX) * cellWidth,
+            y: imageRect.maxY - (pixel.y - frame.minY + 1) * cellHeight,
             width: cellWidth, height: cellHeight
         )
         NSColor.yellow.setStroke()
         NSBezierPath(rect: pixelRect).stroke()
 
-        let edge = magnifierImageBoundary(geometry)
-        let x = min(max(imageRect.minX + (edge.x - sample.bounds.minX) * cellWidth,
+        let x = min(max(imageRect.minX + (edge.x - frame.minX) * cellWidth,
                         imageRect.minX + 0.5), imageRect.maxX - 0.5)
-        let y = min(max(imageRect.maxY - (edge.y - sample.bounds.minY) * cellHeight,
+        let y = min(max(imageRect.maxY - (edge.y - frame.minY) * cellHeight,
                         imageRect.minY + 0.5), imageRect.maxY - 0.5)
         let crosshair = NSBezierPath()
         crosshair.move(to: NSPoint(x: x, y: imageRect.minY))
@@ -2271,7 +2310,7 @@ private class RegionSelectionView: NSView {
             text = "X \(x), Y \(y)  ·  \(pixelWidth) × \(pixelHeight) px"
         }
         let attrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .medium),
+            .font: RegionLabelFont.monospaced12,
             .foregroundColor: NSColor.white,
         ]
         let size = (text as NSString).size(withAttributes: attrs)
