@@ -223,6 +223,17 @@ public interface ICaptureSettings
     /// <summary>Shows visual instructions and coordinate labels in the region selector.</summary>
     bool ShowRegionCaptureInstructions { get; set; }
 
+    /// <summary>
+    /// Mouse speed, in percent, while Ctrl slows the pointer in the region selector (5 to 50).
+    /// </summary>
+    int RegionSlowPointerPercent { get; set; }
+
+    /// <summary>
+    /// The width:height ratio Shift locks a region drag to, such as "1:1" or "16:9". Number keys
+    /// 1 to 5 change it in the region selector.
+    /// </summary>
+    string RegionAspectRatio { get; set; }
+
     bool IncludeTinyClipsInCapture { get; set; }
 
     /// <summary>Raised when <see cref="IncludeTinyClipsInCapture"/> changes value, on the thread that changed it.</summary>

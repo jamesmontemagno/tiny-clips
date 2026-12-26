@@ -25,13 +25,19 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
   keys to move its virtual crosshair one capture pixel (Shift+Arrow moves ten); press **Space**
   to start, move to the opposite corner, then press **Space** again or click to finish. A click
   that does not move the pointer preserves keyboard arrow adjustments. Display-local X/Y edge
-  coordinates and W × H stay visible in capture pixels.
+  coordinates and W × H are in capture pixels. With the magnifier on, each lens shows its
+  own **PIXEL EDGE** coordinates and the size stays below the shortcut hints.
   **Show region capture instructions** in General is on by default; turn it off to hide hints,
   coordinates, dimensions, and snap labels without hiding the crosshair, selection border, or magnifier.
   In **Settings → Capture Behavior**, **Confirm region selection** makes keyboard
   selections, mouse drags, and snapped regions wait in a fixed review state for Enter; it is off
   by default, so finishing any of them captures immediately. Press **Esc** to cancel either flow. Press **M**
   before or during a region drag to show the pixel-grid magnifier; press it again to hide it.
+  While dragging, arrows nudge the corner under the pointer (Shift: 10 px), hold **Space** to move
+  the whole region, **Shift** to lock a ratio picked with **1**–**5** (1:1, 16:9, 9:16, 4:3, 3:2,
+  remembered), and **C** to draw from the center. **Alt** also works when another app doesn't
+  intercept it. Holding Space also shows a magnifier on the opposite corner.
+  Hold **Ctrl** to slow the pointer; **Slow pointer speed** in Capture Behavior sets how much.
   Press **S** to snap to the pane, web content area, or window under the pointer; scroll or press
   **Up**/**Down** to pick a larger or smaller area, then click or press **Enter** to capture it.
   A chosen area stays selected while it remains available and the pointer stays inside it.

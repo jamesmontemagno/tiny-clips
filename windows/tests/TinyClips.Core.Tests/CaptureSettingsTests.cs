@@ -120,6 +120,24 @@ public sealed class CaptureSettingsTests
     }
 
     [Fact]
+    public void RegionSlowPointerPercent_DefaultsTo12_ClampsToFiveToFifty_AndResets()
+    {
+        var store = new TestSettingsService();
+        var settings = new CaptureSettings(store);
+        Assert.Equal(12, settings.RegionSlowPointerPercent);
+
+        settings.RegionSlowPointerPercent = 30;
+        Assert.Equal(30, new CaptureSettings(store).RegionSlowPointerPercent);
+        settings.RegionSlowPointerPercent = 1;
+        Assert.Equal(5, settings.RegionSlowPointerPercent);
+        store.Set("regionSlowPointerPercent", 400);
+        Assert.Equal(50, settings.RegionSlowPointerPercent);
+
+        settings.ResetToDefaults();
+        Assert.Equal(12, new CaptureSettings(store).RegionSlowPointerPercent);
+    }
+
+    [Fact]
     public void LegacyUploadcareKeys_AreIgnored_AndCleanupFlagSurvivesReset()
     {
         var store = new TestSettingsService();

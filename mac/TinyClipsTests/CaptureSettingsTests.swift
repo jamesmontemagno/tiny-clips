@@ -90,6 +90,39 @@ final class CaptureSettingsTests: XCTestCase {
         XCTAssertFalse(settings.confirmRegionSelection)
     }
 
+    func testRegionSlowPointerPercentDefaultsTo12ClampsToFiveToFiftyAndResets() {
+        let settings = CaptureSettings(defaults: defaults)
+        XCTAssertEqual(settings.regionSlowPointerPercent, 12)
+
+        settings.regionSlowPointerPercent = 30
+        XCTAssertEqual(CaptureSettings(defaults: defaults).regionSlowPointerPercent, 30)
+        settings.regionSlowPointerPercent = 1
+        XCTAssertEqual(settings.regionSlowPointerPercent, 5)
+        defaults.set(400, forKey: "regionSlowPointerPercent")
+        XCTAssertEqual(settings.regionSlowPointerPercent, 50)
+
+        settings.resetPreferences()
+        XCTAssertEqual(CaptureSettings(defaults: defaults).regionSlowPointerPercent, 12)
+    }
+
+    func testRegionAspectRatioDefaultsToSquareFallsBackAndResets() {
+        let settings = CaptureSettings(defaults: defaults)
+        XCTAssertEqual(settings.regionAspectRatio, "1:1")
+
+        settings.regionAspectRatio = "16:9"
+        XCTAssertEqual(defaults.string(forKey: "regionAspectRatio"), "16:9")
+        XCTAssertEqual(CaptureSettings(defaults: defaults).regionAspectRatio, "16:9")
+        defaults.set("21:9", forKey: "regionAspectRatio")
+        XCTAssertEqual(settings.regionAspectRatio, "1:1")
+        settings.regionAspectRatio = "bogus"
+        XCTAssertEqual(defaults.string(forKey: "regionAspectRatio"), "1:1")
+
+        settings.regionAspectRatio = "4:3"
+        settings.resetPreferences()
+        XCTAssertEqual(CaptureSettings(defaults: defaults).regionAspectRatio, "1:1")
+        XCTAssertNil(defaults.object(forKey: "regionAspectRatio"))
+    }
+
     func testRegionCaptureInstructionsDefaultOnPersistAndReset() {
         let settings = CaptureSettings(defaults: defaults)
         XCTAssertTrue(settings.showRegionCaptureInstructions)

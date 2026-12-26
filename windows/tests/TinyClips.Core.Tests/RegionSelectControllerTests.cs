@@ -291,6 +291,75 @@ namespace TinyClips.Core.Tests
         }
 
         [Fact]
+        public async Task MagnifierPermissionFollowsTheOwnerWithTheMagnifierOff()
+        {
+            var frame = new CapturedFrame(new byte[4], 1, 1);
+            using var services = new ServiceCollection()
+                .AddSingleton<ICaptureSettings>(new CaptureSettings(new MemorySettings()) { RegionMagnifierEnabled = false })
+                .AddSingleton<IScreenCaptureService>(new FakeCapture(frame, frame))
+                .BuildServiceProvider();
+            TinyClips.App.App.Services = services;
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            RegionSelectWindow.Windows.Clear();
+            var selection = RegionSelectController.RunAsync(new[] { Monitor(0, 1), Monitor(800, 2) }, cancellation.Token);
+            var left = RegionSelectWindow.Windows[0];
+            var right = RegionSelectWindow.Windows[1];
+
+            // Space shows the magnifiers on the dragging overlay even when M is off.
+            Assert.True(right.TryClaim());
+            Assert.True(right.MagnifierAllowed);
+            Assert.False(left.MagnifierAllowed);
+            Assert.False(right.Magnifier);
+            Assert.True(left.TryClaim());
+            Assert.True(left.MagnifierAllowed);
+            Assert.False(right.MagnifierAllowed);
+
+            cancellation.Cancel();
+            Assert.Null(await selection);
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData(PrecisionTool.Color)]
+        public async Task CtrlStartsTheSlowPointerOnTheOverlayThatGetsTheMoves(PrecisionTool? tool)
+        {
+            var frame = new CapturedFrame(new byte[4], 1, 1);
+            using var services = new ServiceCollection()
+                .AddSingleton<ICaptureSettings>(new CaptureSettings(new MemorySettings()))
+                .AddSingleton<IScreenCaptureService>(new FakeCapture(frame, frame))
+                .BuildServiceProvider();
+            TinyClips.App.App.Services = services;
+            using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+            RegionSelectWindow.Windows.Clear();
+            var selection = RegionSelectController.RunAsync(new[] { Monitor(0, 1), Monitor(800, 2) }, cancellation.Token,
+                precisionTool: tool);
+            var left = RegionSelectWindow.Windows[0];
+            var right = RegionSelectWindow.Windows[1];
+            Assert.All(RegionSelectWindow.Windows, window => Assert.Equal(tool, window.Tool));
+
+            // Without a drag each overlay checks whether the cursor is on its display.
+            Assert.True(left.TryClaim());
+            left.PrecisionKey(true);
+            Assert.Equal((1, 1), (left.PrecisionStarts, right.PrecisionStarts));
+
+            // Hover moves ownership but not keyboard focus. No move follows Ctrl-up on the left.
+            right.Hover(810, 10);
+            Assert.True(right.IsInputOwner);
+            left.PrecisionKey(false);
+            Assert.Equal((1, 1), (left.PrecisionEnds, right.PrecisionEnds));
+
+            // A drag captures the pointer, so only the dragging overlay gets the moves.
+            right.IsDragging = true;
+            left.PrecisionKey(true);
+            Assert.Equal((1, 2), (left.PrecisionStarts, right.PrecisionStarts));
+            left.Deactivate();
+            Assert.Equal((2, 2), (left.PrecisionEnds, right.PrecisionEnds));
+
+            cancellation.Cancel();
+            Assert.Null(await selection);
+        }
+
+        [Fact]
         public async Task KeysOnAnyOverlayRouteToTheSelectionOwner()
         {
             var frame = new CapturedFrame(new byte[4], 1, 1);
@@ -638,6 +707,8 @@ namespace TinyClips.App
         private readonly Func<RegionSelectWindow, bool> _tryClaimMonitor;
         private readonly Action<RegionSelectWindow> _keyboardSelectionStarted;
         private readonly Action _selectionReview;
+        private readonly Action<bool> _precisionKey;
+        private readonly Action _deactivated;
         private bool _snapMode;
 
         public static List<RegionSelectWindow> Windows { get; } = [];
@@ -652,9 +723,13 @@ namespace TinyClips.App
         public bool HasSnapHighlight => _snapMode && Highlight is not null;
         public bool SnapMode => _snapMode;
         public bool Magnifier { get; private set; }
+        public bool MagnifierAllowed { get; private set; }
         public PixelRect? Highlight { get; private set; }
         public bool Closed { get; private set; }
         public int ActivationCount { get; private set; }
+        public int PrecisionStarts { get; private set; }
+        public int PrecisionEnds { get; private set; }
+        public PrecisionTool? Tool { get; }
 
         public RegionSelectWindow(
             MonitorInfo monitor, Task<CapturedFrame?> backdrop, Action<RegionSelectResult?> complete,
@@ -665,6 +740,7 @@ namespace TinyClips.App
             Func<RegionSelectWindow, bool> tryClaimMonitor,
             Action<RegionSelectWindow> keyboardSelectionStarted,
             Action selectionReview,
+            Action<bool> precisionKey,
             bool confirmRegionSelection, bool showInstructions, int initialX, int initialY, bool requireFrozenBackdrop,
             PrecisionTool? precisionTool = null)
         {
@@ -680,12 +756,19 @@ namespace TinyClips.App
             _tryClaimMonitor = tryClaimMonitor;
             _keyboardSelectionStarted = keyboardSelectionStarted;
             _selectionReview = selectionReview;
+            _precisionKey = precisionKey;
+            _deactivated = deactivated;
+            Tool = precisionTool;
             ShowInstructions = showInstructions;
             WindowHandle = 100 + Windows.Count;
             Windows.Add(this);
         }
 
-        public void SetMagnifierActive(bool active, bool allowed) => Magnifier = active && allowed;
+        public void SetMagnifierActive(bool active, bool allowed)
+        {
+            Magnifier = active && allowed;
+            MagnifierAllowed = allowed;
+        }
         public void SetInputOwner(bool isOwner) => IsInputOwner = isOwner;
         public void SetSnapMode(bool active)
         {
@@ -709,6 +792,10 @@ namespace TinyClips.App
         public RegionSelectWindow? KeyboardOwner => _keyboardOwner();
         public void StartKeyboardSelection() => _keyboardSelectionStarted(this);
         public void StartMouseReview() => _selectionReview();
+        public void PrecisionKey(bool down) => _precisionKey(down);
+        public void Deactivate() => _deactivated();
+        public void BeginPrecisionPointer() => PrecisionStarts++;
+        public void EndPrecisionPointer() => PrecisionEnds++;
         public bool SnapWheel(int delta) => _snapWheel(this, delta);
         public void Hover(int x, int y) => _hover(this, x, y);
         public void PressEnter()

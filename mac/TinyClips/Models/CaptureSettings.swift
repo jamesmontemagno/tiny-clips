@@ -762,6 +762,20 @@ class CaptureSettings: ObservableObject {
     @CapturePreference("regionMagnifierEnabled") var regionMagnifierEnabled: Bool = false
     @CapturePreference("confirmRegionSelectionAfterDragging") var confirmRegionSelection: Bool = false
     @CapturePreference("showRegionCaptureInstructions") var showRegionCaptureInstructions: Bool = true
+    static let regionSlowPointerPercentRange = 5...50
+    static let defaultRegionSlowPointerPercent = 12
+    @CapturePreference("regionSlowPointerPercent") private var storedRegionSlowPointerPercent: Int = 12
+    /// Mouse speed, in percent, while the slow-pointer key is held in the region selector.
+    var regionSlowPointerPercent: Int {
+        get { Self.clampedRegionSlowPointerPercent(storedRegionSlowPointerPercent) }
+        set { storedRegionSlowPointerPercent = Self.clampedRegionSlowPointerPercent(newValue) }
+    }
+    @CapturePreference("regionAspectRatio") private var storedRegionAspectRatio: String = "1:1"
+    /// The width:height ratio Shift locks a region drag to. Number keys 1 to 5 change it.
+    var regionAspectRatio: String {
+        get { RegionDragGeometry.aspectRatio(storedRegionAspectRatio).id }
+        set { storedRegionAspectRatio = RegionDragGeometry.aspectRatio(newValue).id }
+    }
     @CapturePreference("preventDisplaySleepWhileRecording") var preventDisplaySleepWhileRecording: Bool = true
     @CapturePreference("includeTinyClipsInCapture") var includeTinyClipsInCapture: Bool = false
     @CapturePreference("showBrandingOverlay") var showBrandingOverlay: Bool = false
@@ -903,6 +917,10 @@ class CaptureSettings: ObservableObject {
 
     static func setVideoCodec(_ codec: VideoCodec, in defaults: UserDefaults) {
         defaults.set(codec.rawValue, forKey: videoCodecKey)
+    }
+
+    static func clampedRegionSlowPointerPercent(_ percent: Int) -> Int {
+        min(regionSlowPointerPercentRange.upperBound, max(regionSlowPointerPercentRange.lowerBound, percent))
     }
 
     static func clampedAudioOffsetMs(_ offset: Int) -> Int {
@@ -1202,6 +1220,7 @@ class CaptureSettings: ObservableObject {
         "regionMagnifierEnabled",
         "confirmRegionSelectionAfterDragging",
         "showRegionCaptureInstructions",
+        "regionSlowPointerPercent", "regionAspectRatio",
         "includeTinyClipsInCapture", "showBrandingOverlay",
         "teleprompterEnabled", "teleprompterTranscript", "teleprompterScrollSpeed", "teleprompterFontSize", "teleprompterPanelHeight",
         "teleprompterPanelX", "teleprompterPanelY"

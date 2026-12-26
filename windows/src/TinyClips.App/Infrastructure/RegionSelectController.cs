@@ -187,10 +187,8 @@ public static class RegionSelectController
                 window.SetInputOwner(window == owner);
             }
 
-            if (magnifierActive)
-            {
-                SetMagnifierActive(true);
-            }
+            // Space shows the magnifiers even with M off, so the owner needs permission either way.
+            SetMagnifierActive(magnifierActive);
         }
 
         RegionSelectWindow? KeyboardOwner() =>
@@ -228,6 +226,24 @@ public static class RegionSelectController
         }
 
         void OnSelectionReview() => SetSnapActive(false);
+
+        void OnPrecisionKeyChanged(bool down)
+        {
+            // Hover can transfer the pointer without moving keyboard focus. Balance every hide
+            // on release, even if the pointer never moves again.
+            var dragging = windows.FirstOrDefault(window => window.IsDragging);
+            foreach (var window in windows)
+            {
+                if (!down)
+                {
+                    window.EndPrecisionPointer();
+                }
+                else if (dragging is null || window == dragging)
+                {
+                    window.BeginPrecisionPointer();
+                }
+            }
+        }
 
         void OnMagnifierKeyDown(bool isRepeat)
         {
@@ -420,6 +436,7 @@ public static class RegionSelectController
                 var foreground = GetForegroundWindow();
                 if (!windows.Any(window => window.WindowHandle == foreground))
                 {
+                    OnPrecisionKeyChanged(false);
                     SetMagnifierActive(false);
                 }
             });
@@ -462,7 +479,8 @@ public static class RegionSelectController
                     monitor, backdrops[i], Complete, OnMagnifierKeyDown, OnDeactivated,
                     OnSnapKeyDown, OnHover, OnSnapStep, OnSnapWheel, OnSnapCommit,
                     KeyboardOwner, TryClaimMonitor, OnKeyboardSelectionStarted, OnSelectionReview,
-                    confirmRegionSelection, showInstructions, initialX, initialY, requireFrozenBackdrop, precisionTool));
+                    OnPrecisionKeyChanged, confirmRegionSelection, showInstructions, initialX, initialY,
+                    requireFrozenBackdrop, precisionTool));
             }
 
             if (requireFrozenBackdrop)

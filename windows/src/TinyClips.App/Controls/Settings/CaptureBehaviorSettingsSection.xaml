@@ -58,6 +58,22 @@
                         AutomationProperties.Name="Confirm region selection"
                         IsOn="{x:Bind ViewModel.ConfirmRegionSelectionAfterDragging, Mode=TwoWay}" />
                 </controls:SettingsCard>
+
+                <controls:SettingsCard
+                    Description="How fast the mouse pointer moves, in percent, while you hold Ctrl to aim at an exact pixel when selecting a region."
+                    Header="Slow pointer speed"
+                    HeaderIcon="{ui:FontIcon Glyph=&#xE962;}">
+                    <NumberBox
+                        MinWidth="120"
+                        AutomationProperties.AutomationId="RegionSlowPointerPercentBox"
+                        AutomationProperties.Name="Slow pointer speed in percent"
+                        LargeChange="5"
+                        Maximum="50"
+                        Minimum="5"
+                        SmallChange="1"
+                        SpinButtonPlacementMode="Compact"
+                        Value="{x:Bind ViewModel.RegionSlowPointerPercent, Mode=TwoWay}" />
+                </controls:SettingsCard>
             </StackPanel>
 
             <TextBlock
