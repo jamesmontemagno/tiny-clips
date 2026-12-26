@@ -348,8 +348,10 @@ A native **WinUI 3 / Windows App SDK** port of Tiny Clips — a tray-based scree
 
 - Windows 11 **21H2 (build 22000)** or later
 - [.NET 11 SDK](https://dotnet.microsoft.com/), selected by the repository's `global.json` (11.0.101, stable patch roll-forward)
-- Windows SDK `10.0.26100`
+- Optional: Windows SDK `10.0.26100`, for native and packaging tools. `dotnet build`, `dotnet run`
+  and the tests get what they need from NuGet packages.
 - **Developer Mode** enabled (Settings → System → For developers) for MSIX sideload/registration
+- Run `scripts/setup-dev.sh` from Git Bash to check these prerequisites; it changes nothing.
 - Optional: [Windows App Development CLI (`winapp`)](https://learn.microsoft.com/windows/apps/dev-tools/winapp-cli/)
   for identity, manifest, signing, and MSIX packaging:
   ```powershell

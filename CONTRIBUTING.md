@@ -26,7 +26,9 @@ For macOS application development:
 
 - **macOS 15.0 (Sequoia)** or later
 - **Xcode 16.0** or later
-- An Apple Developer account (needed for screen recording entitlements when running locally)
+- No Apple Developer account is needed to run locally; see
+  [Set up local signing](#5-set-up-local-signing-macos) to keep Screen Recording permission
+  across rebuilds
 
 ---
 
@@ -65,6 +67,30 @@ See [docs/sparkle-setup.md](docs/sparkle-setup.md) for full details.
 
 Press **⌘R** to build and run the selected scheme.
 
+### 5. Set up local signing (macOS)
+
+```bash
+scripts/setup-dev.sh
+```
+
+macOS remembers Screen Recording permission for an app's code signature. Ad-hoc signed builds get
+a new signature on every rebuild, so the permission is lost each time and old TinyClips entries
+pile up in System Settings. The script creates a self-signed **TinyClips Local Dev** certificate in
+your login keychain; `scripts/run-macos.sh` signs with it when it exists, so the permission you
+grant once survives rebuilds. The certificate only signs local builds and is not trusted for
+anything else, so creating it needs no password.
+
+- `scripts/setup-dev.sh --reset-permissions` clears stale Screen Recording entries for TinyClips
+  builds, so the next launch asks again.
+- `scripts/setup-dev.sh --remove` deletes the certificate.
+
+To build in Xcode with it, set **Signing Certificate** to *TinyClips Local Dev* for the
+`TinyClips` target, or pass `CODE_SIGN_IDENTITY="TinyClips Local Dev" CODE_SIGN_STYLE=Manual`
+to `xcodebuild`.
+
+On Windows, run the same script from Git Bash: it checks the prerequisites in
+[windows/README.md](windows/README.md#requirements) and changes nothing.
+
 ### Run buttons in the GitHub Copilot app
 
 Review and accept the repository configuration in `.github/github-app.yml` when the
@@ -72,7 +98,7 @@ GitHub Copilot app prompts you. Its manual scripts provide these run buttons:
 
 | Button | Host | Behavior |
 |--------|------|----------|
-| Run macOS | macOS with Xcode | Builds the direct-distribution Debug app with ad-hoc signing, then opens it. |
+| Run macOS | macOS with Xcode | Builds the direct-distribution Debug app, signed with the local certificate from `scripts/setup-dev.sh` or else ad hoc, then opens it. |
 | Run Windows (x64) | Windows x64 | Builds and launches the Debug app with package identity. |
 | Run Windows (ARM64) | Windows ARM64 | Builds and launches the Debug app with package identity. |
 
