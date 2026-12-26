@@ -12,7 +12,8 @@
         AutomationProperties.AutomationId="RegionPickerOverlay"
         AutomationProperties.HelpText="Move the virtual crosshair with the arrow keys. Hold Shift to move ten capture pixels. Press Space to start a keyboard region, move to the opposite corner, then press Space again or click to finish. When Confirm region selection is enabled, press Enter to capture; otherwise finishing captures immediately. Press Escape to cancel. Drag with the mouse or click a snapped region to select."
         AutomationProperties.Name="Choose a region to capture"
-        PreviewKeyDown="OnKeyDown">
+        PreviewKeyDown="OnKeyDown"
+        PreviewKeyUp="OnKeyUp">
         <Grid
             x:Name="RootGrid"
             Background="Transparent"
@@ -110,13 +111,37 @@
                         </Grid>
                     </StackPanel>
                 </Border>
+                <!--  Second magnifier on the opposite corner while Space moves the region  -->
+                <Border
+                    x:Name="StartMagnifier"
+                    Width="180"
+                    Padding="8"
+                    Background="#F21C1C1C"
+                    BorderBrush="#FF777777"
+                    BorderThickness="1"
+                    CornerRadius="8"
+                    Visibility="Collapsed">
+                    <StackPanel Spacing="6">
+                        <Grid Width="160" Height="160" Background="#FF111111">
+                            <canvas:CanvasControl
+                                x:Name="StartMagnifierCanvas"
+                                Width="160"
+                                Height="160"
+                                Draw="OnStartMagnifierDraw" />
+                        </Grid>
+                    </StackPanel>
+                </Border>
             </Canvas>
-            <Border
-                x:Name="HintPanel"
+            <StackPanel
                 Margin="0,48,0,0"
-                Padding="16,8"
                 HorizontalAlignment="Center"
                 VerticalAlignment="Top"
+                IsHitTestVisible="False"
+                Spacing="4">
+            <Border
+                x:Name="HintPanel"
+                Padding="16,8"
+                HorizontalAlignment="Center"
                 Background="{ThemeResource SystemControlBackgroundChromeMediumLowBrush}"
                 CornerRadius="{StaticResource ControlCornerRadius}"
                 IsHitTestVisible="False"
@@ -128,10 +153,8 @@
             </Border>
             <Border
                 x:Name="SelectionReadoutPanel"
-                Margin="0,92,0,0"
                 Padding="12,6"
                 HorizontalAlignment="Center"
-                VerticalAlignment="Top"
                 Background="{ThemeResource SystemControlBackgroundChromeMediumLowBrush}"
                 CornerRadius="{StaticResource ControlCornerRadius}"
                 IsHitTestVisible="False"
@@ -144,6 +167,7 @@
                     Style="{StaticResource BodyTextBlockStyle}"
                     Text="X 0 · Y 0 · 0 × 0 px" />
             </Border>
+            </StackPanel>
         </Grid>
     </local:FocusableOverlaySurface>
 </Window>

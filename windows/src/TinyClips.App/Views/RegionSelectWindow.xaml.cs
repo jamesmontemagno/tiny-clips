@@ -54,6 +54,7 @@ public sealed partial class RegionSelectWindow : Window
     private readonly Func<RegionSelectWindow, bool> _tryClaimMonitor;
     private readonly Action<RegionSelectWindow> _onKeyboardSelectionStarted;
     private readonly Action _onSelectionReview;
+    private readonly Action _onPrecisionKeyDown;
     private readonly RegionSelectionInteraction _interaction;
     private readonly bool _confirmRegionSelection;
     private readonly bool _showInstructions;
@@ -82,6 +83,15 @@ public sealed partial class RegionSelectWindow : Window
     private bool _isInputOwner;
     private PixelRect? _snapRect;
     private string? _snapLabel;
+    private readonly RegionPrecisionPointer _precision;
+    private readonly TinyClips.Core.Services.ICaptureSettings _settings;
+    private bool _cursorHidden;
+    private (int X, int Y) _anchorEdge;
+    private (int X, int Y)? _lastPointerEdge;
+    /// <summary>How far the dragged corner is from the pointer, after Space moved the region into the frame.</summary>
+    private (int X, int Y) _cornerOffset;
+    private bool _moveHeld;
+    private RegionAspectRatio _aspect;
 
     internal RegionSelectWindow(
         MonitorInfo monitor,
@@ -98,6 +108,7 @@ public sealed partial class RegionSelectWindow : Window
         Func<RegionSelectWindow, bool> tryClaimMonitor,
         Action<RegionSelectWindow> onKeyboardSelectionStarted,
         Action onSelectionReview,
+        Action onPrecisionKeyDown,
         bool confirmRegionSelection,
         bool showInstructions,
         int initialX,
@@ -119,12 +130,16 @@ public sealed partial class RegionSelectWindow : Window
         _tryClaimMonitor = tryClaimMonitor;
         _onKeyboardSelectionStarted = onKeyboardSelectionStarted;
         _onSelectionReview = onSelectionReview;
+        _onPrecisionKeyDown = onPrecisionKeyDown;
         _confirmRegionSelection = confirmRegionSelection;
         _showInstructions = showInstructions;
         _requireFrozenBackdrop = requireFrozenBackdrop;
         _precisionTool = precisionTool;
         _waitingForDisplays = requireFrozenBackdrop;
         _interaction = new RegionSelectionInteraction(monitor.Width, monitor.Height, initialX, initialY);
+        _settings = App.Services.GetRequiredService<TinyClips.Core.Services.ICaptureSettings>();
+        _precision = new RegionPrecisionPointer(_settings.RegionSlowPointerPercent / 100.0);
+        _aspect = RegionDragGeometry.AspectRatio(_settings.RegionAspectRatio);
         _current = new Point(initialX / monitor.ScaleFactor, initialY / monitor.ScaleFactor);
         if (GetCursorPos(out var cursor))
         {
@@ -350,6 +365,11 @@ public sealed partial class RegionSelectWindow : Window
         }
 
         _start = e.GetCurrentPoint(OverlayCanvas).Position;
+        if (e.Pointer.PointerDeviceType == PointerDeviceType.Mouse && GetCursorPos(out var cursor))
+        {
+            _start = ScreenToOverlay(cursor.X, cursor.Y);
+        }
+
         _current = _start;
         if (_precisionTool == PrecisionTool.Color)
         {
@@ -357,6 +377,11 @@ public sealed partial class RegionSelectWindow : Window
             SelectColor(pixel);
             return;
         }
+
+        _anchorEdge = ToEdge(_start);
+        _lastPointerEdge = null;
+        _cornerOffset = (0, 0);
+        _moveHeld = false;
         _dragging = true;
         RootGrid.CapturePointer(e.Pointer);
         _mouseRegion = null;
@@ -408,10 +433,19 @@ public sealed partial class RegionSelectWindow : Window
         }
 
         _current = e.GetCurrentPoint(OverlayCanvas).Position;
+        // WinUI can deliver a move late, after an arrow nudge or slow-pointer warp has already
+        // moved the cursor; the real cursor position is the truth for the mouse.
+        var isMouse = e.Pointer.PointerDeviceType == PointerDeviceType.Mouse;
+        if (isMouse && GetCursorPos(out var cursor))
+        {
+            cursor = ApplyPrecisionPointer(cursor, e.KeyModifiers.HasFlag(VirtualKeyModifiers.Control));
+            _current = ScreenToOverlay(cursor.X, cursor.Y);
+        }
+
         if (!_dragging)
         {
             var pointerPosition = _current;
-            var moved = HasMouseMoved(e);
+            var moved = isMouse && HasMouseMoved(_current);
             if (moved || _snapMode && _isInputOwner)
             {
                 var hoverScale = CurrentScale;
@@ -448,10 +482,17 @@ public sealed partial class RegionSelectWindow : Window
             return;
         }
 
+        UpdateDrag();
+    }
+
+    private void UpdateDrag()
+    {
+        var pointerEdge = ToEdge(_current);
         if (!_freeform)
         {
             if (Math.Abs(_current.X - _start.X) < SnapClickSlop && Math.Abs(_current.Y - _start.Y) < SnapClickSlop)
             {
+                _lastPointerEdge = pointerEdge;
                 UpdateMagnifier(_current);
                 return;
             }
@@ -459,18 +500,212 @@ public sealed partial class RegionSelectWindow : Window
             BeginFreeform();
         }
 
-        var scale = CurrentScale;
-        var region = RegionSelectionGeometry.Selection(
-            _start.X, _start.Y, _current.X, _current.Y, scale, _monitor.Width, _monitor.Height);
+        // Space moves the shown region with the pointer; at the frame it stops and keeps its size,
+        // also when the frame had already shrunk it.
+        PixelRect region;
+        if (_moveHeld && _lastPointerEdge is { } previous)
+        {
+            var previousCorner = DragCorner(previous);
+            var current = _mouseRegion ?? ShapedRegion(_anchorEdge, previousCorner);
+            (region, _anchorEdge, var corner) = RegionDragGeometry.MoveRegion(
+                current, _anchorEdge, previousCorner, pointerEdge.X - previous.X, pointerEdge.Y - previous.Y,
+                IsKeyDown(VirtualKey.Menu), _monitor.Width, _monitor.Height);
+            _cornerOffset = (corner.X - pointerEdge.X, corner.Y - pointerEdge.Y);
+        }
+        else
+        {
+            region = ShapedRegion(_anchorEdge, DragCorner(pointerEdge));
+        }
+
+        _lastPointerEdge = pointerEdge;
         _mouseRegion = region;
         RenderSelection(region);
         UpdateCoordinateReadout(region);
         UpdateCrosshair();
-        UpdateMagnifier(_current);
+        UpdateSelectionHint();
+        RefreshMagnifiers();
+    }
+
+    private PixelRect ShapedRegion((int X, int Y) anchor, (int X, int Y) corner) =>
+        RegionDragGeometry.Region(
+            anchor, corner,
+            fromCenter: IsKeyDown(VirtualKey.Menu),
+            ratio: IsKeyDown(VirtualKey.Shift) ? _aspect : null,
+            _monitor.Width, _monitor.Height);
+
+    private (int X, int Y) DragCorner((int X, int Y) pointer) =>
+        (pointer.X + _cornerOffset.X, pointer.Y + _cornerOffset.Y);
+
+    /// <summary>
+    /// The region corner the magnifier and crosshair follow while dragging. A locked ratio or the
+    /// frame can stop the region short of the pointer.
+    /// </summary>
+    private (int X, int Y) DraggedRegionCorner(PixelRect region, (int X, int Y) pointer) =>
+        RegionDragGeometry.NearestCorner(region, DragCorner(pointer));
+
+    private bool UsesStoredEdge =>
+        _interaction.IsKeyboardOwned || _interaction.State is RegionSelectionState.Anchored or RegionSelectionState.Ready;
+
+    /// <summary>
+    /// After Space stopped the region at the frame, puts the pointer back on the dragged corner,
+    /// so the drag carries on from where the region is.
+    /// </summary>
+    private void MovePointerToCorner()
+    {
+        if (_cornerOffset == (0, 0) || _lastPointerEdge is not { } pointer)
+        {
+            return;
+        }
+
+        var corner = DragCorner(pointer);
+        var x = _monitor.X + Math.Clamp(corner.X, 0, _monitor.Width - 1);
+        var y = _monitor.Y + Math.Clamp(corner.Y, 0, _monitor.Height - 1);
+        if (!SetCursorPos(x, y))
+        {
+            return;
+        }
+
+        _precision.Rebase(x, y);
+        _current = ScreenToOverlay(x, y);
+        var moved = ToEdge(_current);
+        _cornerOffset = (corner.X - moved.X, corner.Y - moved.Y);
+        _lastPointerEdge = moved;
+    }
+
+    private static bool IsKeyDown(VirtualKey key) =>
+        InputKeyboardSource.GetKeyStateForCurrentThread(key).HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+
+    private bool IsMouseDragging => _dragging && _freeform;
+
+    /// <summary>True while Space moves a dragged region; both corners then get a magnifier.</summary>
+    private bool ShowsMoveMagnifiers => IsMouseDragging && _moveHeld;
+
+    private void SetAspectRatio(int index)
+    {
+        _aspect = RegionDragGeometry.AspectRatios[index];
+        _settings.RegionAspectRatio = _aspect.Id;
+        Announce($"Shift locks the region to {_aspect.Id}");
+        if (IsMouseDragging)
+        {
+            UpdateDrag();
+        }
+        else
+        {
+            UpdateSelectionHint();
+        }
+    }
+
+    /// <summary>
+    /// While Ctrl is held, scales each physical mouse move down and warps the cursor to the slowed
+    /// position, so the pointer can land on an exact capture pixel.
+    /// </summary>
+    private CursorPoint ApplyPrecisionPointer(CursorPoint cursor, bool active)
+    {
+        if (!active)
+        {
+            EndPrecisionPointer();
+            return cursor;
+        }
+
+        // The warp back would show as the cursor hopping a pixel and returning; hide it and let
+        // the crosshair show the slowed position instead.
+        SetCursorHidden(true);
+        if (_precision.Next(cursor.X, cursor.Y) is { } target && SetCursorPos(target.X, target.Y))
+        {
+            return new CursorPoint { X = target.X, Y = target.Y };
+        }
+
+        return cursor;
+    }
+
+    /// <summary>
+    /// Starts the slow pointer from where the cursor is when Ctrl goes down, so the first move
+    /// after it is slowed too. Only the overlay that gets the moves needs it.
+    /// </summary>
+    internal void BeginPrecisionPointer()
+    {
+        if (_completed || _closedByController || !GetCursorPos(out var cursor))
+        {
+            return;
+        }
+
+        var onMonitor = cursor.X >= _monitor.X && cursor.X < _monitor.X + _monitor.Width
+            && cursor.Y >= _monitor.Y && cursor.Y < _monitor.Y + _monitor.Height;
+        if (!_dragging && !onMonitor)
+        {
+            return;
+        }
+
+        _precision.Reset();
+        _precision.Next(cursor.X, cursor.Y);
+    }
+
+    private void EndPrecisionPointer()
+    {
+        _precision.Reset();
+        SetCursorHidden(false);
+    }
+
+    private void SetCursorHidden(bool hidden)
+    {
+        if (_cursorHidden == hidden)
+        {
+            return;
+        }
+
+        _cursorHidden = hidden;
+        ShowCursor(!hidden);
+    }
+
+    private Point ScreenToOverlay(int x, int y) =>
+        new((x - _monitor.X) / CurrentScale, (y - _monitor.Y) / CurrentScale);
+
+    /// <summary>
+    /// Moves the real cursor by whole capture pixels during a mouse drag, so arrows fine-tune the
+    /// corner under the pointer and releasing the button keeps the nudged position.
+    /// </summary>
+    private void NudgeDraggedPointer(int deltaX, int deltaY)
+    {
+        if (!GetCursorPos(out var cursor))
+        {
+            return;
+        }
+
+        var x = Math.Clamp(cursor.X + deltaX, _monitor.X, _monitor.X + _monitor.Width - 1);
+        var y = Math.Clamp(cursor.Y + deltaY, _monitor.Y, _monitor.Y + _monitor.Height - 1);
+        if (!SetCursorPos(x, y))
+        {
+            return;
+        }
+
+        _precision.Rebase(x, y);
+        _current = ScreenToOverlay(x, y);
+        UpdateDrag();
+    }
+
+    /// <summary>
+    /// Keeps the real cursor on the keyboard crosshair, so a mouse press after nudging starts at
+    /// the nudged pixel instead of wherever the pointer was left.
+    /// </summary>
+    private void MoveCursorToAim()
+    {
+        var x = _monitor.X + Math.Min(_interaction.Aim.X, _monitor.Width - 1);
+        var y = _monitor.Y + Math.Min(_interaction.Aim.Y, _monitor.Height - 1);
+        if (SetCursorPos(x, y))
+        {
+            _lastMousePosition = new Point(x, y);
+            _precision.Rebase(x, y);
+        }
     }
 
     private void OnPointerExited(object sender, PointerRoutedEventArgs e)
     {
+        // The next overlay hides the cursor itself; showing it here keeps the hides balanced.
+        if (!_dragging)
+        {
+            EndPrecisionPointer();
+        }
+
         if (!_dragging && !_interaction.IsKeyboardOwned && _interaction.State != RegionSelectionState.Ready)
         {
             Magnifier.Visibility = Visibility.Collapsed;
@@ -580,6 +815,10 @@ public sealed partial class RegionSelectWindow : Window
         var text = _precisionTool == PrecisionTool.Measure && region is { } measurement
             ? PrecisionCapture.Measure(measurement, CurrentScale)
             : $"X {point.X} · Y {point.Y} · {width} × {height} capture px";
+        if (IsMouseDragging && IsKeyDown(VirtualKey.Shift))
+        {
+            text += $" · {_aspect.Id}";
+        }
         SelectionReadout.Text = text;
         AutomationProperties.SetName(SelectionReadout, text);
     }
@@ -592,9 +831,11 @@ public sealed partial class RegionSelectWindow : Window
             return;
         }
 
-        var point = _interaction.IsKeyboardOwned || _interaction.State is RegionSelectionState.Anchored or RegionSelectionState.Ready
+        var point = UsesStoredEdge
             ? PointForEdge(_interaction.Aim)
-            : _current;
+            : IsMouseDragging && _mouseRegion is { } region
+                ? PointForEdge(DraggedRegionCorner(region, ToEdge(_current)))
+                : _current;
         var half = VirtualCrosshair.Width / 2;
         Canvas.SetLeft(VirtualCrosshair, point.X - half);
         Canvas.SetTop(VirtualCrosshair, point.Y - half);
@@ -617,12 +858,12 @@ public sealed partial class RegionSelectWindow : Window
                 RegionSelectionState.Ready =>
                     "Enter to capture · Esc to cancel",
                 _ when _dragging =>
-                    _confirmRegionSelection
-                        ? "Drag to select · Release to review · Enter to capture · Esc cancels"
-                        : $"Drag to select · Release to {verb} · Esc cancels",
+                    $"Space moves · Shift locks {_aspect.Id} (1–5 change) · Alt from center · Arrows nudge · Ctrl slows · "
+                    + (_confirmRegionSelection ? "Release to review · Enter to capture" : $"Release to {verb}") + " · Esc cancels",
                 _ when _interaction.IsKeyboardOwned =>
                     "Arrows to move · Shift for 10 px · Space to start · Esc to cancel",
-                _ => (_precisionTool is null ? "" : $"Select an area to {verb} · ") + DefaultHint + " · S to snap · M to magnify",
+                _ => (_precisionTool is null ? "" : $"Select an area to {verb} · ")
+                    + DefaultHint + $" · Ctrl to slow · Shift locks {_aspect.Id} (1–5) · S to snap · M to magnify",
             };
         if (_requireFrozenBackdrop)
         {
@@ -631,7 +872,7 @@ public sealed partial class RegionSelectWindow : Window
         HintText.Text = text;
         var readout = _isInputOwner ? SelectionReadout.Text : string.Empty;
         AutomationProperties.SetHelpText(FocusSurface,
-            $"{text} Arrow keys move one capture pixel; hold Shift to move ten. {readout}".Trim());
+            $"{text} Arrow keys move one capture pixel, also while dragging; hold Shift to move ten. Hold Ctrl to slow the mouse pointer. {readout}".Trim());
     }
 
     private (int X, int Y) ToEdge(Point point) =>
@@ -640,14 +881,8 @@ public sealed partial class RegionSelectWindow : Window
     private Point PointForEdge((int X, int Y) edge) =>
         new(edge.X / CurrentScale, edge.Y / CurrentScale);
 
-    private bool HasMouseMoved(PointerRoutedEventArgs e)
+    private bool HasMouseMoved(Point point)
     {
-        if (e.Pointer.PointerDeviceType != PointerDeviceType.Mouse)
-        {
-            return false;
-        }
-
-        var point = e.GetCurrentPoint(OverlayCanvas).Position;
         var screenPoint = new Point(
             _monitor.X + (point.X * CurrentScale),
             _monitor.Y + (point.Y * CurrentScale));
@@ -685,6 +920,8 @@ public sealed partial class RegionSelectWindow : Window
     internal void SetInputOwner(bool isOwner)
     {
         _isInputOwner = isOwner;
+        // The ratio may have been picked on another display's overlay.
+        _aspect = RegionDragGeometry.AspectRatio(_settings.RegionAspectRatio);
         if (isOwner && !_interaction.IsKeyboardOwned && _interaction.State == RegionSelectionState.Aiming)
         {
             _current = PointForEdge(_interaction.Aim);
@@ -719,22 +956,23 @@ public sealed partial class RegionSelectWindow : Window
             return;
         }
 
-        var point = e.GetCurrentPoint(OverlayCanvas).Position;
-        var current = new Point(
+        // For the mouse, the last handled move already has the arrow nudges and the slowed pointer
+        // in it; the real cursor may have moved on since the button went up.
+        var point = e.Pointer.PointerDeviceType == PointerDeviceType.Mouse
+            ? _current
+            : e.GetCurrentPoint(OverlayCanvas).Position;
+
+        // The region is the last one drawn, so Space, Alt and Shift still apply at release.
+        _dragging = true;
+        _current = new Point(
             Math.Clamp(point.X, 0, OverlayCanvas.ActualWidth),
             Math.Clamp(point.Y, 0, OverlayCanvas.ActualHeight));
-        var width = Math.Abs(current.X - _start.X);
-        var height = Math.Abs(current.Y - _start.Y);
-
-        if (_precisionTool is null && (width < 2 || height < 2))
-        {
-            Complete(null);
-            return;
-        }
-
-        var region = RegionSelectionGeometry.Selection(
-            _start.X, _start.Y, current.X, current.Y, CurrentScale, _monitor.Width, _monitor.Height);
-        if (region.Width <= 0 || region.Height <= 0)
+        UpdateDrag();
+        _dragging = false;
+        _moveHeld = false;
+        RefreshMagnifiers();
+        var minimum = _precisionTool is null ? 2 : 1;
+        if (_mouseRegion is not { } region || region.Width < minimum || region.Height < minimum)
         {
             Complete(null);
             return;
@@ -847,6 +1085,42 @@ public sealed partial class RegionSelectWindow : Window
             return;
         }
 
+        if (e.Key == VirtualKey.Control)
+        {
+            if (!e.KeyStatus.WasKeyDown)
+            {
+                _onPrecisionKeyDown();
+            }
+            return;
+        }
+
+        if (e.Key is VirtualKey.Shift or VirtualKey.Menu)
+        {
+            // Alt alone would otherwise put the window into menu mode.
+            e.Handled = e.Key == VirtualKey.Menu;
+            if (IsMouseDragging)
+            {
+                UpdateDrag();
+            }
+            return;
+        }
+
+        var ratioIndex = e.Key switch
+        {
+            >= VirtualKey.Number1 and <= VirtualKey.Number5 => e.Key - VirtualKey.Number1,
+            >= VirtualKey.NumberPad1 and <= VirtualKey.NumberPad5 => e.Key - VirtualKey.NumberPad1,
+            _ => -1,
+        };
+        if (ratioIndex >= 0 && _precisionTool != PrecisionTool.Color)
+        {
+            e.Handled = true;
+            if (!e.KeyStatus.WasKeyDown)
+            {
+                SetAspectRatio(ratioIndex);
+            }
+            return;
+        }
+
         if (e.Key == VirtualKey.S)
         {
             e.Handled = true;
@@ -875,12 +1149,8 @@ public sealed partial class RegionSelectWindow : Window
         if (e.Key is VirtualKey.Left or VirtualKey.Right or VirtualKey.Up or VirtualKey.Down)
         {
             e.Handled = true;
-            if (_snapMode || _dragging)
-            {
-                return;
-            }
-
-            _onKeyboardSelectionStarted(this);
+            var shift = InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift)
+                .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
             var delta = e.Key switch
             {
                 VirtualKey.Left => (-1, 0),
@@ -888,10 +1158,21 @@ public sealed partial class RegionSelectWindow : Window
                 VirtualKey.Up => (0, -1),
                 _ => (0, 1),
             };
-            _interaction.MoveByKeyboard(
-                delta.Item1, delta.Item2,
-                InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift)
-                    .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down));
+            if (_dragging)
+            {
+                var step = shift ? 10 : 1;
+                NudgeDraggedPointer(delta.Item1 * step, delta.Item2 * step);
+                return;
+            }
+
+            if (_snapMode)
+            {
+                return;
+            }
+
+            _onKeyboardSelectionStarted(this);
+            _interaction.MoveByKeyboard(delta.Item1, delta.Item2, shift);
+            MoveCursorToAim();
             UpdateInteractionVisual();
             return;
         }
@@ -901,6 +1182,13 @@ public sealed partial class RegionSelectWindow : Window
             e.Handled = true;
             if (_dragging)
             {
+                if (IsMouseDragging && !_moveHeld)
+                {
+                    _moveHeld = true;
+                    RefreshMagnifiers();
+                    UpdateSelectionHint();
+                }
+
                 return;
             }
 
@@ -957,6 +1245,32 @@ public sealed partial class RegionSelectWindow : Window
                     Complete(_interaction.Region);
                 }
             }
+        }
+    }
+
+    private void OnKeyUp(object sender, KeyRoutedEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case VirtualKey.Control:
+                EndPrecisionPointer();
+                break;
+            case VirtualKey.Space when _moveHeld:
+                e.Handled = true;
+                _moveHeld = false;
+                if (IsMouseDragging)
+                {
+                    MovePointerToCorner();
+                    UpdateDrag();
+                }
+                break;
+            case VirtualKey.Shift or VirtualKey.Menu:
+                e.Handled = e.Key == VirtualKey.Menu;
+                if (IsMouseDragging)
+                {
+                    UpdateDrag();
+                }
+                break;
         }
     }
 
@@ -1106,21 +1420,75 @@ public sealed partial class RegionSelectWindow : Window
         ? scale
         : _monitor.ScaleFactor;
 
+    private bool MagnifierShown => _magnifierActive || ShowsMoveMagnifiers;
+
+    private bool MagnifierAvailable
+    {
+        get
+        {
+            var scale = CurrentScale;
+            var frame = _backdropFrame;
+            return !_magnifierFailed && frame is not null
+                && frame.Width == _monitor.Width && frame.Height == _monitor.Height
+                && AppWindow.Size.Width == _monitor.Width && AppWindow.Size.Height == _monitor.Height
+                && Math.Abs((OverlayCanvas.ActualWidth * scale) - _monitor.Width) <= 2
+                && Math.Abs((OverlayCanvas.ActualHeight * scale) - _monitor.Height) <= 2;
+        }
+    }
+
+    /// <summary>
+    /// Shows the pointer magnifier when M turned it on or Space is moving the region, and the
+    /// second magnifier on the opposite corner only while Space moves the region.
+    /// </summary>
+    private void RefreshMagnifiers()
+    {
+        if (MagnifierShown)
+        {
+            UpdateMagnifier(_current);
+        }
+        else
+        {
+            Magnifier.Visibility = Visibility.Collapsed;
+        }
+
+        UpdateStartMagnifier();
+    }
+
+    private void UpdateStartMagnifier()
+    {
+        if (!ShowsMoveMagnifiers || !_magnifierAllowed || _completed || _closedByController
+            || !_rootLoaded || !_backdropReady || _mouseRegion is not { } region
+            || OverlayCanvas.ActualWidth <= 0 || OverlayCanvas.ActualHeight <= 0 || !MagnifierAvailable)
+        {
+            StartMagnifier.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var corner = RegionDragGeometry.OppositeCorner(region, DragCorner(ToEdge(_current))).Edge;
+        var point = PointForEdge(corner);
+        var location = RegionSelectionGeometry.PlaceMagnifier(
+            point.X, point.Y, OverlayCanvas.ActualWidth, OverlayCanvas.ActualHeight,
+            MagnifierWidth, MagnifierHeight, 20);
+        Canvas.SetLeft(StartMagnifier, location.X);
+        Canvas.SetTop(StartMagnifier, location.Y);
+        StartMagnifierCanvas.Invalidate();
+        StartMagnifier.Visibility = Visibility.Visible;
+    }
+
     private void UpdateMagnifier(Point position)
     {
-        if (!_magnifierActive || !_magnifierAllowed || _completed || _closedByController
+        if (!MagnifierShown || !_magnifierAllowed || _completed || _closedByController
             || !_rootLoaded || !_backdropReady || OverlayCanvas.ActualWidth <= 0 || OverlayCanvas.ActualHeight <= 0)
         {
             return;
         }
 
-        var scale = CurrentScale;
-        var frame = _backdropFrame;
-        var available = !_magnifierFailed && frame is not null
-            && frame.Width == _monitor.Width && frame.Height == _monitor.Height
-            && AppWindow.Size.Width == _monitor.Width && AppWindow.Size.Height == _monitor.Height
-            && Math.Abs((OverlayCanvas.ActualWidth * scale) - _monitor.Width) <= 2
-            && Math.Abs((OverlayCanvas.ActualHeight * scale) - _monitor.Height) <= 2;
+        if (!UsesStoredEdge && IsMouseDragging && _mouseRegion is { } region)
+        {
+            position = PointForEdge(DraggedRegionCorner(region, ToEdge(position)));
+        }
+
+        var available = MagnifierAvailable;
 
         if (!available && !_magnifierFailureLogged)
         {
@@ -1155,14 +1523,35 @@ public sealed partial class RegionSelectWindow : Window
     private void OnMagnifierDraw(CanvasControl sender, CanvasDrawEventArgs args)
     {
         var frame = _backdropFrame;
-        if (!_magnifierActive || frame is null || _magnifierFailed)
+        if (!MagnifierShown || frame is null || _magnifierFailed)
         {
             return;
         }
 
+        var (edge, pixel) = MagnifierTarget(frame.Width, frame.Height);
+        DrawMagnifier(sender, args, frame, edge, pixel);
+    }
+
+    private void OnStartMagnifierDraw(CanvasControl sender, CanvasDrawEventArgs args)
+    {
+        var frame = _backdropFrame;
+        if (!ShowsMoveMagnifiers || frame is null || _magnifierFailed || _mouseRegion is not { } region)
+        {
+            return;
+        }
+
+        var corner = RegionDragGeometry.OppositeCorner(region, DragCorner(ToEdge(_current)));
+        var pixel = (
+            Math.Clamp(corner.Pixel.X, 0, frame.Width - 1),
+            Math.Clamp(corner.Pixel.Y, 0, frame.Height - 1));
+        DrawMagnifier(sender, args, frame, corner.Edge, pixel);
+    }
+
+    private void DrawMagnifier(
+        CanvasControl sender, CanvasDrawEventArgs args, CapturedFrame frame, (int X, int Y) edge, (int X, int Y) pixel)
+    {
         try
         {
-            var (edge, pixel) = MagnifierTarget(frame.Width, frame.Height);
             var bounds = RegionSelectionGeometry.SampleBounds(edge.X, edge.Y, frame.Width, frame.Height, MagnifierPixels);
             var sample = frame.Crop(bounds);
             using var bitmap = CanvasBitmap.CreateFromBytes(
@@ -1226,13 +1615,19 @@ public sealed partial class RegionSelectWindow : Window
 
     private ((int X, int Y) Edge, (int X, int Y) Pixel) MagnifierTarget(int width, int height)
     {
-        if (_interaction.IsKeyboardOwned || _interaction.State is RegionSelectionState.Anchored or RegionSelectionState.Ready)
+        var edge = UsesStoredEdge
+            ? _interaction.Aim
+            : RegionSelectionGeometry.Boundary(_current.X, _current.Y, CurrentScale, width, height);
+        if (!UsesStoredEdge && _precisionTool == PrecisionTool.Color)
         {
-            var edge = _interaction.Aim;
-            return (edge, RegionSelectionGeometry.PixelAtEdge(edge.X, edge.Y, width, height));
+            return (edge, RegionSelectionGeometry.PixelAt(_current.X, _current.Y, CurrentScale, width, height));
         }
-        return (RegionSelectionGeometry.Boundary(_current.X, _current.Y, CurrentScale, width, height),
-            RegionSelectionGeometry.PixelAt(_current.X, _current.Y, CurrentScale, width, height));
+        if (!UsesStoredEdge && IsMouseDragging && _mouseRegion is { } region)
+        {
+            edge = DraggedRegionCorner(region, edge);
+            return (edge, RegionDragGeometry.CornerPixel(region, edge));
+        }
+        return (edge, RegionSelectionGeometry.PixelAtEdge(edge.X, edge.Y, width, height));
     }
 
     private void SelectColor((int X, int Y) pixel) => Complete(new PixelRect(pixel.X, pixel.Y, 1, 1));
@@ -1250,6 +1645,7 @@ public sealed partial class RegionSelectWindow : Window
         }
 
         _completed = true;
+        EndPrecisionPointer();
         if (region is null)
         {
             _interaction.Cancel();
@@ -1265,9 +1661,12 @@ public sealed partial class RegionSelectWindow : Window
 
     private void OnClosed(object sender, WindowEventArgs args)
     {
+        EndPrecisionPointer();
         _magnifierActive = false;
         MagnifierCanvas.Draw -= OnMagnifierDraw;
         MagnifierCanvas.RemoveFromVisualTree();
+        StartMagnifierCanvas.Draw -= OnStartMagnifierDraw;
+        StartMagnifierCanvas.RemoveFromVisualTree();
         RootGrid.Loaded -= OnRootGridLoaded;
         Activated -= OnActivated;
         Closed -= OnClosed;
@@ -1333,4 +1732,11 @@ public sealed partial class RegionSelectWindow : Window
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool GetCursorPos(out CursorPoint point);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetCursorPos(int x, int y);
+
+    [DllImport("user32.dll")]
+    private static extern int ShowCursor([MarshalAs(UnmanagedType.Bool)] bool show);
 }

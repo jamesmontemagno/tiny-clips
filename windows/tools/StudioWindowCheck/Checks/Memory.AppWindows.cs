@@ -127,7 +127,8 @@ internal sealed partial class WindowChecks
                 onSnapKeyDown: _ => { }, onHover: (_, _, _) => { }, onSnapStep: _ => { },
                 onSnapWheel: (_, _) => false,
                 onSnapCommit: () => { }, keyboardOwner: () => made, tryClaimMonitor: _ => true,
-                onKeyboardSelectionStarted: _ => { }, onSelectionReview: () => { }, confirmRegionSelection: false,
+                onKeyboardSelectionStarted: _ => { }, onSelectionReview: () => { }, onPrecisionKeyDown: () => { },
+                confirmRegionSelection: false,
                 showInstructions: true, initialX: 160, initialY: 120, requireFrozenBackdrop: false);
             // Production overlays are topmost; the probe must remain behind the user's windows.
             ((OverlappedPresenter)made.AppWindow.Presenter).IsAlwaysOnTop = false;
@@ -177,7 +178,8 @@ internal sealed partial class WindowChecks
                 onSnapKeyDown: _ => { }, onHover: (_, _, _) => { }, onSnapStep: _ => { },
                 onSnapWheel: (_, _) => false,
                 onSnapCommit: () => { }, keyboardOwner: () => made, tryClaimMonitor: _ => true,
-                onKeyboardSelectionStarted: _ => { }, onSelectionReview: () => { }, confirmRegionSelection: false,
+                onKeyboardSelectionStarted: _ => { }, onSelectionReview: () => { }, onPrecisionKeyDown: () => { },
+                confirmRegionSelection: false,
                 showInstructions: false, initialX: region.X, initialY: region.Y, requireFrozenBackdrop: false);
             ((OverlappedPresenter)made.AppWindow.Presenter).IsAlwaysOnTop = false;
             _services.Windows.ActivateWindow(made);

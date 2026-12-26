@@ -187,10 +187,8 @@ public static class RegionSelectController
                 window.SetInputOwner(window == owner);
             }
 
-            if (magnifierActive)
-            {
-                SetMagnifierActive(true);
-            }
+            // Space shows the magnifiers even with M off, so the owner needs permission either way.
+            SetMagnifierActive(magnifierActive);
         }
 
         RegionSelectWindow? KeyboardOwner() =>
@@ -228,6 +226,19 @@ public static class RegionSelectController
         }
 
         void OnSelectionReview() => SetSnapActive(false);
+
+        void OnPrecisionKeyDown()
+        {
+            // Moves go to the overlay that is dragging, else to the one under the cursor.
+            var dragging = windows.FirstOrDefault(window => window.IsDragging);
+            foreach (var window in windows)
+            {
+                if (dragging is null || window == dragging)
+                {
+                    window.BeginPrecisionPointer();
+                }
+            }
+        }
 
         void OnMagnifierKeyDown(bool isRepeat)
         {
@@ -462,7 +473,8 @@ public static class RegionSelectController
                     monitor, backdrops[i], Complete, OnMagnifierKeyDown, OnDeactivated,
                     OnSnapKeyDown, OnHover, OnSnapStep, OnSnapWheel, OnSnapCommit,
                     KeyboardOwner, TryClaimMonitor, OnKeyboardSelectionStarted, OnSelectionReview,
-                    confirmRegionSelection, showInstructions, initialX, initialY, requireFrozenBackdrop, precisionTool));
+                    OnPrecisionKeyDown, confirmRegionSelection, showInstructions, initialX, initialY,
+                    requireFrozenBackdrop, precisionTool));
             }
 
             if (requireFrozenBackdrop)

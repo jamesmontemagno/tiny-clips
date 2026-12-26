@@ -181,6 +181,8 @@
 		B10000000000000000000434 /* RegionSnapGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000434 /* RegionSnapGeometry.swift */; };
 		B10000000000000000000435 /* RegionSnapPixelAnalysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000435 /* RegionSnapPixelAnalysis.swift */; };
 		B10000000000000000000436 /* RegionSnapProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000436 /* RegionSnapProbe.swift */; };
+		B10000000000000000000438 /* RegionPrecisionPointer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000438 /* RegionPrecisionPointer.swift */; };
+		B10000000000000000000437 /* RegionDragGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000437 /* RegionDragGeometry.swift */; };
 		B1000000000000000000002E /* BrandingOverlayProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000031 /* BrandingOverlayProcessor.swift */; };
 		B10000000000000000000032 /* CaptureAnalyticsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000032 /* CaptureAnalyticsStore.swift */; };
 		B10000000000000000000033 /* AnalyticsSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000033 /* AnalyticsSettingsSection.swift */; };
@@ -249,6 +251,8 @@
 		B20000000000000000000434 /* RegionSnapGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000434 /* RegionSnapGeometry.swift */; };
 		B20000000000000000000435 /* RegionSnapPixelAnalysis.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000435 /* RegionSnapPixelAnalysis.swift */; };
 		B20000000000000000000436 /* RegionSnapProbe.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000436 /* RegionSnapProbe.swift */; };
+		B20000000000000000000438 /* RegionPrecisionPointer.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000438 /* RegionPrecisionPointer.swift */; };
+		B20000000000000000000437 /* RegionDragGeometry.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000437 /* RegionDragGeometry.swift */; };
 		B2000000000000000000002E /* BrandingOverlayProcessor.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000031 /* BrandingOverlayProcessor.swift */; };
 		B20000000000000000000032 /* CaptureAnalyticsStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000032 /* CaptureAnalyticsStore.swift */; };
 		B20000000000000000000033 /* AnalyticsSettingsSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000033 /* AnalyticsSettingsSection.swift */; };
@@ -323,6 +327,8 @@
 		B30000000000000000000003 /* CaptureSettingsTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000003 /* CaptureSettingsTests.swift */; };
 		C0FEED000000000000000011 /* CopyFeedbackTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C0FEED000000000000000013 /* CopyFeedbackTests.swift */; };
 		5E7715EA0000000000000005 /* SettingsSearchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5E7715EA0000000000000004 /* SettingsSearchTests.swift */; };
+		B30000000000000000000902 /* RegionPrecisionPointerTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000902 /* RegionPrecisionPointerTests.swift */; };
+		B30000000000000000000901 /* RegionDragGeometryTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000901 /* RegionDragGeometryTests.swift */; };
 		B30000000000000000000008 /* WindowPresenterTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000008 /* WindowPresenterTests.swift */; };
 		B30000000000000000000004 /* SaveServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000004 /* SaveServiceTests.swift */; };
 		B30000000000000000000582 /* NotificationPermissionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = A30000000000000000000582 /* NotificationPermissionTests.swift */; };
@@ -593,6 +599,8 @@
 		A10000000000000000000434 /* RegionSnapGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegionSnapGeometry.swift; sourceTree = "<group>"; };
 		A10000000000000000000435 /* RegionSnapPixelAnalysis.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegionSnapPixelAnalysis.swift; sourceTree = "<group>"; };
 		A10000000000000000000436 /* RegionSnapProbe.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegionSnapProbe.swift; sourceTree = "<group>"; };
+		A10000000000000000000438 /* RegionPrecisionPointer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegionPrecisionPointer.swift; sourceTree = "<group>"; };
+		A10000000000000000000437 /* RegionDragGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegionDragGeometry.swift; sourceTree = "<group>"; };
 		A10000000000000000000031 /* BrandingOverlayProcessor.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BrandingOverlayProcessor.swift; sourceTree = "<group>"; };
 		A10000000000000000000032 /* CaptureAnalyticsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureAnalyticsStore.swift; sourceTree = "<group>"; };
 		A10000000000000000000033 /* AnalyticsSettingsSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnalyticsSettingsSection.swift; sourceTree = "<group>"; };
@@ -661,6 +669,8 @@
 		A30000000000000000000003 /* CaptureSettingsTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CaptureSettingsTests.swift; sourceTree = "<group>"; };
 		C0FEED000000000000000013 /* CopyFeedbackTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CopyFeedbackTests.swift; sourceTree = "<group>"; };
 		5E7715EA0000000000000004 /* SettingsSearchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsSearchTests.swift; sourceTree = "<group>"; };
+		A30000000000000000000902 /* RegionPrecisionPointerTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegionPrecisionPointerTests.swift; sourceTree = "<group>"; };
+		A30000000000000000000901 /* RegionDragGeometryTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RegionDragGeometryTests.swift; sourceTree = "<group>"; };
 		A30000000000000000000008 /* WindowPresenterTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WindowPresenterTests.swift; sourceTree = "<group>"; };
 		A30000000000000000000004 /* SaveServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SaveServiceTests.swift; sourceTree = "<group>"; };
 		A30000000000000000000582 /* NotificationPermissionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotificationPermissionTests.swift; sourceTree = "<group>"; };
@@ -902,6 +912,8 @@
 				A10000000000000000000434 /* RegionSnapGeometry.swift */,
 				A10000000000000000000435 /* RegionSnapPixelAnalysis.swift */,
 				A10000000000000000000436 /* RegionSnapProbe.swift */,
+				A10000000000000000000438 /* RegionPrecisionPointer.swift */,
+				A10000000000000000000437 /* RegionDragGeometry.swift */,
 				A10000000000000000000006 /* ScreenshotCapture.swift */,
 				A10000000000000000000007 /* VideoRecorder.swift */,
 				5A7E00000000000000000001 /* RecordingLifecycle.swift */,
@@ -1030,6 +1042,8 @@
 				A30000000000000000000003 /* CaptureSettingsTests.swift */,
 				C0FEED000000000000000013 /* CopyFeedbackTests.swift */,
 				5E7715EA0000000000000004 /* SettingsSearchTests.swift */,
+				A30000000000000000000902 /* RegionPrecisionPointerTests.swift */,
+				A30000000000000000000901 /* RegionDragGeometryTests.swift */,
 				A30000000000000000000008 /* WindowPresenterTests.swift */,
 				A30000000000000000000004 /* SaveServiceTests.swift */,
 				A30000000000000000000582 /* NotificationPermissionTests.swift */,
@@ -1337,6 +1351,8 @@
 				B10000000000000000000434 /* RegionSnapGeometry.swift in Sources */,
 				B10000000000000000000435 /* RegionSnapPixelAnalysis.swift in Sources */,
 				B10000000000000000000436 /* RegionSnapProbe.swift in Sources */,
+				B10000000000000000000438 /* RegionPrecisionPointer.swift in Sources */,
+				B10000000000000000000437 /* RegionDragGeometry.swift in Sources */,
 				B1000000000000000000002E /* BrandingOverlayProcessor.swift in Sources */,
 				B10000000000000000000032 /* CaptureAnalyticsStore.swift in Sources */,
 				B10000000000000000000021 /* CaptureManager.swift in Sources */,
@@ -1530,6 +1546,8 @@
 				B20000000000000000000434 /* RegionSnapGeometry.swift in Sources */,
 				B20000000000000000000435 /* RegionSnapPixelAnalysis.swift in Sources */,
 				B20000000000000000000436 /* RegionSnapProbe.swift in Sources */,
+				B20000000000000000000438 /* RegionPrecisionPointer.swift in Sources */,
+				B20000000000000000000437 /* RegionDragGeometry.swift in Sources */,
 				B2000000000000000000002E /* BrandingOverlayProcessor.swift in Sources */,
 				B20000000000000000000032 /* CaptureAnalyticsStore.swift in Sources */,
 				B20000000000000000000021 /* CaptureManager.swift in Sources */,
@@ -1658,6 +1676,8 @@
 				B30000000000000000000003 /* CaptureSettingsTests.swift in Sources */,
 				C0FEED000000000000000011 /* CopyFeedbackTests.swift in Sources */,
 				5E7715EA0000000000000005 /* SettingsSearchTests.swift in Sources */,
+				B30000000000000000000902 /* RegionPrecisionPointerTests.swift in Sources */,
+				B30000000000000000000901 /* RegionDragGeometryTests.swift in Sources */,
 				B30000000000000000000008 /* WindowPresenterTests.swift in Sources */,
 				B30000000000000000000004 /* SaveServiceTests.swift in Sources */,
 				B30000000000000000000582 /* NotificationPermissionTests.swift in Sources */,
