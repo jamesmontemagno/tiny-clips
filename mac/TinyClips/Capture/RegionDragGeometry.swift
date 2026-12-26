@@ -7,6 +7,70 @@ struct RegionAspectRatio: Equatable {
     let height: Int
 }
 
+/// One mouse gesture. The pointer can move independently of the fitted corner while moving at a frame edge.
+struct RegionDrag {
+    private(set) var geometry: RegionMagnifierGeometry
+    private var anchor: RegionPixelPoint
+    private(set) var pointer: RegionPixelPoint
+    private(set) var corner: RegionPixelPoint
+    private(set) var region: RegionPixelRect?
+    private var shape: (Bool, RegionAspectRatio?) = (false, nil)
+
+    init(at point: CGPoint, geometry: RegionMagnifierGeometry) {
+        self.geometry = geometry
+        anchor = geometry.selectionPoint(forViewPoint: point)
+        pointer = anchor
+        corner = anchor
+    }
+
+    mutating func update(to point: CGPoint, moving: Bool, fromCenter: Bool, ratio: RegionAspectRatio?) {
+        let next = geometry.selectionPoint(forViewPoint: point)
+        let dx = next.x - pointer.x, dy = next.y - pointer.y
+        let size = geometry.selectionSize
+        if moving, let current = region {
+            let moved = RegionDragGeometry.translate(
+                current, dx: dx, dy: dy, frameWidth: size.width, frameHeight: size.height
+            )
+            (anchor, corner) = RegionDragGeometry.endpoints(
+                of: moved, anchor: anchor, towards: corner, fromCenter: fromCenter
+            )
+            region = moved
+        } else {
+            // Space-up, the resulting warp and mouse-up must not fit rounded dimensions again.
+            guard region == nil || next != pointer || shape != (fromCenter, ratio) else { return }
+            corner = RegionPixelPoint(x: corner.x + dx, y: corner.y + dy)
+            region = RegionDragGeometry.region(
+                anchor: anchor, pointer: corner, fromCenter: fromCenter, ratio: ratio,
+                frameWidth: size.width, frameHeight: size.height
+            )
+            shape = (fromCenter, ratio)
+        }
+        pointer = next
+    }
+
+    mutating func rebasePointer(to point: CGPoint) {
+        pointer = geometry.selectionPoint(forViewPoint: point)
+    }
+
+    /// A live sampler can resolve the capture scale after mouse-down. Project all stored edges
+    /// together, including the displaced corner, without fitting the rectangle again.
+    mutating func resolveGeometry(_ resolved: RegionMagnifierGeometry, at point: CGPoint) {
+        let factor = resolved.scale / geometry.scale
+        geometry = resolved
+        guard factor != 1 else { return }
+        func project(_ value: Int) -> Int { Int((CGFloat(value) * factor).rounded()) }
+        anchor = RegionPixelPoint(x: project(anchor.x), y: project(anchor.y))
+        corner = RegionPixelPoint(x: project(corner.x), y: project(corner.y))
+        rebasePointer(to: point)
+        if let rect = region {
+            let x = project(rect.x), y = project(rect.y)
+            region = RegionPixelRect(
+                x: x, y: y, width: project(rect.x + rect.width) - x, height: project(rect.y + rect.height) - y
+            )
+        }
+    }
+}
+
 /// Pure geometry for a mouse-dragged region in display-local capture-pixel edges (top-left
 /// origin, 0 through the display's pixel width and height): an optional locked aspect ratio,
 /// drawing out from the centre, and moving the whole region while dragging.

@@ -3,6 +3,49 @@ namespace TinyClips.Core.Capture;
 /// <summary>A width:height ratio the region picker can lock a drag to while Shift is held.</summary>
 public readonly record struct RegionAspectRatio(string Id, int Width, int Height);
 
+/// <summary>One drag in monitor-local pixel edges. The pointer can move independently of a fitted corner.</summary>
+public struct RegionDrag((int X, int Y) anchor, int frameWidth, int frameHeight)
+{
+    private (int X, int Y) _anchor = anchor;
+    private (bool FromCenter, RegionAspectRatio? Ratio) _shape;
+    public (int X, int Y) Pointer { get; private set; } = anchor;
+    public (int X, int Y) Corner { get; private set; } = anchor;
+    public (int X, int Y) ActiveEdge { get; private set; } = anchor;
+    public PixelRect? Region { get; private set; }
+
+    public PixelRect Update((int X, int Y) pointer, bool moving, bool fromCenter, RegionAspectRatio? ratio)
+    {
+        var dx = pointer.X - Pointer.X;
+        var dy = pointer.Y - Pointer.Y;
+        PixelRect region;
+        if (moving && Region is { } current)
+        {
+            (region, _anchor, Corner) = RegionDragGeometry.MoveRegion(
+                current, _anchor, Corner, dx, dy, fromCenter, frameWidth, frameHeight);
+        }
+        else
+        {
+            // Space-up, the resulting warp and mouse-up are not resizes. Fitting rounded
+            // dimensions a second time can grow a non-square ratio by a pixel.
+            if (Region is { } shown && pointer == Pointer && _shape == (fromCenter, ratio))
+            {
+                return shown;
+            }
+
+            Corner = (Corner.X + dx, Corner.Y + dy);
+            region = RegionDragGeometry.Region(_anchor, Corner, fromCenter, ratio, frameWidth, frameHeight);
+            _shape = (fromCenter, ratio);
+        }
+
+        Pointer = pointer;
+        Region = region;
+        ActiveEdge = RegionDragGeometry.NearestCorner(region, Corner);
+        return region;
+    }
+
+    public void RebasePointer((int X, int Y) pointer) => Pointer = pointer;
+}
+
 /// <summary>
 /// Pure geometry for a mouse-dragged region in display-local capture-pixel edges: an optional
 /// locked aspect ratio, drawing out from the centre, and moving the whole region while dragging.

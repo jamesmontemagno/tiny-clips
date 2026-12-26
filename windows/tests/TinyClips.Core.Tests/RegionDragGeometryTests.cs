@@ -109,6 +109,41 @@ public sealed class RegionDragGeometryTests
         Assert.Equal(moved.Region, RegionDragGeometry.Region(moved.Anchor, moved.Corner, false, RegionDragGeometry.Square, 100, 100));
     }
 
+    [Theory]
+    [InlineData("16:9", 99, 56, false)]
+    [InlineData("16:9", 99, 56, true)]
+    [InlineData("4:3", 98, 74, false)]
+    [InlineData("3:2", 103, 69, false)]
+    public void MovingRoundedRatiosKeepsTheShownSizeThroughSpaceUpAndWarp(
+        string id, int width, int height, bool centered)
+    {
+        var ratio = RegionDragGeometry.AspectRatio(id);
+        // In the centered case the left edge of the frame limits the drag.
+        var drag = new RegionDrag((centered ? width : 100, 100), 400, 400);
+        var pointer = (X: centered ? 300 : 100 + width, Y: 120);
+        var before = drag.Update(pointer, false, centered, ratio);
+        Assert.Equal(centered ? new PixelRect(0, 100 - height, width * 2, height * 2)
+            : new PixelRect(100, 100, width, height), before);
+        var moved = drag.Update((pointer.X + 5, pointer.Y + 3), true, centered, ratio);
+        Assert.Equal(before with { X = before.X + 5, Y = before.Y + 3 }, moved);
+        Assert.Equal(moved, drag.Update(drag.Pointer, false, centered, ratio));
+        drag.RebasePointer(drag.Corner);
+        Assert.Equal(moved, drag.Update(drag.Pointer, false, centered, ratio));
+        Assert.Equal(moved, drag.Region);
+        Assert.NotEqual(moved, drag.Update((drag.Pointer.X + 2, drag.Pointer.Y), false, centered, ratio));
+    }
+
+    [Fact]
+    public void ActiveEdgeTracksTheFittedCornerAndChangesWithTheShapeWithoutMoving()
+    {
+        var drag = new RegionDrag((80, 10), 100, 100);
+        var square = drag.Update((98, 60), false, false, RegionDragGeometry.Square);
+        Assert.Equal((100, 30), drag.ActiveEdge);
+        Assert.Equal((99, 29), RegionDragGeometry.CornerPixel(square, drag.ActiveEdge));
+        drag.Update((98, 60), false, false, null);
+        Assert.Equal((98, 60), drag.ActiveEdge);
+    }
+
     [Fact]
     public void MoveRegionRebasesOntoTheDraggedSide()
     {

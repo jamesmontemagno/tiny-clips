@@ -117,6 +117,71 @@ final class RegionDragGeometryTests: XCTestCase {
         XCTAssertEqual(ends.corner, point(10, 20))
     }
 
+    func testMovingRoundedRatiosKeepsTheShownSizeThroughSpaceUpWarpAndMouseUp() {
+        let frame = CGRect(x: 0, y: 0, width: 400, height: 400)
+        let grid = RegionMagnifierGeometry(screenFrame: frame, contentRect: frame, scale: 1)
+        for (id, width, height, centered) in [
+            ("16:9", 99, 56, false), ("16:9", 99, 56, true), ("4:3", 98, 74, false), ("3:2", 103, 69, false),
+        ] {
+            let ratio = RegionDragGeometry.aspectRatio(id)
+            // In the centered case the left edge of the frame limits the drag.
+            let anchor = point(centered ? width : 100, 100)
+            var drag = RegionDrag(at: grid.viewPoint(forSelectionPoint: anchor), geometry: grid)
+            let pointer = grid.viewPoint(forSelectionPoint: point(centered ? 300 : 100 + width, 120))
+            drag.update(to: pointer, moving: false, fromCenter: centered, ratio: ratio)
+            let before = centered ? rect(0, 100 - height, width * 2, height * 2) : rect(100, 100, width, height)
+            XCTAssertEqual(drag.region, before, id)
+            let movedPoint = CGPoint(x: pointer.x + 5, y: pointer.y - 3)
+            drag.update(to: movedPoint, moving: true, fromCenter: centered, ratio: ratio)
+            let moved = rect(before.x + 5, before.y + 3, before.width, before.height)
+            XCTAssertEqual(drag.region, moved, id)
+            let warped = grid.viewPoint(forSelectionPoint: drag.corner)
+            drag.rebasePointer(to: warped)
+            drag.update(to: warped, moving: false, fromCenter: centered, ratio: ratio)
+            XCTAssertEqual(drag.region, moved, id)
+            drag.update(to: warped, moving: false, fromCenter: centered, ratio: ratio)
+            XCTAssertEqual(drag.region, moved, id)
+            drag.update(to: CGPoint(x: warped.x + 2, y: warped.y), moving: false, fromCenter: centered, ratio: ratio)
+            XCTAssertNotEqual(drag.region, moved, id)
+        }
+    }
+
+    func testLiveSamplerReprojectsAnInProgressDragWithoutMovingIt() throws {
+        let frame = CGRect(x: 0, y: 0, width: 800, height: 600)
+        let provisional = RegionMagnifierGeometry(screenFrame: frame, contentRect: frame, scale: 1)
+        let resolved = RegionMagnifierGeometry(screenFrame: frame, contentRect: frame, scale: 2)
+        let start = CGPoint(x: 200, y: 500), end = CGPoint(x: 450, y: 300)
+        var drag = RegionDrag(at: start, geometry: provisional)
+        drag.update(to: end, moving: false, fromCenter: false, ratio: nil)
+        let before = provisional.viewRect(forSelectionRect: try XCTUnwrap(drag.region))
+        drag.resolveGeometry(resolved, at: end)
+        drag.update(to: end, moving: false, fromCenter: false, ratio: nil)
+        let after = try XCTUnwrap(drag.region)
+        XCTAssertEqual(after, rect(400, 200, 500, 400))
+        XCTAssertEqual(resolved.viewRect(forSelectionRect: after), before)
+        XCTAssertEqual(resolved.imageBoundary(forSelectionPoint: drag.corner), CGPoint(x: 900, y: 600))
+        XCTAssertEqual(RegionDragGeometry.cornerPixel(of: after, at: drag.corner), point(899, 599))
+        drag.update(to: CGPoint(x: 450.5, y: 300), moving: false, fromCenter: false, ratio: nil)
+        XCTAssertEqual(drag.region, rect(400, 200, 501, 400))
+    }
+
+    func testLateScaleChangeKeepsTheMovedCornerOffsetAndFittedSize() {
+        let frame = CGRect(x: 0, y: 0, width: 400, height: 400)
+        let provisional = RegionMagnifierGeometry(screenFrame: frame, contentRect: frame, scale: 1)
+        let resolved = RegionMagnifierGeometry(screenFrame: frame, contentRect: frame, scale: 2)
+        var drag = RegionDrag(at: CGPoint(x: 100, y: 300), geometry: provisional)
+        drag.update(to: CGPoint(x: 199, y: 280), moving: false, fromCenter: false, ratio: wide)
+        let moved = CGPoint(x: 204, y: 277)
+        drag.update(to: moved, moving: true, fromCenter: false, ratio: wide)
+        drag.resolveGeometry(resolved, at: moved)
+        XCTAssertEqual(drag.pointer, point(408, 246))
+        XCTAssertEqual(drag.corner, point(408, 318))
+        drag.update(to: moved, moving: false, fromCenter: false, ratio: wide)
+        XCTAssertEqual(drag.region, rect(210, 206, 198, 112))
+        drag.update(to: moved, moving: false, fromCenter: false, ratio: RegionDragGeometry.square)
+        XCTAssertEqual(drag.region, rect(210, 206, 198, 198))
+    }
+
     func testNearestCornerIsWhereTheRegionEnds() {
         // A square stops at y = 30 while the pointer is at y = 60.
         XCTAssertEqual(RegionDragGeometry.nearestCorner(of: rect(80, 10, 20, 20), to: point(98, 60)), point(100, 30))

@@ -146,6 +146,17 @@ Keyboard edges map directly back to the capture point grid and do not pass throu
 boundary heuristic, which maps the last pointer pixel to the outer display edge. Clicking without
 moving the pointer preserves any arrow-key adjustments to the crosshair.
 
+**Command** slows the pointer. A cursor warp can only land on a whole AppKit point, so the
+picker keeps the remaining capture-pixel offset for that display and scale. Clicks and the
+first keyboard action use the same adjusted location, even while the picker waits for pixel
+coordinates. If a live magnifier resolves a different capture scale during a drag, the picker
+converts the anchor, pointer, corner and rectangle edges together. Frozen selection starts
+with the capture scale already known.
+
+During a drag, **Space** moves the displayed rectangle. Releasing Space or the mouse button
+does not fit the rounded dimensions to the aspect ratio again. The two magnifiers avoid
+each other and the selected corners; only the primary is shown if both cannot fit.
+
 Keyboard selections, mouse drags, and snapped regions complete immediately by default. Turn on
 **Confirm region selection** in Settings → Capture Behavior to review the region and press
 Return to confirm. The setting does not affect capture output preferences, countdowns, or Agent

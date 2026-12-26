@@ -227,13 +227,18 @@ public static class RegionSelectController
 
         void OnSelectionReview() => SetSnapActive(false);
 
-        void OnPrecisionKeyDown()
+        void OnPrecisionKeyChanged(bool down)
         {
-            // Moves go to the overlay that is dragging, else to the one under the cursor.
+            // Hover can transfer the pointer without moving keyboard focus. Balance every hide
+            // on release, even if the pointer never moves again.
             var dragging = windows.FirstOrDefault(window => window.IsDragging);
             foreach (var window in windows)
             {
-                if (dragging is null || window == dragging)
+                if (!down)
+                {
+                    window.EndPrecisionPointer();
+                }
+                else if (dragging is null || window == dragging)
                 {
                     window.BeginPrecisionPointer();
                 }
@@ -431,6 +436,7 @@ public static class RegionSelectController
                 var foreground = GetForegroundWindow();
                 if (!windows.Any(window => window.WindowHandle == foreground))
                 {
+                    OnPrecisionKeyChanged(false);
                     SetMagnifierActive(false);
                 }
             });
@@ -473,7 +479,7 @@ public static class RegionSelectController
                     monitor, backdrops[i], Complete, OnMagnifierKeyDown, OnDeactivated,
                     OnSnapKeyDown, OnHover, OnSnapStep, OnSnapWheel, OnSnapCommit,
                     KeyboardOwner, TryClaimMonitor, OnKeyboardSelectionStarted, OnSelectionReview,
-                    OnPrecisionKeyDown, confirmRegionSelection, showInstructions, initialX, initialY,
+                    OnPrecisionKeyChanged, confirmRegionSelection, showInstructions, initialX, initialY,
                     requireFrozenBackdrop, precisionTool));
             }
 

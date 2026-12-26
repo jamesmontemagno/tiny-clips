@@ -368,6 +368,40 @@ final class CaptureMathTests: XCTestCase {
         }
     }
 
+    func testMovingMagnifiersLeaveEachOtherAndBothCornersVisible() throws {
+        let viewport = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        for (a, b) in [
+            (CGPoint(x: 430, y: 470), CGPoint(x: 400, y: 500)),
+            (CGPoint(x: 400, y: 400), CGPoint(x: 430, y: 430)),
+            (.zero, CGPoint(x: 30, y: 30)),
+            (CGPoint(x: 1000, y: 800), CGPoint(x: 970, y: 770)),
+            (CGPoint(x: 0, y: 800), CGPoint(x: 30, y: 770)),
+            (CGPoint(x: 1000, y: 0), CGPoint(x: 970, y: 30)),
+        ] {
+            for height in [180, 204] {
+                let panels = RegionMagnifierGeometry.placeMagnifiers(
+                    at: a, opposite: b, in: viewport.size, magnifier: CGSize(width: 180, height: height), gap: 20
+                )
+                let secondary = try XCTUnwrap(panels.secondary)
+                XCTAssertFalse(panels.primary.intersects(secondary))
+                for panel in [panels.primary, secondary] {
+                    XCTAssertTrue(viewport.contains(panel))
+                    XCTAssertFalse(panel.contains(a))
+                    XCTAssertFalse(panel.contains(b))
+                }
+            }
+        }
+    }
+
+    func testMovingMagnifiersKeepThePrimaryClearWhenOnlyOneFits() {
+        let panels = RegionMagnifierGeometry.placeMagnifiers(
+            at: CGPoint(x: 10, y: 10), opposite: CGPoint(x: 40, y: 40),
+            in: CGSize(width: 320, height: 240), magnifier: CGSize(width: 180, height: 204), gap: 20
+        )
+        XCTAssertNil(panels.secondary)
+        XCTAssertFalse(panels.primary.contains(CGPoint(x: 40, y: 40)))
+    }
+
     func testRegionMagnifierTogglesWithoutRepeatingAndRejectsStaleFrames() {
         var state = RegionMagnifierState()
         var next = state.activeAfterKeyDown(isRepeat: false)

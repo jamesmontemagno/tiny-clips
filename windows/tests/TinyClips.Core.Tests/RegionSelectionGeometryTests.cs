@@ -153,6 +153,48 @@ public sealed class RegionSelectionGeometryTests
     }
 
     [Theory]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    [InlineData(1.75)]
+    public void MousePixelsSurviveSlowingAndSinglePrecisionPressesOnAScaledMonitor(double scale)
+    {
+        const int left = -1920, top = -1080;
+        var slow = new RegionPrecisionPointer(0.12);
+        slow.Next(left + 99, top + 80);
+        var target = slow.Next(left + 107, top + 80)!.Value;
+        var pointer = RegionSelectionGeometry.MousePosition(target.X - left, target.Y - top, scale, 1920, 1080);
+        Assert.Equal((100, 80), pointer.Pixel);
+        Assert.Equal(pointer.Pixel, pointer.Edge);
+        Assert.Equal(target, (left + pointer.Pixel.X, top + pointer.Pixel.Y));
+
+        foreach (var pixel in new[] { (X: 100, Y: 80), (X: 1919, Y: 1079) })
+        {
+            var move = RegionSelectionGeometry.MousePosition(pixel.X, pixel.Y, scale, 1920, 1080);
+            var press = RegionSelectionGeometry.PointerEvent(
+                (float)move.Dips.X, (float)move.Dips.Y, scale, 1920, 1080, mouse: true);
+            Assert.Equal(pixel, move.Pixel);
+            Assert.Equal(pixel == (100, 80) ? pixel : (1920, 1080), move.Edge);
+            Assert.Equal(move, press);
+        }
+    }
+
+    [Fact]
+    public void QueuedPressUsesTheEventUnlessAWarpSupersededIt()
+    {
+        var live = RegionSelectionGeometry.MousePosition(118, 120, 1, 800, 600);
+        var press = RegionSelectionGeometry.PointerEvent(100, 100, 1, 800, 600, mouse: true, warp: ((117, 120), live));
+        Assert.Equal((100, 100), press.Pixel);
+        var drag = new RegionDrag(press.Edge, 800, 600);
+        Assert.Equal(new PixelRect(100, 100, 40, 50), drag.Update((140, 150), false, false, null));
+
+        var slowed = RegionSelectionGeometry.PointerEvent(107, 100, 1, 800, 600, mouse: true, warp: ((107, 100), press));
+        Assert.Equal(press, slowed);
+        var pen = RegionSelectionGeometry.PointerEvent(100.8, 100.8, 1, 800, 600, mouse: false);
+        Assert.Equal((100, 100), pen.Pixel);
+        Assert.Equal((101, 101), pen.Edge);
+    }
+
+    [Theory]
     [InlineData(RegionSelectionState.Aiming)]
     [InlineData(RegionSelectionState.Anchored)]
     [InlineData(RegionSelectionState.Ready)]
@@ -262,6 +304,35 @@ public sealed class RegionSelectionGeometryTests
         Assert.InRange(position.X, 0, 840);
         Assert.InRange(position.Y, 0, 640);
         Assert.True(x < position.X || x > position.X + 160 || y < position.Y || y > position.Y + 160);
+    }
+
+    [Theory]
+    [InlineData(430, 470, 400, 500)]
+    [InlineData(400, 400, 430, 430)]
+    [InlineData(0, 0, 30, 30)]
+    [InlineData(1000, 800, 970, 770)]
+    [InlineData(0, 800, 30, 770)]
+    [InlineData(1000, 0, 970, 30)]
+    public void MovingMagnifiersLeaveEachOtherAndBothCornersVisible(double x, double y, double otherX, double otherY)
+    {
+        var (first, second) = RegionSelectionGeometry.PlaceMagnifiers((x, y), (otherX, otherY), 1000, 800, 180, 204, 20);
+        Assert.NotNull(second);
+        Assert.True(Math.Abs(first.X - second.Value.X) >= 180 || Math.Abs(first.Y - second.Value.Y) >= 204);
+        foreach (var origin in new[] { first, second.Value })
+        {
+            Assert.InRange(origin.X, 0, 820);
+            Assert.InRange(origin.Y, 0, 596);
+            Assert.True(x < origin.X || x > origin.X + 180 || y < origin.Y || y > origin.Y + 204);
+            Assert.True(otherX < origin.X || otherX > origin.X + 180 || otherY < origin.Y || otherY > origin.Y + 204);
+        }
+    }
+
+    [Fact]
+    public void MovingMagnifiersKeepThePrimaryClearWhenOnlyOneFits()
+    {
+        var (first, second) = RegionSelectionGeometry.PlaceMagnifiers((10, 10), (40, 40), 320, 240, 180, 204, 20);
+        Assert.Null(second);
+        Assert.True(first.X > 40 || first.Y > 40);
     }
 
     [Fact]

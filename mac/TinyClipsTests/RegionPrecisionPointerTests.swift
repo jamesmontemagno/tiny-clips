@@ -25,6 +25,37 @@ final class RegionPrecisionPointerTests: XCTestCase {
         XCTAssertNil(pointer.next(point(102, 99)))
     }
 
+    func testOddRetinaPixelSurvivesHandoffToClickColorKeysAndFirstArrow() throws {
+        let frame = CGRect(x: 0, y: 0, width: 100, height: 100)
+        let display = RegionCursorPosition.Display(frame: frame, scale: 2)
+        let geometry = RegionMagnifierGeometry(screenFrame: frame, contentRect: frame, scale: 2)
+        let cursor = CGPoint(x: 50, y: 60)
+        var slow = try pointer(0.12)
+        _ = slow.next(display.pixel(forGlobal: cursor))
+        let target = try XCTUnwrap(slow.next(point(108, 80)))
+        var position = RegionCursorPosition()
+        position.remember(target, cursor: display.pixel(forGlobal: cursor), on: display)
+        slow.reset()
+
+        // Capture the key-down location before asynchronous geometry preparation.
+        let start = try XCTUnwrap(position.adjustedLocation(at: cursor, on: display))
+        XCTAssertEqual(start, CGPoint(x: 50.5, y: 60))
+        let clicked = geometry.imagePixel(forViewPoint: start)
+        XCTAssertEqual(clicked, CGPoint(x: 101, y: 80))
+        let colorAim = geometry.selectionPoint(forViewPoint: start, picksPixel: true)
+        XCTAssertEqual(geometry.imagePixel(forSelectionPixel: colorAim), clicked) // Return or Space
+        var selection = RegionKeyboardSelection(
+            point: geometry.selectionPoint(forViewPoint: start), width: 200, height: 200
+        )
+        selection.placeCorner(confirm: false)
+        XCTAssertEqual(selection.anchor, point(101, 80))
+        selection.move(dx: 1, dy: 0)
+        XCTAssertEqual(selection.point, point(102, 80))
+
+        XCTAssertNil(position.adjustedLocation(at: cursor, on: .init(frame: frame, scale: 1)))
+        XCTAssertNil(position.adjustedLocation(at: cursor, on: .init(frame: frame.offsetBy(dx: -100, dy: 0), scale: 2)))
+    }
+
     func testSmallMovesAccumulateUntilTheyReachAWholePixel() throws {
         var pointer = try pointer(0.25)
         _ = pointer.next(point(10, 10))

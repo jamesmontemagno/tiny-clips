@@ -15,8 +15,8 @@ This is the Windows analogue of the macOS *points vs. pixels* / retina capture d
 The conversion factor is the monitor's **scale factor** (`RasterizationScale`, e.g. `1.0`,
 `1.25`, `1.5`, `2.0`). On a 150% display, a 100‑DIP overlay is 150 physical pixels wide.
 
-> **Rule of thumb:** anything that touches the capture buffer is in **pixels**; anything that
-> positions a WinUI window or reads a pointer is in **DIPs**. Never mix them without scaling.
+> **Rule of thumb:** capture buffers and Win32 cursor positions use **physical pixels**.
+> WinUI layout and routed pointer events use **DIPs**. Convert only at the boundary.
 
 ## Per-monitor DPI awareness
 
@@ -44,9 +44,11 @@ to a sub-rectangle. The pipeline:
 
 1. The borderless region-select overlay covers the monitor using its **physical** `OuterBounds`.
    Its client area fills those bounds so WinUI pointer coordinates and the backdrop share the same origin.
-2. The user's drag (in DIPs, from pointer events) is converted to **physical pixels** using the
-   overlay's `RasterizationScale`. Both edges are rounded independently, yielding a half-open,
-   monitor-relative `PixelRect`; the release position is the final edge.
+2. A mouse press uses its event position, converted once to the nearest physical pixel using
+   `RasterizationScale`. Mouse moves and cursor warps use integer desktop pixels minus the
+   monitor origin. Converting those pixels to DIPs and back can sample a neighboring pixel.
+   Touch and pen retain fractional positions: pixel sampling floors them and crop boundaries
+   round independently. The crop is a half-open, monitor-relative `PixelRect`.
 3. `ContinuousCaptureSession` / `ScreenCaptureService` crop the BGRA frame to that `PixelRect`
    honouring the frame's `RowPitch` (stride ≥ width × 4; never assume they're equal).
 
@@ -81,8 +83,15 @@ The virtual crosshair initially follows the cursor on the active eligible overla
 at that overlay's center if the cursor is unavailable). Genuine mouse movement transfers the
 crosshair, display-local coordinates, magnifier, and keyboard-input routing to the hovered overlay
 until the first corner or mouse drag starts. Anchored selections, active drags, and completed
-regions stay on their original monitor. No OS
-cursor warp, global mouse hook, or additional input permission is used.
+regions stay on their original monitor. Arrows move the real cursor to the crosshair. **Ctrl**
+slows the pointer using cursor warps; releasing it or leaving the picker restores the cursor
+across all overlays. Mouse-up keeps the last adjusted position. Touch and pen use the release
+event instead. No global mouse hook or additional input permission is used.
+
+During a drag, the coordinate readout, crosshair and magnifier follow the fitted corner, not
+the raw pointer. **Space** translates the displayed rectangle without fitting its rounded
+dimensions a second time on release. Both magnifiers stay clear of each other and the selected
+corners; only the primary is shown if both cannot fit.
 
 Pressing **S** turns on snapping. It resets after each selection.
 `RegionSelectController` snapshots the z-ordered top-level
