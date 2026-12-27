@@ -106,9 +106,14 @@ private struct StoreReviewPromptView: View {
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 400)
                 if reviewRequested {
-                    Link("Open App Store review page", destination: StoreReviewPromptState.reviewURL)
-                        .accessibilityIdentifier("StoreReviewOpenAppStoreLink")
-                        .accessibilityHint("Opens Tiny Clips in the App Store so you can write a review.")
+                    Button("Open App Store review page") {
+                        if !StoreReviewPromptState.shared.openReviewPage(using: NSWorkspace.shared.open) {
+                            SaveService.shared.showError("Could not open the App Store review page.")
+                        }
+                    }
+                    .buttonStyle(.link)
+                    .accessibilityIdentifier("StoreReviewOpenAppStoreLink")
+                    .accessibilityHint("Opens Tiny Clips in the App Store so you can write a review.")
                 }
                 if reviewUnavailable && !reviewRequested {
                     Text("Finish any capture and close all editors before leaving a review.")

@@ -31,6 +31,7 @@ final class StoreReviewPromptState {
         completedCaptureCount = max(0, defaults.integer(forKey: Self.captureCountKey))
 
         let wasPreviouslyRequested = defaults.bool(forKey: Self.legacyPromptRequestedKey)
+            || defaults.bool(forKey: Self.reviewLinkOpenedKey)
         hasClaimedPrompt = defaults.bool(forKey: Self.promptClaimedKey) || wasPreviouslyRequested
         if wasPreviouslyRequested {
             defaults.set(true, forKey: Self.promptClaimedKey)
@@ -46,6 +47,13 @@ final class StoreReviewPromptState {
         defaults.set(completedCaptureCount, forKey: Self.captureCountKey)
     }
 
+    func openReviewPage(using open: (URL) -> Bool) -> Bool {
+        guard open(Self.reviewURL) else { return false }
+        defaults.set(true, forKey: Self.reviewLinkOpenedKey)
+        claimPrompt()
+        return true
+    }
+
     func claimPromptAfterEditorWindowClosed(
         isCaptureInProgress: Bool = false,
         hasOpenCaptureEditor: Bool = false
@@ -56,9 +64,14 @@ final class StoreReviewPromptState {
               completedCaptureCount >= Self.threshold else {
             return false
         }
+        claimPrompt()
+        return true
+    }
+
+    private func claimPrompt() {
+        guard !hasClaimedPrompt else { return }
         hasClaimedPrompt = true
         defaults.set(true, forKey: Self.promptClaimedKey)
-        return true
     }
 }
 

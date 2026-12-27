@@ -204,11 +204,9 @@ struct MenuBarContentView: View {
 #if APPSTORE
         if !reviewLinkOpened {
             Button {
-                guard NSWorkspace.shared.open(StoreReviewPromptState.reviewURL) else {
+                if !StoreReviewPromptState.shared.openReviewPage(using: NSWorkspace.shared.open) {
                     SaveService.shared.showError("Could not open the App Store review page.")
-                    return
                 }
-                reviewLinkOpened = true
             } label: {
                 Label("Rate Tiny Clips", systemImage: "star")
             }
