@@ -12,40 +12,45 @@ Use this file as the source of truth when filling App Store Connect for the Mac 
 
 ## Versioning
 
-- **Version:** `0.0.9` (or next release version)
+- **Version:** `3.0.0`
 - **Build Number:** increment each upload (`CURRENT_PROJECT_VERSION`)
-- **What’s New (Example):**
-  - Added Mac App Store compatibility with sandbox-safe save locations.
-  - Improved recording workflows and stability.
-  - Fixed multiple build warnings and compatibility issues on macOS 15.
+- **What’s New:** Summarize the user-facing changes from the [macOS changelog](../CHANGELOG.md).
 
 ## Localized Metadata (en-US)
 
 ### Subtitle
-Screenshots and video capture
+Screenshots, video & GIFs
 
 ### Promotional Text
-Capture any part of your screen in seconds. Save screenshots, videos, or GIFs with optional trimming and editing.
+New in 3.0: Caption your finished videos, turn highlights into GIFs, and pin screenshots to your screen. Every feature is free.
 
 ### Description
-TinyClips is a lightweight menu bar screen capture tool for macOS.
+Tiny Clips lives in your Mac menu bar. Capture a screenshot, record a walkthrough, or make a GIF, then edit and share it without switching apps.
 
-Capture exactly what you need:
-- Screenshots of custom regions
-- Screen recordings as video
-- Short captures as GIFs
+Capture what you need
 
-Built for speed and focus:
-- Always available from the menu bar
-- Quick keyboard shortcuts for all capture modes
-- Optional countdown before recording
-- Optional post-capture editing/trimming
-- Clipboard copy and Finder reveal options
+- Capture a region, window, or screen with configurable shortcuts, or stitch a scrolling screenshot of a long page.
+- Record with microphone, system audio, or a camera overlay. Trim videos and GIFs, and fit GIFs to a file size limit.
+- Drag a screenshot from its floating preview, pin it above other windows, or find it again in the Clips Library.
 
-TinyClips is designed for developers, creators, and anyone who needs fast visual sharing without a complicated workflow.
+Annotate and redact
+
+- Explain what's on screen with arrows, numbered steps, callouts, and magnifiers. Save reusable styles and adjust the crop without losing your edits.
+- Find likely sensitive text on your Mac and review what to redact. Pick screen colors, measure areas, and read QR codes and barcodes.
+
+Make polished videos in Studio
+
+- Edit multiple clips, add zooms and image or video overlays, and clean up narration. Export a highlight as a short video or GIF, or use Demo Kit to save a video, GIF, still image, subtitles, and chapter timestamps together.
+- Generate captions from the finished edit, including narration, with no audio upload. Automatic generation requires a supported Mac running macOS 26 or later. You can also import SRT or WebVTT, edit the captions, and include them in the video or export a separate subtitle file.
+
+Automate with Agent Control
+
+Connect a compatible AI assistant through MCP or use the Tiny Clips command-line tool in scripts. Take screenshots, record demos, edit Studio projects, and export clips. Agent Control is off by default: turn it on in Settings, pair locally, and choose which permissions to grant.
+
+Every feature is free. Optional supporter purchases help fund independent development and add a Supporter badge in Settings. They don't unlock any features.
 
 ### Keywords (100 chars max, comma-separated)
-screenshot,screen recorder,gif,menu bar,capture,developer tools,productivity,screen capture,mac
+screenshot,screen recorder,gif,annotate,video editor,ocr,redact,color picker,menu bar,capture
 
 ## URLs
 
@@ -64,19 +69,18 @@ screenshot,screen recorder,gif,menu bar,capture,developer tools,productivity,scr
 - **Review Notes (recommended):**
 
 ```text
-TinyClips is a menu bar utility (LSUIElement) with no Dock icon.
+Tiny Clips is a menu bar utility (LSUIElement) with no Dock icon. Use the menu bar icon to take a screenshot, record a video or GIF, or start a Studio recording.
 
-Core features:
-1) Region screenshot capture
-2) Region video recording
-3) Region GIF recording
+Studio can generate captions on a supported Mac running macOS 26 or later, or import an SRT or WebVTT file. Caption generation processes audio on the Mac.
 
 Permissions requested:
 - Screen Recording: required to capture screen content.
-- Microphone: only used when user enables microphone recording.
+- Microphone: used when the user enables microphone recording or records narration.
+- Camera: used when the user enables camera recording.
 
-No account/login is required.
-No in-app purchases.
+Agent Control is off by default. To use it, enable it in Settings and approve a local pairing and its requested permissions.
+
+No Tiny Clips account is required. Optional monthly, yearly, and one-time supporter purchases add a Supporter badge in Settings. All features are free without a purchase.
 ```
 
 ## Content Rights & Compliance
@@ -151,34 +155,3 @@ Optional but recommended:
 - [ ] Add privacy policy URL
 - [ ] Fill App Review contact details
 - [ ] Submit for review
-
-## Copy/Paste Block for App Store Connect
-
-**Name:** TinyClips
-
-**Subtitle:** Screenshots and video capture
-
-**Promotional Text:** Capture any part of your screen in seconds. Save screenshots, videos, or GIFs with optional trimming and editing.
-
-**Description:**
-TinyClips is a lightweight menu bar screen capture tool for macOS.
-
-Capture exactly what you need:
-- Screenshots of custom regions
-- Screen recordings as video
-- Short captures as GIFs
-
-Built for speed and focus:
-- Always available from the menu bar
-- Quick keyboard shortcuts for all capture modes
-- Optional countdown before recording
-- Optional post-capture editing/trimming
-- Clipboard copy and Finder reveal options
-
-TinyClips is designed for developers, creators, and anyone who needs fast visual sharing without a complicated workflow.
-
-**Keywords:** screenshot,screen recorder,gif,menu bar,capture,developer tools,productivity,screen capture,mac
-
-**Support URL:** https://github.com/jamesmontemagno/tiny-clips/issues
-
-**Marketing URL:** https://github.com/jamesmontemagno/tiny-clips
