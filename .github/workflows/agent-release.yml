@@ -203,7 +203,13 @@ jobs:
           url="https://api.nuget.org/v3-flatcontainer/tinyclips/$PACKAGE_VERSION/readme"
           deadline=$((SECONDS + 900))
           while true; do
-            status="$(curl --silent --show-error --max-time 10 --output "$readme" --write-out '%{http_code}' "$url")"
+            remaining=$((deadline - SECONDS))
+            if (( remaining <= 0 )); then
+              echo "::error::TinyClips $PACKAGE_VERSION README did not become available on NuGet.org within 15 minutes (HTTP timeout). Rerun the Registry job after propagation."
+              exit 1
+            fi
+            request_timeout=$((remaining < 10 ? remaining : 10))
+            status="$(curl --silent --show-error --max-time "$request_timeout" --output "$readme" --write-out '%{http_code}' "$url")"
             case "$status" in
               200) break ;;
               404|429|500|502|503|504)
