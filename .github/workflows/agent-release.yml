@@ -184,7 +184,7 @@ jobs:
     needs: [version, publish]
     if: ${{ github.repository == 'jamesmontemagno/tiny-clips' && !contains(needs.version.outputs.version, '-') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 20
     permissions:
       contents: read
       id-token: write
@@ -201,17 +201,19 @@ jobs:
         run: |
           readme="$RUNNER_TEMP/tinyclips-nuget-readme"
           url="https://api.nuget.org/v3-flatcontainer/tinyclips/$PACKAGE_VERSION/readme"
-          for attempt in {1..12}; do
+          deadline=$((SECONDS + 900))
+          while true; do
             status="$(curl --silent --show-error --max-time 10 --output "$readme" --write-out '%{http_code}' "$url")"
             case "$status" in
               200) break ;;
               404|429|500|502|503|504)
-                if [[ "$attempt" == 12 ]]; then
-                  echo "::error::TinyClips $PACKAGE_VERSION README did not become available on NuGet.org (HTTP $status). Rerun the Registry job after propagation."
+                remaining=$((deadline - SECONDS))
+                if (( remaining <= 0 )); then
+                  echo "::error::TinyClips $PACKAGE_VERSION README did not become available on NuGet.org within 15 minutes (HTTP $status). Rerun the Registry job after propagation."
                   exit 1
                 fi
-                echo "Waiting for TinyClips $PACKAGE_VERSION on NuGet.org (HTTP $status)."
-                sleep 10
+                echo "Waiting for TinyClips $PACKAGE_VERSION on NuGet.org (HTTP $status); retrying for up to 15 minutes."
+                sleep "$((remaining < 30 ? remaining : 30))"
                 ;;
               *) echo "::error::Cannot read TinyClips $PACKAGE_VERSION README from NuGet.org (HTTP $status)."; exit 1 ;;
             esac
