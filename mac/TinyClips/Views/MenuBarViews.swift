@@ -41,6 +41,7 @@ struct MenuBarContentView: View {
     @ObservedObject private var automation = AutomationController.shared
     @ObservedObject private var screenshotEditors = ScreenshotEditorRegistry.shared
     @ObservedObject private var screenshotPreviews = ScreenshotPreviewStack.shared
+    @AppStorage(StoreReviewPromptState.reviewLinkOpenedKey) private var reviewLinkOpened = false
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -201,6 +202,18 @@ struct MenuBarContentView: View {
         }
 
 #if APPSTORE
+        if !reviewLinkOpened {
+            Button {
+                guard NSWorkspace.shared.open(StoreReviewPromptState.reviewURL) else {
+                    SaveService.shared.showError("Could not open the App Store review page.")
+                    return
+                }
+                reviewLinkOpened = true
+            } label: {
+                Label("Rate Tiny Clips", systemImage: "star")
+            }
+        }
+
         Button {
             SettingsWindowManager.shared.selectedTab = .pro
             openWindow(id: "settings-window")

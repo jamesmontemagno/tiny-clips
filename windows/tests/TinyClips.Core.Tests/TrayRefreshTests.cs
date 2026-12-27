@@ -40,6 +40,7 @@ public sealed class TrayRefreshTests
         Assert.Contains("\"Rate Tiny Clips\"", source[store..end]);
         Assert.Contains("\"TrayRateAppButton\"", source[store..end]);
         Assert.Contains("new RelayCommand(OpenStoreReviewPromptFromTray)", source[store..end]);
+        Assert.Contains("if (!Services.GetRequiredService<StoreReviewPromptState>().HasSubmittedReview)", source[store..end]);
 
         var factory = source.IndexOf("private Button CreateFooterButton(", StringComparison.Ordinal);
         var factoryEnd = source.IndexOf("private static Style? ResourceStyle", factory, StringComparison.Ordinal);

@@ -1,5 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using TinyClips.Core.Services;
 
 namespace TinyClips.App;
@@ -36,7 +37,8 @@ public partial class App
             () => _isExiting,
             ActivateWindowToForeground,
             OpenQuickBugReportWindow,
-            ShowMessageNotification);
+            ShowMessageNotification,
+            () => _dispatcher?.TryEnqueue(RemoveTrayRateButton));
 
     private void OpenStoreReviewPromptFromTray()
     {
@@ -44,6 +46,24 @@ public partial class App
         {
             GetStoreReviewPromptCoordinator().ShowManualPrompt();
         }
+    }
+
+    /// <summary>Drops the tray's Rate action once a review has been submitted.</summary>
+    private void RemoveTrayRateButton()
+    {
+        if (_isExiting || _trayRateButton is not { Parent: StackPanel footerActions } button)
+        {
+            return;
+        }
+
+        footerActions.Children.Remove(button);
+        _trayRateButton = null;
+        if (_trayLayout is not null)
+        {
+            _trayLayout.MinWidth -= TrayPopupFooterButtonSize + footerActions.Spacing;
+        }
+
+        UpdateTrayPopupWidth();
     }
 #endif
 

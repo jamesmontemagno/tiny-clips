@@ -147,6 +147,25 @@ public sealed class StoreReviewPromptStateTests
     }
 
     [Fact]
+    public void MarkReviewSubmitted_PersistsAndClaimsTheAutomaticPrompt()
+    {
+        var settings = new TestSettingsService();
+        var state = new StoreReviewPromptState(settings);
+        Assert.False(state.HasSubmittedReview);
+
+        state.MarkReviewSubmitted();
+        state.MarkReviewSubmitted();
+
+        Assert.True(state.HasSubmittedReview);
+        Assert.True(state.HasClaimedPrompt);
+        Assert.Equal(1, settings.SetCount(StoreReviewPromptState.ReviewSubmittedKey));
+        Assert.Equal(1, settings.SetCount(StoreReviewPromptState.PromptClaimedKey));
+        var reloaded = new StoreReviewPromptState(settings);
+        Assert.True(reloaded.HasSubmittedReview);
+        Assert.True(reloaded.HasClaimedPrompt);
+    }
+
+    [Fact]
     public void State_SurvivesAnalyticsAndResetToDefaults()
     {
         var settings = new TestSettingsService();

@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Added
+- **Rate Tiny Clips** opens the Mac App Store review page from the menu bar in the Mac App Store build. The item disappears after the review page opens; macOS does not report whether a review was submitted.
+
 ## v3.0.0.0-mac - 2026-12-27
 
 Try the new editors with the [Tiny Clips 3 Mac walkthrough](docs/tinyclips3-macos-testing.md).

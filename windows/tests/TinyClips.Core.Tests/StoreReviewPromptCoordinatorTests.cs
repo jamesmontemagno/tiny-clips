@@ -75,6 +75,8 @@ namespace TinyClips.Core.Tests
             Assert.Single(harness.Windows).CompleteReview();
 
             Assert.True(harness.State.HasClaimedPrompt);
+            Assert.True(harness.State.HasSubmittedReview);
+            Assert.Equal(1, harness.ReviewSubmissions);
             Assert.True(new StoreReviewPromptState(harness.Settings).HasClaimedPrompt);
             harness.ReachThreshold();
             var continued = false;
@@ -86,6 +88,30 @@ namespace TinyClips.Core.Tests
             Assert.Equal(2, harness.Windows.Count);
             Assert.True(harness.Windows[1].IsManual);
             harness.Windows[1].Close();
+        }
+
+        [Fact]
+        public void ReviewFromAutomaticPrompt_IsRecordedAndReported()
+        {
+            var harness = new PromptHarness();
+            harness.ReachThreshold();
+            harness.Coordinator.EditorWindowClosed();
+
+            Assert.Single(harness.Windows).CompleteReview();
+
+            Assert.True(harness.State.HasSubmittedReview);
+            Assert.Equal(1, harness.ReviewSubmissions);
+        }
+
+        [Fact]
+        public void DismissedPrompt_DoesNotRecordAReview()
+        {
+            var harness = new PromptHarness();
+            harness.Coordinator.ShowManualPrompt();
+            Assert.Single(harness.Windows).Close();
+
+            Assert.False(harness.State.HasSubmittedReview);
+            Assert.Equal(0, harness.ReviewSubmissions);
         }
 
         [Fact]
@@ -183,6 +209,7 @@ namespace TinyClips.Core.Tests
             public readonly List<Action?> FeedbackCallbacks = [];
             public readonly List<string> Errors = [];
             public bool FailFeedback;
+            public int ReviewSubmissions;
 
             public PromptHarness()
             {
@@ -211,7 +238,8 @@ namespace TinyClips.Core.Tests
 
                         FeedbackCallbacks.Add(onClosed);
                     },
-                    reportFailure: Errors.Add);
+                    reportFailure: Errors.Add,
+                    reviewSubmitted: () => ReviewSubmissions++);
             }
 
             public void ReachThreshold()

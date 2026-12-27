@@ -9,6 +9,11 @@ final class StoreReviewPromptState {
     static let threshold = 30
     static let captureCountKey = "storeReviewCaptureCountV1"
     static let promptClaimedKey = "storeReviewPromptClaimedV1"
+    static let reviewLinkOpenedKey = "storeReviewLinkOpenedV1"
+    // The web URL can redirect without applying the review action; use the Mac App Store directly.
+    static let reviewURL = URL(
+        string: "macappstore://apps.apple.com/us/app/tiny-clips/id6759208660?action=write-review"
+    )!
 
     private static let legacyCaptureCountKey = "appStoreClipCountForReview"
     private static let legacyPromptRequestedKey = "appStoreReviewRequested"

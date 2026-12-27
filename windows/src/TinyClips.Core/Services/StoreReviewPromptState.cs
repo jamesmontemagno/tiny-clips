@@ -10,17 +10,32 @@ public sealed class StoreReviewPromptState
     public const int Threshold = 30;
     public const string CaptureCountKey = "storeReviewCaptureCountV1";
     public const string PromptClaimedKey = "storeReviewPromptClaimedV1";
+    public const string ReviewSubmittedKey = "storeReviewSubmittedV1";
 
     private readonly ISettingsService _settings;
     private readonly object _gate = new();
     private int _completedCaptureCount;
     private bool _hasClaimedPrompt;
+    private bool _hasSubmittedReview;
 
     public StoreReviewPromptState(ISettingsService settings)
     {
         _settings = settings;
         _completedCaptureCount = Math.Max(0, _settings.Get(CaptureCountKey, 0));
         _hasClaimedPrompt = _settings.Get(PromptClaimedKey, false);
+        _hasSubmittedReview = _settings.Get(ReviewSubmittedKey, false);
+    }
+
+    /// <summary>True once the Microsoft Store has reported a submitted review.</summary>
+    public bool HasSubmittedReview
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _hasSubmittedReview;
+            }
+        }
     }
 
     public int CompletedCaptureCount
@@ -106,6 +121,28 @@ public sealed class StoreReviewPromptState
 
             _settings.Set(PromptClaimedKey, true);
             _hasClaimedPrompt = true;
+        }
+    }
+
+    /// <summary>
+    /// Records that the Microsoft Store reported a submitted review. This also claims the
+    /// automatic prompt, and the tray stops offering its Rate action.
+    /// </summary>
+    public void MarkReviewSubmitted()
+    {
+        lock (_gate)
+        {
+            if (!_hasSubmittedReview)
+            {
+                _settings.Set(ReviewSubmittedKey, true);
+                _hasSubmittedReview = true;
+            }
+
+            if (!_hasClaimedPrompt)
+            {
+                _settings.Set(PromptClaimedKey, true);
+                _hasClaimedPrompt = true;
+            }
         }
     }
 }
