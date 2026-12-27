@@ -5,6 +5,8 @@ own `CHANGELOG.md` at the repository root.
 
 ## [Unreleased]
 
+## [v3.0.0-windows] - 2026-12-27
+
 ### Added
 - **Custom gradients in screenshots and Studio:** Pick two colors for shape outlines, arrows, and lines, and a separate pair for the inside of a closed shape. Start from Lagoon, Berry, or Sunrise, then choose **Edit gradient** to change or swap the colors or set a clockwise angle. Auto follows the shape diagonal or runs from tail to tip. Both gradients work in saved styles, **New from Screenshot Style**, and Agent edits.
 - **Studio annotations:** Bend an arrow with its middle handle or the Curve slider. Try three gradients and two outlined presets alongside the solid colors. All new shapes start with equal sides, including squares and circles, even on portrait or zoomed recordings. Rotation shows degrees, caption imports and exports share a **Subtitles** menu, and the timeline button is now **Zoom**.
