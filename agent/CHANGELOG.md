@@ -4,6 +4,8 @@ All notable changes to the Tiny Clips Agent CLI, MCP server, Agent Plugin, and s
 
 ## Unreleased
 
+## 3.0.0 - 2026-12-27
+
 ### Changed
 - On macOS and Windows, `editor.annotate`, `studio.project.edit`, and saved styles accept a `strokeGradient` for shape outlines, arrows and lines, and a separate `fillGradient` for closed shapes. Set `start` and `end` colors and an optional clockwise `angle`. The `lagoon`, `berry`, and `sunrise` stroke presets also work in saved palettes and Studio `canvas.markDefaults`.
 - `studio.project.edit` on macOS and Windows accepts `arrowBend` and gradient or outlined annotation styles through the CLI and MCP, with the same project and edit-scope restrictions.
