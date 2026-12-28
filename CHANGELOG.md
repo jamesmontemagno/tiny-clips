@@ -89,6 +89,7 @@ Try the new editors with the [Tiny Clips 3 Mac walkthrough](docs/tinyclips3-maco
 - **Crop in the macOS screenshot editor can now be changed later.** Applying a crop keeps the full screenshot, so you can open Crop again to widen, move, or remove it (Select All, then Apply). Annotations stay editable, and marks outside the crop are hidden rather than deleted. Undo steps through crops and edits in the order you made them. Copy and Save use the last applied crop, and **Expand canvas to fit annotations** is off while a crop is applied, without changing the setting.
 
 ### Fixed
+- Dragged recording controls, capture bars, and camera-only panels return to the same place on their display after its resolution, scaling, or Dock changes, or after displays are rearranged, and stay fully visible. If that display is disconnected, they use their usual spot instead. They also refit when displays change while they are open. Camera-only panels now remember only where you dragged them, not where they were placed automatically or moved to make room for the teleprompter.
 - **Pin to Screen** no longer crashes the Mac app when opened from the screenshot editor, Recent Captures, or the Clips Library.
 - Scroll up or down with a mouse wheel to browse **Recent Captures** in the Mac menu bar, even over a thumbnail's action buttons.
 - Pressing Esc during a screenshot or recording countdown cancels the capture immediately, without an editor confirmation prompt.

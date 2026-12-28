@@ -30,8 +30,10 @@ internal sealed class FloatingWindowDragger
 {
     private readonly AppWindow _appWindow;
     private bool _dragging;
+    private bool _moved;
     private POINT _cursorStart;
     private PointInt32 _windowStart;
+    private PointInt32 _dragOrigin;
 
     /// <param name="appWindow">
     /// The <see cref="AppWindow"/> whose position this dragger controls.
@@ -40,6 +42,27 @@ internal sealed class FloatingWindowDragger
     public FloatingWindowDragger(AppWindow appWindow)
     {
         _appWindow = appWindow;
+    }
+
+    /// <summary>
+    /// Raised once when a drag ends with the window somewhere new. Only user drags raise it, never
+    /// moves made by the app.
+    /// </summary>
+    public event Action? DragCompleted;
+
+    public bool IsDragging => _dragging;
+
+    // Keep the window centered on the same point when a DPI resize happens at a monitor seam.
+    // Growing toward just one edge can move most of the window back onto the old monitor.
+    public void ResizeDuringDrag(int width, int height)
+    {
+        var position = _appWindow.Position;
+        var size = _appWindow.Size;
+        var x = position.X + (size.Width - width) / 2;
+        var y = position.Y + (size.Height - height) / 2;
+        _appWindow.MoveAndResize(new RectInt32(x, y, width, height));
+        var actual = _appWindow.Position;
+        _windowStart = new PointInt32(_windowStart.X + actual.X - position.X, _windowStart.Y + actual.Y - position.Y);
     }
 
     /// <summary>
@@ -55,6 +78,8 @@ internal sealed class FloatingWindowDragger
 
         GetCursorPos(out _cursorStart);
         _windowStart = _appWindow.Position;
+        _dragOrigin = _windowStart;
+        _moved = false;
         _dragging = element.CapturePointer(e.Pointer);
     }
 
@@ -73,12 +98,13 @@ internal sealed class FloatingWindowDragger
         var dx = current.X - _cursorStart.X;
         var dy = current.Y - _cursorStart.Y;
 
-        if (dx == 0 && dy == 0)
+        if (dx == 0 && dy == 0 && !_moved)
         {
             return;
         }
 
         _appWindow.Move(new PointInt32(_windowStart.X + dx, _windowStart.Y + dy));
+        _moved = true;
     }
 
     /// <summary>
@@ -94,6 +120,7 @@ internal sealed class FloatingWindowDragger
 
         _dragging = false;
         element.ReleasePointerCapture(e.Pointer);
+        EndDrag();
     }
 
     /// <summary>
@@ -102,6 +129,22 @@ internal sealed class FloatingWindowDragger
     public void OnPointerCaptureEnded(object sender, PointerRoutedEventArgs e)
     {
         _dragging = false;
+        EndDrag();
+    }
+
+    private void EndDrag()
+    {
+        if (!_moved)
+        {
+            return;
+        }
+
+        _moved = false;
+        var position = _appWindow.Position;
+        if (position.X != _dragOrigin.X || position.Y != _dragOrigin.Y)
+        {
+            DragCompleted?.Invoke();
+        }
     }
 
     [StructLayout(LayoutKind.Sequential)]

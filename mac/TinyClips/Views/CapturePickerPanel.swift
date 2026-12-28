@@ -34,23 +34,198 @@ private final class CapturePickerState: ObservableObject {
 
 // MARK: - Floating capture bars
 
-@MainActor
-class CaptureBarPanel: NSPanel {
-    private var initialOrigin: NSPoint?
+/// Where the user dragged a floating panel: its frame and the display it was on at the time, so
+/// the same spot can be found again after the displays change.
+struct FloatingPanelPosition: Equatable {
+    var frame: NSRect
+    var displayID: CGDirectDisplayID?
+    var visibleFrame: NSRect
+}
 
-    // Leave each bar centered until the user moves it. A wider replacement may need
-    // to shift inward temporarily without overwriting the user's preferred position.
-    var movedOrigin: NSPoint? {
-        guard let initialOrigin, frame.origin != initialOrigin else { return nil }
-        return frame.origin
+/// Placement for floating capture panels that keeps a dragged spot for the app session and keeps
+/// panels fully visible when a display is rescaled, resized, rearranged, or disconnected.
+enum FloatingPanelPlacement {
+    struct Display: Equatable {
+        var id: CGDirectDisplayID?
+        var frame: NSRect
+        var visibleFrame: NSRect
     }
 
-    func place(at position: NSPoint?) {
-        let savedScreen = position.flatMap { point in NSScreen.screens.first { $0.frame.contains(point) } }
-        guard let screen = savedScreen ?? NSScreen.main else { return }
-        let preferred = position ?? NSPoint(x: screen.frame.midX - frame.width / 2, y: screen.frame.maxY - frame.height - 60)
-        setFrameOrigin(Self.fittingOrigin(preferred, size: frame.size, in: screen.visibleFrame))
-        initialOrigin = frame.origin
+    /// Where a panel goes when the user has not dragged it, or its display is gone.
+    enum DefaultPosition {
+        /// Centered, 60 pt below the top of the screen.
+        case screenTop
+        /// Centered, 60 pt below the top of the visible frame.
+        case visibleTop
+        /// Centered, 32 pt above the bottom of the visible frame.
+        case visibleBottom
+    }
+
+    @MainActor static func display(for screen: NSScreen) -> Display {
+        Display(
+            id: screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
+            frame: screen.frame,
+            visibleFrame: screen.visibleFrame
+        )
+    }
+
+    @MainActor static var currentDisplays: [Display] { NSScreen.screens.map { display(for: $0) } }
+
+    /// A dragged frame, against the display it covers most or else the nearest one.
+    static func position(of frame: NSRect, in displays: [Display]) -> FloatingPanelPosition? {
+        let covering = displays.max { area(frame.intersection($0.frame)) < area(frame.intersection($1.frame)) }
+        let display: Display?
+        if let covering, area(frame.intersection(covering.frame)) > 0 {
+            display = covering
+        } else {
+            let center = NSPoint(x: frame.midX, y: frame.midY)
+            display = displays.min { distance(from: center, to: $0.frame) < distance(from: center, to: $1.frame) }
+        }
+        guard let display else { return nil }
+        return FloatingPanelPosition(frame: frame, displayID: display.id, visibleFrame: display.visibleFrame)
+    }
+
+    /// The display a saved spot belongs on now: the same display, or one with the same visible frame.
+    static func display(for saved: FloatingPanelPosition, in displays: [Display]) -> Display? {
+        if let id = saved.displayID, let match = displays.first(where: { $0.id == id }) {
+            return match
+        }
+        return displays.first { $0.visibleFrame == saved.visibleFrame }
+    }
+
+    /// The origin for a panel of `size`. A saved spot keeps each edge's share of the free space on
+    /// its display, so a panel left at an edge or centered stays there after a resolution, scale,
+    /// or size change. Without one, or when its display is gone, the default spot on `fallback`.
+    static func origin(
+        for saved: FloatingPanelPosition?,
+        size: NSSize,
+        displays: [Display],
+        fallback: Display?,
+        default defaultPosition: DefaultPosition
+    ) -> NSPoint? {
+        if let saved, let display = Self.display(for: saved, in: displays) {
+            let work = display.visibleFrame
+            let old = saved.visibleFrame
+            let preferred = NSPoint(
+                x: work.minX + mapped(saved.frame.minX - old.minX, oldTravel: old.width - saved.frame.width,
+                                      newTravel: work.width - size.width),
+                y: work.minY + mapped(saved.frame.minY - old.minY, oldTravel: old.height - saved.frame.height,
+                                      newTravel: work.height - size.height)
+            )
+            return CaptureBarPanel.fittingOrigin(preferred, size: size, in: work)
+        }
+        guard let display = fallback ?? displays.first else { return nil }
+        let preferred: NSPoint
+        switch defaultPosition {
+        case .screenTop:
+            preferred = NSPoint(x: display.frame.midX - size.width / 2, y: display.frame.maxY - size.height - 60)
+        case .visibleTop:
+            preferred = NSPoint(x: display.visibleFrame.midX - size.width / 2,
+                                y: display.visibleFrame.maxY - size.height - 60)
+        case .visibleBottom:
+            preferred = NSPoint(x: display.visibleFrame.midX - size.width / 2, y: display.visibleFrame.minY + 32)
+        }
+        return CaptureBarPanel.fittingOrigin(preferred, size: size, in: display.visibleFrame)
+    }
+
+    private static func mapped(_ offset: CGFloat, oldTravel: CGFloat, newTravel: CGFloat) -> CGFloat {
+        guard newTravel > 0 else { return 0 }
+        guard oldTravel > 0, oldTravel != newTravel else { return min(max(offset, 0), newTravel) }
+        return min(max(offset / oldTravel, 0), 1) * newTravel
+    }
+
+    private static func area(_ rect: NSRect) -> CGFloat {
+        rect.isNull || rect.isEmpty ? 0 : rect.width * rect.height
+    }
+
+    private static func distance(from point: NSPoint, to rect: NSRect) -> CGFloat {
+        let dx = max(rect.minX - point.x, 0, point.x - rect.maxX)
+        let dy = max(rect.minY - point.y, 0, point.y - rect.maxY)
+        return dx * dx + dy * dy
+    }
+}
+
+@MainActor
+class CaptureBarPanel: NSPanel {
+    private var lastObservedOrigin: NSPoint?
+    private var userPosition: FloatingPanelPosition?
+    private var requestedPosition: FloatingPanelPosition?
+    private var observesDisplayChanges = false
+
+    /// Where the panel goes when it has no saved spot.
+    var defaultPosition: FloatingPanelPlacement.DefaultPosition = .screenTop
+    /// Use the display under the pointer, not the main display, for the default spot.
+    var prefersDisplayUnderPointer = false
+    /// Called after the panel refit itself to changed displays, so callers can make room again.
+    var onDisplaysChanged: (() -> Void)?
+
+    // Leave each bar where the app put it until the user moves it. Placement, recovery after a
+    // display change, and making room for other panels never count as the user's position.
+    var movedPosition: FloatingPanelPosition? { userPosition }
+
+    func place(at position: FloatingPanelPosition?) {
+        requestedPosition = position
+        userPosition = nil
+        applyPlacement(position)
+        observeDisplayChanges()
+    }
+
+    /// Moves the panel for the app, such as to clear another panel. This is not a drag.
+    func moveAutomatically(to origin: NSPoint) {
+        // Ignore move notifications during setFrameOrigin, even if AppKit adjusts the origin.
+        lastObservedOrigin = nil
+        setFrameOrigin(origin)
+        lastObservedOrigin = frame.origin
+    }
+
+    /// Records the current frame as the user's; for moves made with the keyboard or after a drag.
+    func noteUserMove() {
+        lastObservedOrigin = frame.origin
+        if let position = FloatingPanelPlacement.position(of: frame, in: FloatingPanelPlacement.currentDisplays) {
+            userPosition = position
+        }
+    }
+
+    private func applyPlacement(_ position: FloatingPanelPosition?) {
+        let displays = FloatingPanelPlacement.currentDisplays
+        let underPointer = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) })
+        let fallbackScreen = (prefersDisplayUnderPointer ? underPointer : nil) ?? NSScreen.main
+        guard let origin = FloatingPanelPlacement.origin(
+            for: position,
+            size: frame.size,
+            displays: displays,
+            fallback: fallbackScreen.map { FloatingPanelPlacement.display(for: $0) },
+            default: defaultPosition
+        ) else { return }
+        moveAutomatically(to: origin)
+    }
+
+    private func observeDisplayChanges() {
+        guard !observesDisplayChanges else { return }
+        observesDisplayChanges = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(screenParametersChanged(_:)),
+            name: NSApplication.didChangeScreenParametersNotification, object: nil
+        )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(panelDidMove(_:)), name: NSWindow.didMoveNotification, object: self
+        )
+    }
+
+    @objc private func panelDidMove(_ notification: Notification) {
+        guard let lastObservedOrigin, frame.origin != lastObservedOrigin else { return }
+        self.lastObservedOrigin = frame.origin
+        // Remember a drag as it happens, so a display change later in the take cannot lose it.
+        // Only a move with the mouse down counts; macOS relocating a window off a removed display
+        // does not.
+        guard NSEvent.pressedMouseButtons & 1 != 0 else { return }
+        noteUserMove()
+    }
+
+    @objc private func screenParametersChanged(_ notification: Notification) {
+        guard isVisible, lastObservedOrigin != nil else { return }
+        applyPlacement(userPosition ?? requestedPosition)
+        onDisplaysChanged?()
     }
 
     nonisolated static func fittingOrigin(_ origin: NSPoint, size: NSSize, in work: NSRect) -> NSPoint {
@@ -97,6 +272,7 @@ struct CapturePanelDragArea: NSViewRepresentable {
     private final class DragView: NSView {
         private var showsGrip = false
         private var grabOffset: NSPoint?
+        private var didDrag = false
 
         func showGrip() {
             showsGrip = true
@@ -116,7 +292,11 @@ struct CapturePanelDragArea: NSViewRepresentable {
             NSAccessibilityCustomAction(name: String(localized: name)) { [weak self] in
                 guard let window = self?.window, let work = window.screen?.visibleFrame else { return false }
                 let corner = NSPoint(x: left ? work.minX : work.maxX, y: top ? work.maxY : work.minY)
+                let previousOrigin = window.frame.origin
                 window.setFrameOrigin(CaptureBarPanel.fittingOrigin(corner, size: window.frame.size, in: work))
+                if window.frame.origin != previousOrigin {
+                    (window as? CaptureBarPanel)?.noteUserMove()
+                }
                 return true
             }
         }
@@ -140,6 +320,7 @@ struct CapturePanelDragArea: NSViewRepresentable {
         override var mouseDownCanMoveWindow: Bool { false }
 
         override func mouseDown(with event: NSEvent) {
+            didDrag = false
             grabOffset = event.locationInWindow
             window?.invalidateCursorRects(for: self)
         }
@@ -147,19 +328,23 @@ struct CapturePanelDragArea: NSViewRepresentable {
         override func mouseDragged(with event: NSEvent) {
             guard let window, let grabOffset else { return }
             let mouse = event.cgEvent?.unflippedLocation ?? window.convertPoint(toScreen: event.locationInWindow)
+            let previousOrigin = window.frame.origin
             window.setFrameOrigin(NSPoint(x: mouse.x - grabOffset.x, y: mouse.y - grabOffset.y))
+            didDrag = didDrag || window.frame.origin != previousOrigin
         }
 
         override func mouseUp(with event: NSEvent) {
             grabOffset = nil
             guard let window else { return }
             window.invalidateCursorRects(for: self)
+            guard didDrag else { return }
             // Allow crossing displays mid-drag, but keep Stop reachable on the destination display.
             let mouse = window.convertPoint(toScreen: event.locationInWindow)
             if let work = NSScreen.screens.first(where: { $0.frame.contains(mouse) })?.visibleFrame,
                !work.contains(window.frame) {
                 window.setFrameOrigin(CaptureBarPanel.fittingOrigin(window.frame.origin, size: window.frame.size, in: work))
             }
+            (window as? CaptureBarPanel)?.noteUserMove()
         }
     }
 }
@@ -239,7 +424,7 @@ class CapturePickerPanel: CaptureBarPanel {
         self.contentView = hostingView
     }
 
-    func show(at position: NSPoint? = nil) {
+    func show(at position: FloatingPanelPosition? = nil) {
         place(at: position)
         makeKeyAndOrderFront(nil)
         NSApp.activate()

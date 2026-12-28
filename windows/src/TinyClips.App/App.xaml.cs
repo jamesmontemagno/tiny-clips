@@ -94,6 +94,10 @@ public partial class App : Application
     private StudioWindowService? _studioWindows;
     private StudioStartWindow? _studioStartWindow;
     private RecordingIndicatorWindow? _recordingIndicator;
+    // Where the user dragged the recording controls, kept until the app quits. The camera take's
+    // taller monitor keeps its own spot.
+    private DraggedPanelPosition? _draggedRecordingControls;
+    private DraggedPanelPosition? _draggedCameraTakeControls;
     // The GIF duration chosen in setup, kept for Restart; a new take starts at Manual.
     private GifTakeDuration _activeGifDuration = GifTakeDuration.Manual;
     // The one owner of the video or GIF take's phase. Agents read recording.status from it, and
@@ -4787,6 +4791,8 @@ public partial class App : Application
             Services.GetRequiredService<IVideoRecordingService>().SetSystemAudioMuted(muted);
         window.MicrophoneMuteChanged = muted =>
             Services.GetRequiredService<IVideoRecordingService>().SetMicrophoneMuted(muted);
+        window.RememberedPosition = _draggedRecordingControls;
+        window.PositionDragged = position => _draggedRecordingControls = position;
         window.Closed += (_, _) =>
         {
             if (ReferenceEquals(_recordingIndicator, window))

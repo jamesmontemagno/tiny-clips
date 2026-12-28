@@ -36,6 +36,55 @@ final class CaptureMathTests: XCTestCase {
                        NSPoint(x: 0, y: 760))
     }
 
+    func testFloatingPanelKeepsDraggedSpotAcrossDisplayChanges() {
+        typealias Display = FloatingPanelPlacement.Display
+        let laptop = Display(id: 1, frame: NSRect(x: 0, y: 0, width: 1440, height: 900),
+                             visibleFrame: NSRect(x: 0, y: 0, width: 1440, height: 875))
+        let external = Display(id: 2, frame: NSRect(x: 1440, y: 0, width: 2560, height: 1440),
+                               visibleFrame: NSRect(x: 1440, y: 0, width: 2560, height: 1415))
+        let bar = NSSize(width: 500, height: 44)
+        let dragged = FloatingPanelPlacement.position(of: NSRect(x: 3500, y: 1371, width: 500, height: 44),
+                                                      in: [laptop, external])
+        XCTAssertEqual(dragged?.displayID, 2)
+
+        // Restart on unchanged displays: the exact spot.
+        XCTAssertEqual(FloatingPanelPlacement.origin(for: dragged, size: bar, displays: [laptop, external],
+                                                     fallback: laptop, default: .screenTop),
+                       NSPoint(x: 3500, y: 1371))
+        // Lower resolution on the same display: still in its top-right corner.
+        let smaller = Display(id: 2, frame: NSRect(x: 1440, y: 0, width: 1920, height: 1080),
+                              visibleFrame: NSRect(x: 1440, y: 0, width: 1920, height: 1055))
+        XCTAssertEqual(FloatingPanelPlacement.origin(for: dragged, size: bar, displays: [laptop, smaller],
+                                                     fallback: laptop, default: .screenTop),
+                       NSPoint(x: 2860, y: 1011))
+        // Moved to the left of the laptop: follows its display.
+        let movedLeft = Display(id: 2, frame: NSRect(x: -2560, y: 0, width: 2560, height: 1440),
+                                visibleFrame: NSRect(x: -2560, y: 0, width: 2560, height: 1415))
+        XCTAssertEqual(FloatingPanelPlacement.origin(for: dragged, size: bar, displays: [laptop, movedLeft],
+                                                     fallback: laptop, default: .screenTop),
+                       NSPoint(x: -500, y: 1371))
+        // Disconnected: the usual spot on the remaining display, fully visible.
+        XCTAssertEqual(FloatingPanelPlacement.origin(for: dragged, size: bar, displays: [laptop],
+                                                     fallback: laptop, default: .screenTop),
+                       NSPoint(x: 470, y: 796))
+        // A taller panel at the same spot is pulled in to fit.
+        XCTAssertEqual(FloatingPanelPlacement.origin(for: dragged, size: NSSize(width: 420, height: 300),
+                                                     displays: [laptop, external], fallback: laptop, default: .visibleTop),
+                       NSPoint(x: 3580, y: 1115))
+    }
+
+    func testFloatingPanelDefaultPlacementIsUnchangedWithoutADrag() {
+        let display = FloatingPanelPlacement.Display(id: 1, frame: NSRect(x: 0, y: 0, width: 1440, height: 900),
+                                                     visibleFrame: NSRect(x: 0, y: 40, width: 1440, height: 835))
+        let size = NSSize(width: 420, height: 300)
+        XCTAssertEqual(FloatingPanelPlacement.origin(for: nil, size: size, displays: [display], fallback: display,
+                                                     default: .screenTop), NSPoint(x: 510, y: 540))
+        XCTAssertEqual(FloatingPanelPlacement.origin(for: nil, size: size, displays: [display], fallback: display,
+                                                     default: .visibleTop), NSPoint(x: 510, y: 515))
+        XCTAssertEqual(FloatingPanelPlacement.origin(for: nil, size: size, displays: [display], fallback: display,
+                                                     default: .visibleBottom), NSPoint(x: 510, y: 72))
+    }
+
     func testWindowRecordingUsesWholeBackingSurfaceInsteadOfDisplayOffset() {
         let region = CaptureRegion(sourceRect: CGRect(x: -150, y: 98, width: 800, height: 400), displayID: 1, scaleFactor: 2)
         let window = region.makeStreamConfig(windowOnly: true)

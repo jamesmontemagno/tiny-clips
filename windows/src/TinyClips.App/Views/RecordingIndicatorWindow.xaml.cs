@@ -46,6 +46,10 @@ public sealed partial class RecordingIndicatorWindow : Window
     private readonly FloatingWindowDragger _dragger;
     private readonly nint _hwnd;
     private SubclassProc? _subclassProc;
+    private MonitorInfo? _placementMonitor;
+    private PixelRect? _placementRegion;
+    private IReadOnlyList<MonitorInfo> _displayLayout = [];
+    private bool _displayRefitQueued;
 
     public RecordingIndicatorWindow(string stopHint, CameraTakeMonitor? cameraMonitor = null)
     {
@@ -70,6 +74,7 @@ public sealed partial class RecordingIndicatorWindow : Window
 
         ConfigurePresenter();
         _dragger = new FloatingWindowDragger(AppWindow);
+        _dragger.DragCompleted += OnDragCompleted;
         _hwnd = WindowNative.GetWindowHandle(this);
         _subclassProc = OnWindowMessage;
         if (!SetWindowSubclass(_hwnd, _subclassProc, SubclassId, 0))
@@ -92,6 +97,18 @@ public sealed partial class RecordingIndicatorWindow : Window
     public Action<bool>? SystemAudioMuteChanged { get; set; }
     public Action<bool>? MicrophoneMuteChanged { get; set; }
 
+    /// <summary>
+    /// Where the user last dragged these controls in this app session. Set before <see cref="ShowNear(MonitorInfo?, PixelRect?)"/>;
+    /// when its display is gone, the controls use their usual place.
+    /// </summary>
+    public DraggedPanelPosition? RememberedPosition { get; set; }
+
+    /// <summary>Raised when the user drags the panel somewhere new; never for moves the app makes.</summary>
+    public Action<DraggedPanelPosition>? PositionDragged { get; set; }
+
+    /// <summary>Raised after the panel moved itself because the displays changed while it was up.</summary>
+    public Action? DisplayPlacementChanged { get; set; }
+
     private bool _systemAudioMuted;
     private bool _microphoneMuted;
 
@@ -102,7 +119,11 @@ public sealed partial class RecordingIndicatorWindow : Window
 
     public void ShowNear(MonitorInfo? monitor, PixelRect? regionInVirtualDesktop)
     {
-        PositionNearMonitorWorkArea(monitor, regionInVirtualDesktop);
+        _placementMonitor = monitor;
+        _placementRegion = regionInVirtualDesktop;
+        var monitors = GetMonitors();
+        _displayLayout = monitors;
+        Place(monitors, monitor, regionInVirtualDesktop);
         AppWindow.Show(false);
 
         // Exclude the floating panel from screen capture so it never appears in the
@@ -248,7 +269,7 @@ public sealed partial class RecordingIndicatorWindow : Window
     /// Offers Mark moment for a take that opens in Studio or the trimmer. The panel is left out of the
     /// recording first, even when Tiny Clips is included in captures, so its count is never
     /// recorded; when that fails, Mark moment is not offered. Returns whether it is offered.
-    /// The panel widens about its center and stays inside the work area.
+    /// The panel widens about its center, or keeps the user's dragged spot, and stays inside the work area.
     /// </summary>
     public bool SetMarkMomentVisible(bool visible)
     {
@@ -269,6 +290,16 @@ public sealed partial class RecordingIndicatorWindow : Window
         UpdateControlsEnabled();
         if (AppWindow.IsVisible && Content?.XamlRoot is { } root)
         {
+            if (RememberedPosition is { } saved &&
+                RecordingControlPlacement.FindMonitor(saved, GetMonitors()) is { } savedMonitor)
+            {
+                // Keep the dragged spot: a panel dragged while widened reopens exactly there.
+                var (width, height) = PanelSize(savedMonitor.ScaleFactor);
+                var placed = RecordingControlPlacement.Place(saved, savedMonitor, width, height);
+                AppWindow.MoveAndResize(new RectInt32(placed.X, placed.Y, placed.Width, placed.Height));
+                return visible;
+            }
+
             var delta = (int)Math.Round(MarkMomentWidthDip * root.RasterizationScale) * (visible ? 1 : -1);
             var position = AppWindow.Position;
             var size = AppWindow.Size;
@@ -359,6 +390,8 @@ public sealed partial class RecordingIndicatorWindow : Window
         MarkMomentRequested = null;
         SystemAudioMuteChanged = null;
         MicrophoneMuteChanged = null;
+        PositionDragged = null;
+        DisplayPlacementChanged = null;
         Close();
     }
 
@@ -500,15 +533,103 @@ public sealed partial class RecordingIndicatorWindow : Window
         AppWindow.IsShownInSwitchers = false;
     }
 
+    private static IReadOnlyList<MonitorInfo> GetMonitors() =>
+        App.Services.GetRequiredService<IMonitorService>().GetMonitors();
+
+    /// <summary>Uses the dragged spot when its display is still there, otherwise the usual place.</summary>
+    private void Place(IReadOnlyList<MonitorInfo> monitors, MonitorInfo? monitor, PixelRect? regionInVirtualDesktop)
+    {
+        if (RememberedPosition is { } saved && RecordingControlPlacement.FindMonitor(saved, monitors) is { } savedMonitor)
+        {
+            var target = AppWindowPlacement.PrepareForTargetMonitor(AppWindow, _hwnd, savedMonitor);
+            var (width, height) = PanelSize(target.Scale);
+            var placed = RecordingControlPlacement.Place(saved, savedMonitor, width, height);
+            AppWindow.MoveAndResize(new RectInt32(placed.X, placed.Y, placed.Width, placed.Height));
+            return;
+        }
+
+        PositionNearMonitorWorkArea(monitor, regionInVirtualDesktop);
+    }
+
+    private void OnDragCompleted()
+    {
+        var position = AppWindow.Position;
+        var size = AppWindow.Size;
+        var dragged = RecordingControlPlacement.CaptureDrag(
+            new PixelRect(position.X, position.Y, size.Width, size.Height), GetMonitors());
+        if (dragged is null)
+        {
+            return;
+        }
+
+        RememberedPosition = dragged;
+        PositionDragged?.Invoke(dragged);
+    }
+
+    private void QueueDisplayRefit()
+    {
+        if (_displayRefitQueued || _closed)
+        {
+            return;
+        }
+
+        // Windows sends several of these per change; refit once they have all arrived.
+        _displayRefitQueued = DispatcherQueue.TryEnqueue(DispatcherQueuePriority.Low, RefitToDisplays);
+    }
+
+    /// <summary>
+    /// Keeps the controls fully on screen when a display is added, removed, moved, rescaled, or its
+    /// taskbar changes while they are up. This is not a drag, so nothing is remembered.
+    /// </summary>
+    private void RefitToDisplays()
+    {
+        _displayRefitQueued = false;
+        if (_closed || !AppWindow.IsVisible)
+        {
+            return;
+        }
+
+        var monitors = GetMonitors();
+        if (monitors.Count == 0 || RecordingControlPlacement.SameLayout(monitors, _displayLayout))
+        {
+            return;
+        }
+
+        _displayLayout = monitors;
+        var shown = _placementMonitor;
+        var monitor = shown is null
+            ? null
+            : monitors.FirstOrDefault(candidate =>
+                string.Equals(candidate.DeviceName, shown.DeviceName, StringComparison.OrdinalIgnoreCase));
+        // The recorded area is only where it was while its display has not moved or resized.
+        if (monitor is null || shown is null ||
+            monitor.X != shown.X || monitor.Y != shown.Y || monitor.Width != shown.Width || monitor.Height != shown.Height)
+        {
+            _placementRegion = null;
+        }
+
+        _placementMonitor = monitor;
+        Place(monitors, monitor, _placementRegion);
+        CaptureFlowTrace.Mark("recording panel: refit after display change");
+        DisplayPlacementChanged?.Invoke();
+    }
+
+    private (int Width, int Height) PanelSize(double scale)
+    {
+        // The camera take adds its preview above the controls, so it is much taller.
+        var cameraTake = CameraMonitorHost.Content is CameraTakeMonitor;
+        var width = AppWindowPlacement.DipToPixels(
+            (_hasSegmentCue || cameraTake ? SegmentWidthDip : WidthDip) + (_canMarkMoments ? MarkMomentWidthDip : 0), scale);
+        var height = AppWindowPlacement.DipToPixels(HeightDip + (cameraTake ? 210 + (_hasSegmentCue ? 28 : 0) : 0), scale);
+        return (width, height);
+    }
+
     private void PositionNearMonitorWorkArea(MonitorInfo? monitor, PixelRect? regionInVirtualDesktop)
     {
         var hwnd = WindowNative.GetWindowHandle(this);
         var target = AppWindowPlacement.PrepareForTargetMonitor(AppWindow, hwnd, monitor);
         var work = target.WorkArea;
-        var cameraTake = CameraMonitorHost.Content is CameraTakeMonitor;
-        var width = AppWindowPlacement.DipToPixels(
-            (_hasSegmentCue || cameraTake ? SegmentWidthDip : WidthDip) + (_canMarkMoments ? MarkMomentWidthDip : 0), target.Scale);
-        var height = AppWindowPlacement.DipToPixels(HeightDip + (cameraTake ? 210 + (_hasSegmentCue ? 28 : 0) : 0), target.Scale);
+        var (width, height) = PanelSize(target.Scale);
         var topOffset = AppWindowPlacement.DipToPixels(TopOffsetDip, target.Scale);
         var regionOutsideOffset = AppWindowPlacement.DipToPixels(RegionOutsideOffsetDip, target.Scale);
         var x = work.X + Math.Max(0, (work.Width - width) / 2);
@@ -539,6 +660,10 @@ public sealed partial class RecordingIndicatorWindow : Window
     // -- Non-activating Mark moment -------------------------------------------
 
     private const uint WmMouseActivate = 0x0021;
+    private const uint WmSettingChange = 0x001A;
+    private const uint WmDisplayChange = 0x007E;
+    private const uint WmDpiChanged = 0x02E0;
+    private const nint SpiSetWorkArea = 0x002F;
     private const nint MaNoActivate = 3;
     private const nuint SubclassId = 1;
 
@@ -547,12 +672,18 @@ public sealed partial class RecordingIndicatorWindow : Window
     /// <summary>
     /// A click on Mark moment leaves the app being recorded in front: the press does not
     /// activate the panel. Keyboard users who move to the panel still reach the button.
+    /// Display, scale, and work-area changes refit the panel to the displays that remain.
     /// </summary>
     private nint OnWindowMessage(nint hwnd, uint message, nint wParam, nint lParam, nuint id, nuint data)
     {
         if (message == WmMouseActivate && IsPointerOverMarkMoment())
         {
             return MaNoActivate;
+        }
+
+        if (message is WmDisplayChange or WmDpiChanged || (message == WmSettingChange && wParam == SpiSetWorkArea))
+        {
+            QueueDisplayRefit();
         }
 
         return DefSubclassProc(hwnd, message, wParam, lParam);
@@ -621,6 +752,8 @@ public sealed partial class RecordingIndicatorWindow : Window
         MarkMomentRequested = null;
         SystemAudioMuteChanged = null;
         MicrophoneMuteChanged = null;
+        PositionDragged = null;
+        DisplayPlacementChanged = null;
     }
 
 }

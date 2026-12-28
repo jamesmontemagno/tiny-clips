@@ -147,7 +147,7 @@ class StartRecordingPanel: CaptureBarPanel {
         self.contentView = hostingView
     }
 
-    func show(at position: NSPoint? = nil) {
+    func show(at position: FloatingPanelPosition? = nil) {
         place(at: position)
         if allowsKeyFocus {
             makeKeyAndOrderFront(nil)

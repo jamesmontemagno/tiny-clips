@@ -890,7 +890,7 @@ class CaptureManager: ObservableObject {
     private var didShowVideoCodecFallbackNotice = false
     private var didShowMicrophoneError = false
     @Published private var screenshotPickerPanel: CapturePickerPanel?
-    private var screenshotPickerPosition: NSPoint?
+    private var screenshotPickerPosition: FloatingPanelPosition?
     @Published private var recordingPickerPanel: CapturePickerPanel?
     private var shouldReturnToPickerAfterRecording = false
     @Published private var startPanel: StartRecordingPanel?
@@ -908,14 +908,14 @@ class CaptureManager: ObservableObject {
     private var pendingRecordingCountdownEnabled: Bool = true
     private var pendingRecordingCountdownDuration: Int = 3
     private var pendingVideoTimeLimitMinutes: Int = 0
-    private var recordPanelPosition: NSPoint?
+    private var recordPanelPosition: FloatingPanelPosition?
     private var trimmerWindows: [VideoTrimmerWindow] = []
     private var gifTrimmerWindows: [GifTrimmerWindow] = []
     @Published private var countdownWindow: CountdownWindow?
     private var processingIndicatorWindow: ProcessingIndicatorWindow?
     @Published private var scrollingCapturePanel: ScrollingCapturePanel?
     private var scrollingCaptureSession: ScrollingPanoramaCapture?
-    private var scrollingCapturePanelPosition: NSPoint?
+    private var scrollingCapturePanelPosition: FloatingPanelPosition?
     private var scrollingCaptureScaleFactor: CGFloat = 1
     private var scrollingCaptureDisplayID: CGDirectDisplayID?
     private var scrollingCaptureFrameCount = 0
@@ -1314,7 +1314,7 @@ class CaptureManager: ObservableObject {
     }
 
     private func dismissScreenshotPicker() {
-        if let origin = screenshotPickerPanel?.movedOrigin {
+        if let origin = screenshotPickerPanel?.movedPosition {
             screenshotPickerPosition = origin
         }
         screenshotPickerPanel?.dismiss()
@@ -1605,7 +1605,7 @@ class CaptureManager: ObservableObject {
         let imageScaleFactor = scrollingCaptureScaleFactor
         let displayID = scrollingCaptureDisplayID
         let request = scrollingScreenshotRequest
-        if let origin = scrollingCapturePanel?.movedOrigin {
+        if let origin = scrollingCapturePanel?.movedPosition {
             scrollingCapturePanelPosition = origin
         }
         scrollingCapturePanel?.dismiss()
@@ -4694,7 +4694,7 @@ class CaptureManager: ObservableObject {
     }
 
     private func dismissStartPanel() {
-        if let origin = startPanel?.movedOrigin {
+        if let origin = startPanel?.movedPosition {
             recordPanelPosition = origin
         }
         startPanel?.dismiss()
@@ -4770,7 +4770,7 @@ class CaptureManager: ObservableObject {
     }
 
     private func dismissStopPanel() {
-        if let panel = stopPanel, !panel.ignoresMouseEvents, let origin = panel.movedOrigin {
+        if let panel = stopPanel, !panel.ignoresMouseEvents, let origin = panel.movedPosition {
             recordPanelPosition = origin
         }
         stopPanel?.close()
@@ -5122,7 +5122,7 @@ class CaptureManager: ObservableObject {
     }
 
     private func dismissRecordingPicker() {
-        if let origin = recordingPickerPanel?.movedOrigin {
+        if let origin = recordingPickerPanel?.movedPosition {
             recordPanelPosition = origin
         }
         recordingPickerPanel?.dismiss()

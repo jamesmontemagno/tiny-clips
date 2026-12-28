@@ -10,6 +10,11 @@ own `CHANGELOG.md` at the repository root.
 
 ### Changed
 - **Rate Tiny Clips** leaves the tray once the Microsoft Store confirms you submitted a review, from either the tray button or the automatic prompt. It stays if you close the review without submitting.
+- The capture picker and recording setup panel reopen where you last dragged them, on any monitor, until you quit Tiny Clips. Screenshot and recording pickers keep separate spots, as do screen and camera-only setup. They resize for that monitor's scaling and stay fully on screen. If that monitor is gone, they open in their usual place.
+- Recording controls stay where you drag them. Video, GIF, and Studio screen recordings reuse the spot when you restart or start a new take, and camera-only takes remember their own spot. The spot lasts until you quit Tiny Clips. Without a drag, the controls open in their usual place. After a resolution, scaling, or taskbar change, or after displays are rearranged, the controls go back to the same place on their display and stay fully visible. If that display is disconnected, they use their usual place. They also refit when displays change during a recording, stay out of the capture, and still make room for the teleprompter. (#878)
+
+### Fixed
+- The capture picker and recording setup panels resize when dragged between monitors with different scaling, so their controls aren't cut off.
 
 ## [v3.0.0-windows] - 2026-12-27
 
