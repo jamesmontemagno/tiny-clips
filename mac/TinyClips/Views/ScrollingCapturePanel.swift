@@ -33,6 +33,8 @@ final class ScrollingCapturePanel: CaptureBarPanel {
         hasShadow = true
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         isMovableByWindowBackground = true
+        defaultPosition = .visibleBottom
+        prefersDisplayUnderPointer = true
 
         let hostingView = NSHostingView(rootView: ScrollingCapturePanelView(
             state: state,
@@ -45,15 +47,8 @@ final class ScrollingCapturePanel: CaptureBarPanel {
 
     override var canBecomeKey: Bool { true }
 
-    func show(at position: NSPoint? = nil) {
-        if let position {
-            place(at: position)
-        } else {
-            guard let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main else {
-                return
-            }
-            place(at: NSPoint(x: screen.visibleFrame.midX - frame.width / 2, y: screen.visibleFrame.minY + 32))
-        }
+    func show(at position: FloatingPanelPosition? = nil) {
+        place(at: position)
         makeKeyAndOrderFront(nil)
         NSApp.activate()
         installMonitors()

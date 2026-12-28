@@ -16,7 +16,7 @@ final class CameraTakeStopModel: ObservableObject {
 
 /// The camera-only recording monitor. It opens before the camera starts and counts down over the live
 /// preview before recording; its preview layer uses the recorder's own session.
-final class CameraTakeStopPanel: NSPanel {
+final class CameraTakeStopPanel: CaptureBarPanel {
     private var onStop: (() -> Void)?
     private var onDiscard: (() -> Void)?
     private var onRestart: (() -> Void)?
@@ -49,6 +49,7 @@ final class CameraTakeStopPanel: NSPanel {
         self.hasShadow = true
         self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         self.isMovableByWindowBackground = true
+        self.defaultPosition = .visibleTop
         self.sharingType = .none
 
         let hostingView = NSHostingView(rootView: CameraTakeStopView(
@@ -85,8 +86,8 @@ final class CameraTakeStopPanel: NSPanel {
         self.contentView = hostingView
     }
 
-    func show(at position: NSPoint? = nil) {
-        CameraTakePanelPlacement.position(self, near: position)
+    func show(at position: FloatingPanelPosition? = nil) {
+        place(at: position)
         makeKeyAndOrderFront(nil)
         NSApp.activate()
     }

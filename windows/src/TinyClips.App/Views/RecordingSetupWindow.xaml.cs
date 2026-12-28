@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
@@ -201,6 +202,10 @@ public sealed partial class RecordingSetupWindow : Window
 
         ConfigurePresenter();
         _dragger = new FloatingWindowDragger(AppWindow);
+        _dragger.DragCompleted += RefitAfterDrag;
+        // After the refit, so the spot kept is the one the panel ended up in.
+        _dragger.DragCompleted += RememberDraggedPosition;
+        AppWindowPlacement.TrackRasterizationScale(this, RootGrid, scale => ResizeToContent(scale, refit: true));
         if (windowAreaSummary is not null)
         {
             WindowAreaSummary.Visibility = Visibility.Visible;
@@ -466,12 +471,80 @@ public sealed partial class RecordingSetupWindow : Window
         }
     }
 
+    // Where the user dragged the setup panel, kept until the app quits. The camera-only layout is a
+    // different size, so it keeps its own spot.
+    private static DraggedPanelPosition? _draggedScreenSetup;
+    private static DraggedPanelPosition? _draggedCameraTakeSetup;
+
+    private DraggedPanelPosition? DraggedPosition
+    {
+        get => _cameraOnly ? _draggedCameraTakeSetup : _draggedScreenSetup;
+        set
+        {
+            if (_cameraOnly) _draggedCameraTakeSetup = value;
+            else _draggedScreenSetup = value;
+        }
+    }
+
     private void ShowNear(MonitorInfo? monitor, PixelRect? regionInVirtualDesktop)
     {
-        PositionNearMonitorWorkArea(monitor, regionInVirtualDesktop);
+        if (!TryPlaceAtDraggedPosition())
+        {
+            PositionNearMonitorWorkArea(monitor, regionInVirtualDesktop);
+        }
+
+        // Making room for the teleprompter is not a drag, so it is never remembered.
         MoveClearOfTeleprompter();
         Activate();
         RootGrid.Focus(FocusState.Programmatic);
+    }
+
+    /// <summary>
+    /// Reopens where the user last dragged this panel, sized for that display's current scale and
+    /// kept fully on it. False when there is no drag yet or that display is gone.
+    /// </summary>
+    private bool TryPlaceAtDraggedPosition()
+    {
+        if (DraggedPosition is not { } saved ||
+            RecordingControlPlacement.FindMonitor(saved, GetMonitors()) is not { } monitor)
+        {
+            return false;
+        }
+
+        var hwnd = WindowNative.GetWindowHandle(this);
+        var target = AppWindowPlacement.PrepareForTargetMonitor(AppWindow, hwnd, monitor);
+        var (width, height) = MeasureInPixels(target.WorkArea, target.Scale);
+        var placed = RecordingControlPlacement.Place(saved, monitor, width, height);
+        AppWindow.MoveAndResize(new RectInt32(placed.X, placed.Y, placed.Width, placed.Height));
+        return true;
+    }
+
+    private void RememberDraggedPosition()
+    {
+        var position = AppWindow.Position;
+        var size = AppWindow.Size;
+        if (RecordingControlPlacement.CaptureDrag(
+                new PixelRect(position.X, position.Y, size.Width, size.Height), GetMonitors()) is { } dragged)
+        {
+            DraggedPosition = dragged;
+        }
+    }
+
+    private static IReadOnlyList<MonitorInfo> GetMonitors() =>
+        App.Services.GetRequiredService<IMonitorService>().GetMonitors();
+
+    private (int Width, int Height) MeasureInPixels(RectInt32 work, double scale)
+    {
+        if (_cameraOnly)
+        {
+            CameraCard.Width = Math.Min(CameraCard.Width, Math.Max(1, work.Width / scale - 28));
+        }
+        FitNoteToToolbar();
+        RootGrid.UpdateLayout();
+        RootGrid.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
+        return (
+            (int)Math.Ceiling(RootGrid.DesiredSize.Width * scale) + 2,
+            (int)Math.Ceiling(RootGrid.DesiredSize.Height * scale) + 2);
     }
 
     private void MoveClearOfTeleprompter()
@@ -488,16 +561,7 @@ public sealed partial class RecordingSetupWindow : Window
         var target = AppWindowPlacement.PrepareForTargetMonitor(AppWindow, hwnd, monitor);
         var work = target.WorkArea;
         var scale = target.Scale;
-        if (_cameraOnly)
-        {
-            CameraCard.Width = Math.Min(CameraCard.Width, Math.Max(1, work.Width / scale - 28));
-        }
-        FitNoteToToolbar();
-        RootGrid.UpdateLayout();
-        RootGrid.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
-
-        var width = (int)Math.Ceiling(RootGrid.DesiredSize.Width * scale) + 2;
-        var height = (int)Math.Ceiling(RootGrid.DesiredSize.Height * scale) + 2;
+        var (width, height) = MeasureInPixels(work, scale);
         var topOffset = AppWindowPlacement.DipToPixels(TopOffsetDip, scale);
         var regionOutsideOffset = AppWindowPlacement.DipToPixels(RegionOutsideOffsetDip, scale);
 
@@ -885,18 +949,31 @@ public sealed partial class RecordingSetupWindow : Window
         GifDurationNote.MaxWidth = Math.Max(160, Toolbar.DesiredSize.Width - GifDurationNote.Margin.Left);
     }
 
-    private void ResizeToContent()
+    private void RefitAfterDrag() =>
+        ResizeToContent(AppWindowPlacement.GetScaleForWindow(WindowNative.GetWindowHandle(this)), refit: true);
+
+    private void ResizeToContent(double? rasterizationScale = null, bool refit = false)
     {
+        var scale = rasterizationScale ?? AppWindowPlacement.GetScaleForWindow(WindowNative.GetWindowHandle(this));
+        var work = (_cameraOnly || refit)
+            ? DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea
+            : default;
+        if (_cameraOnly && refit)
+        {
+            CameraCard.Width = Math.Min(460, Math.Max(1, work.Width / scale - 28));
+        }
+
         FitNoteToToolbar();
         RootGrid.UpdateLayout();
         RootGrid.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
-        var hwnd = WindowNative.GetWindowHandle(this);
-        var scale = AppWindowPlacement.GetScaleForWindow(hwnd);
         var width = (int)Math.Ceiling(RootGrid.DesiredSize.Width * scale) + 2;
         var height = (int)Math.Ceiling(RootGrid.DesiredSize.Height * scale) + 2;
-        if (_cameraOnly)
+        if (refit && _dragger.IsDragging)
         {
-            var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+            _dragger.ResizeDuringDrag(width, height);
+        }
+        else if ((_cameraOnly || refit) && !_dragger.IsDragging)
+        {
             var position = AppWindow.Position;
             AppWindow.MoveAndResize(AppWindowPlacement.ClampToWorkArea(work, position.X, position.Y, width, height));
             MoveClearOfTeleprompter();

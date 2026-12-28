@@ -1,4 +1,5 @@
 using Microsoft.UI.Windowing;
+using Microsoft.UI.Xaml;
 using TinyClips.Core.Capture;
 using Windows.Graphics;
 
@@ -8,6 +9,66 @@ internal static class AppWindowPlacement
 {
     private const double DefaultDpi = 96.0;
     private const int FloatingPanelGapDip = 12;
+
+    public static void TrackRasterizationScale(Window window, FrameworkElement content, Action<double> scaleChanged)
+    {
+        XamlRoot? root = null;
+        double scale = 0;
+        var queued = false;
+        var closed = false;
+
+        void OnLoaded(object sender, RoutedEventArgs args)
+        {
+            if (content.XamlRoot is not { } current || ReferenceEquals(root, current))
+            {
+                return;
+            }
+
+            if (root is not null)
+            {
+                root.Changed -= OnRootChanged;
+            }
+
+            root = current;
+            scale = root.RasterizationScale;
+            root.Changed += OnRootChanged;
+        }
+
+        void OnRootChanged(XamlRoot sender, XamlRootChangedEventArgs args)
+        {
+            if (queued || closed || scale == sender.RasterizationScale)
+            {
+                return;
+            }
+
+            // Root changes also fire during layout. Resize once, after XAML adopts the new scale.
+            queued = window.DispatcherQueue.TryEnqueue(() =>
+            {
+                queued = false;
+                if (closed || root is null || scale == root.RasterizationScale)
+                {
+                    return;
+                }
+
+                scale = root.RasterizationScale;
+                if (window.AppWindow.IsVisible)
+                {
+                    scaleChanged(scale);
+                }
+            });
+        }
+
+        content.Loaded += OnLoaded;
+        window.Closed += (_, _) =>
+        {
+            closed = true;
+            content.Loaded -= OnLoaded;
+            if (root is not null)
+            {
+                root.Changed -= OnRootChanged;
+            }
+        };
+    }
 
     public static void MoveClearOfTeleprompter(AppWindow panel, nint hwnd, AppWindow teleprompter)
     {

@@ -233,7 +233,7 @@ class StopRecordingPanel: CaptureBarPanel {
         sharingType == .none || !CaptureSettings.shared.includeTinyClipsInCapture
     }
 
-    func show(at position: NSPoint? = nil) {
+    func show(at position: FloatingPanelPosition? = nil) {
         place(at: position)
         alphaValue = 1
         ignoresMouseEvents = false
@@ -243,7 +243,7 @@ class StopRecordingPanel: CaptureBarPanel {
 
     /// Puts the panel on screen invisibly, so ScreenCaptureKit can name its window and the
     /// recording can leave it out before the first frame. `show` reveals it.
-    func prepareHidden(at position: NSPoint?) {
+    func prepareHidden(at position: FloatingPanelPosition?) {
         sharingType = .none
         place(at: position)
         alphaValue = 0

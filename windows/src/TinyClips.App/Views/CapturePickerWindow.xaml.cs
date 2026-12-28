@@ -32,6 +32,12 @@ public sealed partial class CapturePickerWindow : Window
     private static CapturePickerWindow? _pooled;
     private static CapturePickerWindow? _active;
 
+    // Where the user dragged the picker, kept until the app quits. Screenshots and recordings keep
+    // separate spots, as on macOS.
+    private static DraggedPanelPosition? _draggedScreenshotPicker;
+    private static DraggedPanelPosition? _draggedRecordingPicker;
+    private bool _isScreenshotPicker;
+
     private TaskCompletionSource<CapturePickerResult?> _result = new();
     private bool _countdownEnabled;
     private int _countdownDuration;
@@ -59,6 +65,10 @@ public sealed partial class CapturePickerWindow : Window
         BuildLimitFlyout();
 
         _dragger = new FloatingWindowDragger(AppWindow);
+        _dragger.DragCompleted += RefitAfterDrag;
+        // After the refit, so the spot kept is the one the panel ended up in.
+        _dragger.DragCompleted += RememberDraggedPosition;
+        AppWindowPlacement.TrackRasterizationScale(this, RootGrid, ResizeForScale);
 
         ConfigurePresenter();
 
@@ -96,6 +106,7 @@ public sealed partial class CapturePickerWindow : Window
         UpdateTimerLabel();
         LimitButton.Visibility = captureType == CaptureType.Video ? Visibility.Visible : Visibility.Collapsed;
         var isScreenshot = captureType == CaptureType.Screenshot;
+        _isScreenshotPicker = isScreenshot;
         ScrollButton.Visibility = isScreenshot && !isReplacement ? Visibility.Visible : Visibility.Collapsed;
         _freezeBeforeSelectingSeparator.Visibility = isScreenshot ? Visibility.Visible : Visibility.Collapsed;
         _freezeBeforeSelectingItem.Visibility = isScreenshot ? Visibility.Visible : Visibility.Collapsed;
@@ -117,7 +128,10 @@ public sealed partial class CapturePickerWindow : Window
         }
 
         window.Configure(intent, countdownEnabled, countdownDuration, videoTimeLimitMinutes, isReplacement);
-        window.PositionNearTopOfPrimaryDisplay();
+        if (!window.TryPlaceAtDraggedPosition())
+        {
+            window.PositionNearTopOfPrimaryDisplay();
+        }
         window._isShowing = true;
         _active = window;
         window._pendingRegionApply = true;
@@ -146,13 +160,55 @@ public sealed partial class CapturePickerWindow : Window
         if (_pendingRegionApply)
         {
             _pendingRegionApply = false;
-            OverlayWindowHelpers.ApplyRoundedRegion(
-                WinRT.Interop.WindowNative.GetWindowHandle(this),
-                _windowWidth, _windowHeight, _windowScale, CornerRadiusDip);
+            ApplyRoundedRegion();
         }
 
         RootGrid.Focus(FocusState.Programmatic);
     }
+
+    private DraggedPanelPosition? DraggedPosition
+    {
+        get => _isScreenshotPicker ? _draggedScreenshotPicker : _draggedRecordingPicker;
+        set
+        {
+            if (_isScreenshotPicker) _draggedScreenshotPicker = value;
+            else _draggedRecordingPicker = value;
+        }
+    }
+
+    /// <summary>
+    /// Reopens where the user last dragged this picker, sized for that display's current scale and
+    /// kept fully on it. False when there is no drag yet or that display is gone.
+    /// </summary>
+    private bool TryPlaceAtDraggedPosition()
+    {
+        if (DraggedPosition is not { } saved ||
+            RecordingControlPlacement.FindMonitor(saved, GetMonitors()) is not { } monitor)
+        {
+            return false;
+        }
+
+        var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
+        var target = AppWindowPlacement.PrepareForTargetMonitor(AppWindow, hwnd, monitor);
+        var (width, height) = MeasureInPixels(target.Scale);
+        var placed = RecordingControlPlacement.Place(saved, monitor, width, height);
+        SetBounds(new RectInt32(placed.X, placed.Y, placed.Width, placed.Height), target.Scale);
+        return true;
+    }
+
+    private void RememberDraggedPosition()
+    {
+        var position = AppWindow.Position;
+        var size = AppWindow.Size;
+        if (RecordingControlPlacement.CaptureDrag(
+                new PixelRect(position.X, position.Y, size.Width, size.Height), GetMonitors()) is { } dragged)
+        {
+            DraggedPosition = dragged;
+        }
+    }
+
+    private static IReadOnlyList<MonitorInfo> GetMonitors() =>
+        App.Services.GetRequiredService<IMonitorService>().GetMonitors();
 
     private void PositionNearTopOfPrimaryDisplay()
     {
@@ -164,21 +220,58 @@ public sealed partial class CapturePickerWindow : Window
         var target = AppWindowPlacement.PrepareForTargetWorkArea(AppWindow, hwnd, work);
         var scale = target.Scale;
 
+        var (width, height) = MeasureInPixels(scale);
+        var x = work.X + ((work.Width - width) / 2);
+        var y = work.Y + (int)(72 * scale);
+        SetBounds(new RectInt32(x, y, width, height), scale);
+    }
+
+    private (int Width, int Height) MeasureInPixels(double scale)
+    {
         RootGrid.UpdateLayout();
         RootGrid.Measure(new Windows.Foundation.Size(double.PositiveInfinity, double.PositiveInfinity));
         var width = (int)Math.Ceiling(RootGrid.DesiredSize.Width * scale);
         var height = (int)Math.Ceiling(RootGrid.DesiredSize.Height * scale);
-        width = Math.Max(width, (int)(360 * scale));
-        height = Math.Max(height, (int)(64 * scale));
+        return (Math.Max(width, (int)(360 * scale)), Math.Max(height, (int)(64 * scale)));
+    }
 
-        var x = work.X + ((work.Width - width) / 2);
-        var y = work.Y + (int)(72 * scale);
-        AppWindow.MoveAndResize(new RectInt32(x, y, width, height));
+    private void RefitAfterDrag() =>
+        ResizeForScale(AppWindowPlacement.GetScaleForWindow(WinRT.Interop.WindowNative.GetWindowHandle(this)));
 
-        _windowWidth = width;
-        _windowHeight = height;
+    private void ResizeForScale(double scale)
+    {
+        var position = AppWindow.Position;
+        var (width, height) = MeasureInPixels(scale);
+        var work = DisplayArea.GetFromWindowId(AppWindow.Id, DisplayAreaFallback.Nearest).WorkArea;
+        if (_dragger.IsDragging)
+        {
+            _dragger.ResizeDuringDrag(width, height);
+            UpdateWindowMetrics(scale);
+        }
+        else
+        {
+            SetBounds(AppWindowPlacement.ClampToWorkArea(work, position.X, position.Y, width, height), scale);
+        }
+        ApplyRoundedRegion();
+    }
+
+    private void SetBounds(RectInt32 bounds, double scale)
+    {
+        AppWindow.MoveAndResize(bounds);
+        UpdateWindowMetrics(scale);
+    }
+
+    private void UpdateWindowMetrics(double scale)
+    {
+        _windowWidth = AppWindow.Size.Width;
+        _windowHeight = AppWindow.Size.Height;
         _windowScale = scale;
     }
+
+    private void ApplyRoundedRegion() =>
+        OverlayWindowHelpers.ApplyRoundedRegion(
+            WinRT.Interop.WindowNative.GetWindowHandle(this),
+            _windowWidth, _windowHeight, _windowScale, CornerRadiusDip);
 
     private void BuildTimerFlyout()
     {

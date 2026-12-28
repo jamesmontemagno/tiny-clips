@@ -39,6 +39,11 @@ larger than the work area scroll without resampling.
 
 ## Region capture
 
+The floating capture picker and recording setup panels remeasure their XAML content when
+`XamlRoot.RasterizationScale` changes and resize their native windows in physical pixels.
+The picker also rebuilds its rounded clipping region at the new scale. Work-area clamping
+waits until the user drops the panel so they can drag across the monitor boundary.
+
 Graphics.Capture targets a whole monitor (or window); a *region* is the monitor frame cropped
 to a sub-rectangle. The pipeline:
 

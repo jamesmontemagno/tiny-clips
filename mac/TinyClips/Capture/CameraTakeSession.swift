@@ -18,9 +18,10 @@ final class CameraTakeSession {
         case failed(Error)
     }
 
-    /// Where the panels were last left, kept for the rest of the app session like the other recording panels.
-    private static var setupPanelOrigin: NSPoint?
-    private static var stopPanelOrigin: NSPoint?
+    /// Where the user last dragged the panels, kept for the rest of the app session like the other
+    /// recording panels. Default placement and making room for the teleprompter are not kept.
+    private static var setupPanelPosition: FloatingPanelPosition?
+    private static var stopPanelPosition: FloatingPanelPosition?
 
     private let request: StudioSegmentRecordingRequest
     private let transcript: String?
@@ -198,7 +199,11 @@ final class CameraTakeSession {
                 }
             )
             setupPanel = panel
-            panel.show(at: Self.setupPanelOrigin)
+            panel.onDisplaysChanged = { [weak self, weak panel] in
+                guard let self, let panel else { return }
+                self.makeRoomForTeleprompter(panel)
+            }
+            panel.show(at: Self.setupPanelPosition)
             showTeleprompter(clearOf: panel)
         }
     }
@@ -211,7 +216,9 @@ final class CameraTakeSession {
 
     private func dismissSetupPanel() async {
         guard let panel = setupPanel else { return }
-        Self.setupPanelOrigin = panel.frame.origin
+        if let position = panel.movedPosition {
+            Self.setupPanelPosition = position
+        }
         await panel.dismiss()
         setupPanel = nil
     }
@@ -244,7 +251,11 @@ final class CameraTakeSession {
             }
         )
         stopPanel = panel
-        panel.show(at: Self.stopPanelOrigin)
+        panel.onDisplaysChanged = { [weak self, weak panel] in
+            guard let self, let panel else { return }
+            self.makeRoomForTeleprompter(panel)
+        }
+        panel.show(at: Self.stopPanelPosition)
         showTeleprompter(clearOf: panel)
     }
 
@@ -284,7 +295,7 @@ final class CameraTakeSession {
     }
 
     /// Shows the teleprompter paused; it starts scrolling when recording begins.
-    private func showTeleprompter(clearOf stopPanel: NSPanel) {
+    private func showTeleprompter(clearOf stopPanel: CaptureBarPanel) {
         guard let transcript else { return }
         let teleprompter: TeleprompterPanel
         if let existing = teleprompterPanel {
@@ -294,9 +305,14 @@ final class CameraTakeSession {
             teleprompterPanel = teleprompter
             teleprompter.prepareHidden(relativeTo: nil)
         }
-        // Make room for the teleprompter without covering the camera preview when possible.
-        CameraTakePanelPlacement.move(stopPanel, clearOf: teleprompter.frame)
+        makeRoomForTeleprompter(stopPanel)
         teleprompter.reveal()
+    }
+
+    /// Makes room for the teleprompter without covering the camera preview when possible.
+    private func makeRoomForTeleprompter(_ panel: CaptureBarPanel) {
+        guard let teleprompter = teleprompterPanel else { return }
+        CameraTakePanelPlacement.move(panel, clearOf: teleprompter.frame)
     }
 
     private func dismissTeleprompter() {
@@ -329,7 +345,9 @@ final class CameraTakeSession {
     private func dismissStopPanel() {
         dismissTeleprompter()
         guard let panel = stopPanel else { return }
-        Self.stopPanelOrigin = panel.frame.origin
+        if let position = panel.movedPosition {
+            Self.stopPanelPosition = position
+        }
         panel.dismiss()
         stopPanel = nil
     }

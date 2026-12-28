@@ -5,7 +5,7 @@ import SwiftUI
 
 /// Confirms a camera-only take before it records: a live preview, the camera and microphone to use, and the
 /// segment it is for. It is shown every time, even when the plan names the devices.
-final class CameraTakeSetupPanel: NSPanel {
+final class CameraTakeSetupPanel: CaptureBarPanel {
     private var onRecord: ((CameraTakeSetupChoice) -> Void)?
     private var onCancel: (() -> Void)?
     private var livePreview: WebcamSetupPreviewView?
@@ -39,6 +39,7 @@ final class CameraTakeSetupPanel: NSPanel {
         self.hasShadow = true
         self.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         self.isMovableByWindowBackground = true
+        self.defaultPosition = .visibleTop
         self.sharingType = .none
 
         let hostingView = NSHostingView(rootView: CameraTakeSetupView(
@@ -70,8 +71,8 @@ final class CameraTakeSetupPanel: NSPanel {
         self.contentView = hostingView
     }
 
-    func show(at position: NSPoint? = nil) {
-        CameraTakePanelPlacement.position(self, near: position)
+    func show(at position: FloatingPanelPosition? = nil) {
+        place(at: position)
         makeKeyAndOrderFront(nil)
         NSApp.activate()
     }
@@ -469,18 +470,11 @@ private struct CameraTakeSetupView: View {
 
 @MainActor
 enum CameraTakePanelPlacement {
-    static func position(_ panel: NSPanel, near saved: NSPoint?) {
-        let screen = saved.flatMap { point in NSScreen.screens.first { $0.frame.contains(point) } } ?? NSScreen.main
-        guard let work = screen?.visibleFrame else { return }
-        let size = panel.frame.size
-        let preferred = saved ?? NSPoint(x: work.midX - size.width / 2, y: work.maxY - size.height - 60)
-        panel.setFrameOrigin(CaptureBarPanel.fittingOrigin(preferred, size: size, in: work))
-    }
-
-    static func move(_ panel: NSPanel, clearOf other: NSRect) {
+    /// Makes room for another panel. This is not the user's position, so it is not remembered.
+    static func move(_ panel: CaptureBarPanel, clearOf other: NSRect) {
         guard let work = (panel.screen ?? NSScreen.main)?.visibleFrame,
               let origin = originClearOf(other, for: panel.frame, in: work) else { return }
-        panel.setFrameOrigin(origin)
+        panel.moveAutomatically(to: origin)
     }
 
     nonisolated static func originClearOf(_ other: NSRect, for frame: NSRect, in work: NSRect) -> NSPoint? {

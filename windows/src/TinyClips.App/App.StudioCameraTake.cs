@@ -269,6 +269,16 @@ public partial class App
         window.DiscardRequested = () => _ = DiscardActiveRecordingAsync();
         window.RestartRequested = () => _ = RestartCameraTakeAsync(run);
         window.MicrophoneMuteChanged = muted => run.Recorder.SetMicrophoneMuted(muted);
+        window.RememberedPosition = _draggedCameraTakeControls;
+        window.PositionDragged = position => _draggedCameraTakeControls = position;
+        // A display change can put the monitor back over the script; make room again.
+        window.DisplayPlacementChanged = () =>
+        {
+            if (_teleprompter is { } prompt && ReferenceEquals(_recordingIndicator, window))
+            {
+                window.MoveClearOfTeleprompter(prompt.AppWindow);
+            }
+        };
         window.Closed += (_, _) =>
         {
             if (ReferenceEquals(_recordingIndicator, window))
