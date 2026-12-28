@@ -6299,7 +6299,7 @@ public partial class App : Application
         if (state.IsFinished || state.IsRecoveryOpen) return;
         state.IsFinished = true;
         state.Progress.ReleaseFrame();
-        if (afterEditor) FinishScreenshotCaptureFlow(state.WasPickerInitiated);
+        if (afterEditor) FinishScreenshotCaptureFlow(state.WasPickerInitiated, state.Editor?.ClosedByAgent == true);
         else ReopenPickerAfterCaptureIfNeeded(CaptureType.Screenshot, state.WasPickerInitiated);
     }
 
@@ -6346,7 +6346,7 @@ public partial class App : Application
                 if (_editorWindows.Remove(window))
                 {
                     if (onClosed is not null) onClosed(window);
-                    else FinishScreenshotCaptureFlow(reopenPickerAfterClose);
+                    else FinishScreenshotCaptureFlow(reopenPickerAfterClose, window.ClosedByAgent);
                 }
             }
             window.Closed += OnEditorClosed;
@@ -6384,8 +6384,12 @@ public partial class App : Application
         }
     }
 
-    private void FinishScreenshotCaptureFlow(bool reopenPickerAfterClose) =>
-        EditorWindowClosed(() =>
+    private void FinishScreenshotCaptureFlow(bool reopenPickerAfterClose, bool closedByAgent)
+    {
+        if (closedByAgent) ContinueCaptureFlow();
+        else EditorWindowClosed(ContinueCaptureFlow);
+
+        void ContinueCaptureFlow()
         {
             if (reopenPickerAfterClose)
             {
@@ -6393,7 +6397,8 @@ public partial class App : Application
                     CaptureType.Screenshot,
                     pickerInitiated: true);
             }
-        });
+        }
+    }
 
     private void ContinueAfterScreenshotEditorFailure(bool reopenPickerAfterClose)
     {

@@ -1,4 +1,5 @@
 using System.Text.Json.Nodes;
+using Microsoft.UI.Windowing;
 using TinyClips.Core.Automation;
 using TinyClips.Core.Editing;
 using TinyClips.Core.Services;
@@ -12,7 +13,12 @@ public partial class App
 
     internal void ActivateScreenshotEditor(ScreenshotEditorWindow editor)
     {
-        if (!_isExiting && _editorWindows.Contains(editor)) ActivateWindowToForeground(editor);
+        if (_isExiting || !_editorWindows.Contains(editor)) return;
+        if (editor.AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Minimized } presenter)
+        {
+            presenter.Restore();
+        }
+        ActivateWindowToForeground(editor);
     }
 
     /// <summary>

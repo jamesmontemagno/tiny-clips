@@ -8,7 +8,10 @@ namespace TinyClips.App;
 /// <summary>Close All Screenshot Editors and the agent <c>editor.list</c> / <c>editor.closeAll</c> commands.</summary>
 public sealed partial class ScreenshotEditorWindow : IScreenshotEditorSession
 {
+    private const int ContentDialogAlreadyOpen = unchecked((int)0x80000019); // E_ASYNC_OPERATION_NOT_STARTED
+
     internal string SessionId { get; } = Guid.NewGuid().ToString("D").ToUpperInvariant();
+    internal bool ClosedByAgent { get; private set; }
 
     string IScreenshotEditorSession.SessionId => SessionId;
 
@@ -23,11 +26,11 @@ public sealed partial class ScreenshotEditorWindow : IScreenshotEditorSession
     ScreenshotEditorCloseReason? IScreenshotEditorSession.CloseReason => CloseReason;
 
     internal ScreenshotEditorCloseReason? CloseReason => ScreenshotEditorCloseSafety.Evaluate(new ScreenshotEditorCloseState(
-        IsReady: _initialLoad.Task.IsCompletedSuccessfully && !HasImageLoadFailure && _controller.Bitmap is not null,
+        IsReady: _initialLoad.Task.IsCompletedSuccessfully && !HasImageLoadFailure && _controller.CanExport,
         IsSaving: (_isOutputBusy && _isOutputSaving) || IsWaitingForCaptureFile,
         IsBusy: IsPreviewBusy || _isOutputBusy || _isDeletingSource || _isChoosingBackground || _isClosePromptOpen
             || _isAppWindowCloseHandling || _isSensitiveTextReviewOpen || LooksPicker.IsOpen
-            || Inspector.HasOpenBackgroundColorDialog || _controller.IsCapturingPointer || Canvas.IsDraggingCrop
+            || Inspector.HasOpenBackgroundColorDialog || _controller.IsCapturingPointer || _controller.IsLayoutFrozen || Canvas.IsDraggingCrop
             || HasOpenContentDialog(),
         HasUnsavedCapture: HasUnsavedUnbackedScreenshot,
         HasUnsavedChanges: HasUnsavedChanges || _controller.IsEnteringText));
@@ -48,11 +51,19 @@ public sealed partial class ScreenshotEditorWindow : IScreenshotEditorSession
         {
             // The discard prompt belongs to this window, which may be minimized or behind others.
             (Application.Current as App)?.ActivateScreenshotEditor(this);
-            if (!await ShowDiscardChangesDialogAsync()) return ScreenshotEditorCloseOutcome.Cancelled;
+            try
+            {
+                if (!await ShowDiscardChangesDialogAsync()) return ScreenshotEditorCloseOutcome.Cancelled;
+            }
+            catch (Exception ex) when (ex.HResult == ContentDialogAlreadyOpen)
+            {
+                return ScreenshotEditorCloseOutcome.Blocked;
+            }
             if (_isClosed) return ScreenshotEditorCloseOutcome.Closed;
         }
 
         _closeConfirmed = true;
+        ClosedByAgent = mode == ScreenshotEditorCloseMode.SafeOnly;
         Close();
         return ScreenshotEditorCloseOutcome.Closed;
     }
