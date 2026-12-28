@@ -23,7 +23,7 @@ public static class HotKeyValidator
             return HotKeyValidationResult.Valid;
         }
 
-        if (candidate.Modifiers == HotKeyModifiers.None)
+        if (candidate.Modifiers == HotKeyModifiers.None && !candidate.UsesPrintScreen)
         {
             return new HotKeyValidationResult(HotKeyValidationError.ModifierRequired);
         }

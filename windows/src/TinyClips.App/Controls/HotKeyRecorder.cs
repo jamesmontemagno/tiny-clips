@@ -13,6 +13,9 @@ namespace TinyClips.App;
 
 internal static class HotKeyRecorder
 {
+    private const string SnippingToolHint =
+        "If Print Screen opens Snipping Tool, turn off \"Use the Print screen key to open screen capture\" in Settings > Accessibility > Keyboard.";
+
     public static void Show(
         FrameworkElement anchor,
         IHotKeyService hotKeys,
@@ -30,7 +33,7 @@ internal static class HotKeyRecorder
         };
         AutomationProperties.SetAutomationId(recorder, "HotKeyRecorderTextBox");
         AutomationProperties.SetName(recorder, title);
-        AutomationProperties.SetHelpText(recorder, "Press Ctrl, Alt, Shift, or Win together with one non-modifier key.");
+        AutomationProperties.SetHelpText(recorder, "Press Ctrl, Alt, Shift, or Win together with one non-modifier key, or press Print Screen on its own.");
         var status = new InfoBar
         {
             IsClosable = false,
@@ -40,9 +43,19 @@ internal static class HotKeyRecorder
             MaxWidth = 360,
         };
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
+        var snippingSettings = new HyperlinkButton
+        {
+            Content = "Open keyboard settings",
+            Visibility = Visibility.Collapsed,
+        };
+        AutomationProperties.SetName(snippingSettings, "Open Windows keyboard settings to stop Print Screen opening Snipping Tool");
+        status.ActionButton = snippingSettings;
+        var usePrintScreen = new Button { Content = "Use Print Screen" };
+        AutomationProperties.SetHelpText(usePrintScreen, "Sets the shortcut to the Print Screen key without a modifier.");
         var save = new Button { Content = "Save", IsEnabled = false };
         var cancel = new Button { Content = "Cancel" };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        buttons.Children.Add(usePrintScreen);
         buttons.Children.Add(save);
         buttons.Children.Add(cancel);
         var content = new StackPanel { Spacing = 12 };
@@ -52,10 +65,11 @@ internal static class HotKeyRecorder
         var flyout = new Flyout { Content = content };
         HotKeyDefinition? candidate = null;
 
-        void SetStatus(string message, InfoBarSeverity severity)
+        void SetStatus(string message, InfoBarSeverity severity, bool showSnippingSettings = false)
         {
             status.Message = message;
             status.Severity = severity;
+            snippingSettings.Visibility = showSnippingSettings ? Visibility.Visible : Visibility.Collapsed;
             var peer = FrameworkElementAutomationPeer.FromElement(status)
                 ?? FrameworkElementAutomationPeer.CreatePeerForElement(status);
             peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
@@ -70,15 +84,32 @@ internal static class HotKeyRecorder
             }
 
             args.Handled = true;
+            Record(args.Key, modifiers);
+        }
+
+        // Windows delivers only key-up for Print Screen, so it never reaches OnKey.
+        void OnKeyUp(object sender, KeyRoutedEventArgs args)
+        {
+            if (args.Key != VirtualKey.Snapshot)
+            {
+                return;
+            }
+
+            args.Handled = true;
+            Record(args.Key, CurrentModifiers());
+        }
+
+        void Record(VirtualKey key, HotKeyModifiers modifiers)
+        {
             candidate = null;
             save.IsEnabled = false;
-            if (IsModifierKey(args.Key))
+            if (IsModifierKey(key))
             {
                 SetStatus("Now press a non-modifier key while holding the modifier.", InfoBarSeverity.Informational);
                 return;
             }
 
-            var proposed = new HotKeyDefinition(modifiers, (uint)args.Key);
+            var proposed = new HotKeyDefinition(modifiers, (uint)key);
             recorder.Text = proposed.DisplayString;
             var validation = hotKeys.ValidateBinding(action, proposed);
             if (!validation.IsValid)
@@ -89,7 +120,27 @@ internal static class HotKeyRecorder
 
             candidate = proposed;
             save.IsEnabled = true;
-            SetStatus($"{proposed.DisplayString} is ready. Choose Save to apply it.", InfoBarSeverity.Success);
+            var readyMessage = $"{proposed.DisplayString} is ready. Choose Save to apply it.";
+            if (proposed.UsesPrintScreen && SnippingToolPrintScreenSetting.ReadEnabled() is not false)
+            {
+                SetStatus(
+                    $"{readyMessage} {SnippingToolHint}",
+                    InfoBarSeverity.Informational,
+                    showSnippingSettings: true);
+                return;
+            }
+
+            SetStatus(readyMessage, InfoBarSeverity.Success);
+        }
+
+        void OnUsePrintScreen(object sender, RoutedEventArgs args) => Record(VirtualKey.Snapshot, HotKeyModifiers.None);
+
+        async void OnOpenSnippingSettings(object sender, RoutedEventArgs args)
+        {
+            if (!await Launcher.LaunchUriAsync(new Uri(SnippingToolPrintScreenSetting.SettingsUri)))
+            {
+                SetStatus("Open Settings > Accessibility > Keyboard and turn off Print Screen for screen capture.", InfoBarSeverity.Warning);
+            }
         }
 
         void OnSave(object sender, RoutedEventArgs args)
@@ -107,7 +158,13 @@ internal static class HotKeyRecorder
                 return;
             }
 
-            report($"{HotKeyEditOperation.ActionName(action)} shortcut changed to {proposed.DisplayString}.", InfoBarSeverity.Success);
+            var message = $"{HotKeyEditOperation.ActionName(action)} shortcut changed to {proposed.DisplayString}.";
+            if (proposed.UsesPrintScreen && SnippingToolPrintScreenSetting.ReadEnabled() is not false)
+            {
+                message += $" {SnippingToolHint}";
+            }
+
+            report(message, InfoBarSeverity.Success);
             flyout.Hide();
         }
 
@@ -116,6 +173,9 @@ internal static class HotKeyRecorder
         void OnClosed(object? sender, object args)
         {
             recorder.KeyDown -= OnKey;
+            recorder.KeyUp -= OnKeyUp;
+            usePrintScreen.Click -= OnUsePrintScreen;
+            snippingSettings.Click -= OnOpenSnippingSettings;
             save.Click -= OnSave;
             cancel.Click -= OnCancel;
             flyout.Opened -= OnOpened;
@@ -129,6 +189,9 @@ internal static class HotKeyRecorder
         void OnUnloaded(object sender, RoutedEventArgs args) => flyout.Hide();
 
         recorder.KeyDown += OnKey;
+        recorder.KeyUp += OnKeyUp;
+        usePrintScreen.Click += OnUsePrintScreen;
+        snippingSettings.Click += OnOpenSnippingSettings;
         save.Click += OnSave;
         cancel.Click += OnCancel;
         flyout.Opened += OnOpened;
