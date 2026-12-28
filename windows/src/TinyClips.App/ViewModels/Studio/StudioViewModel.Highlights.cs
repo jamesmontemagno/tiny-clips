@@ -49,6 +49,7 @@ public sealed partial class StudioViewModel
     ];
 
     private (string Id, string? SegmentId)? _highlightSelection;
+    private bool _showsHighlights;
     private IReadOnlyList<StudioHighlightLaneItem>? _laneHighlights;
     private IReadOnlyList<StudioHighlightItem>? _laneHighlightsOf;
     private string? _laneHighlightsClip;
@@ -68,8 +69,29 @@ public sealed partial class StudioViewModel
     /// <summary>Whether a highlight can be added now: there is recorded video and the editor is free.</summary>
     public bool CanAddHighlight => IsReady && !IsPlanOnly && _session.CanAddHighlight;
 
-    /// <summary>The Highlights lane is pinned above the trim bar whenever there is recorded video.</summary>
-    public bool IsHighlightLaneShown => IsReady && !IsPlanOnly;
+    public bool CanShowHighlights => IsReady && !IsPlanOnly;
+
+    public bool IsHighlightLaneShown
+    {
+        get => CanShowHighlights && IsTimelineExpanded && _showsHighlights;
+        set
+        {
+            if (!CanShowHighlights || value == IsHighlightLaneShown) return;
+            _showsHighlights = value;
+            if (value && !IsTimelineExpanded)
+                SetTimelineExpanded(true);
+            else
+                RaiseHighlightLaneVisibility();
+        }
+    }
+
+    public string HighlightLaneToggleHelp => IsHighlightLaneShown ? "Hide Highlights lane" : "Show Highlights lane";
+
+    private void RaiseHighlightLaneVisibility()
+    {
+        OnPropertyChanged(nameof(IsHighlightLaneShown));
+        OnPropertyChanged(nameof(HighlightLaneToggleHelp));
+    }
 
     /// <summary>
     /// The highlights that reach the selected clip, with where each is on it. The same list for
@@ -326,6 +348,7 @@ public sealed partial class StudioViewModel
 
         var id = await _session.AddHighlightAsync(name, range);
         if (id is null || _session.IsClosed) return false;
+        if (IsTimelineExpanded) IsHighlightLaneShown = true;
         _highlightSelection = (id, null);
         Raise(HighlightSelectionPropertyNames);
         if (SelectedHighlight is { } added)
@@ -371,6 +394,7 @@ public sealed partial class StudioViewModel
     public bool ShowStepHighlight(string segmentId, string id)
     {
         if (Highlights.FirstOrDefault(item => item.Is(id, segmentId)) is not { } item) return false;
+        if (IsTimelineExpanded) IsHighlightLaneShown = true;
         SelectAndShowHighlight(item);
         return true;
     }

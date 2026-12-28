@@ -307,6 +307,17 @@ private struct StudioHeaderView: View {
 
             StudioCanvasMenu(viewModel: viewModel)
 
+            if !viewModel.isPlanOnly {
+                Toggle(isOn: Binding(get: { viewModel.isHighlightLaneShown }, set: viewModel.setHighlightLaneShown)) {
+                    Label("Highlights lane", systemImage: "highlighter")
+                        .labelStyle(.iconOnly)
+                }
+                .toggleStyle(.button)
+                .accessibilityLabel("Highlights lane")
+                .accessibilityValue(viewModel.isHighlightLaneShown ? "Shown" : "Hidden")
+                .help(viewModel.highlightLaneToggleHelp)
+            }
+
             // A prominent Export button with a menu beside it for Demo Kit. A Menu with a primary
             // action does not take the prominent style, so the two are separate controls.
             HStack(spacing: 0) {
@@ -2396,7 +2407,7 @@ private struct StudioTimelineView: View {
                 StudioClipStrip(viewModel: viewModel, viewport: $viewport, showSingleClipTrack: $showSingleClipTrack)
                 VStack(spacing: 0) {
                     lanes
-                    if !viewModel.isPlanOnly {
+                    if viewModel.isHighlightLaneShown {
                         HStack(spacing: 0) {
                             StudioHighlightsGutter(viewModel: viewModel)
                             StudioHighlightsLane(viewModel: viewModel, window: viewport.source)
@@ -2436,7 +2447,7 @@ private struct StudioTimelineView: View {
         .padding(.vertical, viewModel.isTimelineExpanded ? 8 : 4)
     }
 
-    private var highlightsLaneHeight: CGFloat { viewModel.isPlanOnly ? 0 : StudioHighlightsLane.height }
+    private var highlightsLaneHeight: CGFloat { viewModel.isHighlightLaneShown ? StudioHighlightsLane.height : 0 }
 
     private var selectedSourceRange: StudioTimeRange? {
         switch viewModel.inspectorPanel {
@@ -2679,7 +2690,8 @@ private struct StudioTimelineGestures: NSViewRepresentable {
                 let dx = event.scrollingDeltaX
                 let dy = event.scrollingDeltaY
                 let fromBottom = view.isFlipped ? view.bounds.maxY - location.y : location.y - view.bounds.minY
-                let overTrim = fromBottom <= StudioTimelineLane.trimHeight + StudioHighlightsLane.height
+                let highlightsHeight = viewModel.isHighlightLaneShown ? StudioHighlightsLane.height : 0
+                let overTrim = fromBottom <= StudioTimelineLane.trimHeight + highlightsHeight
                 let horizontal = abs(dx) > abs(dy)
                 guard viewport.level > 0, overTrim || event.modifierFlags.contains(.shift) || horizontal else { return event }
                 let delta = horizontal ? dx : dy

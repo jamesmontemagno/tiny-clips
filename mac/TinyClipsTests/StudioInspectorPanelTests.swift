@@ -173,6 +173,29 @@ final class StudioInspectorPanelTests: XCTestCase {
         XCTAssertTrue(viewModel.isTimelineExpanded)
     }
 
+    @MainActor
+    func testTheHighlightsLaneStartsHiddenAndCanOpenTheCollapsedTimeline() {
+        let viewModel = StudioViewModel(projectID: UUID().uuidString)
+        defer { viewModel.tearDown() }
+        XCTAssertFalse(viewModel.isHighlightLaneShown)
+
+        viewModel.setHighlightLaneShown(true)
+        XCTAssertTrue(viewModel.isHighlightLaneShown)
+        viewModel.toggleTimeline()
+        XCTAssertFalse(viewModel.isHighlightLaneShown)
+        viewModel.toggleTimeline()
+        XCTAssertTrue(viewModel.isHighlightLaneShown)
+
+        viewModel.setHighlightLaneShown(false)
+        XCTAssertFalse(viewModel.isHighlightLaneShown)
+        XCTAssertTrue(viewModel.isTimelineExpanded)
+        viewModel.toggleTimeline()
+        viewModel.setHighlightLaneShown(true)
+        XCTAssertTrue(viewModel.isTimelineExpanded)
+        XCTAssertTrue(viewModel.isHighlightLaneShown)
+        XCTAssertFalse(viewModel.canUndo)
+    }
+
     func testThePlanPaneWidthStaysBetweenItsLeastAndMost() {
         XCTAssertEqual(StudioPlanPaneWidth.defaultWidth, 360)
         XCTAssertEqual(StudioPlanPaneWidth.clamped(100), 280)

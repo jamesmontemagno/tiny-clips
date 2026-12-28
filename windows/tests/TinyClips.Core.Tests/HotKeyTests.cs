@@ -110,6 +110,33 @@ public sealed class HotKeyTests
         Assert.Equal(expectedError, result.Error);
     }
 
+    [Theory]
+    [InlineData(HotKeyModifiers.None)]
+    [InlineData(HotKeyModifiers.Control)]
+    public void ValidateBinding_AcceptsPrintScreenWithOrWithoutModifier(HotKeyModifiers modifiers)
+    {
+        var service = CreateService();
+
+        var result = service.ValidateBinding(
+            HotKeyAction.Screenshot,
+            new HotKeyDefinition(modifiers, HotKeyDefinition.PrintScreenKey));
+
+        Assert.True(result.IsValid);
+    }
+
+    [Fact]
+    public void ValidateBinding_RejectsBarePrintScreenAlreadyAssigned()
+    {
+        var service = CreateService();
+        var printScreen = new HotKeyDefinition(HotKeyModifiers.None, HotKeyDefinition.PrintScreenKey);
+        service.SetBinding(HotKeyAction.ScreenshotRegion, printScreen);
+
+        var result = service.ValidateBinding(HotKeyAction.Screenshot, printScreen);
+
+        Assert.Equal(HotKeyValidationError.DuplicateBinding, result.Error);
+        Assert.Equal("PrtSc", printScreen.DisplayString);
+    }
+
     [Fact]
     public void ValidateBinding_RejectsAnotherCaptureBinding()
     {
