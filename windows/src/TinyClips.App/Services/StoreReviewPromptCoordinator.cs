@@ -18,6 +18,7 @@ internal sealed class StoreReviewPromptCoordinator
     private readonly Action<Window> _activateWindow;
     private readonly Action<Action?> _openFeedback;
     private readonly Action<string> _reportFailure;
+    private readonly Action? _reviewSubmitted;
     private readonly List<Action> _pendingContinuations = [];
     private StoreReviewPromptWindow? _window;
     private bool _windowIsManual;
@@ -30,7 +31,8 @@ internal sealed class StoreReviewPromptCoordinator
         Func<bool> isExiting,
         Action<Window> activateWindow,
         Action<Action?> openFeedback,
-        Action<string> reportFailure)
+        Action<string> reportFailure,
+        Action? reviewSubmitted = null)
     {
         _state = state;
         _hasOpenCaptureEditor = hasOpenCaptureEditor;
@@ -39,6 +41,7 @@ internal sealed class StoreReviewPromptCoordinator
         _activateWindow = activateWindow;
         _openFeedback = openFeedback;
         _reportFailure = reportFailure;
+        _reviewSubmitted = reviewSubmitted;
     }
 
     /// <summary>
@@ -97,7 +100,7 @@ internal sealed class StoreReviewPromptCoordinator
 
         try
         {
-            var window = new StoreReviewPromptWindow(OnPromptClosed);
+            var window = new StoreReviewPromptWindow(OnPromptClosed, onReviewSucceeded: OnReviewSubmitted);
             _window = window;
             _windowIsManual = false;
             _activateWindow(window);
@@ -133,7 +136,7 @@ internal sealed class StoreReviewPromptCoordinator
             var window = new StoreReviewPromptWindow(
                 OnPromptClosed,
                 isManualPrompt: true,
-                onReviewSucceeded: _state.MarkPromptClaimed);
+                onReviewSucceeded: OnReviewSubmitted);
             _window = window;
             _windowIsManual = true;
             _activateWindow(window);
@@ -144,6 +147,20 @@ internal sealed class StoreReviewPromptCoordinator
             _window = null;
             _windowIsManual = false;
             _reportFailure("Tiny Clips couldn't open the review prompt.");
+        }
+    }
+
+    private void OnReviewSubmitted()
+    {
+        // Persistence failures propagate so the prompt can say the review wasn't remembered.
+        _state.MarkReviewSubmitted();
+        try
+        {
+            _reviewSubmitted?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine($"Store review submission handler failed: {ex}");
         }
     }
 

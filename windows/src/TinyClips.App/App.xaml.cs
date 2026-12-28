@@ -161,6 +161,9 @@ public partial class App : Application
     private Grid? _trayTiles;
     private CaptureTile? _screenshotTile;
     private Button? _trayTextButton;
+#if TINYCLIPS_STORE_BUILD
+    private Button? _trayRateButton;
+#endif
     private double _trayPopupWidth = TrayPopupLayout.Width;
     private double _trayPopupHeight = TrayPopupFallbackHeight;
     private bool _isTrayTilesRefreshPending;
@@ -1154,12 +1157,16 @@ public partial class App : Application
             "TraySupportButton",
             new RelayCommand(() => OpenSettingsWindow(SettingsSectionKind.Support)),
             Dismiss));
-        footerActions.Children.Add(CreateFooterButton(
-            GlyphStar,
-            "Rate Tiny Clips",
-            "TrayRateAppButton",
-            new RelayCommand(OpenStoreReviewPromptFromTray),
-            Dismiss));
+        if (!Services.GetRequiredService<StoreReviewPromptState>().HasSubmittedReview)
+        {
+            _trayRateButton = CreateFooterButton(
+                GlyphStar,
+                "Rate Tiny Clips",
+                "TrayRateAppButton",
+                new RelayCommand(OpenStoreReviewPromptFromTray),
+                Dismiss);
+            footerActions.Children.Add(_trayRateButton);
+        }
 #endif
 
         footerActions.Children.Add(CreateFooterButton(

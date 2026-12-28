@@ -9,6 +9,11 @@ final class StoreReviewPromptState {
     static let threshold = 30
     static let captureCountKey = "storeReviewCaptureCountV1"
     static let promptClaimedKey = "storeReviewPromptClaimedV1"
+    static let reviewLinkOpenedKey = "storeReviewLinkOpenedV1"
+    // The web URL can redirect without applying the review action; use the Mac App Store directly.
+    static let reviewURL = URL(
+        string: "macappstore://apps.apple.com/us/app/tiny-clips/id6759208660?action=write-review"
+    )!
 
     private static let legacyCaptureCountKey = "appStoreClipCountForReview"
     private static let legacyPromptRequestedKey = "appStoreReviewRequested"
@@ -26,6 +31,7 @@ final class StoreReviewPromptState {
         completedCaptureCount = max(0, defaults.integer(forKey: Self.captureCountKey))
 
         let wasPreviouslyRequested = defaults.bool(forKey: Self.legacyPromptRequestedKey)
+            || defaults.bool(forKey: Self.reviewLinkOpenedKey)
         hasClaimedPrompt = defaults.bool(forKey: Self.promptClaimedKey) || wasPreviouslyRequested
         if wasPreviouslyRequested {
             defaults.set(true, forKey: Self.promptClaimedKey)
@@ -41,6 +47,13 @@ final class StoreReviewPromptState {
         defaults.set(completedCaptureCount, forKey: Self.captureCountKey)
     }
 
+    func openReviewPage(using open: (URL) -> Bool) -> Bool {
+        guard open(Self.reviewURL) else { return false }
+        defaults.set(true, forKey: Self.reviewLinkOpenedKey)
+        claimPrompt()
+        return true
+    }
+
     func claimPromptAfterEditorWindowClosed(
         isCaptureInProgress: Bool = false,
         hasOpenCaptureEditor: Bool = false
@@ -51,9 +64,14 @@ final class StoreReviewPromptState {
               completedCaptureCount >= Self.threshold else {
             return false
         }
+        claimPrompt()
+        return true
+    }
+
+    private func claimPrompt() {
+        guard !hasClaimedPrompt else { return }
         hasClaimedPrompt = true
         defaults.set(true, forKey: Self.promptClaimedKey)
-        return true
     }
 }
 

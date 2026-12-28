@@ -5,6 +5,9 @@ own `CHANGELOG.md` at the repository root.
 
 ## [Unreleased]
 
+### Changed
+- **Rate Tiny Clips** leaves the tray once the Microsoft Store confirms you submitted a review, from either the tray button or the automatic prompt. It stays if you close the review without submitting.
+
 ## [v3.0.0-windows] - 2026-12-27
 
 ### Added

@@ -107,6 +107,38 @@ final class CaptureAnalyticsStoreTests: XCTestCase {
         XCTAssertFalse(reloaded.hasClaimedPrompt)
     }
 
+    func testOpeningReviewPageHidesMenuItemAndClaimsAutomaticPromptOnlyOnSuccess() {
+        let state = StoreReviewPromptState(defaults: defaults)
+
+        XCTAssertFalse(state.openReviewPage { _ in false })
+        XCTAssertFalse(defaults.bool(forKey: StoreReviewPromptState.reviewLinkOpenedKey))
+        XCTAssertFalse(state.hasClaimedPrompt)
+
+        XCTAssertTrue(state.openReviewPage { _ in true })
+        XCTAssertTrue(defaults.bool(forKey: StoreReviewPromptState.reviewLinkOpenedKey))
+        XCTAssertTrue(state.hasClaimedPrompt)
+        XCTAssertTrue(defaults.bool(forKey: StoreReviewPromptState.promptClaimedKey))
+    }
+
+    func testOpeningFallbackReviewPageHidesMenuItemAfterPromptWasClaimed() {
+        let state = StoreReviewPromptState(defaults: defaults)
+        for _ in 0..<StoreReviewPromptState.threshold {
+            state.recordCompletedCapture()
+        }
+        XCTAssertTrue(state.claimPromptAfterEditorWindowClosed())
+        XCTAssertFalse(defaults.bool(forKey: StoreReviewPromptState.reviewLinkOpenedKey))
+
+        XCTAssertTrue(state.openReviewPage { _ in true })
+        XCTAssertTrue(defaults.bool(forKey: StoreReviewPromptState.reviewLinkOpenedKey))
+    }
+
+    func testPreviouslyOpenedReviewPageSuppressesAutomaticPromptOnReload() {
+        defaults.set(true, forKey: StoreReviewPromptState.reviewLinkOpenedKey)
+
+        XCTAssertTrue(StoreReviewPromptState(defaults: defaults).hasClaimedPrompt)
+        XCTAssertTrue(defaults.bool(forKey: StoreReviewPromptState.promptClaimedKey))
+    }
+
     func testReviewStateStartsFreshInsteadOfMigratingLegacyCount() {
         defaults.set(47, forKey: "appStoreClipCountForReview")
 
