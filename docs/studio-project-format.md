@@ -1934,6 +1934,8 @@ A v4 project may name ranges of its finished video in a root `highlights` array:
 
 **Upgrading.** Adding the first highlight to a v1–v3 project upgrades it to v4 in the same undoable edit. The editor first says once, “Adding a highlight upgrades this project to version 4. Older versions of Tiny Clips won’t open it.” A v1 project becomes a one-clip timeline first (section 16). `studio.highlight.set` upgrades without asking, as `studio.annotation.media.add` does, and returns the new `schemaVersion`.
 
+**Editor visibility.** The Highlights lane above the trim bar starts hidden on macOS and Windows. Use the highlighter button in the Studio header to show or hide it. This choice belongs to the editor window; it does not edit the project or change the Agent API.
+
 **Rendering.** A highlight renders the finished picture of `[start, end)`: cuts inside it are left out, speed applies, and joins, transitions, annotations and finished captions draw as in the full export. A GIF is silent and at most 30 seconds long, and goes through the GIF editor (or, for agents and the Demo Kit, the same byte-limit fitting). A video has no length limit. Creating, changing or removing a highlight does not edit the picture, sound, chapters or full export.
 
 Agents read and change highlights with `studio.highlight.list`, `studio.highlight.set`, `studio.highlight.delete` and `studio.highlight.export` ([agent integration](agent-integration.md#studio-highlights)), in finished-video seconds. [project-highlights.json](../shared/studio/fixtures/timeline/project-highlights.json) has valid and invalid entries, unknown properties to keep, the resolved range of each entry across a cut, a speed change and two clips, anchors marked at a cut and at a join, and default ranges.

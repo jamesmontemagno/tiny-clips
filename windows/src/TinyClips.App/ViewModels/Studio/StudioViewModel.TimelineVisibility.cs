@@ -35,6 +35,7 @@ public sealed partial class StudioViewModel
             OnPropertyChanged(nameof(IsTimelineCollapsed));
             OnPropertyChanged(nameof(TimelineToggleLabel));
             OnPropertyChanged(nameof(TimelineToggleGlyph));
+            RaiseHighlightLaneVisibility();
         }
     }
 }

@@ -480,6 +480,15 @@ final class StudioViewModel: ObservableObject {
 
     /// Every highlight of the project, project highlights first, in finished-video time.
     @Published private(set) var highlightItems: [StudioHighlightItem] = []
+    @Published private var showsHighlights = false
+    var isHighlightLaneShown: Bool { isTimelineExpanded && !isPlanOnly && showsHighlights }
+    var highlightLaneToggleHelp: String { isHighlightLaneShown ? "Hide Highlights lane" : "Show Highlights lane" }
+
+    func setHighlightLaneShown(_ shown: Bool) {
+        if showsHighlights != shown { showsHighlights = shown }
+        if shown, !isTimelineExpanded { toggleTimeline() }
+    }
+
     /// The highlight the Highlights lane and the highlight bar show as selected.
     @Published private(set) var selectedHighlightKey: StudioHighlightKey?
     /// The selected highlight playing in the main transport, until it ends or is stopped.
@@ -5145,6 +5154,7 @@ final class StudioViewModel: ObservableObject {
         let length = min(step.duration, StudioHighlights.defaultMaximumLength)
         guard saveHighlight(for: step, narrationIDs: [], id: id, name: name, range: 0..<length) else { return }
         let key = StudioHighlightKey(segmentID: segmentID, id: id)
+        if isTimelineExpanded { setHighlightLaneShown(true) }
         selectHighlight(key)
         guard let item = highlightItems.first(where: { $0.key == key }), let range = item.range else { return }
         scrubProject(to: range.lowerBound)
@@ -6745,6 +6755,7 @@ extension StudioViewModel {
         if key != selectedHighlightKey, highlightPlayback != nil { pause() }
         selectedHighlightKey = key
         guard revealing, let key, let item = highlightItems.first(where: { $0.key == key }) else { return }
+        if isTimelineExpanded { setHighlightLaneShown(true) }
         if let range = item.range {
             scrubProject(to: range.lowerBound)
         }
@@ -6935,6 +6946,7 @@ extension StudioViewModel {
         let key = StudioHighlightKey(segmentID: nil, id: id)
         let finish: () -> Void = { [weak self] in
             guard let self, let item = self.highlightItems.first(where: { $0.key == key }) else { return }
+            if self.isTimelineExpanded { self.setHighlightLaneShown(true) }
             self.selectHighlight(key)
             if let range = item.range {
                 self.announce("\(item.name) added, \(StudioEditorModel.formattedTime(range.lowerBound)) to \(StudioEditorModel.formattedTime(range.upperBound)).")

@@ -394,6 +394,19 @@
                             </StackPanel>
                         </DropDownButton>
 
+                        <ToggleButton
+                            VerticalAlignment="Stretch"
+                            AutomationProperties.AutomationId="StudioHighlightLaneToggleButton"
+                            AutomationProperties.Name="Highlights lane"
+                            IsChecked="{x:Bind ViewModel.IsHighlightLaneShown, Mode=TwoWay}"
+                            ToolTipService.ToolTip="{x:Bind ViewModel.HighlightLaneToggleHelp, Mode=OneWay}"
+                            Visibility="{x:Bind ViewModel.CanShowHighlights, Mode=OneWay}">
+                            <FontIcon
+                                AutomationProperties.AccessibilityView="Raw"
+                                FontSize="14"
+                                Glyph="{x:Bind editing:StudioGlyphs.Highlight}" />
+                        </ToggleButton>
+
                         <!--
                             One Canvas button for the shape and the size of the whole project, as on
                             the Mac. The aspect ratio is on the button, so it is known without opening.
@@ -1118,7 +1131,7 @@
                             VerticalAlignment="Stretch"
                             AutomationProperties.AutomationId="StudioCollapsedHighlightsButton"
                             AutomationProperties.Name="Highlights"
-                            IsEnabled="{x:Bind ViewModel.IsHighlightLaneShown, Mode=OneWay}"
+                            IsEnabled="{x:Bind ViewModel.CanShowHighlights, Mode=OneWay}"
                             ToolTipService.ToolTip="Highlights">
                             <FontIcon
                                 AutomationProperties.AccessibilityView="Raw"
