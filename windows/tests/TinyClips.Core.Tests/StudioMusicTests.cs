@@ -17,8 +17,6 @@ public sealed class StudioMusicTests : StudioProjectFolderTestBase
 
     private static CancellationToken Token => TestContext.Current.CancellationToken;
 
-    private static StudioProjectPaths Paths => new("p", ".", "project.json", "screen.mp4", null, "events.json", "poster.jpg");
-
     [Fact]
     public void MusicRoundTripsWithUnknownFieldsAndNarrationStaysWithoutIt()
     {
@@ -106,7 +104,8 @@ public sealed class StudioMusicTests : StudioProjectFolderTestBase
     public void AgentsNeitherSeeNorEditMusic()
     {
         var project = Music();
-        var read = AutomationStudioTimeline.Describe(project, Paths);
+        var paths = new StudioProjectPaths("p", ".", "project.json", "screen.mp4", null, "events.json", "poster.jpg");
+        var read = AutomationStudioTimeline.Describe(project, paths);
         Assert.Equal(["first"], read["audioClips"]!.AsArray().Select(clip => (string)clip!["clipId"]!));
         var args = new JsonObject { ["clipId"] = "song-1", ["muted"] = true };
         Assert.Equal("not_found", Assert.Throws<AutomationException>(() =>
@@ -173,7 +172,7 @@ public sealed class StudioMusicTests : StudioProjectFolderTestBase
         Assert.InRange(At(1.0 + 0.5), 0.24, 0.26);
     }
 
-    // Shared with the macOS StudioMusicTests: both apps must hash this fixture the same way.
+    // Shared with the macOS StudioProjectTests: both apps must hash this fixture the same way.
     private const string MusicMix = "mix1:8beee932ff3285f9bfa287c9f7c92ca59f2a1f001ff6fa1b6faa7abce942d569";
 
     private string WriteTone(string name, double seconds)
