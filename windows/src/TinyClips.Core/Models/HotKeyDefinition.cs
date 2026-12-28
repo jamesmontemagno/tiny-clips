@@ -2,7 +2,12 @@ namespace TinyClips.Core.Models;
 
 public readonly record struct HotKeyDefinition(HotKeyModifiers Modifiers, uint VirtualKey)
 {
+    /// <summary>VK_SNAPSHOT, the only key that may be bound without a modifier.</summary>
+    public const uint PrintScreenKey = 0x2C;
+
     public int ModifiersValue => (int)Modifiers;
+
+    public bool UsesPrintScreen => VirtualKey == PrintScreenKey;
 
     /// <summary>
     /// True when no modifiers and no key are set; used for optional actions that are not
@@ -59,7 +64,7 @@ public readonly record struct HotKeyDefinition(HotKeyModifiers Modifiers, uint V
         0x26 => "Up",
         0x27 => "Right",
         0x28 => "Down",
-        0x2C => "PrtSc",
+        PrintScreenKey => "PrtSc",
         0xBB => "=",
         0xBD => "-",
         0xBC => ",",
