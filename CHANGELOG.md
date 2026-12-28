@@ -4,6 +4,9 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Changed
+- **New 3D app icon:** The extruded focus-bracket icon from the Tiny Clips 3 launch video replaces the flat icon, in the same blue as the Windows app. The menu bar icon and the 32 px and smaller sizes stay flat so they remain sharp. Insiders builds get a green 3D icon. Regenerate every macOS and Windows icon with `python shared/app_icons.py`.
+
 ### Added
 - **Rate Tiny Clips** opens the review page from the menu bar in the Mac App Store build. Once the page opens from either the menu or the automatic prompt, the menu item disappears and Tiny Clips won't ask again. macOS does not report whether a review was submitted.
 
