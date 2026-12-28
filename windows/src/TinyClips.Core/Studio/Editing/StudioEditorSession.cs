@@ -761,8 +761,11 @@ public sealed partial class StudioEditorSession
             RaiseChanged(StudioEditorChanges.TrimDraft);
             return;
         }
+        var audioClipGainChanged = _audioClipGainGestureChanged;
+        _audioClipGainGestureChanged = false;
+        if (audioClipGainChanged) _annotationPreviewPending = false; // The full update below carries the final gain.
         FinishAnnotationPreview();
-        if (_voiceCleanupPreviewPending)
+        if (_voiceCleanupPreviewPending || audioClipGainChanged)
         {
             _voiceCleanupPreviewPending = false;
             if (!_isClosed) SyncPreview();
@@ -1397,6 +1400,18 @@ public sealed partial class StudioEditorSession
         if (changes is StudioEditorChanges.AnnotationGeometry or StudioEditorChanges.ZoomFocus) SyncPreview();
         else RequestAnnotationPreview();
         RaiseChanged(changes, previous);
+    }
+
+    private void SyncGesturePreview()
+    {
+        if (!_audioClipGainGestureChanged)
+        {
+            SyncPreview();
+        }
+        else if (_preview is IStudioTimelineAudioSettings audio && Model is { } model)
+        {
+            audio.UpdateAudioSettings(model.Manifest);
+        }
     }
 
     // An edit to the scene the playhead is in: its layout, its bubble, its split, or how long the

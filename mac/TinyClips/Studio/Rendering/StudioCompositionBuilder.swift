@@ -101,8 +101,10 @@ struct StudioCompositionBuildResult {
     /// project format), cleaning voices where asked. Nil when every track plays as recorded,
     /// which needs no mix: a player plays all of them together as they are.
     func audioMix(for project: StudioProject) -> AVAudioMix? {
-        let gains = trackGains(for: project)
-        let cleaned = updateCleanup(for: project)
+        audioMix(gains: trackGains(for: project), cleaned: updateCleanup(for: project))
+    }
+
+    func audioMix(gains: [[Double]], cleaned: [Bool]) -> AVAudioMix? {
         guard hasAudioRamps || cleaned.contains(true) || gains.joined().contains(where: { $0 != 1 }) else { return nil }
         return mix(gains: gains, cleaned: cleaned)
     }

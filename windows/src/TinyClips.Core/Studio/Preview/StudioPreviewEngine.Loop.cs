@@ -779,7 +779,7 @@ public sealed partial class StudioPreviewEngine
                 PrepareCleanupSound(project);
                 _cleanupWave?.Play();
             }
-            _cleanupSource?.UpdateCleanup(project);
+            _cleanupSource?.UpdateAudioSettings(project);
         }
         if (!muteChanged && !volumeChanged)
         {

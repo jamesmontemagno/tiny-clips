@@ -1543,6 +1543,22 @@ public sealed partial class StudioEditorModel
     public void SetMuted(bool isMuted) =>
         Mutate(project => project with { Audio = project.Audio with { Muted = isMuted } });
 
+    internal bool ApplyAudioClipGainSample(string id, double volume)
+    {
+        if (!double.IsFinite(volume) || volume is < 0 or > 1)
+            throw new StudioProjectInvalidException("Volume must be between 0 and 1.");
+        if (_groupedSnapshot is null) return false;
+        if (Manifest.Timeline is not { AudioClips: { } clips } timeline)
+            throw new StudioProjectInvalidException("No such audio clip.");
+        var index = Array.FindIndex(clips, clip => clip.Id == id);
+        if (index < 0) throw new StudioProjectInvalidException("No such audio clip.");
+        if (clips[index].Volume == volume) return false;
+        var updated = (StudioAudioClip[])clips.Clone();
+        updated[index] = clips[index] with { Volume = volume };
+        Manifest = Manifest with { Timeline = timeline with { AudioClips = updated } };
+        return true;
+    }
+
     internal bool SetVoiceCleanup(bool system, string? narrationId, StudioVoiceCleanup settings)
     {
         settings.Validate();

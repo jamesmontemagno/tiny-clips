@@ -12,7 +12,7 @@ public sealed partial class StudioPreviewEngine
     private IDisposable? _cleanupMediaFoundation;
 
     internal void UpdateVoiceCleanup(StudioProject project) =>
-        Volatile.Read(ref _cleanupSource)?.UpdateCleanup(project);
+        Volatile.Read(ref _cleanupSource)?.UpdateAudioSettings(project);
 
     // The single-recording preview keeps its source-time video clock; only sound is replaced.
     // The transport lock keeps the replacement wave aligned on resume, seek and pause.

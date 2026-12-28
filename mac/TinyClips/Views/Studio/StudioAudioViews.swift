@@ -187,11 +187,14 @@ struct StudioAudioInspector<Original: View>: View {
         let kind = clip.isMusic ? "music" : "narration"
         return StudioInspectorSection(title: clip.isMusic ? "Music" : "Narration") {
             Toggle("Mute \(kind)", isOn: Binding(get: { clip.muted }, set: { viewModel.editNarration(clip.id, muted: $0) }))
-            StudioSliderRow(title: "Volume", accessibilityTitle: "\(kind.capitalized) volume", value: clip.volume, range: 0...1,
-                            step: 0.01, valueText: "\(Int((clip.volume * 100).rounded()))%",
-                            onChange: { viewModel.editNarration(clip.id, volume: $0) },
-                            onEditingChanged: { if $0 { viewModel.beginGesture() } else { viewModel.endGesture() } })
-                .disabled(clip.muted)
+            StudioLiveControls(editorState: viewModel.editorState) {
+                let volume = viewModel.narration.first { $0.id == clip.id }?.volume ?? clip.volume
+                StudioSliderRow(title: "Volume", accessibilityTitle: "\(kind.capitalized) volume", value: volume, range: 0...1,
+                                step: 0.01, valueText: "\(Int((volume * 100).rounded()))%",
+                                onChange: { viewModel.setAudioClipGain(clip.id, volume: $0) },
+                                onEditingChanged: gestureChanged)
+            }
+            .disabled(clip.muted)
             time("Video start", clip.projectStart) { viewModel.editNarration(clip.id, projectStart: $0) }
             time("Audio in", clip.sourceStart) { viewModel.editNarration(clip.id, sourceStart: $0) }
             time("Audio out", clip.sourceEnd) { viewModel.editNarration(clip.id, sourceEnd: $0) }

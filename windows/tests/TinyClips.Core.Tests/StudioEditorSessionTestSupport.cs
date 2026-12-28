@@ -280,7 +280,7 @@ public abstract class StudioEditorSessionTestBase : IDisposable
 }
 
 /// <summary>A preview that records what it is told and raises events only when a test says so.</summary>
-internal sealed class FakePreview(List<string> log) : IStudioPreview, IStudioInitialSeek, IStudioSourceSeek
+internal sealed class FakePreview(List<string> log) : IStudioPreview, IStudioInitialSeek, IStudioSourceSeek, IStudioTimelineAudioSettings
 {
     public event EventHandler? PositionChanged;
 
@@ -326,6 +326,10 @@ internal sealed class FakePreview(List<string> log) : IStudioPreview, IStudioIni
     public List<double> Rates { get; } = [];
 
     public StudioProject? LastProject { get; private set; }
+
+    public List<StudioProject> AudioSettingsUpdates { get; } = [];
+
+    void IStudioTimelineAudioSettings.UpdateAudioSettings(StudioProject project) => AudioSettingsUpdates.Add(project);
 
     public bool IsDisposed { get; private set; }
 

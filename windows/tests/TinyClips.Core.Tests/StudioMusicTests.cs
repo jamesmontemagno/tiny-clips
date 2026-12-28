@@ -170,6 +170,16 @@ public sealed class StudioMusicTests : StudioProjectFolderTestBase
         Assert.InRange(At(1.0 + 0.002), 0, 0.01);
         Assert.InRange(At(1.0 + 0.125), 0.12, 0.13);
         Assert.InRange(At(1.0 + 0.5), 0.24, 0.26);
+
+        // Change gain between contiguous blocks in the same reader, while the second clip fades in.
+        mix.Seek(54000);
+        Assert.True(mix.TryRead(out _, out var beforeGain));
+        Assert.InRange(Math.Abs(System.Runtime.InteropServices.MemoryMarshal.Cast<byte, short>(beforeGain)[0]) / (double)short.MaxValue, 0.12, 0.13);
+        mix.UpdateAudioSettings(StudioTimelineSound.Edit(silent, replaced.Id, volume: 0.2));
+        Assert.True(mix.TryRead(out var startSample, out var afterGain));
+        var fade = (startSample / 48000d - replaced.ProjectStart) / 0.25;
+        var amplitude = Math.Abs(System.Runtime.InteropServices.MemoryMarshal.Cast<byte, short>(afterGain)[0]) / (double)short.MaxValue;
+        Assert.Equal(0.5 * 0.2 * fade, amplitude, 3);
     }
 
     // Shared with the macOS StudioProjectTests: both apps must hash this fixture the same way.

@@ -52,7 +52,7 @@ final class StudioPlayback {
         item.videoComposition = build.videoComposition
         mixedTrackGains = build.trackGains(for: project)
         mixedCleanup = build.updateCleanup(for: project)
-        item.audioMix = build.audioMix(for: project)
+        item.audioMix = build.audioMix(gains: mixedTrackGains, cleaned: mixedCleanup)
         player.replaceCurrentItem(with: item)
         return item
     }
@@ -150,7 +150,7 @@ final class StudioPlayback {
             }
             forceRedraw()
             if let item = player.currentItem {
-                remixSoundIfNeeded(of: item)
+                remixSoundIfNeeded(of: item, for: project)
                 return item
             }
             return try await makePlayerItem()
@@ -158,17 +158,26 @@ final class StudioPlayback {
         return try await makePlayerItem()
     }
 
+    /// Remixes the existing item without updating rendering or caption review during a gain drag.
+    func updateAudioClipGain(from project: StudioProject) {
+        guard let item = player.currentItem, let build = currentBuild else { return }
+        let gains = build.trackGains(for: project)
+        guard gains != mixedTrackGains else { return }
+        mixedTrackGains = gains
+        item.audioMix = build.audioMix(gains: gains, cleaned: mixedCleanup)
+    }
+
     /// Gives the playing item a new mix when a volume has changed or a track starts or stops
     /// being cleaned. A cleanup strength reaches the playing taps without one. The mix is left
     /// alone otherwise, so that edits to the picture never touch the sound.
-    private func remixSoundIfNeeded(of item: AVPlayerItem) {
+    private func remixSoundIfNeeded(of item: AVPlayerItem, for project: StudioProject) {
         guard let build = currentBuild else { return }
         let gains = build.trackGains(for: project)
         let cleaned = build.updateCleanup(for: project)
         guard gains != mixedTrackGains || cleaned != mixedCleanup else { return }
         mixedTrackGains = gains
         mixedCleanup = cleaned
-        item.audioMix = build.audioMix(for: project)
+        item.audioMix = build.audioMix(gains: gains, cleaned: cleaned)
     }
 
     func forceRedraw() {

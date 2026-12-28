@@ -166,6 +166,12 @@ final class StudioEditorState: ObservableObject {
         return true
     }
 
+    func applyAudioClipGainSample(_ id: String, volume: Double) throws -> Bool {
+        guard var current = model, try current.applyAudioClipGainSample(id, volume: volume) else { return false }
+        model = current
+        return true
+    }
+
     // Only the trim bar draws this draft. Publishing the model here would refresh every inspector.
     func applyTrimSample(isStart: Bool, to time: Double) -> Bool {
         guard let model, model.isGroupingEdits else { return false }
@@ -576,6 +582,7 @@ final class StudioViewModel: ObservableObject {
     private(set) var isInGesture = false
     private var gestureChanged = false
     private var narrationCleanupGestureChanged = false
+    private var audioClipGainGestureChanged = false
     private var gesturePreviewTask: Task<Void, Never>?
     private var trimChase = StudioChaseSeek()
     private var needsPreviewRefresh = false
@@ -1752,9 +1759,14 @@ final class StudioViewModel: ObservableObject {
         editor?.commitEditingGroup()
         guard isInGesture else { return }
         isInGesture = false
+        let audioClipGainChanged = audioClipGainGestureChanged
+        audioClipGainGestureChanged = false
+        if audioClipGainChanged, let manifest {
+            updateTimeline(timelineMap, for: manifest)
+        }
         if gestureChanged {
             gestureChanged = false
-            if gesturePreviewTask != nil || restorePreview {
+            if gesturePreviewTask != nil || restorePreview || audioClipGainChanged {
                 gesturePreviewTask?.cancel()
                 gesturePreviewTask = nil
                 if !isTornDown { refreshPreview() }
@@ -2792,6 +2804,20 @@ final class StudioViewModel: ObservableObject {
                 let wasMusic = manifest.timeline?.audioClips.first { $0.id == id }?.isMusic == true
                 selectSound()
                 announce(wasMusic ? "Music removed from the video." : "Narration removed from the video.")
+            }
+        } catch { assemblyError = error.localizedDescription }
+    }
+
+    func setAudioClipGain(_ id: String, volume: Double) {
+        guard isEditable, !isTornDown else { return }
+        guard isInGesture, selectedNarrationID == id, editor?.isGroupingEdits == true else {
+            editNarration(id, volume: volume)
+            return
+        }
+        do {
+            if try editorState.applyAudioClipGainSample(id, volume: volume) {
+                audioClipGainGestureChanged = true
+                requestGesturePreview()
             }
         } catch { assemblyError = error.localizedDescription }
     }
@@ -5788,7 +5814,7 @@ final class StudioViewModel: ObservableObject {
             saveTask?.cancel()
             saveTask = nil
             gestureChanged = true
-            refreshPreview()
+            refreshGesturePreview()
             return
         }
 
@@ -5802,7 +5828,15 @@ final class StudioViewModel: ObservableObject {
             try? await Task.sleep(nanoseconds: 16_000_000)
             guard !Task.isCancelled, let self, !self.isTornDown else { return }
             self.gesturePreviewTask = nil
-            self.refreshPreview()
+            self.refreshGesturePreview()
+        }
+    }
+
+    private func refreshGesturePreview() {
+        if audioClipGainGestureChanged, let manifest {
+            playback?.updateAudioClipGain(from: manifest)
+        } else {
+            refreshPreview()
         }
     }
 
@@ -6088,6 +6122,9 @@ final class StudioViewModel: ObservableObject {
                                                 holdingVideoOverlayTiming: isInGesture)
             guard !isTornDown else { return }
             if item !== previousItem {
+                if audioClipGainGestureChanged, let manifest {
+                    playback.updateAudioClipGain(from: manifest)
+                }
                 // A new player item starts at zero, so put the playhead back. Whether to go on
                 // playing is asked now and not before the wait above: a pause, a scrub or a
                 // frame step that came in while the item was being built has to hold.

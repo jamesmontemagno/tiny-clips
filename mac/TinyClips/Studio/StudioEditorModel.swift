@@ -1839,6 +1839,19 @@ struct StudioEditorModel: Equatable, Sendable {
         mutate { $0.audio.cleanup = cleanup }
     }
 
+    mutating func applyAudioClipGainSample(_ id: String, volume: Double) throws -> Bool {
+        guard volume.isFinite, (0...1).contains(volume) else {
+            throw StudioProjectError.invalidProject("Volume must be between 0 and 1.")
+        }
+        guard isGroupingEdits else { return false }
+        guard let index = manifest.timeline?.audioClips.firstIndex(where: { $0.id == id }) else {
+            throw StudioProjectError.invalidProject("No such audio clip.")
+        }
+        guard manifest.timeline?.audioClips[index].volume != volume else { return false }
+        manifest.timeline?.audioClips[index].volume = volume
+        return true
+    }
+
     /// Applies a narration slider sample without building or comparing another undo snapshot.
     @discardableResult
     mutating func applyNarrationCleanupSample(_ id: String, noise: Double?, level: Double?) throws -> Bool {

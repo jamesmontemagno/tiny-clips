@@ -795,6 +795,11 @@ public sealed partial class StudioViewModel : ObservableObject
 
     private void OnSessionChanged(object? sender, StudioEditorChangedEventArgs e)
     {
+        if (e.Changes == StudioEditorChanges.AudioClipGain)
+        {
+            RaiseAudioClipGainChanges();
+            return;
+        }
         if (e.Changes == StudioEditorChanges.VoiceCleanup)
         {
             RaiseVoiceCleanupChanges();

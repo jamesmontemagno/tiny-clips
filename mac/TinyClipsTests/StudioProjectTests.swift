@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 @testable import TinyClips
 
@@ -714,6 +715,41 @@ final class StudioProjectTests: XCTestCase {
         XCTAssertEqual(model.manifest.timeline?.audioClips, clips)
         XCTAssertFalse(model.canUndo)
         XCTAssertFalse(model.finishedCaptionsStale)
+    }
+
+    @MainActor
+    func testMusicGainDragPublishesOnlyChangedSamplesAndDefersCaptionReviewUntilCommit() throws {
+        var project = try StudioPlanFixtures.project("../timeline/finished-captions.json")
+        project.timeline?.audioClips[0].music = StudioMusicSettings(fadeIn: 0.5)
+        let reviewed = try StudioFinishedCaptionTrack.fingerprint(project)
+        project.timeline?.finishedCaptions?.reviewedMix = reviewed
+        let clips = try XCTUnwrap(project.timeline?.audioClips)
+        let song = clips[0]
+        var editor = StudioEditorModel(project: project)
+        XCTAssertFalse(editor.finishedCaptionsStale)
+        editor.beginEditingGroup()
+        let state = StudioEditorState(model: editor)
+        var notifications = 0
+        let subscription = state.objectWillChange.sink { notifications += 1 }
+        defer { subscription.cancel() }
+
+        XCTAssertTrue(try state.applyAudioClipGainSample(song.id, volume: 0.7))
+        XCTAssertTrue(try state.applyAudioClipGainSample(song.id, volume: 0.8))
+        XCTAssertFalse(try state.applyAudioClipGainSample(song.id, volume: 0.8))
+        XCTAssertThrowsError(try state.applyAudioClipGainSample(song.id, volume: .nan))
+        XCTAssertEqual(notifications, 2)
+        editor = try XCTUnwrap(state.model)
+        var updated = song
+        updated.volume = 0.8
+        XCTAssertEqual(editor.manifest.timeline?.audioClips, [updated, clips[1]])
+        XCTAssertFalse(editor.canUndo)
+        XCTAssertFalse(editor.finishedCaptionsStale)
+        editor.commitEditingGroup()
+        XCTAssertTrue(editor.finishedCaptionsStale)
+        editor.undo()
+        XCTAssertEqual(editor.manifest.timeline?.audioClips, clips)
+        XCTAssertFalse(editor.canUndo)
+        XCTAssertFalse(editor.finishedCaptionsStale)
     }
 
     func testMusicRoundTripsFadesWithinItsClipAndHashesLikeWindows() throws {

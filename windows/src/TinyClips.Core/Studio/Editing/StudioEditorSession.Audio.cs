@@ -6,6 +6,7 @@ namespace TinyClips.Core.Studio.Editing;
 public sealed partial class StudioEditorSession
 {
     private bool _voiceCleanupPreviewPending;
+    private bool _audioClipGainGestureChanged;
     private StudioTimelinePreview? _narrationPreview;
     private Task _audioTask = Task.CompletedTask;
     private readonly List<(string Key, StudioSourceAudioPeaks Peaks)> _sourcePeaksCache = [];
@@ -88,6 +89,19 @@ public sealed partial class StudioEditorSession
         Edit(model => model.AdoptManifest(StudioTimelineSound.Edit(model.Manifest, id, muted, volume,
             projectStart: projectStart, sourceStart: sourceStart, sourceEnd: sourceEnd, remove: remove)), false);
 
+    public void SetAudioClipGain(string id, double volume)
+    {
+        if (!IsEditable || Model is not { } model) return;
+        if (!model.IsGroupingEdits)
+        {
+            EditNarration(id, volume: volume);
+            return;
+        }
+        if (!model.ApplyAudioClipGainSample(id, volume)) return;
+        _audioClipGainGestureChanged = true;
+        PublishGestureSample(StudioEditorChanges.AudioClipGain);
+    }
+
     public void SetVoiceCleanup(bool system, string? narrationId, StudioVoiceCleanup settings)
     {
         if (!IsEditable || Model is not { } model) return;
@@ -105,7 +119,7 @@ public sealed partial class StudioEditorSession
         _hasUnsavedEdits = true;
         _voiceCleanupPreviewPending = true;
         // Audio pulls the latest settings as it fills each PCM block.
-        if (_preview is StudioTimelinePreview timeline) timeline.UpdateVoiceCleanup(model.Manifest);
+        if (_preview is IStudioTimelineAudioSettings timeline) timeline.UpdateAudioSettings(model.Manifest);
         if (_preview is StudioPreviewEngine single) single.UpdateVoiceCleanup(model.Manifest);
         RaiseChanged(StudioEditorChanges.VoiceCleanup);
     }

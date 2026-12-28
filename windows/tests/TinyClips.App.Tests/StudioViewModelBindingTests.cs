@@ -230,6 +230,49 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
     }
 
     [Fact]
+    public async Task MusicVolumeDragRefreshesOnlyGainAndReadout()
+    {
+        var id = CreateProject(project =>
+        {
+            var root = StudioTimelineEditing.ToTimelineProject(project);
+            return root with
+            {
+                SchemaVersion = 3,
+                Timeline = root.Timeline! with
+                {
+                    AudioSources = [new() { Id = "song", File = "narration-song.wav", Duration = 2 }],
+                    AudioClips = [new() { Id = "music", SourceId = "song", SourceEnd = 2, Volume = 0.25, Music = new() }],
+                },
+            };
+        }, camera: false);
+        var vm = await OpenAsync(id, _controls);
+        vm.SelectSound(voiceId: "music");
+        Pump();
+        var changes = new List<string?>();
+        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        var previewUpdates = Preview.Updates.Count;
+        vm.BeginGesture();
+        changes.Clear();
+        vm.NarrationVolume = 0.6;
+        vm.NarrationVolume = 0.8;
+        Pump();
+        Assert.Equal("80%", vm.NarrationVolumeText);
+        Assert.Equal([nameof(vm.NarrationVolume), nameof(vm.NarrationVolumeText), nameof(vm.NarrationVolume), nameof(vm.NarrationVolumeText)], changes);
+        Assert.Equal(previewUpdates, Preview.Updates.Count);
+        vm.EndGesture();
+        Assert.Single(changes, name => name == string.Empty);
+        vm.Undo();
+        Assert.Equal("25%", vm.NarrationVolumeText);
+        Assert.False(vm.CanUndo);
+
+        // Keyboard and accessibility changes don't open a pointer gesture.
+        vm.NarrationVolume = 0.4;
+        Assert.Equal("40%", vm.NarrationVolumeText);
+        Assert.True(vm.CanUndo);
+        await CloseAsync(vm);
+    }
+
+    [Fact]
     public async Task AnnotationSliders_KeepLabelsAndHandlesInStepWithoutRefreshingTheWindow()
     {
         var vm = await OpenAsync(CreateEditedProject(), _controls);

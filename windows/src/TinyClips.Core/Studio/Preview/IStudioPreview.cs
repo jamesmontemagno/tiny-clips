@@ -22,6 +22,12 @@ internal interface IStudioSourceSeek
     bool SeekSource(string clipId, double sourceTime);
 }
 
+/// <summary>Applies live gain or cleanup changes without restarting the timeline's audio or picture.</summary>
+internal interface IStudioTimelineAudioSettings
+{
+    void UpdateAudioSettings(StudioProject project);
+}
+
 /// <summary>
 /// The live preview of one Studio project: it decodes the recording, draws the scene for the
 /// current project, and shows it. V1 times are source seconds; v2 times are project seconds.

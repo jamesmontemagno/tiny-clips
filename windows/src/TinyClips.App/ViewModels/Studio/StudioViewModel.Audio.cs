@@ -68,10 +68,21 @@ public sealed partial class StudioViewModel
     public double NarrationVolume
     {
         get => SelectedAudioClip?.Volume ?? 1;
-        set { if (SelectedAudioClip is { } clip && IsRequest(value, clip.Volume)) EditVoice(clip.Id, volume: value); }
+        set
+        {
+            if (!IsEditable || SelectedAudioClip is not { } clip || !IsRequest(value, clip.Volume)) return;
+            try { _session.SetAudioClipGain(clip.Id, value); }
+            catch (StudioProjectInvalidException ex) { ShowError(ex.Message); RaiseAudioClipGainChanges(); }
+        }
     }
 
     public string NarrationVolumeText => StudioEditorText.GetPercentText(NarrationVolume);
+
+    private void RaiseAudioClipGainChanges()
+    {
+        OnPropertyChanged(nameof(NarrationVolume));
+        OnPropertyChanged(nameof(NarrationVolumeText));
+    }
 
     internal event Action<string?>? AddMusicRequested;
 
@@ -179,14 +190,14 @@ public sealed partial class StudioViewModel
         OnPropertyChanged(nameof(ComputerLevelStrengthText));
     }
 
-    internal void EditVoice(string id, bool? muted = null, double? volume = null, double? start = null,
+    internal void EditVoice(string id, bool? muted = null, double? start = null,
         double? audioIn = null, double? audioOut = null, bool remove = false)
     {
         if (!IsEditable) return;
         try
         {
             var music = AudioClips.Any(clip => clip.Id == id && clip.Music is not null);
-            _session.EditNarration(id, muted, volume, start, audioIn, audioOut, remove);
+            _session.EditNarration(id, muted, projectStart: start, sourceStart: audioIn, sourceEnd: audioOut, remove: remove);
             if (remove)
             {
                 SelectSound();
