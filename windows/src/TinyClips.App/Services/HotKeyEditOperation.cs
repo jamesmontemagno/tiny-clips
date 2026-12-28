@@ -39,7 +39,7 @@ internal sealed class HotKeyEditOperation(
 
     public static string ValidationMessage(HotKeyValidationResult result) => result.Error switch
     {
-        HotKeyValidationError.ModifierRequired => "Include at least one modifier: Ctrl, Alt, Shift, or Win.",
+        HotKeyValidationError.ModifierRequired => "Include at least one modifier: Ctrl, Alt, Shift, or Win. Only Print Screen works on its own.",
         HotKeyValidationError.KeyRequired or HotKeyValidationError.ModifierKeyNotAllowed =>
             "Include one non-modifier key with the modifier.",
         HotKeyValidationError.DuplicateBinding =>
