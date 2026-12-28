@@ -13,6 +13,9 @@ namespace TinyClips.App;
 
 internal static class HotKeyRecorder
 {
+    private const string SnippingToolHint =
+        "If Print Screen opens Snipping Tool, turn off \"Use the Print screen key to open screen capture\" in Settings > Accessibility > Keyboard.";
+
     public static void Show(
         FrameworkElement anchor,
         IHotKeyService hotKeys,
@@ -117,16 +120,17 @@ internal static class HotKeyRecorder
 
             candidate = proposed;
             save.IsEnabled = true;
-            if (proposed.UsesPrintScreen && SnippingToolPrintScreenSetting.IsEnabled())
+            var readyMessage = $"{proposed.DisplayString} is ready. Choose Save to apply it.";
+            if (proposed.UsesPrintScreen && SnippingToolPrintScreenSetting.ReadEnabled() is not false)
             {
                 SetStatus(
-                    $"{proposed.DisplayString} is ready. Windows also opens Snipping Tool with Print Screen; turn that off in keyboard settings so Tiny Clips gets the key.",
-                    InfoBarSeverity.Warning,
+                    $"{readyMessage} {SnippingToolHint}",
+                    InfoBarSeverity.Informational,
                     showSnippingSettings: true);
                 return;
             }
 
-            SetStatus($"{proposed.DisplayString} is ready. Choose Save to apply it.", InfoBarSeverity.Success);
+            SetStatus(readyMessage, InfoBarSeverity.Success);
         }
 
         void OnUsePrintScreen(object sender, RoutedEventArgs args) => Record(VirtualKey.Snapshot, HotKeyModifiers.None);
@@ -155,15 +159,12 @@ internal static class HotKeyRecorder
             }
 
             var message = $"{HotKeyEditOperation.ActionName(action)} shortcut changed to {proposed.DisplayString}.";
-            if (proposed.UsesPrintScreen && SnippingToolPrintScreenSetting.IsEnabled())
+            if (proposed.UsesPrintScreen && SnippingToolPrintScreenSetting.ReadEnabled() is not false)
             {
-                report(message + " Turn off Print Screen for Snipping Tool in Settings > Accessibility > Keyboard so Tiny Clips gets the key.", InfoBarSeverity.Warning);
-            }
-            else
-            {
-                report(message, InfoBarSeverity.Success);
+                message += $" {SnippingToolHint}";
             }
 
+            report(message, InfoBarSeverity.Success);
             flyout.Hide();
         }
 

@@ -12,9 +12,8 @@ internal static class SnippingToolPrintScreenSetting
 
     private const string KeyPath = @"Control Panel\Keyboard";
     private const string ValueName = "PrintScreenKeyForSnippingEnabled";
-    private const int Windows11Build = 22000;
-
-    public static bool IsEnabled()
+    // An unset value leaves the behavior up to the installed Windows release and updates.
+    public static bool? ReadEnabled()
     {
         try
         {
@@ -26,10 +25,9 @@ internal static class SnippingToolPrintScreenSetting
         }
         catch (Exception ex) when (ex is System.Security.SecurityException or UnauthorizedAccessException or IOException)
         {
-            return false;
+            System.Diagnostics.Debug.WriteLine($"Unable to read the Snipping Tool Print Screen setting: {ex}");
         }
 
-        // Windows 11 turns this on by default and only writes the value once it is toggled.
-        return Environment.OSVersion.Version.Build >= Windows11Build;
+        return null;
     }
 }
