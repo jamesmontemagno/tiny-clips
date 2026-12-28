@@ -59,7 +59,8 @@ public class McpServerTests
     {
         var tools = McpServer.ListTools("windows");
         Assert.DoesNotContain(tools, tool => tool.Name.StartsWith("tinyclips_notifications_", StringComparison.Ordinal));
-        Assert.DoesNotContain(tools, tool => tool.Name is "tinyclips_editor_list" or "tinyclips_editor_closeAll");
+        Assert.Contains(tools, tool => tool.Name == "tinyclips_editor_list");
+        Assert.Contains(tools, tool => tool.Name == "tinyclips_editor_closeAll");
         Assert.Contains(tools, tool => tool.Name == "tinyclips_studio_project_saveCopy");
         Assert.Contains(tools, tool => tool.Name == "tinyclips_app_status");
 
@@ -204,7 +205,6 @@ public class McpServerTests
     [Fact]
     public async Task SafeEditorCleanupPreservesPartialResultsAndEnforcesScope()
     {
-        if (OperatingSystem.IsWindows()) return;
         await using var app = new FakeApp();
         app.Clients["t"] = ["edit"];
         await WithClientAsync(app.Environment(new StringWriter(), new StringWriter(), token: "t"), null, async (client, token) =>

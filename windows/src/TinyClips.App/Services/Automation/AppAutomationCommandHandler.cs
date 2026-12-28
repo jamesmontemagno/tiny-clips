@@ -41,6 +41,8 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
         "recording.restart",
         "recording.discard",
         "editor.open",
+        "editor.list",
+        "editor.closeAll",
         "studio.projects.list",
         "studio.project.open",
         "studio.project.openFolder",
@@ -155,6 +157,8 @@ internal sealed partial class AppAutomationCommandHandler : IAutomationCommandHa
             "recording.restart" => await OnUiAsync(RestartRecordingAsync, cancellationToken),
             "recording.discard" => await OnUiAsync(DiscardRecordingAsync, cancellationToken),
             "editor.open" => await OpenEditorAsync(context, cancellationToken),
+            "editor.list" => await OnUiAsync(() => _app.ListScreenshotEditorsForAutomation(), cancellationToken),
+            "editor.closeAll" => await OnUiAsync(() => _app.CloseScreenshotEditorsForAutomationAsync(cancellationToken), cancellationToken),
             "studio.timeline.get" or "studio.timeline.import" or "studio.timeline.insert" or "studio.timeline.move"
                 or "studio.timeline.split" or "studio.timeline.trim" or "studio.timeline.transition" or "studio.timeline.remove" or "studio.timeline.audio"
                 or "studio.annotation.media.add"

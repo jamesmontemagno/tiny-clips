@@ -451,7 +451,8 @@ public sealed class AutomationHost
             || definition.Name.StartsWith("studio.plan.", StringComparison.Ordinal)
             || definition.Name.StartsWith("studio.annotation.", StringComparison.Ordinal)
             || definition.Name.StartsWith("studio.style.", StringComparison.Ordinal)
-            || definition.Name.StartsWith("screenshot.style.", StringComparison.Ordinal)) && supplied is not null)
+            || definition.Name.StartsWith("screenshot.style.", StringComparison.Ordinal)
+            || definition.Name is "editor.list" or "editor.closeAll") && supplied is not null)
         {
             foreach (var (key, value) in supplied)
             {

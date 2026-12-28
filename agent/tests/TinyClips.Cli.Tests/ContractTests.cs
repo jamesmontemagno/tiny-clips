@@ -46,8 +46,6 @@ public class ContractTests
             "notifications.status",
             "notifications.requestPermission",
             "notifications.openSettings",
-            "editor.list",
-            "editor.closeAll",
         };
 
         foreach (var name in notificationCommands)
@@ -60,6 +58,16 @@ public class ContractTests
                 name,
                 contract.CommandsForPlatform("macos").Select(command => command.Name));
         }
+    }
+
+    [Theory]
+    [InlineData("editor.list")]
+    [InlineData("editor.closeAll")]
+    public void ScreenshotEditorCleanupIsAvailableOnBothPlatforms(string name)
+    {
+        Assert.Empty(Contract.Current.Find(name)!.Platforms);
+        Assert.Contains(name, Contract.Current.CommandsForPlatform("windows").Select(command => command.Name));
+        Assert.Contains(name, Contract.Current.CommandsForPlatform("macos").Select(command => command.Name));
     }
 
     [Theory]

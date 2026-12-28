@@ -5,6 +5,9 @@ own `CHANGELOG.md` at the repository root.
 
 ## [Unreleased]
 
+### Added
+- **Close all screenshot editors** in the editor's **More** menu, or Ctrl+Shift+W, closes every open screenshot editor, oldest first. An editor with unsaved edits or an unsaved screenshot comes forward and asks with its usual discard prompt; **Keep editing** stops and leaves it and the rest open. Editors that are saving, busy, or still opening stay open. Agents can list screenshot editors with `editor.list` and close only those with nothing to lose with `editor.closeAll`, as on macOS. (#879)
+
 ### Changed
 - **Rate Tiny Clips** leaves the tray once the Microsoft Store confirms you submitted a review, from either the tray button or the automatic prompt. It stays if you close the review without submitting.
 

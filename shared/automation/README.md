@@ -129,7 +129,7 @@ On macOS, resume and restart recheck device opt-ins and OS access for agent-cont
 
 `editor.open resultFormat=standard` returns `opened: true`, `path` (the absolute file path), and `editor` (the editor kind) on both platforms. Omission retains the original platform-specific result.
 
-On macOS, `editor.open` reuses an already open screenshot editor for the same file. `editor.list` (`read`) lists screenshot sessions with `id`, `path`, `canCloseSafely`, and an optional `reason`. `editor.closeAll` (`edit`) closes only safe screenshot sessions, returning `closed` IDs and `remaining` session objects. Reasons are `unsavedChanges`, `unsavedCapture`, `saving`, `notReady`, and `busy`. No force-discard option exists; Studio and video/GIF trimmers are excluded. Both new commands are macOS-only, omitted from Windows capability/tool lists, and return `not_supported` on Windows.
+On macOS, `editor.open` reuses an already open screenshot editor for the same file. On macOS and Windows, `editor.list` (`read`) lists screenshot sessions with `id`, `path`, `canCloseSafely`, and an optional `reason`. `editor.closeAll` (`edit`) closes only safe screenshot sessions without prompting, returning `closed` IDs and `remaining` session objects. Reasons are `unsavedChanges`, `unsavedCapture`, `saving`, `notReady`, and `busy`. No force-discard option exists; frames grabbed from a video, Studio, and video/GIF trimmers are excluded. On Windows, `path` is `null` while a screenshot exists only as an unsaved temporary file, so temporary paths are never reported.
 
 Style command scopes are consistent across the local Studio and screenshot style catalogs:
 

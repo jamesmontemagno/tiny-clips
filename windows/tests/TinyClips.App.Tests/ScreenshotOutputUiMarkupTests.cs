@@ -96,6 +96,20 @@ public sealed class ScreenshotOutputUiMarkupTests
             element => Attribute(element, "Name") == "LooksFlyout"), "Placement"));
     }
 
+    [Fact]
+    public void MoreMenuOffersCloseAllScreenshotEditorsWithItsShortcut()
+    {
+        var document = XDocument.Parse(Read("ScreenshotEditorWindow.xaml"));
+        var more = Assert.Single(document.Descendants(), element => Attribute(element, "AutomationProperties.AutomationId") == "EditorMoreButton");
+        var item = Assert.Single(more.Descendants(), element => Attribute(element, "AutomationProperties.AutomationId") == "EditorCloseAllEditorsItem");
+
+        Assert.Equal("MenuFlyoutItem", item.Name.LocalName);
+        Assert.Equal("Close all screenshot editors", Attribute(item, "Text"));
+        Assert.Equal("Ctrl+Shift+W", Attribute(item, "KeyboardAcceleratorTextOverride"));
+        Assert.Equal("OnCloseAllEditors", Attribute(item, "Click"));
+        Assert.False(string.IsNullOrWhiteSpace(Attribute(item, "AutomationProperties.HelpText")));
+    }
+
     private static string Read(string name) => Read(name, "ScreenshotOutputMarkup.");
 
     private static string Read(string name, string prefix)

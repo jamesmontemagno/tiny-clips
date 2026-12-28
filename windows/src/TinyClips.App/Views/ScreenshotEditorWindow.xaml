@@ -216,6 +216,11 @@
                             <MenuFlyoutItem x:Name="DeleteScreenshotButton" Text="Delete screenshot…" Icon="Delete"
                                             AutomationProperties.AutomationId="EditorDeleteScreenshotButton"
                                             AutomationProperties.Name="Delete original screenshot" Click="OnDeleteScreenshot" />
+                            <MenuFlyoutSeparator />
+                            <MenuFlyoutItem x:Name="CloseAllEditorsItem" Text="Close all screenshot editors" Icon="Cancel"
+                                            AutomationProperties.AutomationId="EditorCloseAllEditorsItem"
+                                            AutomationProperties.HelpText="Closes every open screenshot editor. Editors with unsaved work ask first."
+                                            KeyboardAcceleratorTextOverride="Ctrl+Shift+W" Click="OnCloseAllEditors" />
                         </MenuFlyout>
                     </AppBarButton.Flyout>
                 </AppBarButton>
