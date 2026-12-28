@@ -4,14 +4,23 @@ using TinyClips.Core.Studio.Editing;
 
 namespace TinyClips.App.Controls.Studio;
 
-/// <summary>One project-time row of narrations, or the selected video's source-time silences.</summary>
+/// <summary>One project-time row of narrations or of music, or the selected video's source-time silences.</summary>
 internal sealed partial class StudioSoundLane : StudioRangeLane
 {
     private readonly int? _row;
 
-    internal StudioSoundLane(StudioViewModel model, int? row = null)
-        : base(model, row is null ? "StudioSilenceLane" : $"StudioNarrationLane_{row}",
-            row is null ? "Original audio silences" : $"Narration row {row + 1}", row is null ? 24 : StudioTimelineLayout.RowHeight) => _row = row;
+    /// <param name="row">The row of <see cref="StudioViewModel.NarrationRows"/>, or null for silences.</param>
+    /// <param name="musicRow">Which music row it is, or null for a narration row.</param>
+    internal StudioSoundLane(StudioViewModel model, int? row = null, int? musicRow = null)
+        : base(model, row is null ? "StudioSilenceLane" : musicRow is { } m ? $"StudioMusicLane_{m}" : $"StudioNarrationLane_{row}",
+            row is null ? "Original audio silences" : musicRow is { } n ? $"Music row {n + 1}" : $"Narration row {row + 1}",
+            row is null ? 24 : StudioTimelineLayout.RowHeight)
+    {
+        _row = row;
+        _isMusic = musicRow.HasValue;
+    }
+
+    private readonly bool _isMusic;
 
     private protected override bool UsesProjectTime => _row.HasValue;
     private List<StudioAudioClip> Voices => _row is { } row && row < ViewModel.NarrationRows.Count ? ViewModel.NarrationRows[row] : [];
@@ -24,7 +33,7 @@ internal sealed partial class StudioSoundLane : StudioRangeLane
         {
             if (ViewModel.InspectorPanel != StudioInspectorPanel.Audio) return null;
             if (!UsesProjectTime) return ViewModel.SelectedSilenceIndex;
-            var index = ViewModel.SelectedNarration is { } clip ? Voices.IndexOf(clip) : -1;
+            var index = ViewModel.SelectedAudioClip is { } clip ? Voices.IndexOf(clip) : -1;
             return index >= 0 ? index : null;
         }
     }
@@ -51,7 +60,7 @@ internal sealed partial class StudioSoundLane : StudioRangeLane
         ? (Voices[index].ProjectStart, Math.Min(Voices[index].ProjectEnd, ViewModel.ProjectDuration))
         : (ViewModel.Silences[index].Start, ViewModel.Silences[index].End);
 
-    protected override StudioLaneBlock CreateBlock() => new StudioSoundBlock(this, _row);
+    protected override StudioLaneBlock CreateBlock() => new StudioSoundBlock(this, _row, _isMusic);
 
     protected override void ShowItem(StudioLaneBlock block, int index, double width, bool isSelected)
     {

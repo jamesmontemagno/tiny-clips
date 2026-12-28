@@ -92,6 +92,18 @@ final class StudioSegmentExportTests: XCTestCase {
         XCTAssertEqual(project.timeline?.clips.count, 4)
     }
 
+    func testStepLeavesOutMusic() throws {
+        var (project, _) = try load()
+        var song = try XCTUnwrap(project.timeline?.audioClips.first)
+        song.id = "song"
+        song.music = StudioMusicSettings(fadeIn: 1)
+        project.timeline?.audioClips.append(song)
+        let all = Set(project.timeline?.audioClips.map(\.id) ?? [])
+        let step = try StudioSegmentExport.build(project, segmentID: "step", narrationIDs: all)
+        XCTAssertFalse(step.overlappingNarration.contains { $0.id == "song" })
+        XCTAssertFalse(step.project.timeline?.audioClips.contains(where: \.isMusic) ?? true)
+    }
+
     func testOnlyAnIncludedRecordedRunIsEligible() throws {
         let (project, fixture) = try load()
         for id in fixture.ineligible {

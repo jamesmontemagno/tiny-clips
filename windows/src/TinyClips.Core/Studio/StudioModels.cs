@@ -332,11 +332,30 @@ public sealed record StudioAudioClip
     public bool Muted { get; init; }
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public StudioVoiceCleanup? Cleanup { get; init; }
+    /// <summary>Present only on background music (section 18.2). Older readers play it as narration.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public StudioMusicSettings? Music { get; init; }
     [JsonIgnore]
     public double ProjectEnd => ProjectStart + (SourceEnd - SourceStart);
 
     [JsonExtensionData]
     public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
+}
+
+/// <summary>Fades of a music clip, in seconds of the edited video. Zero is no fade.</summary>
+public sealed record StudioMusicSettings
+{
+    public double FadeIn { get; init; }
+    public double FadeOut { get; init; }
+
+    [JsonExtensionData]
+    public Dictionary<string, JsonElement> ExtensionData { get; set; } = [];
+
+    internal void Validate()
+    {
+        if (!double.IsFinite(FadeIn) || !double.IsFinite(FadeOut) || FadeIn < 0 || FadeOut < 0)
+            throw new StudioProjectInvalidException("Music fades must be zero or more seconds.");
+    }
 }
 
 public sealed record StudioTimeline

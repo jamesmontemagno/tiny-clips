@@ -52,7 +52,8 @@ enum StudioSegmentExport {
         step.exports = []
         step.mediaSources = media
         step.timeline = stepTimeline
-        let overlapping = timeline.audioClips.filter { $0.projectStart < end && $0.projectEnd > origin }
+        // Background music spans the whole video, so a step leaves it out (section 18.2).
+        let overlapping = timeline.audioClips.filter { !$0.isMusic && $0.projectStart < end && $0.projectEnd > origin }
         return StudioSegmentStep(segmentID: segment.id, takeID: take.id, title: segment.title, origin: origin, duration: duration,
                                  overlappingNarration: overlapping, project: step)
     }

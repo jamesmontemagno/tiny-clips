@@ -716,6 +716,57 @@ final class StudioProjectTests: XCTestCase {
         XCTAssertFalse(model.finishedCaptionsStale)
     }
 
+    func testMusicRoundTripsFadesWithinItsClipAndHashesLikeWindows() throws {
+        let project = try StudioPlanFixtures.project("../timeline/music.json")
+        let clips = try XCTUnwrap(project.timeline?.audioClips)
+        XCTAssertNil(clips[0].music)
+        XCTAssertEqual(clips[1].music?.fadeIn, 0.5)
+        XCTAssertEqual(clips[1].music?.extra["futureMusic"], .string("kept"))
+        let json = try StudioPlanFixtures.write(project)
+        XCTAssertEqual(try StudioPlanFixtures.read(json).timeline?.audioClips, clips)
+        XCTAssertEqual(try StudioPlanFixtures.write(StudioPlanFixtures.project("../timeline/narration.json")).contains("\"music\""), false)
+
+        // The same value Windows pins in StudioMusicTests: both apps hash the mix alike (section 19.1).
+        let mix = try StudioFinishedCaptionTrack.fingerprint(project)
+        XCTAssertEqual(mix, "mix1:8beee932ff3285f9bfa287c9f7c92ca59f2a1f001ff6fa1b6faa7abce942d569")
+        func withMusic(_ change: (inout StudioAudioClip) -> Void) -> StudioProject {
+            var copy = project
+            for index in clips.indices where clips[index].isMusic { change(&copy.timeline!.audioClips[index]) }
+            return copy
+        }
+        let unfaded = withMusic { $0.music = StudioMusicSettings() }
+        XCTAssertNotEqual(try StudioFinishedCaptionTrack.fingerprint(unfaded), mix)
+        XCTAssertEqual(try StudioFinishedCaptionTrack.fingerprint(unfaded), try StudioFinishedCaptionTrack.fingerprint(withMusic { $0.music = nil }))
+        XCTAssertNotEqual(try StudioFinishedCaptionTrack.fingerprint(StudioTimelineSound.editMusic(project, clipID: "song-1", fadeOut: 0.5)), mix)
+
+        // Fades end where the clip or the video does, and shrink in proportion when they would overlap.
+        let duration = try XCTUnwrap(try StudioTimelineMap(project: project)).duration
+        XCTAssertEqual(StudioTimelineSound.musicGain(clips[1], at: 0.25, videoDuration: duration), 0.5, accuracy: 1e-9)
+        XCTAssertEqual(StudioTimelineSound.musicGain(clips[1], at: 1.875, videoDuration: duration), 0.5, accuracy: 1e-9)
+        let theme = StudioTimelineSound.musicFades(clips[2], videoDuration: duration)
+        XCTAssertEqual(theme.fadeIn, (duration - 2) / 4, accuracy: 1e-9)
+        XCTAssertEqual(theme.fadeOut, (duration - 2) * 3 / 4, accuracy: 1e-9)
+
+        // New music follows the music that ends last, then the playhead, then the start.
+        var first = project
+        first.timeline?.audioClips.removeLast()
+        XCTAssertEqual(StudioTimelineSound.nextMusicStart(first, playhead: 0.25), 2)
+        XCTAssertEqual(StudioTimelineSound.nextMusicStart(project, playhead: 1.5), 1.5)
+        XCTAssertEqual(StudioTimelineSound.nextMusicStart(project, playhead: duration), 0)
+
+        let source = StudioAudioSource(id: "song-c", file: "narration-song-c.wav", duration: 3)
+        let added = try StudioTimelineSound.addMusic(project, source: source, name: "Next", start: 1)
+        XCTAssertEqual(added.timeline?.audioClips.last?.volume, StudioTimelineSound.musicVolume)
+        XCTAssertEqual(added.timeline?.audioClips.last?.music, StudioMusicSettings())
+        let replaced = try XCTUnwrap(try StudioTimelineSound.replaceMusic(project, clipID: "song-1", source: source, name: "New").timeline)
+        XCTAssertEqual(replaced.audioClips[1].projectStart, 0)
+        XCTAssertEqual(replaced.audioClips[1].sourceEnd, 3)
+        XCTAssertEqual(replaced.audioClips[1].music, clips[1].music)
+        XCTAssertTrue(replaced.audioSources.contains { $0.id == "song-a" })
+        XCTAssertThrowsError(try StudioTimelineSound.replaceMusic(project, clipID: "first", source: source, name: "New"))
+        XCTAssertThrowsError(try StudioTimelineSound.editMusic(project, clipID: "song-1", fadeIn: -1))
+    }
+
     func testOnlyApplyingUpgradesAndReplacingCorrectedTextIsOneUndoStep() throws {
         let project = try StudioPlanFixtures.project("../timeline/narration.json")
         let mix = try StudioFinishedCaptionTrack.fingerprint(project)

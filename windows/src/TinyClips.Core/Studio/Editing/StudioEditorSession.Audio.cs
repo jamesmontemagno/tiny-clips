@@ -39,7 +39,42 @@ public sealed partial class StudioEditorSession
     }
 
     public bool CanAddNarration => CanAddClips && _preview is not null && ProjectPlayhead < ProjectDuration;
+    /// <summary>Music goes after the music already there, so the playhead need not be before the end.</summary>
+    public bool CanAddMusic => CanAddClips && _preview is not null && ProjectDuration > 0;
     public event Action<int>? NarrationCountingDown;
+
+    /// <summary>
+    /// Adds a music file after the last music, or plays it in place of <paramref name="replaceId"/>'s
+    /// file, as one undoable edit. False if the picker was dismissed.
+    /// </summary>
+    public Task<bool> PickAndImportMusicAsync(Func<Task<string?>> chooseFile, string? replaceId, CancellationToken token)
+    {
+        ArgumentNullException.ThrowIfNull(chooseFile);
+        var task = AddMusicAsync(chooseFile, replaceId, token);
+        _audioTask = task;
+        return task;
+    }
+
+    private async Task<bool> AddMusicAsync(Func<Task<string?>> chooseFile, string? replaceId, CancellationToken cancel)
+    {
+        if (!CanAddMusic || _timelineStore is not StudioProjectStore store)
+            throw new InvalidOperationException("Add music to a playable video.");
+        var change = BeginTimelineChange();
+        using var lease = change.Lease ?? throw new InvalidOperationException(change.Message);
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, cancel);
+        var token = lifetime.Token;
+        var playhead = ProjectPlayhead;
+        var path = await chooseFile();
+        if (path is null) return false;
+        token.ThrowIfCancellationRequested();
+        using var prepared = await store.StageMusicAsync(lease.BaseProject, path, Path.GetFileNameWithoutExtension(path), playhead, replaceId, token);
+        var outcome = CommitTimelineChange(lease, prepared.ProposedProject, proposal => prepared.Commit(proposal, token));
+        if (!outcome.Succeeded) throw new InvalidOperationException(outcome.Message);
+        return true;
+    }
+
+    public void EditMusicFades(string id, double? fadeIn = null, double? fadeOut = null) =>
+        Edit(model => model.AdoptManifest(StudioTimelineSound.EditMusic(model.Manifest, id, fadeIn, fadeOut)), false);
 
     public Task<float[]> ReadNarrationPeaksAsync(StudioNarrationSource source)
     {

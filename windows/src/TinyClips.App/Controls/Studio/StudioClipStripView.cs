@@ -206,7 +206,7 @@ public sealed partial class StudioClipStripView : UserControl
 
     private void Refresh()
     {
-        var simple = _viewModel.ClipStrip.Count == 1 && !_viewModel.IsPlanned && _viewModel.Narrations.Length == 0;
+        var simple = _viewModel.ClipStrip.Count == 1 && !_viewModel.IsPlanned && _viewModel.AudioClips.Length == 0;
         var compact = simple && !_showSingleClipTrack;
         _track.Update(compact);
         _clipButton.IsEnabled = _viewModel.CanEditClips && !_viewModel.IsPlanOnly;

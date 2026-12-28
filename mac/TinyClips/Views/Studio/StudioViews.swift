@@ -2613,7 +2613,7 @@ private struct StudioTimelineView: View {
                 .scrollBounceBehavior(.basedOnSize)
                 .frame(height: reserved ?? StudioTimelineLane.viewportHeight(rows: rows.count))
                 .accessibilityLabel("Timeline lanes")
-                .accessibilityHint("Scroll vertically for more lanes. Narration uses project time; other lanes use the selected clip’s source time.")
+                .accessibilityHint("Scroll vertically for more lanes. Narration and music use project time; other lanes use the selected clip’s source time.")
                 .onChange(of: inspectorRow(in: rows), initial: true) { _, row in
                     if let row { proxy.scrollTo(row) }
                 }

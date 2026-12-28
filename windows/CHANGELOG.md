@@ -6,6 +6,7 @@ own `CHANGELOG.md` at the repository root.
 ## [Unreleased]
 
 ### Added
+- **Add music in Studio:** In **Audio**, choose **Add music** to play a song under the whole video. Each new song starts where the last one ends, so two 5-minute songs fill a 10-minute video. Every track sits on a **Music** row where you can move, trim, mute or remove it, and **Audio** sets its volume (25% to start), fade in and fade out, or replaces its file. Overlapping faded tracks crossfade, and finished captions ask for review after a fade changes. Step exports leave music out, and agents don't see it. Earlier versions play music as narration without fades.
 - **Close all screenshot editors** in the editor's **More** menu, or Ctrl+Shift+W, closes every open screenshot editor, oldest first. An editor with unsaved edits or an unsaved screenshot comes forward and asks with its usual discard prompt; **Keep editing** stops and leaves it and the rest open. Editors that are saving, busy, or still opening stay open. Agents can list screenshot editors with `editor.list` and close only those with nothing to lose with `editor.closeAll`, as on macOS. (#879)
 
 ### Changed

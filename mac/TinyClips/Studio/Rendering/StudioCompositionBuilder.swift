@@ -841,7 +841,12 @@ extension StudioCompositionBuilder {
                 guard duration > .zero else { continue }
                 let range = CMTimeRange(start: start, duration: duration)
                 lane.append(media, source: CMTimeRange(start: media.range.start + time(clip.sourceStart), duration: duration), target: range)
-                lane.volumes.append(.init(range: range, state: state, trackCount: 1, fadeIn: nil, fadeOut: nil, narrationID: clip.id))
+                // Music fades shape the clip where it plays: they end where the clip or the video ends (section 18.2).
+                let fades = StudioTimelineSound.musicFades(clip, videoDuration: map.duration)
+                let fadeIn = fades.fadeIn > 0 ? CMTimeRange(start: range.start, duration: min(range.duration, time(fades.fadeIn))) : nil
+                let fadeOut = fades.fadeOut > 0
+                    ? CMTimeRange(start: max(fadeIn?.end ?? range.start, range.end - time(fades.fadeOut)), end: range.end) : nil
+                lane.volumes.append(.init(range: range, state: state, trackCount: 1, fadeIn: fadeIn, fadeOut: fadeOut, narrationID: clip.id))
             }
             if lane.volumes.isEmpty { composition.removeTrack(lane.track); continue }
             try lane.commit()

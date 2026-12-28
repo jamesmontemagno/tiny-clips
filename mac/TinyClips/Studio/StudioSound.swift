@@ -46,9 +46,40 @@ struct StudioAudioClip: Codable, Equatable, Sendable, Identifiable {
     var muted: Bool = false
     /// Voice cleanup in the mix (section 18.1). Absent until it is first set.
     var cleanup: StudioVoiceCleanup?
+    /// Present only on background music (section 18.2). Older readers play it as narration.
+    var music: StudioMusicSettings?
     var extra: [String: StudioJSONValue] = [:]
 
     var projectEnd: Double { projectStart + (sourceEnd - sourceStart) }
+    var isMusic: Bool { music != nil }
+}
+
+/// Fades of a music clip, in seconds of the edited video. Zero is no fade.
+struct StudioMusicSettings: Codable, Equatable, Sendable {
+    var fadeIn: Double = 0
+    var fadeOut: Double = 0
+    var extra: [String: StudioJSONValue] = [:]
+
+    init(fadeIn: Double = 0, fadeOut: Double = 0) {
+        self.fadeIn = fadeIn
+        self.fadeOut = fadeOut
+    }
+
+    var isValid: Bool { fadeIn.isFinite && fadeOut.isFinite && fadeIn >= 0 && fadeOut >= 0 }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: StudioJSONKey.self)
+        fadeIn = try container.decodeDouble("fadeIn", default: 0)
+        fadeOut = try container.decodeDouble("fadeOut", default: 0)
+        extra = try StudioJSON.decodeExtra(from: container, excluding: ["fadeIn", "fadeOut"])
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: StudioJSONKey.self)
+        try StudioJSON.encodeExtra(extra, to: &container)
+        try container.encode(fadeIn, forKey: StudioJSONKey("fadeIn"))
+        try container.encode(fadeOut, forKey: StudioJSONKey("fadeOut"))
+    }
 }
 
 extension StudioAudioClip {
@@ -63,8 +94,9 @@ extension StudioAudioClip {
         volume = try container.decodeDouble("volume", default: 1)
         muted = try container.decodeBool("muted", default: false)
         cleanup = try container.decodeIfPresent(StudioVoiceCleanup.self, forKey: StudioJSONKey("cleanup"))
+        music = try container.decodeIfPresent(StudioMusicSettings.self, forKey: StudioJSONKey("music"))
         extra = try StudioJSON.decodeExtra(from: container, excluding: [
-            "id", "sourceId", "name", "projectStart", "sourceStart", "sourceEnd", "volume", "muted", "cleanup"
+            "id", "sourceId", "name", "projectStart", "sourceStart", "sourceEnd", "volume", "muted", "cleanup", "music"
         ])
     }
 
@@ -80,6 +112,7 @@ extension StudioAudioClip {
         try container.encode(volume, forKey: StudioJSONKey("volume"))
         try container.encode(muted, forKey: StudioJSONKey("muted"))
         try container.encodeIfPresent(cleanup, forKey: StudioJSONKey("cleanup"))
+        try container.encodeIfPresent(music, forKey: StudioJSONKey("music"))
     }
 }
 
@@ -139,6 +172,9 @@ enum StudioTimelineSound {
                   clip.projectEnd.isFinite, clip.projectStart >= 0, clip.projectEnd > clip.projectStart,
                   clip.volume.isFinite, (0...1).contains(clip.volume) else {
                 throw StudioProjectError.invalidProject("Invalid narration ID, source, timing or volume.")
+            }
+            if let music = clip.music, !music.isValid {
+                throw StudioProjectError.invalidProject("Music fades must be zero or more seconds.")
             }
         }
     }
@@ -204,10 +240,92 @@ enum StudioTimelineSound {
         start.isFinite && end.isFinite && start >= 0 && end > start && end <= duration
     }
 
-    private static func requirePlacement(_ project: StudioProject, _ start: Double) throws {
+    private static func requirePlacement(_ project: StudioProject, _ start: Double, kind: String = "narration") throws {
         guard start.isFinite, start >= 0, let map = try StudioTimelineMap(project: project), start < map.duration else {
-            throw StudioProjectError.invalidProject("Place the narration before the end of the video.")
+            throw StudioProjectError.invalidProject("Place the \(kind) before the end of the video.")
         }
+    }
+
+    // MARK: Music (section 18.2)
+
+    /// How loud new music starts, so it sits under speech.
+    static let musicVolume = 0.25
+
+    /// Where a new music clip starts: right after the music that ends last, so tracks play back to
+    /// back, or at the playhead when that is the end of the video or past it, or else at the start.
+    static func nextMusicStart(_ project: StudioProject, playhead: Double) -> Double {
+        let duration = (try? StudioTimelineMap(project: project))?.duration ?? 0
+        let music = (project.timeline?.audioClips ?? []).filter(\.isMusic)
+        let after = music.map(\.projectEnd).max() ?? 0
+        if after < duration { return after }
+        return playhead.isFinite && playhead >= 0 && playhead < duration ? playhead : 0
+    }
+
+    /// The fades a music clip plays with, ending where the clip or the video ends. Fades that would
+    /// overlap are shortened in proportion; the stored lengths stay for later edits.
+    static func musicFades(_ clip: StudioAudioClip, videoDuration: Double) -> (fadeIn: Double, fadeOut: Double) {
+        guard let music = clip.music else { return (0, 0) }
+        let length = max(0, min(clip.projectEnd, videoDuration) - clip.projectStart)
+        let total = music.fadeIn + music.fadeOut
+        if total <= length || total <= 0 { return (music.fadeIn, music.fadeOut) }
+        let scale = length / total
+        return (music.fadeIn * scale, music.fadeOut * scale)
+    }
+
+    /// The fade gain, 0 to 1 and not counting volume, of a clip at an edited-video time.
+    static func musicGain(_ clip: StudioAudioClip, at time: Double, videoDuration: Double) -> Double {
+        let fades = musicFades(clip, videoDuration: videoDuration)
+        let end = min(clip.projectEnd, videoDuration)
+        var gain = 1.0
+        if fades.fadeIn > 0 { gain = min(gain, (time - clip.projectStart) / fades.fadeIn) }
+        if fades.fadeOut > 0 { gain = min(gain, (end - time) / fades.fadeOut) }
+        return min(1, max(0, gain))
+    }
+
+    static func addMusic(_ project: StudioProject, source: StudioAudioSource, name: String, start: Double) throws -> StudioProject {
+        try requirePlacement(project, start, kind: "music")
+        var result = project
+        result.schemaVersion = max(3, result.schemaVersion)
+        result.timeline?.audioSources.append(source)
+        result.timeline?.audioClips.append(StudioAudioClip(id: UUID().uuidString.lowercased(), sourceId: source.id,
+                                                          name: name, projectStart: start, sourceEnd: source.duration,
+                                                          volume: musicVolume, music: StudioMusicSettings()))
+        try validate(result)
+        return result
+    }
+
+    /// Plays all of a new file in place of a music clip's file, from the same start and with the same
+    /// level, mute and fades. The old file stays in the project so Undo can bring it back.
+    static func replaceMusic(_ project: StudioProject, clipID: String, source: StudioAudioSource, name: String) throws -> StudioProject {
+        guard var timeline = project.timeline else { throw StudioProjectError.invalidProject("The project needs a video timeline.") }
+        guard let index = timeline.audioClips.firstIndex(where: { $0.id == clipID && $0.isMusic }) else {
+            throw StudioProjectError.invalidProject("No such music.")
+        }
+        timeline.audioSources.append(source)
+        timeline.audioClips[index].sourceId = source.id
+        timeline.audioClips[index].name = name
+        timeline.audioClips[index].sourceStart = 0
+        timeline.audioClips[index].sourceEnd = source.duration
+        var result = project
+        result.timeline = timeline
+        try validate(result)
+        return result
+    }
+
+    static func editMusic(_ project: StudioProject, clipID: String, fadeIn: Double? = nil, fadeOut: Double? = nil) throws -> StudioProject {
+        guard var timeline = project.timeline else { throw StudioProjectError.invalidProject("The project needs a video timeline.") }
+        guard let index = timeline.audioClips.firstIndex(where: { $0.id == clipID && $0.isMusic }),
+              var music = timeline.audioClips[index].music else {
+            throw StudioProjectError.invalidProject("No such music.")
+        }
+        if let fadeIn { music.fadeIn = fadeIn }
+        if let fadeOut { music.fadeOut = fadeOut }
+        guard music.isValid else { throw StudioProjectError.invalidProject("Music fades must be zero or more seconds.") }
+        timeline.audioClips[index].music = music
+        var result = project
+        result.timeline = timeline
+        try validate(result)
+        return result
     }
 
     static func add(_ project: StudioProject, source: StudioAudioSource, name: String, start: Double) throws -> StudioProject {
@@ -245,7 +363,7 @@ enum StudioTimelineSound {
             guard silences == nil else { throw StudioProjectError.invalidProject("Silences apply to original video audio only.") }
             guard systemCleanup == nil else { throw StudioProjectError.invalidProject("Computer audio cleanup applies to video clips only.") }
             if let projectStart, projectStart != timeline.audioClips[index].projectStart {
-                try requirePlacement(project, projectStart)
+                try requirePlacement(project, projectStart, kind: timeline.audioClips[index].isMusic ? "music" : "narration")
                 timeline.audioClips[index].projectStart = projectStart
             }
             if let sourceStart { timeline.audioClips[index].sourceStart = sourceStart }

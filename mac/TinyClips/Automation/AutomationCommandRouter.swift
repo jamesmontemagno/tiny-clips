@@ -2124,7 +2124,8 @@ extension AutomationCommandRouter {
             item["audio"] = sound
             return item
         }
-        let audioClips: [[String: Any]] = lane.audioClips.map { clip in
+        // Music is added and edited only in Studio (section 18.2).
+        let audioClips: [[String: Any]] = lane.audioClips.filter { !$0.isMusic }.map { clip in
             var item: [String: Any] = ["clipId": clip.id, "sourceId": clip.sourceId, "name": clip.name,
                                        "projectStart": clip.projectStart, "projectEnd": clip.projectEnd,
                                        "sourceStart": clip.sourceStart, "sourceEnd": clip.sourceEnd, "muted": clip.muted, "volume": clip.volume]
@@ -2311,7 +2312,7 @@ extension AutomationCommandRouter {
     static func editLane(_ command: String, params: [String: Any], project: StudioProject, time: Double?) throws -> StudioProject {
         let id = try requiredString(params, "clipId")
         if command == "studio.timeline.audio", let lane = project.timeline,
-           lane.clips.contains(where: { $0.id == id }) || lane.audioClips.contains(where: { $0.id == id }) {
+           lane.clips.contains(where: { $0.id == id }) || lane.audioClips.contains(where: { $0.id == id && !$0.isMusic }) {
             return try editAudio(params, clipID: id, project: project)
         }
         guard let lane = project.timeline, let sources = project.mediaSources,

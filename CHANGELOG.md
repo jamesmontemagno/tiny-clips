@@ -5,6 +5,7 @@ All notable changes to this project will be documented in this file.
 ## Unreleased
 
 ### Added
+- **Add Music in Studio:** In **Audio**, choose **Add Music** to play a song under the whole video. Each new song starts where the last one ends, so two 5-minute songs fill a 10-minute video. Every track sits on a **Music** row where you can move, trim, mute or remove it, and **Audio** sets its volume (25% to start), fade in and fade out, or replaces its file. Overlapping faded tracks crossfade, and finished captions ask for review after a fade changes. Step exports leave music out, and agents don't see it. Earlier versions play music as narration without fades.
 - **Rate Tiny Clips** opens the review page from the menu bar in the Mac App Store build. Once the page opens from either the menu or the automatic prompt, the menu item disappears and Tiny Clips won't ask again. macOS does not report whether a review was submitted.
 
 ## v3.0.0.0-mac - 2026-12-27

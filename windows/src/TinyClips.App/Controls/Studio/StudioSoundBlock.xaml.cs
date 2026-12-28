@@ -9,11 +9,14 @@ namespace TinyClips.App.Controls.Studio;
 public sealed partial class StudioSoundBlock : StudioRangeBlock
 {
     private readonly bool _isNarration;
+    private readonly bool _isMusic;
 
-    internal StudioSoundBlock(StudioLane lane, int? row)
-        : base(lane, row is null ? "StudioSilence_" : $"StudioNarration_{row}_", row is null ? "silence" : "narration", "where")
+    internal StudioSoundBlock(StudioLane lane, int? row, bool isMusic = false)
+        : base(lane, row is null ? "StudioSilence_" : isMusic ? $"StudioMusic_{row}_" : $"StudioNarration_{row}_",
+            row is null ? "silence" : isMusic ? "music" : "narration", "where")
     {
         _isNarration = row is not null;
+        _isMusic = isMusic;
         InitializeComponent();
     }
 
@@ -27,7 +30,9 @@ public sealed partial class StudioSoundBlock : StudioRangeBlock
         StudioAudioClip? voice, StudioNarrationSource? source, float[]? peaks, double from, double to)
     {
         var title = voice is null ? "Silence" : StudioViewModel.NarrationTitle(voice);
-        SoundIcon.Glyph = voice is { Muted: false } ? Core.Studio.Editing.StudioGlyphs.AddNarration : Core.Studio.Editing.StudioGlyphs.AddSilence;
+        SoundIcon.Glyph = voice is { Muted: false }
+            ? _isMusic ? Core.Studio.Editing.StudioGlyphs.AddMusic : Core.Studio.Editing.StudioGlyphs.AddNarration
+            : Core.Studio.Editing.StudioGlyphs.AddSilence;
         LabelPlate.Visibility = width >= 34 ? Visibility.Visible : Visibility.Collapsed;
         Label.Visibility = width >= 94 ? Visibility.Visible : Visibility.Collapsed;
         Label.MaxWidth = width * 0.5;
@@ -38,6 +43,7 @@ public sealed partial class StudioSoundBlock : StudioRangeBlock
                 (end - start) * (to - from) / source.Duration) : null;
         ShowHandles(BlockHandles, width);
         Show(index, $"{title}, {StudioEditorModel.FormatTime(start)} to {StudioEditorModel.FormatTime(end)}"
+            + (_isMusic && voice?.Music is { } music && (music.FadeIn > 0 || music.FadeOut > 0) ? ", fades" : "")
             + (voice?.Muted == true ? ", muted" : "") + (voice?.ProjectEnd > end ? ", audio past the end is not played" : ""), selected);
     }
 

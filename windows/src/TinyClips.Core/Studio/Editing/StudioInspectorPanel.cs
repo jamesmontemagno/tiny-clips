@@ -155,7 +155,7 @@ public static class StudioInspectorPanels
         StudioInspectorPanel.Speed => "Speed changes",
         StudioInspectorPanel.Annotate => "Annotations: arrows, callouts, text, shapes, emoji, redaction, and magnifying lenses",
         StudioInspectorPanel.Captions => "Captions: import, edit, and export",
-        StudioInspectorPanel.Audio => "Audio: narration, silences, mute and volume",
+        StudioInspectorPanel.Audio => "Audio: narration, music, silences, mute and volume",
         StudioInspectorPanel.Project => "Project: badge, storage, and project folder",
         _ => string.Empty,
     };

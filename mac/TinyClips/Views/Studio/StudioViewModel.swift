@@ -1497,6 +1497,8 @@ final class StudioViewModel: ObservableObject {
     }
 
     private(set) var narrationRows: [[StudioAudioClip]] = []
+    /// The first of `narrationRows` that holds music. Music rows follow the narration rows.
+    private(set) var musicRowStart = 0
 
     private func updateTimeline(_ map: StudioTimelineMap?, for manifest: StudioProject) {
         timelineMap = map
@@ -1514,7 +1516,10 @@ final class StudioViewModel: ObservableObject {
             if updated != chapterReview { chapterReview = updated }
         }
         let clips = manifest.timeline?.audioClips ?? []
-        narrationRows = StudioTimelineSound.rows(clips.filter { $0.projectStart < (map?.duration ?? 0) })
+        let audible = clips.filter { $0.projectStart < (map?.duration ?? 0) }
+        let spoken = StudioTimelineSound.rows(audible.filter { !$0.isMusic })
+        musicRowStart = spoken.count
+        narrationRows = spoken + StudioTimelineSound.rows(audible.filter(\.isMusic))
         // Reserve one row for the editing link when all narration falls past the video end.
         if narrationRows.isEmpty, !clips.isEmpty { narrationRows = [[]] }
         minimumTimelineDetailHeight = StudioTimelineLane.minimumStackHeight(in: manifest, narrationRows: narrationRows.count)
@@ -2720,6 +2725,8 @@ final class StudioViewModel: ObservableObject {
     var silences: [StudioTimeRange] { project?.audio.silences ?? [] }
     var videoDuration: Double { timelineMap?.duration ?? editor?.outputDuration ?? 0 }
     var canAddNarration: Bool { canAssemble && !isPlanOnly && projectPlayhead < videoDuration }
+    var music: [StudioAudioClip] { narration.filter(\.isMusic) }
+    var canAddMusic: Bool { canAssemble && !isPlanOnly && videoDuration > 0 }
 
     var originalAudioSourceID: String {
         guard let source = project?.sources.screen else { return "" }
@@ -2772,8 +2779,53 @@ final class StudioViewModel: ObservableObject {
             let updated = try StudioTimelineSound.edit(manifest, clipID: id, muted: muted, volume: volume, projectStart: projectStart,
                                                        sourceStart: sourceStart, sourceEnd: sourceEnd, remove: remove)
             edit { $0.applyManifestEdit(StudioEditableState(project: updated)) }
-            if remove { selectSound(); announce("Narration removed from the video.") }
+            if remove {
+                let wasMusic = manifest.timeline?.audioClips.first { $0.id == id }?.isMusic == true
+                selectSound()
+                announce(wasMusic ? "Music removed from the video." : "Narration removed from the video.")
+            }
         } catch { assemblyError = error.localizedDescription }
+    }
+
+    /// Fade lengths of a music clip, in seconds. A fade field commits once, so this is one undo step.
+    func editMusicFades(_ id: String, fadeIn: Double? = nil, fadeOut: Double? = nil) {
+        guard isEditable, let manifest else { return }
+        do {
+            let updated = try StudioTimelineSound.editMusic(manifest, clipID: id, fadeIn: fadeIn, fadeOut: fadeOut)
+            edit { $0.applyManifestEdit(StudioEditableState(project: updated)) }
+        } catch { assemblyError = error.localizedDescription }
+    }
+
+    /// Imports music after the last music clip, or, given `replacing`, in place of that clip's file.
+    func importMusic(replacing clipID: String? = nil) {
+        guard canAddMusic else { return }
+        pause()
+        let picker = NSOpenPanel()
+        picker.title = clipID == nil ? "Add Music" : "Replace Music"
+        picker.prompt = clipID == nil ? "Add" : "Replace"
+        picker.allowedContentTypes = StudioNarrationMedia.extensions.compactMap { UTType(filenameExtension: $0) }
+        picker.canChooseDirectories = false
+        picker.directoryURL = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask).first
+        guard picker.runModal() == .OK, let url = picker.url, let manifest else { return }
+        let start = clipID == nil ? StudioTimelineSound.nextMusicStart(manifest, playhead: projectPlayhead) : 0
+        let selected = selectedClipID
+        let name = url.deletingPathExtension().lastPathComponent
+        runAssembly(message: clipID == nil ? "Importing music…" : "Replacing music…", didCommit: { [self] in
+            if let clipID {
+                selectSound(narrationID: clipID)
+                announce("Music replaced with \(name).")
+            } else {
+                seekProject(to: start, preferring: selected)
+                selectSound(narrationID: music.last?.id)
+                announce("Music added at \(StudioEditorModel.formattedTime(start)).")
+            }
+        }) { [self] destination in
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let prepared = try await store.prepareMusic(destination: destination, url: url, name: name, start: start, replacing: clipID)
+            guard let id = selected ?? prepared.base.timeline?.clips.first?.id else { throw StudioEditorInputError("No video to add music to.") }
+            return (prepared.base, id, [prepared])
+        }
     }
 
     func addSilence() {

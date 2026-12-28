@@ -52,7 +52,8 @@ internal sealed class StudioTimelineAudio : IStudioPcmSource, IDisposable
             var offset = StudioRenderingMath.SecondsToSamples(clip.ProjectStart, Format.SampleRate);
             var start = StudioRenderingMath.SecondsToSamples(clip.SourceStart, Format.SampleRate);
             var end = Math.Min(StudioRenderingMath.SecondsToSamples(clip.SourceEnd, Format.SampleRate), start + TotalSamples - offset);
-            if (end > start) entries.Add(new(clip.Id, path, source.Duration, clip.Volume, [new(start, end, offset)]));
+            if (end > start) entries.Add(new(clip.Id, path, source.Duration, clip.Volume, [new(start, end, offset)],
+                Music: clip.Music is null ? null : clip, VideoDuration: map.Duration));
         }
         _entries = entries.ToArray();
     }
@@ -108,6 +109,8 @@ internal sealed class StudioTimelineAudio : IStudioPcmSource, IDisposable
                     {
                         var gain = entry.Volume;
                         if (entry.Clip is { } clip) gain *= StudioTimelineFrame.Gain(clip, (projectStart + i) / (double)Format.SampleRate);
+                        else if (entry.Music is { } music)
+                            gain *= StudioTimelineSound.MusicGain(music, (projectStart + i) / (double)Format.SampleRate, entry.VideoDuration);
                         var destination = checked((int)((projectStart + i - _cursor) * 2));
                         _mix[destination] += samples[i * 2] * gain;
                         _mix[destination + 1] += samples[i * 2 + 1] * gain;
@@ -136,7 +139,7 @@ internal sealed class StudioTimelineAudio : IStudioPcmSource, IDisposable
     }
 
     private sealed record Entry(string Id, string Path, double Duration, double Volume, StudioAudioSampleRange[] Ranges,
-        StudioTimelineMapClip? Clip = null, StudioProject? Project = null);
+        StudioTimelineMapClip? Clip = null, StudioProject? Project = null, StudioAudioClip? Music = null, double VideoDuration = 0);
     private delegate void MixSamples(ReadOnlySpan<int> samples, long offset);
 
     private sealed class Reader(StudioAudioMixSource source) : IDisposable
