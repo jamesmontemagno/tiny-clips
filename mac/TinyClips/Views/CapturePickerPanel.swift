@@ -147,8 +147,7 @@ enum FloatingPanelPlacement {
 
 @MainActor
 class CaptureBarPanel: NSPanel {
-    /// Where the app last put the panel. A move away from it with the mouse down is the user's.
-    private var placedOrigin: NSPoint?
+    private var lastObservedOrigin: NSPoint?
     private var userPosition: FloatingPanelPosition?
     private var requestedPosition: FloatingPanelPosition?
     private var observesDisplayChanges = false
@@ -162,12 +161,7 @@ class CaptureBarPanel: NSPanel {
 
     // Leave each bar where the app put it until the user moves it. Placement, recovery after a
     // display change, and making room for other panels never count as the user's position.
-    var movedPosition: FloatingPanelPosition? {
-        if let placedOrigin, frame.origin != placedOrigin {
-            return FloatingPanelPlacement.position(of: frame, in: FloatingPanelPlacement.currentDisplays)
-        }
-        return userPosition
-    }
+    var movedPosition: FloatingPanelPosition? { userPosition }
 
     func place(at position: FloatingPanelPosition?) {
         requestedPosition = position
@@ -178,15 +172,18 @@ class CaptureBarPanel: NSPanel {
 
     /// Moves the panel for the app, such as to clear another panel. This is not a drag.
     func moveAutomatically(to origin: NSPoint) {
-        placedOrigin = origin
+        // Ignore move notifications during setFrameOrigin, even if AppKit adjusts the origin.
+        lastObservedOrigin = nil
         setFrameOrigin(origin)
-        placedOrigin = frame.origin
+        lastObservedOrigin = frame.origin
     }
 
     /// Records the current frame as the user's; for moves made with the keyboard or after a drag.
     func noteUserMove() {
-        guard let placedOrigin, frame.origin != placedOrigin else { return }
-        userPosition = FloatingPanelPlacement.position(of: frame, in: FloatingPanelPlacement.currentDisplays)
+        lastObservedOrigin = frame.origin
+        if let position = FloatingPanelPlacement.position(of: frame, in: FloatingPanelPlacement.currentDisplays) {
+            userPosition = position
+        }
     }
 
     private func applyPlacement(_ position: FloatingPanelPosition?) {
@@ -216,6 +213,8 @@ class CaptureBarPanel: NSPanel {
     }
 
     @objc private func panelDidMove(_ notification: Notification) {
+        guard let lastObservedOrigin, frame.origin != lastObservedOrigin else { return }
+        self.lastObservedOrigin = frame.origin
         // Remember a drag as it happens, so a display change later in the take cannot lose it.
         // Only a move with the mouse down counts; macOS relocating a window off a removed display
         // does not.
@@ -224,7 +223,7 @@ class CaptureBarPanel: NSPanel {
     }
 
     @objc private func screenParametersChanged(_ notification: Notification) {
-        guard isVisible, placedOrigin != nil else { return }
+        guard isVisible, lastObservedOrigin != nil else { return }
         applyPlacement(userPosition ?? requestedPosition)
         onDisplaysChanged?()
     }
@@ -273,6 +272,7 @@ struct CapturePanelDragArea: NSViewRepresentable {
     private final class DragView: NSView {
         private var showsGrip = false
         private var grabOffset: NSPoint?
+        private var didDrag = false
 
         func showGrip() {
             showsGrip = true
@@ -292,8 +292,11 @@ struct CapturePanelDragArea: NSViewRepresentable {
             NSAccessibilityCustomAction(name: String(localized: name)) { [weak self] in
                 guard let window = self?.window, let work = window.screen?.visibleFrame else { return false }
                 let corner = NSPoint(x: left ? work.minX : work.maxX, y: top ? work.maxY : work.minY)
+                let previousOrigin = window.frame.origin
                 window.setFrameOrigin(CaptureBarPanel.fittingOrigin(corner, size: window.frame.size, in: work))
-                (window as? CaptureBarPanel)?.noteUserMove()
+                if window.frame.origin != previousOrigin {
+                    (window as? CaptureBarPanel)?.noteUserMove()
+                }
                 return true
             }
         }
@@ -317,6 +320,7 @@ struct CapturePanelDragArea: NSViewRepresentable {
         override var mouseDownCanMoveWindow: Bool { false }
 
         override func mouseDown(with event: NSEvent) {
+            didDrag = false
             grabOffset = event.locationInWindow
             window?.invalidateCursorRects(for: self)
         }
@@ -324,13 +328,16 @@ struct CapturePanelDragArea: NSViewRepresentable {
         override func mouseDragged(with event: NSEvent) {
             guard let window, let grabOffset else { return }
             let mouse = event.cgEvent?.unflippedLocation ?? window.convertPoint(toScreen: event.locationInWindow)
+            let previousOrigin = window.frame.origin
             window.setFrameOrigin(NSPoint(x: mouse.x - grabOffset.x, y: mouse.y - grabOffset.y))
+            didDrag = didDrag || window.frame.origin != previousOrigin
         }
 
         override func mouseUp(with event: NSEvent) {
             grabOffset = nil
             guard let window else { return }
             window.invalidateCursorRects(for: self)
+            guard didDrag else { return }
             // Allow crossing displays mid-drag, but keep Stop reachable on the destination display.
             let mouse = window.convertPoint(toScreen: event.locationInWindow)
             if let work = NSScreen.screens.first(where: { $0.frame.contains(mouse) })?.visibleFrame,

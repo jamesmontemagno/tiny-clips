@@ -202,9 +202,7 @@ public sealed partial class RecordingSetupWindow : Window
 
         ConfigurePresenter();
         _dragger = new FloatingWindowDragger(AppWindow);
-        _dragger.DragCompleted += RefitAfterDrag;
-        // After the refit, so the spot kept is the one the panel ended up in.
-        _dragger.DragCompleted += RememberDraggedPosition;
+        _dragger.DragCompleted += OnDragCompleted;
         AppWindowPlacement.TrackRasterizationScale(this, RootGrid, scale => ResizeToContent(scale, refit: true));
         if (windowAreaSummary is not null)
         {
@@ -949,10 +947,14 @@ public sealed partial class RecordingSetupWindow : Window
         GifDurationNote.MaxWidth = Math.Max(160, Toolbar.DesiredSize.Width - GifDurationNote.Margin.Left);
     }
 
-    private void RefitAfterDrag() =>
-        ResizeToContent(AppWindowPlacement.GetScaleForWindow(WindowNative.GetWindowHandle(this)), refit: true);
+    private void OnDragCompleted()
+    {
+        ResizeToContent(refit: true, avoidTeleprompter: false);
+        RememberDraggedPosition();
+        MoveClearOfTeleprompter();
+    }
 
-    private void ResizeToContent(double? rasterizationScale = null, bool refit = false)
+    private void ResizeToContent(double? rasterizationScale = null, bool refit = false, bool avoidTeleprompter = true)
     {
         var scale = rasterizationScale ?? AppWindowPlacement.GetScaleForWindow(WindowNative.GetWindowHandle(this));
         var work = (_cameraOnly || refit)
@@ -976,7 +978,10 @@ public sealed partial class RecordingSetupWindow : Window
         {
             var position = AppWindow.Position;
             AppWindow.MoveAndResize(AppWindowPlacement.ClampToWorkArea(work, position.X, position.Y, width, height));
-            MoveClearOfTeleprompter();
+            if (avoidTeleprompter)
+            {
+                MoveClearOfTeleprompter();
+            }
         }
         else
         {
