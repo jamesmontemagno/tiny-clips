@@ -4,6 +4,9 @@ All notable changes to the Tiny Clips Agent CLI, MCP server, Agent Plugin, and s
 
 ## Unreleased
 
+### Changed
+- `editor.list` and `editor.closeAll` now work on Windows as well as macOS, and the CLI and MCP server advertise them for both platforms. They keep the macOS shape, scopes (`read` and `edit`), and safe-only behavior: `editor.closeAll` never prompts, saves, or discards, and frames grabbed from a video are neither listed nor closed. On Windows, `path` is `null` while a screenshot exists only as an unsaved temporary file. (#879)
+
 ## 3.0.0 - 2026-12-27
 
 ### Changed

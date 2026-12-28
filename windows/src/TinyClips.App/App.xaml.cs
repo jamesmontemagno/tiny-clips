@@ -79,7 +79,8 @@ public partial class App : Application
     private PrecisionResultWindow? _precisionResultWindow;
     private QuickBugReportWindow? _quickBugReportWindow;
     private OnboardingWindow? _onboardingWindow;
-    private readonly HashSet<ScreenshotEditorWindow> _editorWindows = new(ReferenceEqualityComparer.Instance);
+    // In open order, oldest first, which is the order Close All Screenshot Editors visits them.
+    private readonly List<ScreenshotEditorWindow> _editorWindows = [];
     private readonly HashSet<ScreenshotRecoveryWindow> _screenshotRecoveryWindows = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<ScreenshotOutputNoticeWindow> _screenshotOutputNoticeWindows = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Task> _pendingScreenshotPresentations = new(ReferenceEqualityComparer.Instance);

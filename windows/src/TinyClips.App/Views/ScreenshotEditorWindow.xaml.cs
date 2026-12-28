@@ -73,6 +73,8 @@ public sealed partial class ScreenshotEditorWindow : Window
     private bool _isClosed;
     private int _outputScalePercent = 100;
     private bool _isOutputBusy;
+    // Whether the current output is Save or Save As rather than Copy or Pin; only read while _isOutputBusy.
+    private bool _isOutputSaving;
     private bool _isChoosingBackground;
     private long _loadRequest;
     private bool _initialLoadQueued;
@@ -700,6 +702,13 @@ public sealed partial class ScreenshotEditorWindow : Window
         var shift = Microsoft.UI.Input.InputKeyboardSource
             .GetKeyStateForCurrentThread(Windows.System.VirtualKey.Shift)
             .HasFlag(Windows.UI.Core.CoreVirtualKeyStates.Down);
+        if (ctrl && shift && e.Key == Windows.System.VirtualKey.W)
+        {
+            e.Handled = true;
+            if (!e.KeyStatus.WasKeyDown) OnCloseAllEditors(this, new RoutedEventArgs());
+            return;
+        }
+
         if (ctrl && (e.Key == Windows.System.VirtualKey.Z || e.Key == Windows.System.VirtualKey.Y))
         {
             if (IsTextInputSource(e.OriginalSource)) return;
@@ -923,7 +932,7 @@ public sealed partial class ScreenshotEditorWindow : Window
 
     private async void OnSave(object sender, RoutedEventArgs e)
     {
-        if (!TryBeginOutput()) return;
+        if (!TryBeginOutput(saving: true)) return;
         try
         {
             if (_controller.HasReplacement)
@@ -957,7 +966,7 @@ public sealed partial class ScreenshotEditorWindow : Window
 
     private async void OnSaveCopy(object sender, RoutedEventArgs e)
     {
-        if (!TryBeginOutput()) return;
+        if (!TryBeginOutput(saving: true)) return;
         try
         {
             if (_controller.HasReplacement)
@@ -1006,7 +1015,7 @@ public sealed partial class ScreenshotEditorWindow : Window
     }
 
     // Coalesce repeated clicks/shortcuts instead of queuing obsolete snapshots or competing writes.
-    private bool TryBeginOutput()
+    private bool TryBeginOutput(bool saving = false)
     {
         if (_isClosed || IsPreviewBusy || _isOutputBusy || _isDeletingSource || !_controller.CanPublish)
         {
@@ -1014,6 +1023,7 @@ public sealed partial class ScreenshotEditorWindow : Window
             return false;
         }
         _isOutputBusy = true;
+        _isOutputSaving = saving;
         UpdateCommandButtonStates();
         return true;
     }

@@ -86,6 +86,15 @@ internal interface IAutomationAppActions
     /// <summary>Opens a clip or Studio project and returns the editor it opened in.</summary>
     Task<string> OpenEditorForAutomationAsync(string path, CaptureType? type, bool studio = false, CancellationToken cancellationToken = default);
 
+    /// <summary>Lists open screenshot editors for <c>editor.list</c>; frames grabbed from a video are left out.</summary>
+    JsonNode ListScreenshotEditorsForAutomation();
+
+    /// <summary>
+    /// Closes only screenshot editors that have nothing to save or discard, without asking, for
+    /// <c>editor.closeAll</c>. Frames grabbed from a video stay open.
+    /// </summary>
+    Task<JsonNode> CloseScreenshotEditorsForAutomationAsync(CancellationToken cancellationToken);
+
     /// <summary>Reads or edits a Studio project, suggests zooms, or exports its current snapshot.</summary>
     Task<JsonNode> ExecuteStudioAutomationCommandAsync(AutomationCommandContext context, CancellationToken cancellationToken);
 

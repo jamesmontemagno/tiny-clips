@@ -343,18 +343,31 @@ public sealed class AutomationProtocolTests : IDisposable
     }
 
     [Theory]
-    [InlineData("editor.list")]
-    [InlineData("editor.closeAll")]
-    public async Task Host_DoesNotAdvertiseOrExecuteMacScreenshotWindowCommands(string command)
+    [InlineData("editor.list", "read", "capture")]
+    [InlineData("editor.closeAll", "edit", "read")]
+    public async Task Host_ScreenshotEditorCommandsUseContractScopesAndTakeNoParameters(string command, string scope, string otherScope)
     {
-        var host = CreateHost(new FakeHandler(), new FakeApprovals(true), () => true);
+        var handler = new FakeHandler { SupportedCommands = [command] };
+        var host = CreateHost(handler, new FakeApprovals(true), () => true);
         var hello = await HandleAsync(host, """{"command":"session.hello"}""");
-        Assert.DoesNotContain(command, hello.Result!["commands"]!.AsArray().Select(value => value!.GetValue<string>()));
-        var pair = await HandleAsync(host,
-            """{"command":"session.pair","params":{"clientName":"x","scopes":["read","edit"]}}""");
-        var token = await WaitForTokenAsync(host, pair.Result!["pairingId"]!.GetValue<string>());
+        Assert.Contains(command, hello.Result!["commands"]!.AsArray().Select(value => value!.GetValue<string>()));
+
+        var denied = await PairAsync(otherScope);
+        Assert.Equal(AutomationErrorCodes.MissingScope,
+            (await HandleAsync(host, $$$"""{"token":"{{{denied}}}","command":"{{{command}}}"}""")).Error!.Code);
+
+        var token = await PairAsync(scope);
+        Assert.Equal(AutomationErrorCodes.InvalidParams,
+            (await HandleAsync(host, $$$"""{"token":"{{{token}}}","command":"{{{command}}}","params":{"force":true}}""")).Error!.Code);
         var response = await HandleAsync(host, $$$"""{"token":"{{{token}}}","command":"{{{command}}}"}""");
-        Assert.Equal(AutomationErrorCodes.NotSupported, response.Error!.Code);
+        Assert.Null(response.Error);
+
+        async Task<string> PairAsync(string pairScope)
+        {
+            var pair = await HandleAsync(host,
+                $$$"""{"command":"session.pair","params":{"clientName":"x","scopes":["{{{pairScope}}}"]}}""");
+            return await WaitForTokenAsync(host, pair.Result!["pairingId"]!.GetValue<string>());
+        }
     }
 
     [Fact]
