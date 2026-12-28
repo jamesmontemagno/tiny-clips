@@ -599,6 +599,43 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         await CloseAsync(viewModel);
     }
 
+    [Fact]
+    public async Task HighlightsToggle_ShowsAndHidesTheLaneWithoutEditingTheProject()
+    {
+        var viewModel = await OpenAsync(CreateEditedProject(), _controls);
+        var toggle = _controls.Find(nameof(StudioViewModel.IsHighlightLaneShown));
+        Assert.Equal(false, _controls.Held(toggle));
+
+        Assert.True(await viewModel.AddHighlightAsync(new StudioHighlightRange(1, 3), "Intro"));
+        Pump();
+        Assert.Equal(true, _controls.Held(toggle));
+        var before = StudioProjectJson.WriteProject(viewModel.Manifest!);
+        var previewUpdates = Preview.Updates.Count;
+
+        _controls.Move(toggle, false);
+        Pump();
+        Assert.False(viewModel.IsHighlightLaneShown);
+        Assert.True(viewModel.IsTimelineExpanded);
+        Assert.Equal("Intro", viewModel.SelectedHighlightName);
+
+        viewModel.ToggleTimeline();
+        Pump();
+        _controls.Move(toggle, true);
+        Pump();
+        Assert.True(viewModel.IsTimelineExpanded);
+        Assert.True(viewModel.IsHighlightLaneShown);
+
+        viewModel.ToggleTimeline();
+        Pump();
+        Assert.Equal(false, _controls.Held(toggle));
+        viewModel.ToggleTimeline();
+        Pump();
+        Assert.Equal(true, _controls.Held(toggle));
+        Assert.Equal(before, StudioProjectJson.WriteProject(viewModel.Manifest!));
+        Assert.Equal(previewUpdates, Preview.Updates.Count);
+        Assert.Empty(_controls.OutOfStep());
+    }
+
     [Theory]
     [InlineData("without a camera")]
     [InlineData("as recorded")]
@@ -1469,11 +1506,11 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         {
             if (binding.Property is nameof(StudioViewModel.HasError) or nameof(StudioViewModel.IsAudioExportedOpen)
                 or nameof(StudioViewModel.NarrationMuted) or nameof(StudioViewModel.NarrationVolume)
-                or nameof(StudioViewModel.IsPlanExpanded) or nameof(StudioViewModel.ShowBothPanes)
+                or nameof(StudioViewModel.IsPlanExpanded) or nameof(StudioViewModel.ShowBothPanes) or nameof(StudioViewModel.IsHighlightLaneShown)
                 || IsMediaOverlayControl(binding.Property)
                 || binding.Property.StartsWith("SelectedHighlight", StringComparison.Ordinal))
             {
-                // The message bars, the highlight bar and controls that require a plan or selected narration have separate tests.
+                // Message bars, view toggles, highlights and selected narration have separate tests.
                 continue;
             }
 

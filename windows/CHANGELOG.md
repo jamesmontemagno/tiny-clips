@@ -9,6 +9,7 @@ own `CHANGELOG.md` at the repository root.
 - **Close all screenshot editors** in the editor's **More** menu, or Ctrl+Shift+W, closes every open screenshot editor, oldest first. An editor with unsaved edits or an unsaved screenshot comes forward and asks with its usual discard prompt; **Keep editing** stops and leaves it and the rest open. Editors that are saving, busy, or still opening stay open. Agents can list screenshot editors with `editor.list` and close only those with nothing to lose with `editor.closeAll`, as on macOS. (#879)
 
 ### Changed
+- The Studio Highlights lane starts hidden. Use the highlighter button in the top toolbar to show or hide it without changing your highlights.
 - **Print Screen shortcuts:** You can bind Screenshot or any other shortcut to Print Screen on its own, or with Ctrl, Alt, Shift, or Win. Press the key in the recorder or choose **Use Print Screen**. The recorder can link you to Windows keyboard settings if you need to stop Print Screen from opening Snipping Tool. (#889)
 - **Rate Tiny Clips** leaves the tray once the Microsoft Store confirms you submitted a review, from either the tray button or the automatic prompt. It stays if you close the review without submitting.
 - The capture picker and recording setup panel reopen where you last dragged them, on any monitor, until you quit Tiny Clips. Screenshot and recording pickers keep separate spots, as do screen and camera-only setup. They resize for that monitor's scaling and stay fully on screen. If that monitor is gone, they open in their usual place.

@@ -7,6 +7,9 @@ All notable changes to this project will be documented in this file.
 ### Added
 - **Rate Tiny Clips** opens the review page from the menu bar in the Mac App Store build. Once the page opens from either the menu or the automatic prompt, the menu item disappears and Tiny Clips won't ask again. macOS does not report whether a review was submitted.
 
+### Changed
+- The Studio Highlights lane starts hidden. Use the highlighter button in the top toolbar to show or hide it without changing your highlights.
+
 ## v3.0.0.0-mac - 2026-12-27
 
 Try the new editors with the [Tiny Clips 3 Mac walkthrough](docs/tinyclips3-macos-testing.md).
