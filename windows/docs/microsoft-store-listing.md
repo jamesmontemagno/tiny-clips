@@ -22,32 +22,33 @@ Windows app. It complements the macOS-only `docs/app-store-connect-metadata.md`.
 
 ### Short description
 
-Fast screenshots, video recordings, and GIFs from your Windows system tray.
+Capture and edit screenshots, screen recordings, and GIFs from your Windows system tray.
 
 ### Description
 
-Tiny Clips is a lightweight Windows screen-capture tool that is always ready from the system tray.
+Tiny Clips lives in your Windows system tray. Capture a screenshot, record a walkthrough, or make a GIF, then edit and share it without switching apps.
 
-Capture exactly what you need:
+Capture what you need
 
-- Screenshots of a region, screen, or window
-- Screen recordings as H.264 MP4 video
-- Short animated GIF captures
+- Capture a region, window, or screen with configurable shortcuts, or stitch a scrolling screenshot of a long page.
+- Record with microphone, system audio, or a webcam overlay. Trim videos and GIFs, and fit GIFs to a file size limit.
+- Drag a screenshot from its floating preview, pin it above other windows, or find it again in the Clips Library.
 
-Built for speed and focus:
+Annotate and redact
 
-- Keyboard shortcuts for screenshot, video, GIF, and stop-recording actions
-- Optional countdown and region outline before capture
-- Microphone, system-audio, webcam, mouse-click, and branding-overlay controls
-- Screenshot editing plus video and GIF trimming after capture
-- A Clips Library for browsing, opening, copying, and sharing saved captures
-- Configurable folders, formats, quality, themes, notifications, and launch-at-login
+- Explain what's on screen with arrows, numbered steps, callouts, and magnifiers. Save reusable styles and adjust the crop without losing your edits.
+- Find likely sensitive text on your PC and review what to redact. Pick screen colors, measure areas, and read QR codes and barcodes.
 
-Tiny Clips is designed for developers, creators, and anyone who needs to quickly create and share
-visual context without a complicated workflow.
+Make polished videos in Studio
 
-Every feature is free. Optional supporter plans (monthly, yearly, or one-time) help fund independent
-development and add a Supporter badge in Settings; they do not unlock anything else.
+- Edit multiple clips, add zooms and image or video overlays, and clean up narration. Export a highlight as a short video or GIF, or use Demo Kit to save a video, GIF, still image, subtitles, and chapter timestamps together.
+- Generate captions from the finished edit, including narration. Choose a speech model to download if needed; Tiny Clips processes the audio on your PC without uploading it. You can also import SRT or WebVTT, edit the captions, and include them in the video or export a separate subtitle file.
+
+Automate with Agent Control
+
+Connect a compatible AI assistant through MCP or use the Tiny Clips command-line tool in scripts. Take screenshots, record demos, edit Studio projects, and export clips. Agent Control is off by default: turn it on in Settings, pair locally, and choose which permissions to grant.
+
+Every feature is free. Optional supporter purchases help fund independent development and add a Supporter badge in Settings. They don't unlock any features.
 
 ### Search terms
 
