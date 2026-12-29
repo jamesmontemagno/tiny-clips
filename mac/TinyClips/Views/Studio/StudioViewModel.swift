@@ -2831,6 +2831,24 @@ final class StudioViewModel: ObservableObject {
         } catch { assemblyError = error.localizedDescription }
     }
 
+    weak var audioPickerWindow: NSWindow?
+
+    private func pickAudioFile(_ picker: NSOpenPanel, onSelection: @escaping @MainActor @Sendable (URL) -> Void) {
+        picker.allowedContentTypes = StudioNarrationMedia.extensions.compactMap { UTType(filenameExtension: $0) }
+        picker.canChooseDirectories = false
+        // Let the narration popover dismiss before attaching the picker to Studio itself.
+        Task { @MainActor [weak self] in
+            guard let self, !self.isTornDown, let window = self.audioPickerWindow,
+                  window.attachedSheet == nil else { return }
+            picker.beginSheetModal(for: window) { response in
+                MainActor.assumeIsolated {
+                    guard response == .OK, let url = picker.url else { return }
+                    onSelection(url)
+                }
+            }
+        }
+    }
+
     /// Imports music after the last music clip, or, given `replacing`, in place of that clip's file.
     func importMusic(replacing clipID: String? = nil) {
         guard canAddMusic else { return }
@@ -2838,10 +2856,12 @@ final class StudioViewModel: ObservableObject {
         let picker = NSOpenPanel()
         picker.title = clipID == nil ? "Add Music" : "Replace Music"
         picker.prompt = clipID == nil ? "Add" : "Replace"
-        picker.allowedContentTypes = StudioNarrationMedia.extensions.compactMap { UTType(filenameExtension: $0) }
-        picker.canChooseDirectories = false
         picker.directoryURL = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask).first
-        guard picker.runModal() == .OK, let url = picker.url, let manifest else { return }
+        pickAudioFile(picker) { [weak self] url in self?.addMusic(url, replacing: clipID) }
+    }
+
+    private func addMusic(_ url: URL, replacing clipID: String?) {
+        guard canAddMusic, !isTornDown, let manifest else { return }
         let start = clipID == nil ? StudioTimelineSound.nextMusicStart(manifest, playhead: projectPlayhead) : 0
         let selected = selectedClipID
         let name = url.deletingPathExtension().lastPathComponent
@@ -2913,10 +2933,9 @@ final class StudioViewModel: ObservableObject {
         let start = projectPlayhead
         let picker = NSOpenPanel()
         picker.title = "Import Spoken Recording"
-        picker.allowedContentTypes = StudioNarrationMedia.extensions.compactMap { UTType(filenameExtension: $0) }
-        picker.canChooseDirectories = false
-        guard picker.runModal() == .OK, let url = picker.url else { return }
-        addNarration(url: url, microphone: nil, start: start)
+        pickAudioFile(picker) { [weak self] url in
+            self?.addNarration(url: url, microphone: nil, start: start)
+        }
     }
 
     func recordNarration(_ microphone: MicrophoneDeviceOption) {
@@ -2934,7 +2953,7 @@ final class StudioViewModel: ObservableObject {
     }
 
     private func addNarration(url: URL?, microphone: MicrophoneDeviceOption?, start: Double) {
-        guard canAssemble, !isPlanOnly, start < videoDuration else { return }
+        guard canAssemble, !isTornDown, !isPlanOnly, start < videoDuration else { return }
         let selected = selectedClipID
         runAssembly(message: microphone == nil ? "Importing narration…" : "Preparing microphone…", didCommit: { [self] in
             seekProject(to: start, preferring: selected)

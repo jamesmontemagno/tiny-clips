@@ -24,6 +24,10 @@ public sealed partial class StudioViewModel
     public bool CanAddMusic => _session.CanAddMusic && !IsAddingClips && !IsAddingNarration;
     public bool CanAddSilence => IsEditable && (IsTimeline || CanAddClips) && !IsPlanOnly && Playhead < SourceDuration;
     public bool IsAddingNarration => _audioCancel is not null;
+    /// <summary>A chosen narration or music file is being copied in. Its progress shows in the Audio panel.</summary>
+    public bool IsImportingAudio { get; private set; }
+    /// <summary>The floating card is for microphone takes, which need Stop, Retry and a level.</summary>
+    public bool ShowsNarrationStatus => IsAddingNarration && !IsImportingAudio && NarrationStatus.Length > 0;
     public bool IsRecordingNarration { get; private set; }
     public string NarrationStatus { get; private set; } = string.Empty;
     public string NarrationElapsed { get; private set; } = string.Empty;
@@ -93,16 +97,20 @@ public sealed partial class StudioViewModel
     internal async Task AddMusicAsync(Func<Task<string?>> chooseFile, string? replaceId, CancellationToken token)
     {
         if (!CanAddMusic) { ShowError("Add a video before adding music."); return; }
-        CommitCaptionText();
         Pause();
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
-        _audioCancel = cancel;
-        NarrationStatus = replaceId is null ? "Adding music\u2026" : "Replacing music\u2026";
-        OnPropertyChanged(string.Empty);
         try
         {
+            var path = await chooseFile();
+            if (path is null || _session.IsClosed) return;
+            cancel.Token.ThrowIfCancellationRequested();
+            if (!CanAddMusic) { ShowError("The editor is busy. Try again when it has finished."); return; }
+            CommitCaptionText();
+            _audioCancel = cancel;
+            ShowAudioImportStatus(replaceId is null ? "Adding music\u2026" : "Replacing music\u2026");
             var before = AudioClips.Select(clip => clip.Id).ToHashSet(StringComparer.Ordinal);
-            if (!await _session.PickAndImportMusicAsync(chooseFile, replaceId, cancel.Token) || _session.IsClosed) return;
+            await _session.ImportMusicAsync(path, replaceId, cancel.Token);
+            if (_session.IsClosed) return;
             var clip = replaceId is null ? AudioClips.LastOrDefault(item => !before.Contains(item.Id)) : AudioClips.FirstOrDefault(item => item.Id == replaceId);
             if (clip is null) return;
             SelectSound(voiceId: clip.Id);
@@ -113,9 +121,30 @@ public sealed partial class StudioViewModel
         catch (Exception ex) when (IsAudioError(ex)) { ShowError($"Could not add music: {ex.Message}"); }
         finally
         {
-            _audioCancel = null;
-            OnPropertyChanged(string.Empty);
+            if (_audioCancel == cancel)
+            {
+                _audioCancel = null;
+                IsImportingAudio = false;
+                OnPropertyChanged(string.Empty);
+            }
         }
+    }
+
+    private async Task<string?> PickAudioWithStatusAsync(Func<Task<string?>> chooseFile, string status, CancellationToken token)
+    {
+        var path = await chooseFile();
+        token.ThrowIfCancellationRequested();
+        if (path is not null) ShowAudioImportStatus(status);
+        return path;
+    }
+
+    private void ShowAudioImportStatus(string status)
+    {
+        NarrationStatus = status;
+        IsImportingAudio = true;
+        OnPropertyChanged(nameof(NarrationStatus));
+        OnPropertyChanged(nameof(IsImportingAudio));
+        OnPropertyChanged(nameof(ShowsNarrationStatus));
     }
 
     internal void EditMusicFades(string id, double? fadeIn = null, double? fadeOut = null)
@@ -260,13 +289,14 @@ public sealed partial class StudioViewModel
         CommitCaptionText();
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
         _audioCancel = cancel;
-        NarrationStatus = device is null ? "Importing narration\u2026" : "Preparing microphone\u2026";
+        NarrationStatus = device is null ? string.Empty : "Preparing microphone\u2026";
         OnPropertyChanged(string.Empty);
         try
         {
             if (device is null)
             {
-                if (!await _session.PickAndImportNarrationAsync(chooseFile!, cancel.Token)) return;
+                if (!await _session.PickAndImportNarrationAsync(
+                    () => PickAudioWithStatusAsync(chooseFile!, "Importing narration\u2026", cancel.Token), cancel.Token)) return;
             }
             else if (RecordNarration is { } record)
             {
@@ -307,6 +337,7 @@ public sealed partial class StudioViewModel
             _audioCancel = _audioStop = _audioTakeCancel = null;
             _retryNarration = false;
             IsRecordingNarration = false;
+            IsImportingAudio = false;
             OnPropertyChanged(string.Empty);
         }
     }

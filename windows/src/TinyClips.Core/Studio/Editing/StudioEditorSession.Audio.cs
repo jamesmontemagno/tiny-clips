@@ -46,17 +46,17 @@ public sealed partial class StudioEditorSession
 
     /// <summary>
     /// Adds a music file after the last music, or plays it in place of <paramref name="replaceId"/>'s
-    /// file, as one undoable edit. False if the picker was dismissed.
+    /// file, as one undoable edit.
     /// </summary>
-    public Task<bool> PickAndImportMusicAsync(Func<Task<string?>> chooseFile, string? replaceId, CancellationToken token)
+    public Task ImportMusicAsync(string path, string? replaceId, CancellationToken token)
     {
-        ArgumentNullException.ThrowIfNull(chooseFile);
-        var task = AddMusicAsync(chooseFile, replaceId, token);
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        var task = AddMusicAsync(path, replaceId, token);
         _audioTask = task;
         return task;
     }
 
-    private async Task<bool> AddMusicAsync(Func<Task<string?>> chooseFile, string? replaceId, CancellationToken cancel)
+    private async Task AddMusicAsync(string path, string? replaceId, CancellationToken cancel)
     {
         if (!CanAddMusic || _timelineStore is not StudioProjectStore store)
             throw new InvalidOperationException("Add music to a playable video.");
@@ -65,13 +65,10 @@ public sealed partial class StudioEditorSession
         using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, cancel);
         var token = lifetime.Token;
         var playhead = ProjectPlayhead;
-        var path = await chooseFile();
-        if (path is null) return false;
         token.ThrowIfCancellationRequested();
         using var prepared = await store.StageMusicAsync(lease.BaseProject, path, Path.GetFileNameWithoutExtension(path), playhead, replaceId, token);
         var outcome = CommitTimelineChange(lease, prepared.ProposedProject, proposal => prepared.Commit(proposal, token));
         if (!outcome.Succeeded) throw new InvalidOperationException(outcome.Message);
-        return true;
     }
 
     public void EditMusicFades(string id, double? fadeIn = null, double? fadeOut = null) =>

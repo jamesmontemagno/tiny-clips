@@ -13,7 +13,7 @@ struct StudioAddNarration: View {
     @State private var deviceID = CaptureSettings.shared.selectedMicrophoneID
 
     var body: some View {
-        Button("Add Narration", systemImage: StudioSymbol.addNarration) {
+        Button("Narration", systemImage: StudioSymbol.addNarration) {
             viewModel.pause()
             devices = [MicrophoneDeviceOption(id: "", name: "System default")] + MicrophoneDeviceCatalog.availableOptions()
             shown = true
@@ -79,18 +79,24 @@ struct StudioAudioInspector<Original: View>: View {
     @State private var showsSystemCleanup = false
 
     var body: some View {
-        StudioAddNarration(viewModel: viewModel)
-        Button("Add Music", systemImage: StudioSymbol.addMusic) { viewModel.importMusic() }
-            .disabled(!viewModel.canAddMusic)
-            .help("Import a song to play under the video. It starts after the last music, or at the start of the video.")
+        StudioInspectorSection(title: "Add") {
+            HStack(spacing: 8) {
+                StudioAddNarration(viewModel: viewModel)
+                Button("Music…", systemImage: StudioSymbol.addMusic) { viewModel.importMusic() }
+                    .disabled(!viewModel.canAddMusic)
+                    .help("Import a song to play under the video. It starts after the last music, or at the start of the video.")
+            }
+        }
         if !viewModel.narration.isEmpty {
-            InspectorMenuPicker(label: "Edit sound", selection: Binding(
-                get: { viewModel.selectedNarration?.id ?? "" },
-                set: { viewModel.selectSound(narrationID: $0.isEmpty ? nil : $0) }
-            ), value: viewModel.selectedNarration.map(narrationLabel) ?? "Original audio") {
-                Text("Original audio").tag("")
-                ForEach(viewModel.narration.filter { !$0.isMusic } + viewModel.music) { clip in
-                    Text(narrationLabel(clip)).tag(clip.id)
+            StudioInspectorSection(title: "Select track") {
+                InspectorMenuPicker(label: "Select track", selection: Binding(
+                    get: { viewModel.selectedNarration?.id ?? "" },
+                    set: { viewModel.selectSound(narrationID: $0.isEmpty ? nil : $0) }
+                ), value: viewModel.selectedNarration.map(narrationLabel) ?? "Original audio") {
+                    Text("Original audio").tag("")
+                    ForEach(viewModel.narration.filter { !$0.isMusic } + viewModel.music) { clip in
+                        Text(narrationLabel(clip)).tag(clip.id)
+                    }
                 }
             }
         }

@@ -3609,23 +3609,37 @@
                     </StackPanel>
 
                     <StackPanel x:Name="AudioPanel" Spacing="12" Visibility="Collapsed">
-                        <Button
-                            x:Name="InspectorNarrationButton"
-                            AutomationProperties.AutomationId="StudioInspectorNarrationButton"
-                            IsEnabled="{x:Bind ViewModel.CanAddNarration, Mode=OneWay}" />
-                        <Button
-                            AutomationProperties.AutomationId="StudioInspectorMusicButton"
-                            AutomationProperties.Name="Add music"
-                            Click="{x:Bind ViewModel.RequestMusic}"
-                            IsEnabled="{x:Bind ViewModel.CanAddMusic, Mode=OneWay}"
-                            ToolTipService.ToolTip="Add a music file after the music already in the video. Each track can be moved, trimmed and faded.">
-                            <local:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.AddMusic}" Text="Add music&#x2026;" />
-                        </Button>
+                        <StackPanel Spacing="8">
+                            <TextBlock Style="{StaticResource StudioSectionHeadingStyle}" Text="Add" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button
+                                    x:Name="InspectorNarrationButton"
+                                    AutomationProperties.AutomationId="StudioInspectorNarrationButton"
+                                    IsEnabled="{x:Bind ViewModel.CanAddNarration, Mode=OneWay}" />
+                                <Button
+                                    AutomationProperties.AutomationId="StudioInspectorMusicButton"
+                                    AutomationProperties.Name="Add music"
+                                    Click="{x:Bind ViewModel.RequestMusic}"
+                                    IsEnabled="{x:Bind ViewModel.CanAddMusic, Mode=OneWay}"
+                                    ToolTipService.ToolTip="Add a music file after the music already in the video. Each track can be moved, trimmed and faded.">
+                                    <local:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.AddMusic}" Text="Music&#x2026;" />
+                                </Button>
+                            </StackPanel>
+                        </StackPanel>
+                        <!--
+                            Room for the import progress. The window draws it over this space, outside
+                            the locked editor, so Cancel stays enabled while the file is copied.
+                        -->
+                        <Border
+                            x:Name="AudioImportSlot"
+                            Height="52"
+                            Visibility="{x:Bind ViewModel.IsImportingAudio, Mode=OneWay}" />
                         <ComboBox
                             x:Name="SoundChoice"
+                            Header="Select track"
                             HorizontalAlignment="Stretch"
                             AutomationProperties.AutomationId="StudioSoundChoice"
-                            AutomationProperties.Name="Edit sound"
+                            AutomationProperties.Name="Select track"
                             SelectionChanged="OnSoundChoiceChanged" />
                         <StackPanel x:Name="OriginalSound" Spacing="8">
                             <TextBlock Style="{StaticResource StudioSectionHeadingStyle}" Text="Original audio" />

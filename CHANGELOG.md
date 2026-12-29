@@ -12,6 +12,7 @@ All notable changes to this project will be documented in this file.
 - **Rate Tiny Clips** opens the review page from the menu bar in the Mac App Store build. Once the page opens from either the menu or the automatic prompt, the menu item disappears and Tiny Clips won't ask again. macOS does not report whether a review was submitted.
 
 ### Changed
+- Studio's Audio inspector groups **Narration** and **Music…** under **Add**, with **Select track** below once tracks exist. Audio file pickers open as sheets on the Studio window.
 - The Studio Highlights lane starts hidden. Use the highlighter button in the top toolbar to show or hide it without changing your highlights.
 
 ## v3.0.0.0-mac - 2026-12-27

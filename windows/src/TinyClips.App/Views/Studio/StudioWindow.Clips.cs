@@ -120,10 +120,6 @@ public sealed partial class StudioWindow
         {
             ViewModel.ShowError($"Could not open the music file: {ex.Message}");
         }
-        finally
-        {
-            if (!_isClosed) RequestFocus(FocusRequest.Opened);
-        }
     }
 
     private void OnClipAddRequested(object? sender, StudioClipAddRequest request) => _ = AddClipsAsync(request);

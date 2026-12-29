@@ -1176,7 +1176,7 @@
             BorderBrush="{ThemeResource SurfaceStrokeColorDefaultBrush}"
             BorderThickness="1"
             CornerRadius="{ThemeResource OverlayCornerRadius}"
-            Visibility="{x:Bind ViewModel.IsAddingNarration, Mode=OneWay}">
+            Visibility="{x:Bind ViewModel.ShowsNarrationStatus, Mode=OneWay}">
             <StackPanel Orientation="Horizontal" Spacing="12">
                 <TextBlock
                     MaxWidth="270"
@@ -1217,6 +1217,40 @@
                     ToolTipService.ToolTip="Discard this recording (Esc)" />
             </StackPanel>
         </Border>
+
+        <!--
+            The progress of an audio import, over the room the Audio panel keeps for it. It is
+            outside the editor, which is locked while the file is copied, so Cancel still works.
+        -->
+        <Grid
+            x:Name="AudioImportStatus"
+            Grid.Row="1"
+            Height="52"
+            HorizontalAlignment="Left"
+            VerticalAlignment="Top"
+            ColumnSpacing="12"
+            Visibility="{x:Bind ViewModel.IsImportingAudio, Mode=OneWay}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+            <StackPanel VerticalAlignment="Center" Spacing="8">
+                <TextBlock
+                    AutomationProperties.LiveSetting="Polite"
+                    Text="{x:Bind ViewModel.NarrationStatus, Mode=OneWay}"
+                    TextTrimming="CharacterEllipsis" />
+                <ProgressBar AutomationProperties.Name="{x:Bind ViewModel.NarrationStatus, Mode=OneWay}" IsIndeterminate="True" />
+            </StackPanel>
+            <Button
+                x:Name="CancelAudioImportButton"
+                Grid.Column="1"
+                VerticalAlignment="Center"
+                AutomationProperties.AutomationId="StudioCancelAudioImportButton"
+                AutomationProperties.Name="Cancel audio import"
+                Click="{x:Bind ViewModel.CancelNarration}"
+                Content="Cancel"
+                ToolTipService.ToolTip="Stop adding this file (Esc)" />
+        </Grid>
 
         <!--  Over the disabled editor while a video or its audio is being rendered.  -->
         <Grid
