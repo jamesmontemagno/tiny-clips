@@ -1119,6 +1119,86 @@ final class StudioTimelineRenderingTests: XCTestCase {
         XCTAssertEqual(sound[3].rms / sound[2].rms, 2, accuracy: 0.15)
     }
 
+    @MainActor
+    func testOverlappingMusicFadesInPreviewAndWrittenMovie() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.copyItem(at: paths.projectDirectory, to: folder)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let owned = StudioProjectPaths(id: paths.id, projectDirectory: folder, projectJSONURL: paths.projectJSONURL,
+                                       screenURL: paths.screenURL, cameraURL: nil, eventsURL: paths.eventsURL, posterURL: paths.posterURL)
+        let wav = folder.appendingPathComponent("tone.wav")
+        let format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 48_000, channels: 1))
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 48_000))
+        buffer.frameLength = buffer.frameCapacity
+        let channel = try XCTUnwrap(buffer.floatChannelData?[0])
+        for index in 0..<Int(buffer.frameLength) {
+            channel[index] = Float(0.3 * sin(2 * .pi * 1_200 * Double(index) / 48_000))
+        }
+        let input = try AVAudioFile(forWriting: wav, settings: format.settings)
+        try input.write(from: buffer)
+        input.close()
+        let source = try await StudioNarrationMedia.copy(from: wav, into: folder)
+
+        var project = try manifest()
+        project = try StudioTimelineSound.edit(project, clipID: "native", muted: true)
+        project = try StudioTimelineSound.edit(project, clipID: "rotated", muted: true)
+        project.schemaVersion = 3
+        project.timeline?.audioSources = [source]
+        project.timeline?.audioClips = [
+            .init(id: "first", sourceId: source.id, sourceEnd: 0.75, volume: 0.5,
+                  music: .init(fadeIn: 0.25, fadeOut: 0.25)),
+            .init(id: "second", sourceId: source.id, projectStart: 0.5, sourceEnd: source.duration, volume: 0.25,
+                  music: .init(fadeIn: 0.5, fadeOut: 1.5)),
+        ]
+
+        let playback = StudioPlayback(project: project, paths: owned, renderSize: size)
+        let item = try await playback.makePlayerItem()
+        let duration = try await item.asset.load(.duration)
+        XCTAssertEqual(duration.seconds, 1, accuracy: 0.0001)
+        let parameters = try XCTUnwrap(item.audioMix).inputParameters
+        XCTAssertEqual(parameters.count, 2, "Overlapping music needs independent composition tracks.")
+        XCTAssertEqual(Set(parameters.map(\.trackID)).count, 2)
+
+        func ramp(_ mix: AVAudioMixInputParameters, at seconds: Double) -> (range: CMTimeRange, from: Float, to: Float)? {
+            var from: Float = 0, to: Float = 0
+            var range = CMTimeRange.zero
+            guard mix.getVolumeRamp(for: CMTime(seconds: seconds, preferredTimescale: 48_000),
+                                    startVolume: &from, endVolume: &to, timeRange: &range) else { return nil }
+            return (range, from, to)
+        }
+        // Identify both ramps at the same overlapping instant, without assuming track order.
+        let first = try XCTUnwrap(parameters.first { ramp($0, at: 0.5625)?.to == 0 })
+        let second = try XCTUnwrap(parameters.first { ramp($0, at: 0.5625)?.from == 0 })
+        XCTAssertNotEqual(first.trackID, second.trackID)
+        func check(_ mix: AVAudioMixInputParameters, at time: Range<Double>, from: Float, to: Float,
+                   file: StaticString = #filePath, line: UInt = #line) throws {
+            let midpoint = (time.lowerBound + time.upperBound) / 2
+            let actual = try XCTUnwrap(ramp(mix, at: midpoint), file: file, line: line)
+            XCTAssertEqual(actual.range.start.seconds, time.lowerBound, accuracy: 0.0001, file: file, line: line)
+            XCTAssertEqual(actual.range.end.seconds, time.upperBound, accuracy: 0.0001, file: file, line: line)
+            XCTAssertEqual(actual.from, from, file: file, line: line)
+            XCTAssertEqual(actual.to, to, file: file, line: line)
+        }
+        try check(first, at: 0..<0.25, from: 0, to: 0.5)
+        try check(first, at: 0.25..<0.5, from: 0.5, to: 0.5)
+        try check(first, at: 0.5..<0.75, from: 0.5, to: 0)
+        // Only 0.5 s of the second clip fits: both requested fades shrink by 0.5 / 2.
+        try check(second, at: 0.5..<0.625, from: 0, to: 0.25)
+        try check(second, at: 0.625..<1, from: 0.25, to: 0)
+
+        let output = folder.appendingPathComponent("music.mp4")
+        try await StudioExporter.export(project: project, events: StudioEvents(), paths: owned, outputURL: output,
+                                        renderSize: size, codec: .h264, quality: .standard)
+        let sound = try await readSound(AVURLAsset(url: output),
+                                        windows: [0.105..<0.145, 0.355..<0.395, 0.5425..<0.5825, 0.855..<0.895])
+        let full = sound[1].rms
+        XCTAssertGreaterThan(full, 0.05)
+        XCTAssertEqual(sound[0].rms / full, 0.5, accuracy: 0.08, "First clip halfway through its fade-in.")
+        // The two tones are in phase. At 0.5625 their gains sum to 0.375 + 0.125.
+        XCTAssertEqual(sound[2].rms / full, 1, accuracy: 0.08, "Both clips contribute during the overlap.")
+        XCTAssertEqual(sound[3].rms / full, 1.0 / 6, accuracy: 0.06, "Second clip fades to zero at the video end.")
+    }
+
     // MARK: - Voice cleanup
 
     /// White noise from a fixed seed, so every run hears the same fan.
