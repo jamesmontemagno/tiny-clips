@@ -26,6 +26,9 @@ public static class StudioGlyphs
     public static string AddSilence => "\uE74F";
     public static string AddNarration => "\uE720";
 
+    /// <summary>Add music, and the mark on a music clip's block: a note (MusicNote).</summary>
+    public static string AddMusic => "\uEC4F";
+
     /// <summary>Speed and Add speed change: the Speed panel's glyph.</summary>
     public static string AddSpeed => StudioInspectorPanels.GetGlyph(StudioInspectorPanel.Speed);
 
@@ -120,7 +123,7 @@ public static class StudioGlyphs
     [
         .. StudioInspectorPanels.All.Select(StudioInspectorPanels.GetGlyph),
         SplitScene, AddZoom, AddCut, AddSpeed, AddArrow, AddLine, AddPointer, AddCallout, AddText, AddRectangle, AddEllipse, AddShape, AddRedaction, AddEmoji, AddMagnify, AddVideo, BringForward, SendBack, SuggestZooms, RemoveSuggestions, Delete, MergeCaptions,
-        TrimStart, TrimEnd, ResetCrop, ShowScene, SaveRecording, AddSilence, AddNarration,
+        TrimStart, TrimEnd, ResetCrop, ShowScene, SaveRecording, AddSilence, AddNarration, AddMusic,
         OpenProject, OpenRecentProject, SaveProject, DeleteProject, Styles, Highlight,
     ];
 }

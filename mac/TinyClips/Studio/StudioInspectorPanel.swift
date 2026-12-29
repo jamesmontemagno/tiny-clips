@@ -66,7 +66,7 @@ enum StudioInspectorPanel: String, CaseIterable, Identifiable {
         case .speed: return "Speed changes"
         case .annotate: return "Annotations: arrows, callouts, text, shapes, emoji, redaction, and magnifying lenses"
         case .captions: return "Captions: import, edit, and export"
-        case .audio: return "Audio: narration, silences, mute and volume"
+        case .audio: return "Audio: narration, music, silences, mute and volume"
         case .project: return "Project: save, storage, and delete"
         }
     }
@@ -188,6 +188,7 @@ enum StudioSymbol {
     static let addCut = StudioInspectorPanel.cut.symbolName
     static let addSpeed = StudioInspectorPanel.speed.symbolName
     static let addNarration = "mic"
+    static let addMusic = "music.note"
     static let addSilence = "speaker.slash"
     static let addArrow = "arrow.up.right"
     static let addCallout = "text.bubble"
@@ -226,7 +227,7 @@ enum StudioSymbol {
     static var all: [String] {
         StudioInspectorPanel.allCases.map(\.symbolName) + [
             splitScene, addZoom, addCut, addSpeed, addArrow, addCallout, addText, addRectangle, addEllipse, addRedaction, addEmoji, addMagnify, bringForward, sendBack, suggestZooms, removeSuggestions, delete,
-            trimStart, trimEnd, resetCrop, showScene, styles, saveRecording, addNarration, addSilence,
+            trimStart, trimEnd, resetCrop, showScene, styles, saveRecording, addNarration, addMusic, addSilence,
             generateCaptions, noSpeech, importCaptions, exportCaptions, splitCaption, mergeCaption,
             captionProblem, autoFixCaptions, nextCaptionProblem, searchCaptions,
         ]

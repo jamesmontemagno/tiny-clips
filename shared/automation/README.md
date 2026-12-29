@@ -62,6 +62,7 @@ concurrency tokens at commit. Removing a clip never deletes source media. See th
 or moves, trims, mutes, adjusts or removes an existing narration, and with `studio.voiceCleanup.v1`
 sets on-device voice cleanup without changing media. Recording and importing
 narration are UI-only. Discovery returns narration IDs and timing without offering access to input devices or files.
+Studio music is UI-only: discovery leaves music clips out and `studio.timeline.audio` answers `not_found` for them.
 Finished-video caption generation, import, review and output selection are also UI-only. Existing
 `studio.captions.*` operations remain source-scoped. `studio.export` respects the selected track
 and returns `conflict` if it would draw finished captions that need review after an audio change.

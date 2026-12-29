@@ -6,6 +6,7 @@ namespace TinyClips.Core.Studio.Editing;
 public sealed partial class StudioEditorSession
 {
     private bool _voiceCleanupPreviewPending;
+    private bool _audioClipGainGestureChanged;
     private StudioTimelinePreview? _narrationPreview;
     private Task _audioTask = Task.CompletedTask;
     private readonly List<(string Key, StudioSourceAudioPeaks Peaks)> _sourcePeaksCache = [];
@@ -39,7 +40,39 @@ public sealed partial class StudioEditorSession
     }
 
     public bool CanAddNarration => CanAddClips && _preview is not null && ProjectPlayhead < ProjectDuration;
+    /// <summary>Music goes after the music already there, so the playhead need not be before the end.</summary>
+    public bool CanAddMusic => CanAddClips && _preview is not null && ProjectDuration > 0;
     public event Action<int>? NarrationCountingDown;
+
+    /// <summary>
+    /// Adds a music file after the last music, or plays it in place of <paramref name="replaceId"/>'s
+    /// file, as one undoable edit.
+    /// </summary>
+    public Task ImportMusicAsync(string path, string? replaceId, CancellationToken token)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        var task = AddMusicAsync(path, replaceId, token);
+        _audioTask = task;
+        return task;
+    }
+
+    private async Task AddMusicAsync(string path, string? replaceId, CancellationToken cancel)
+    {
+        if (!CanAddMusic || _timelineStore is not StudioProjectStore store)
+            throw new InvalidOperationException("Add music to a playable video.");
+        var change = BeginTimelineChange();
+        using var lease = change.Lease ?? throw new InvalidOperationException(change.Message);
+        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(_lifetime.Token, cancel);
+        var token = lifetime.Token;
+        var playhead = ProjectPlayhead;
+        token.ThrowIfCancellationRequested();
+        using var prepared = await store.StageMusicAsync(lease.BaseProject, path, Path.GetFileNameWithoutExtension(path), playhead, replaceId, token);
+        var outcome = CommitTimelineChange(lease, prepared.ProposedProject, proposal => prepared.Commit(proposal, token));
+        if (!outcome.Succeeded) throw new InvalidOperationException(outcome.Message);
+    }
+
+    public void EditMusicFades(string id, double? fadeIn = null, double? fadeOut = null) =>
+        Edit(model => model.AdoptManifest(StudioTimelineSound.EditMusic(model.Manifest, id, fadeIn, fadeOut)), false);
 
     public Task<float[]> ReadNarrationPeaksAsync(StudioNarrationSource source)
     {
@@ -52,6 +85,19 @@ public sealed partial class StudioEditorSession
         double? sourceStart = null, double? sourceEnd = null, bool remove = false) =>
         Edit(model => model.AdoptManifest(StudioTimelineSound.Edit(model.Manifest, id, muted, volume,
             projectStart: projectStart, sourceStart: sourceStart, sourceEnd: sourceEnd, remove: remove)), false);
+
+    public void SetAudioClipGain(string id, double volume)
+    {
+        if (!IsEditable || Model is not { } model) return;
+        if (!model.IsGroupingEdits)
+        {
+            EditNarration(id, volume: volume);
+            return;
+        }
+        if (!model.ApplyAudioClipGainSample(id, volume)) return;
+        _audioClipGainGestureChanged = true;
+        PublishGestureSample(StudioEditorChanges.AudioClipGain);
+    }
 
     public void SetVoiceCleanup(bool system, string? narrationId, StudioVoiceCleanup settings)
     {
@@ -70,7 +116,7 @@ public sealed partial class StudioEditorSession
         _hasUnsavedEdits = true;
         _voiceCleanupPreviewPending = true;
         // Audio pulls the latest settings as it fills each PCM block.
-        if (_preview is StudioTimelinePreview timeline) timeline.UpdateVoiceCleanup(model.Manifest);
+        if (_preview is IStudioTimelineAudioSettings timeline) timeline.UpdateAudioSettings(model.Manifest);
         if (_preview is StudioPreviewEngine single) single.UpdateVoiceCleanup(model.Manifest);
         RaiseChanged(StudioEditorChanges.VoiceCleanup);
     }

@@ -1194,14 +1194,30 @@ final class StudioProjectStore {
     }
 
     func prepareNarration(destination: StudioProject, url: URL, name: String, start: Double) async throws -> StudioPreparedTimelineBase {
+        try await prepareAudio(destination: destination, url: url, kind: "spoken recording") { base, source in
+            try StudioTimelineSound.add(base, source: source, name: name, start: start)
+        }
+    }
+
+    /// Imports music at `start`, or, given `replacing`, in place of that music clip's file.
+    func prepareMusic(destination: StudioProject, url: URL, name: String, start: Double,
+                      replacing clipID: String? = nil) async throws -> StudioPreparedTimelineBase {
+        try await prepareAudio(destination: destination, url: url, kind: "music file") { base, source in
+            if let clipID { return try StudioTimelineSound.replaceMusic(base, clipID: clipID, source: source, name: name) }
+            return try StudioTimelineSound.addMusic(base, source: source, name: name, start: start)
+        }
+    }
+
+    private func prepareAudio(destination: StudioProject, url: URL, kind: String,
+                              apply: (StudioProject, StudioAudioSource) throws -> StudioProject) async throws -> StudioPreparedTimelineBase {
         let (updated, finish) = try await stageTimelineEdit(destination) { base, staging in
             guard try self.isPlainFile(url) else { throw StudioProjectFolderError.missingFile(url.lastPathComponent) }
             let identity = try self.videoSourceIdentity(at: url)
-            let source = try await StudioNarrationMedia.copy(from: url, into: staging)
+            let source = try await StudioNarrationMedia.copy(from: url, into: staging, kind: kind)
             guard try self.videoSourceIdentity(at: url) == identity else {
-                throw StudioProjectError.invalidProject("The selected recording changed while Studio was reading it.")
+                throw StudioProjectError.invalidProject("The selected \(kind) changed while Studio was reading it.")
             }
-            return try StudioTimelineSound.add(base, source: source, name: name, start: start)
+            return try apply(base, source)
         }
         return StudioPreparedTimelineBase(base: updated, finish: finish)
     }

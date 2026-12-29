@@ -52,6 +52,7 @@ public static class StudioTimelineSound
         foreach (var clip in timeline?.AudioClips ?? [])
         {
             clip.Cleanup?.Validate();
+            clip.Music?.Validate();
             if (string.IsNullOrWhiteSpace(clip.Id) || !ids.Add(clip.Id) || string.IsNullOrWhiteSpace(clip.SourceId)
                 || !durations.TryGetValue(clip.SourceId, out var duration) || !ValidInterval(clip.SourceStart, clip.SourceEnd, duration)
                 || !double.IsFinite(clip.ProjectEnd) || clip.ProjectStart < 0 || clip.ProjectEnd <= clip.ProjectStart
@@ -119,11 +120,112 @@ public static class StudioTimelineSound
 
     private const double MinimumNarration = 0.01;
 
-    private static void RequirePlacement(StudioProject project, double start)
+    private static void RequirePlacement(StudioProject project, double start, string kind = "narration")
     {
         if (!double.IsFinite(start) || start < 0 || project.Timeline is not { Clips.Length: > 0 }
             || start >= StudioTimelineProjection.Duration(project))
-            throw new StudioProjectInvalidException("Place the narration before the end of the video.");
+            throw new StudioProjectInvalidException($"Place the {kind} before the end of the video.");
+    }
+
+    /// <summary>How loud new music starts, so it sits under speech.</summary>
+    public const double MusicVolume = 0.25;
+
+    /// <summary>
+    /// Where a new music clip starts: right after the music that ends last, so tracks play back to
+    /// back, or at the playhead when that is the end of the video or past it, or else at the start.
+    /// </summary>
+    public static double NextMusicStart(StudioProject project, double playhead)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        var duration = project.Timeline is { Clips.Length: > 0 } ? StudioTimelineProjection.Duration(project) : 0;
+        var music = (project.Timeline?.AudioClips ?? []).Where(clip => clip.Music is not null).ToArray();
+        var after = music.Length == 0 ? 0 : music.Max(clip => clip.ProjectEnd);
+        if (after < duration) return after;
+        return double.IsFinite(playhead) && playhead >= 0 && playhead < duration ? playhead : 0;
+    }
+
+    /// <summary>
+    /// The fades a music clip plays with, ending where the clip or the video ends. Fades that would
+    /// overlap are shortened in proportion; the stored lengths stay for later edits.
+    /// </summary>
+    public static (double FadeIn, double FadeOut) MusicFades(StudioAudioClip clip, double videoDuration)
+    {
+        ArgumentNullException.ThrowIfNull(clip);
+        if (clip.Music is not { } music) return (0, 0);
+        var length = Math.Max(0, Math.Min(clip.ProjectEnd, videoDuration) - clip.ProjectStart);
+        var total = music.FadeIn + music.FadeOut;
+        if (total <= length || total <= 0) return (music.FadeIn, music.FadeOut);
+        var scale = length / total;
+        return (music.FadeIn * scale, music.FadeOut * scale);
+    }
+
+    /// <summary>The fade gain, 0 to 1 and not counting volume, of a clip at an edited-video time.</summary>
+    public static double MusicGain(StudioAudioClip clip, double time, double videoDuration)
+    {
+        var (fadeIn, fadeOut) = MusicFades(clip, videoDuration);
+        var end = Math.Min(clip.ProjectEnd, videoDuration);
+        var gain = 1.0;
+        if (fadeIn > 0) gain = Math.Min(gain, (time - clip.ProjectStart) / fadeIn);
+        if (fadeOut > 0) gain = Math.Min(gain, (end - time) / fadeOut);
+        return Math.Clamp(gain, 0, 1);
+    }
+
+    internal static StudioProject AddMusic(StudioProject project, StudioNarrationSource source, string name, double start)
+    {
+        RequirePlacement(project, start, "music");
+        var timeline = project.Timeline!;
+        var clip = new StudioAudioClip
+        {
+            Id = Guid.NewGuid().ToString("D"), SourceId = source.Id, Name = name, ProjectStart = start,
+            SourceEnd = source.Duration, Volume = MusicVolume, Music = new(),
+        };
+        var updated = project with
+        {
+            SchemaVersion = Math.Max(3, project.SchemaVersion),
+            Timeline = timeline with { AudioSources = [.. timeline.AudioSources ?? [], source], AudioClips = [.. timeline.AudioClips ?? [], clip] },
+        };
+        Validate(updated);
+        return updated;
+    }
+
+    /// <summary>
+    /// Plays all of a new file in place of a music clip's file, from the same start and with the same
+    /// level, mute and fades. The old file stays in the project so Undo can bring it back.
+    /// </summary>
+    internal static StudioProject ReplaceMusic(StudioProject project, string clipId, StudioNarrationSource source, string name)
+    {
+        var timeline = project.Timeline ?? throw new StudioProjectInvalidException("The project needs a video timeline.");
+        var clips = timeline.AudioClips ?? [];
+        if (!clips.Any(clip => clip.Id == clipId && clip.Music is not null))
+            throw new StudioProjectInvalidException("No such music.");
+        var updated = project with
+        {
+            Timeline = timeline with
+            {
+                AudioSources = [.. timeline.AudioSources ?? [], source],
+                AudioClips = clips.Select(clip => clip.Id == clipId
+                    ? clip with { SourceId = source.Id, Name = name, SourceStart = 0, SourceEnd = source.Duration }
+                    : clip).ToArray(),
+            },
+        };
+        Validate(updated);
+        return updated;
+    }
+
+    internal static StudioProject EditMusic(StudioProject project, string clipId, double? fadeIn = null, double? fadeOut = null)
+    {
+        var timeline = project.Timeline ?? throw new StudioProjectInvalidException("The project needs a video timeline.");
+        var clips = timeline.AudioClips ?? [];
+        var clip = clips.FirstOrDefault(item => item.Id == clipId && item.Music is not null)
+            ?? throw new StudioProjectInvalidException("No such music.");
+        var music = clip.Music! with { FadeIn = fadeIn ?? clip.Music!.FadeIn, FadeOut = fadeOut ?? clip.Music.FadeOut };
+        music.Validate();
+        var updated = project with
+        {
+            Timeline = timeline with { AudioClips = clips.Select(item => item.Id == clipId ? item with { Music = music } : item).ToArray() },
+        };
+        Validate(updated);
+        return updated;
     }
 
     internal static StudioProject Add(StudioProject project, StudioNarrationSource source, string name, double start)
@@ -165,7 +267,8 @@ public static class StudioTimelineSound
         {
             if (silences is not null) throw new StudioProjectInvalidException("Silences apply to original video audio only.");
             if (systemCleanup is not null) throw new StudioProjectInvalidException("Computer audio cleanup applies to video clips only.");
-            if (projectStart is { } start && start != recording.ProjectStart) RequirePlacement(project, start);
+            if (projectStart is { } start && start != recording.ProjectStart)
+                RequirePlacement(project, start, recording.Music is null ? "narration" : "music");
             var replacement = recording with
             {
                 ProjectStart = projectStart ?? recording.ProjectStart, SourceStart = sourceStart ?? recording.SourceStart,

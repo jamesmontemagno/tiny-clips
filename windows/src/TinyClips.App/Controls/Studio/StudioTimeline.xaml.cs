@@ -29,7 +29,7 @@ public sealed partial class StudioTimeline : UserControl
         AddLane(AnnotationLaneHost, new StudioAnnotationLane(viewModel), StudioInspectorPanels.GetGlyph(StudioInspectorPanel.Annotate));
         AddLane(SilenceLaneHost, new StudioSoundLane(viewModel), StudioGlyphs.AddSilence);
         PastEndNarration.Height = StudioTimelineLayout.RowHeight;
-        AddTrackIcon(PastEndNarration, StudioGlyphs.AddNarration, "Narration");
+        AddTrackIcon(PastEndNarration, StudioGlyphs.AddNarration, "Narration and music");
         AddTrackIcon(TrimRow, "\uE78A", "Trim selected clip");
         InitializeHighlights();
         ClipStrip = new StudioClipStripView(viewModel, CreateNavigation());
@@ -89,6 +89,7 @@ public sealed partial class StudioTimeline : UserControl
     };
     private bool _updatingScale;
     private int _narrationRows;
+    private int _musicRowStart;
 
     private StackPanel CreateNavigation()
     {
@@ -345,15 +346,24 @@ public sealed partial class StudioTimeline : UserControl
     private void UpdateLanes()
     {
         var count = ViewModel.NarrationRows.Count;
+        var music = ViewModel.MusicRowStart;
+        // A row's name and icon say narration or music. Rebuild them when that boundary moves.
+        if (music != _musicRowStart)
+        {
+            while (_narrationRows > 0) LanesStack.Children.RemoveAt(--_narrationRows);
+            _musicRowStart = music;
+        }
         while (_narrationRows > count) LanesStack.Children.RemoveAt(--_narrationRows);
         while (_narrationRows < count)
         {
             var row = new Grid();
-            AddLane(row, new StudioSoundLane(ViewModel, _narrationRows), StudioGlyphs.AddNarration);
+            var isMusic = _narrationRows >= music;
+            AddLane(row, new StudioSoundLane(ViewModel, _narrationRows, isMusic ? _narrationRows - music : null),
+                isMusic ? StudioGlyphs.AddMusic : StudioGlyphs.AddNarration);
             LanesStack.Children.Insert(_narrationRows, row);
             _narrationRows++;
         }
-        var pastEnd = count == 0 && ViewModel.Narrations.Length > 0;
+        var pastEnd = count == 0 && ViewModel.AudioClips.Length > 0;
         PastEndNarration.Visibility = pastEnd ? Visibility.Visible : Visibility.Collapsed;
         var project = ViewModel.ClipStrip.Count > 1 ? ViewModel.Manifest : ViewModel.Project;
         LaneViewport.Height = project is null ? 0 : StudioTimelineLayout.ViewportHeight(project, pastEnd ? 1 : count);
@@ -363,7 +373,7 @@ public sealed partial class StudioTimeline : UserControl
         if (count > 0) _ = ViewModel.LoadNarrationPeaksAsync();
     }
 
-    private void OnPastEndNarrationClick(object sender, RoutedEventArgs e) => ViewModel.SelectSound(ViewModel.Narrations[0].Id);
+    private void OnPastEndNarrationClick(object sender, RoutedEventArgs e) => ViewModel.SelectSound(ViewModel.AudioClips[0].Id);
 
     // A paused playhead goes on to where the new scene has been entered, and no scene can be
     // split again that close to its end. Split is then switched off by what it did. The focus

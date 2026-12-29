@@ -27,7 +27,21 @@ public sealed partial class StudioProjectStore
         double projectStart, CancellationToken token)
     {
         var snapshot = CloneProject(destination);
-        return Task.Run(() => StageTimeline(snapshot, [], token, (path, name, projectStart)), token);
+        return Task.Run(() => StageTimeline(snapshot, [], token,
+            (path, "spoken recording", (project, audio) => StudioTimelineSound.Add(project, audio, name, projectStart))), token);
+    }
+
+    /// <summary>
+    /// Copies a music file into the project, as a new clip that starts where
+    /// <see cref="StudioTimelineSound.NextMusicStart"/> says, or in place of the file of <paramref name="replaceId"/>.
+    /// </summary>
+    internal Task<StudioPreparedTimelineEdit> StageMusicAsync(StudioProject destination, string path, string name,
+        double playhead, string? replaceId, CancellationToken token)
+    {
+        var snapshot = CloneProject(destination);
+        return Task.Run(() => StageTimeline(snapshot, [], token, (path, "music file", (project, audio) => replaceId is null
+            ? StudioTimelineSound.AddMusic(project, audio, name, StudioTimelineSound.NextMusicStart(project, playhead))
+            : StudioTimelineSound.ReplaceMusic(project, replaceId, audio, name))), token);
     }
 
     /// <summary>
@@ -44,7 +58,7 @@ public sealed partial class StudioProjectStore
 
     private StudioPreparedTimelineEdit StageTimeline(
         StudioProject destination, StudioTimelineImport[] imports, CancellationToken token,
-        (string Path, string Name, double Start)? narration = null, StudioOverlaySource? overlay = null,
+        (string Path, string Kind, Func<StudioProject, StudioNarrationSource, StudioProject> Apply)? audioImport = null, StudioOverlaySource? overlay = null,
         Func<string, string, StudioOverlaySource>? stageOverlay = null)
     {
         var leases = new List<IDisposable>();
@@ -101,10 +115,10 @@ public sealed partial class StudioProjectStore
             // and frame rate, from the first take that lands (section 17.3).
             if (StudioProjectMedia.HasNoRootRecording(basis) && sources.Count > existing)
                 proposed = proposed with { Sources = sources[existing].Sources };
-            if (narration is { } voice)
+            if (audioImport is { } sound)
             {
-                var audio = StudioNarrationMedia.Import(voice.Path, staging, token);
-                proposed = StudioTimelineSound.Add(proposed, audio, voice.Name, voice.Start);
+                var audio = StudioNarrationMedia.Import(sound.Path, staging, token, sound.Kind);
+                proposed = sound.Apply(proposed, audio);
             }
             proposed = CloneProject(proposed);
             _ = StudioProjectMedia.Files(proposed, directory, staging);

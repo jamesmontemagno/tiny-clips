@@ -708,6 +708,7 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
         center()
         StudioMenuCommands.installIfNeeded()
 
+        viewModel.audioPickerWindow = self
         viewModel.requestClose = { [weak self] in
             self?.close()
         }
@@ -736,6 +737,7 @@ final class StudioWindow: NSWindow, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        viewModel.audioPickerWindow = nil
         viewModel.requestClose = nil
         viewModel.presentWindow = nil
         viewModel.isWindowInFront = nil

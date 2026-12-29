@@ -94,7 +94,7 @@ internal sealed partial class WindowChecks
         [
             "Scene: layout, splits, and transitions", "Background and padding",
             "Screen: corners, shadow, and crop", "Pointer: size, motion, and click highlights", "Camera: placement, appearance, and crop",
-            "Zooms", "Annotations: arrows, callouts, text, shapes, emoji, redaction, and magnifying lenses", "Cuts", "Speed changes", "Captions: import, edit, and export", "Audio: narration, silences, mute and volume", "Project: badge, storage, and project folder",
+            "Zooms", "Annotations: arrows, callouts, text, shapes, emoji, redaction, and magnifying lenses", "Cuts", "Speed changes", "Captions: import, edit, and export", "Audio: narration, music, silences, mute and volume", "Project: badge, storage, and project folder",
         ];
 
         // As it opens.

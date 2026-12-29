@@ -96,6 +96,7 @@ public sealed partial class StudioWindow : Window
 
         _inspector = new StudioInspector(viewModel);
         InspectorHost.Child = _inspector;
+        AudioImportStatus.LayoutUpdated += (_, _) => PlaceAudioImportStatus();
         _timeline = new StudioTimelineControl(viewModel);
         TimelineHost.Child = _timeline;
         _timeline.FrameActionRequested += OnFrameActionRequested;
@@ -319,6 +320,11 @@ public sealed partial class StudioWindow : Window
             RootGrid.UpdateLayout();
             UnavailablePanel.Focus(FocusState.Programmatic);
         }
+        else if (ViewModel.IsImportingAudio)
+        {
+            RootGrid.UpdateLayout();
+            CancelAudioImportButton.Focus(FocusState.Programmatic);
+        }
         else if (ViewModel.IsAddingNarration)
         {
             (ViewModel.IsRecordingNarration ? StopNarrationButton : CancelNarrationButton).Focus(FocusState.Programmatic);
@@ -463,7 +469,11 @@ public sealed partial class StudioWindow : Window
             AttachPreviewView();
         }
 
-        if (e.PropertyName == nameof(StudioViewModel.IsRecordingNarration)) RequestFocus(FocusRequest.Opened);
+        if (e.PropertyName is nameof(StudioViewModel.IsRecordingNarration) or nameof(StudioViewModel.IsImportingAudio))
+        {
+            _audioImportScrolled = false;
+            RequestFocus(FocusRequest.Opened);
+        }
         var isBusy = ViewModel.IsExporting || ViewModel.IsSavingProject || ViewModel.IsAddingNarration;
         if (isBusy == _wasBusy)
         {
@@ -483,6 +493,25 @@ public sealed partial class StudioWindow : Window
 
     private void OnClipNameTrimmedChanged(TextBlock sender, IsTextTrimmedChangedEventArgs args) =>
         ToolTipService.SetToolTip(sender, sender.IsTextTrimmed ? sender.Text : null);
+
+    private bool _audioImportScrolled;
+
+    // Lays the import progress over the room the Audio panel keeps for it.
+    private void PlaceAudioImportStatus()
+    {
+        if (_isClosed || !ViewModel.IsImportingAudio) return;
+        var slot = _inspector.AudioImportPlaceholder;
+        if (slot.ActualWidth <= 0 || slot.XamlRoot is null) return;
+        if (!_audioImportScrolled)
+        {
+            _audioImportScrolled = true;
+            slot.StartBringIntoView();
+        }
+        var origin = slot.TransformToVisual(EditorHost).TransformPoint(default);
+        var margin = new Thickness(origin.X, origin.Y, 0, 0);
+        if (!AudioImportStatus.Margin.Equals(margin)) AudioImportStatus.Margin = margin;
+        if (AudioImportStatus.Width != slot.ActualWidth) AudioImportStatus.Width = slot.ActualWidth;
+    }
 
     private void OnExportClick(SplitButton sender, SplitButtonClickEventArgs e) => _ = ViewModel.ExportAsync();
 
@@ -1109,6 +1138,7 @@ public sealed partial class StudioWindow : Window
         _exportOptionsFlyout?.Hide();
         _exportOptionsAnswer?.TrySetResult(false);
         ViewModel.AddNarrationRequested -= OnAddNarration;
+        ViewModel.AddMusicRequested -= OnAddMusic;
         ViewModel.AddImageOverlayRequested -= OnAddImageOverlay;
         ViewModel.AddVideoOverlayRequested -= OnAddVideoOverlay;
         _timeline.ClipStrip.AddRequested -= OnClipAddRequested;

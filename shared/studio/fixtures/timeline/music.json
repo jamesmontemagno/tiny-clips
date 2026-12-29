@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 3,
+  "id": "6b0e3f0c-6a43-4b0c-9a4f-3e1d4d1c2b7a",
+  "sources": { "screen": { "width": 640, "height": 360, "duration": 6 } },
+  "mediaSources": [
+    { "id": "screen", "kind": "flatVideo", "sources": { "screen": { "width": 640, "height": 360, "duration": 6 } } }
+  ],
+  "timeline": {
+    "clips": [
+      { "id": "a", "sourceId": "screen", "sourceStart": 0, "sourceEnd": 4,
+        "edits": { "cuts": [{ "start": 1, "end": 2 }] },
+        "audio": { "silences": [{ "start": 2.25, "end": 3.5 }] } },
+      { "id": "b", "sourceId": "screen", "sourceStart": 4, "sourceEnd": 6, "transitionIn": "crossDissolve",
+        "edits": { "speed": [{ "start": 5, "end": 6, "rate": 2 }] } }
+    ],
+    "audioSources": [
+      { "id": "voice", "file": "narration-test.wav", "duration": 5 },
+      { "id": "song-a", "file": "narration-song-a.wav", "duration": 2 },
+      { "id": "song-b", "file": "narration-song-b.wav", "duration": 30 }
+    ],
+    "audioClips": [
+      { "id": "first", "sourceId": "voice", "name": "Intro", "projectStart": 1, "sourceStart": 0.5, "sourceEnd": 4, "volume": 0.5 },
+      { "id": "song-1", "sourceId": "song-a", "name": "Opening", "projectStart": 0, "sourceEnd": 2, "volume": 0.25,
+        "music": { "fadeIn": 0.5, "fadeOut": 0.25, "futureMusic": "kept" } },
+      { "id": "song-2", "sourceId": "song-b", "name": "Theme", "projectStart": 2, "sourceStart": 1, "sourceEnd": 30, "volume": 0.25,
+        "music": { "fadeIn": 1, "fadeOut": 3 } }
+    ]
+  }
+}

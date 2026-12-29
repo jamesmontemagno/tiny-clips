@@ -279,6 +279,14 @@ public sealed class StudioWindowService : IStudioProjectHost
         return (await picker.PickSingleFileAsync())?.Path;
     }
 
+    internal static async Task<string?> PickMusicAsync(Window owner)
+    {
+        var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.MusicLibrary, ViewMode = PickerViewMode.List };
+        foreach (var extension in new[] { ".mp3", ".m4a", ".aac", ".wav" }) picker.FileTypeFilter.Add(extension);
+        InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(owner));
+        return (await picker.PickSingleFileAsync())?.Path;
+    }
+
     internal static async Task<string?> PickImageOverlayAsync(Window owner)
     {
         var picker = new FileOpenPicker

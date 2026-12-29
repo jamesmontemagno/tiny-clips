@@ -166,6 +166,12 @@ final class StudioEditorState: ObservableObject {
         return true
     }
 
+    func applyAudioClipGainSample(_ id: String, volume: Double) throws -> Bool {
+        guard var current = model, try current.applyAudioClipGainSample(id, volume: volume) else { return false }
+        model = current
+        return true
+    }
+
     // Only the trim bar draws this draft. Publishing the model here would refresh every inspector.
     func applyTrimSample(isStart: Bool, to time: Double) -> Bool {
         guard let model, model.isGroupingEdits else { return false }
@@ -576,6 +582,7 @@ final class StudioViewModel: ObservableObject {
     private(set) var isInGesture = false
     private var gestureChanged = false
     private var narrationCleanupGestureChanged = false
+    private var audioClipGainGestureChanged = false
     private var gesturePreviewTask: Task<Void, Never>?
     private var trimChase = StudioChaseSeek()
     private var needsPreviewRefresh = false
@@ -1506,6 +1513,8 @@ final class StudioViewModel: ObservableObject {
     }
 
     private(set) var narrationRows: [[StudioAudioClip]] = []
+    /// The first of `narrationRows` that holds music. Music rows follow the narration rows.
+    private(set) var musicRowStart = 0
 
     private func updateTimeline(_ map: StudioTimelineMap?, for manifest: StudioProject) {
         timelineMap = map
@@ -1523,7 +1532,10 @@ final class StudioViewModel: ObservableObject {
             if updated != chapterReview { chapterReview = updated }
         }
         let clips = manifest.timeline?.audioClips ?? []
-        narrationRows = StudioTimelineSound.rows(clips.filter { $0.projectStart < (map?.duration ?? 0) })
+        let audible = clips.filter { $0.projectStart < (map?.duration ?? 0) }
+        let spoken = StudioTimelineSound.rows(audible.filter { !$0.isMusic })
+        musicRowStart = spoken.count
+        narrationRows = spoken + StudioTimelineSound.rows(audible.filter(\.isMusic))
         // Reserve one row for the editing link when all narration falls past the video end.
         if narrationRows.isEmpty, !clips.isEmpty { narrationRows = [[]] }
         minimumTimelineDetailHeight = StudioTimelineLane.minimumStackHeight(in: manifest, narrationRows: narrationRows.count)
@@ -1747,9 +1759,14 @@ final class StudioViewModel: ObservableObject {
         editor?.commitEditingGroup()
         guard isInGesture else { return }
         isInGesture = false
+        let audioClipGainChanged = audioClipGainGestureChanged
+        audioClipGainGestureChanged = false
+        if audioClipGainChanged, let manifest {
+            updateTimeline(timelineMap, for: manifest)
+        }
         if gestureChanged {
             gestureChanged = false
-            if gesturePreviewTask != nil || restorePreview {
+            if gesturePreviewTask != nil || restorePreview || audioClipGainChanged {
                 gesturePreviewTask?.cancel()
                 gesturePreviewTask = nil
                 if !isTornDown { refreshPreview() }
@@ -2729,6 +2746,8 @@ final class StudioViewModel: ObservableObject {
     var silences: [StudioTimeRange] { project?.audio.silences ?? [] }
     var videoDuration: Double { timelineMap?.duration ?? editor?.outputDuration ?? 0 }
     var canAddNarration: Bool { canAssemble && !isPlanOnly && projectPlayhead < videoDuration }
+    var music: [StudioAudioClip] { narration.filter(\.isMusic) }
+    var canAddMusic: Bool { canAssemble && !isPlanOnly && videoDuration > 0 }
 
     var originalAudioSourceID: String {
         guard let source = project?.sources.screen else { return "" }
@@ -2781,8 +2800,87 @@ final class StudioViewModel: ObservableObject {
             let updated = try StudioTimelineSound.edit(manifest, clipID: id, muted: muted, volume: volume, projectStart: projectStart,
                                                        sourceStart: sourceStart, sourceEnd: sourceEnd, remove: remove)
             edit { $0.applyManifestEdit(StudioEditableState(project: updated)) }
-            if remove { selectSound(); announce("Narration removed from the video.") }
+            if remove {
+                let wasMusic = manifest.timeline?.audioClips.first { $0.id == id }?.isMusic == true
+                selectSound()
+                announce(wasMusic ? "Music removed from the video." : "Narration removed from the video.")
+            }
         } catch { assemblyError = error.localizedDescription }
+    }
+
+    func setAudioClipGain(_ id: String, volume: Double) {
+        guard isEditable, !isTornDown else { return }
+        guard isInGesture, selectedNarrationID == id, editor?.isGroupingEdits == true else {
+            editNarration(id, volume: volume)
+            return
+        }
+        do {
+            if try editorState.applyAudioClipGainSample(id, volume: volume) {
+                audioClipGainGestureChanged = true
+                requestGesturePreview()
+            }
+        } catch { assemblyError = error.localizedDescription }
+    }
+
+    /// Fade lengths of a music clip, in seconds. A fade field commits once, so this is one undo step.
+    func editMusicFades(_ id: String, fadeIn: Double? = nil, fadeOut: Double? = nil) {
+        guard isEditable, let manifest else { return }
+        do {
+            let updated = try StudioTimelineSound.editMusic(manifest, clipID: id, fadeIn: fadeIn, fadeOut: fadeOut)
+            edit { $0.applyManifestEdit(StudioEditableState(project: updated)) }
+        } catch { assemblyError = error.localizedDescription }
+    }
+
+    weak var audioPickerWindow: NSWindow?
+
+    private func pickAudioFile(_ picker: NSOpenPanel, onSelection: @escaping @MainActor @Sendable (URL) -> Void) {
+        picker.allowedContentTypes = StudioNarrationMedia.extensions.compactMap { UTType(filenameExtension: $0) }
+        picker.canChooseDirectories = false
+        // Let the narration popover dismiss before attaching the picker to Studio itself.
+        Task { @MainActor [weak self] in
+            guard let self, !self.isTornDown, let window = self.audioPickerWindow,
+                  window.attachedSheet == nil else { return }
+            picker.beginSheetModal(for: window) { response in
+                MainActor.assumeIsolated {
+                    guard response == .OK, let url = picker.url else { return }
+                    onSelection(url)
+                }
+            }
+        }
+    }
+
+    /// Imports music after the last music clip, or, given `replacing`, in place of that clip's file.
+    func importMusic(replacing clipID: String? = nil) {
+        guard canAddMusic else { return }
+        pause()
+        let picker = NSOpenPanel()
+        picker.title = clipID == nil ? "Add Music" : "Replace Music"
+        picker.prompt = clipID == nil ? "Add" : "Replace"
+        picker.directoryURL = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask).first
+        pickAudioFile(picker) { [weak self] url in self?.addMusic(url, replacing: clipID) }
+    }
+
+    private func addMusic(_ url: URL, replacing clipID: String?) {
+        guard canAddMusic, !isTornDown, let manifest else { return }
+        let start = clipID == nil ? StudioTimelineSound.nextMusicStart(manifest, playhead: projectPlayhead) : 0
+        let selected = selectedClipID
+        let name = url.deletingPathExtension().lastPathComponent
+        runAssembly(message: clipID == nil ? "Importing music…" : "Replacing music…", didCommit: { [self] in
+            if let clipID {
+                selectSound(narrationID: clipID)
+                announce("Music replaced with \(name).")
+            } else {
+                seekProject(to: start, preferring: selected)
+                selectSound(narrationID: music.last?.id)
+                announce("Music added at \(StudioEditorModel.formattedTime(start)).")
+            }
+        }) { [self] destination in
+            let scoped = url.startAccessingSecurityScopedResource()
+            defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+            let prepared = try await store.prepareMusic(destination: destination, url: url, name: name, start: start, replacing: clipID)
+            guard let id = selected ?? prepared.base.timeline?.clips.first?.id else { throw StudioEditorInputError("No video to add music to.") }
+            return (prepared.base, id, [prepared])
+        }
     }
 
     func addSilence() {
@@ -2835,10 +2933,9 @@ final class StudioViewModel: ObservableObject {
         let start = projectPlayhead
         let picker = NSOpenPanel()
         picker.title = "Import Spoken Recording"
-        picker.allowedContentTypes = StudioNarrationMedia.extensions.compactMap { UTType(filenameExtension: $0) }
-        picker.canChooseDirectories = false
-        guard picker.runModal() == .OK, let url = picker.url else { return }
-        addNarration(url: url, microphone: nil, start: start)
+        pickAudioFile(picker) { [weak self] url in
+            self?.addNarration(url: url, microphone: nil, start: start)
+        }
     }
 
     func recordNarration(_ microphone: MicrophoneDeviceOption) {
@@ -2856,7 +2953,7 @@ final class StudioViewModel: ObservableObject {
     }
 
     private func addNarration(url: URL?, microphone: MicrophoneDeviceOption?, start: Double) {
-        guard canAssemble, !isPlanOnly, start < videoDuration else { return }
+        guard canAssemble, !isTornDown, !isPlanOnly, start < videoDuration else { return }
         let selected = selectedClipID
         runAssembly(message: microphone == nil ? "Importing narration…" : "Preparing microphone…", didCommit: { [self] in
             seekProject(to: start, preferring: selected)
@@ -5736,7 +5833,7 @@ final class StudioViewModel: ObservableObject {
             saveTask?.cancel()
             saveTask = nil
             gestureChanged = true
-            refreshPreview()
+            refreshGesturePreview()
             return
         }
 
@@ -5750,7 +5847,15 @@ final class StudioViewModel: ObservableObject {
             try? await Task.sleep(nanoseconds: 16_000_000)
             guard !Task.isCancelled, let self, !self.isTornDown else { return }
             self.gesturePreviewTask = nil
-            self.refreshPreview()
+            self.refreshGesturePreview()
+        }
+    }
+
+    private func refreshGesturePreview() {
+        if audioClipGainGestureChanged, let manifest {
+            playback?.updateAudioClipGain(from: manifest)
+        } else {
+            refreshPreview()
         }
     }
 
@@ -6036,6 +6141,9 @@ final class StudioViewModel: ObservableObject {
                                                 holdingVideoOverlayTiming: isInGesture)
             guard !isTornDown else { return }
             if item !== previousItem {
+                if audioClipGainGestureChanged, let manifest {
+                    playback.updateAudioClipGain(from: manifest)
+                }
                 // A new player item starts at zero, so put the playhead back. Whether to go on
                 // playing is asked now and not before the wait above: a pause, a scrub or a
                 // frame step that came in while the item was being built has to hold.

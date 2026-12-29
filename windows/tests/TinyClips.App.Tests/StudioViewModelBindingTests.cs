@@ -230,6 +230,49 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
     }
 
     [Fact]
+    public async Task MusicVolumeDragRefreshesOnlyGainAndReadout()
+    {
+        var id = CreateProject(project =>
+        {
+            var root = StudioTimelineEditing.ToTimelineProject(project);
+            return root with
+            {
+                SchemaVersion = 3,
+                Timeline = root.Timeline! with
+                {
+                    AudioSources = [new() { Id = "song", File = "narration-song.wav", Duration = 2 }],
+                    AudioClips = [new() { Id = "music", SourceId = "song", SourceEnd = 2, Volume = 0.25, Music = new() }],
+                },
+            };
+        }, camera: false);
+        var vm = await OpenAsync(id, _controls);
+        vm.SelectSound(voiceId: "music");
+        Pump();
+        var changes = new List<string?>();
+        vm.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        var previewUpdates = Preview.Updates.Count;
+        vm.BeginGesture();
+        changes.Clear();
+        vm.NarrationVolume = 0.6;
+        vm.NarrationVolume = 0.8;
+        Pump();
+        Assert.Equal("80%", vm.NarrationVolumeText);
+        Assert.Equal([nameof(vm.NarrationVolume), nameof(vm.NarrationVolumeText), nameof(vm.NarrationVolume), nameof(vm.NarrationVolumeText)], changes);
+        Assert.Equal(previewUpdates, Preview.Updates.Count);
+        vm.EndGesture();
+        Assert.Single(changes, name => name == string.Empty);
+        vm.Undo();
+        Assert.Equal("25%", vm.NarrationVolumeText);
+        Assert.False(vm.CanUndo);
+
+        // Keyboard and accessibility changes don't open a pointer gesture.
+        vm.NarrationVolume = 0.4;
+        Assert.Equal("40%", vm.NarrationVolumeText);
+        Assert.True(vm.CanUndo);
+        await CloseAsync(vm);
+    }
+
+    [Fact]
     public async Task AnnotationSliders_KeepLabelsAndHandlesInStepWithoutRefreshingTheWindow()
     {
         var vm = await OpenAsync(CreateEditedProject(), _controls);
@@ -1037,13 +1080,18 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         if (laterClip) model.ScrubProject(expectedStart);
         else model.Scrub(6.375);
         Assert.Equal(6.375, model.Playhead);
+        var sawImportStatus = false;
+        model.PropertyChanged += (_, _) => sawImportStatus |= model.IsImportingAudio && !model.ShowsNarrationStatus;
         await model.AddNarrationAsync(() =>
         {
             Assert.False(model.IsEditable);
+            Assert.False(model.ShowsNarrationStatus || model.IsImportingAudio);
             model.Scrub(8);
             return Task.FromResult<string?>(file);
         }, null, TestContext.Current.CancellationToken);
         Pump();
+        Assert.True(sawImportStatus);
+        Assert.False(model.ShowsNarrationStatus || model.IsImportingAudio);
         Assert.False(model.HasError, model.ErrorMessage);
         Assert.Equal(expectedStart, model.SelectedNarration!.ProjectStart);
         Assert.Equal(expectedStart, model.ProjectPlayhead);
@@ -1063,6 +1111,52 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
         Pump();
         Assert.Equal(laterClip ? 2 : 1, model.Manifest!.SchemaVersion);
         Assert.Empty(_controls.OutOfStep());
+    }
+
+    [Fact]
+    public async Task CancelingTheMusicPickerDoesNotLockSaveOrRefreshTheEditor()
+    {
+        var id = CreateProject();
+        var model = await OpenAsync(id, enableTimelineImports: true);
+        model.IsMuted = true;
+        var changes = new List<string?>();
+        model.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
+        var choice = new TaskCompletionSource<string?>();
+        var import = model.AddMusicAsync(() => choice.Task, null, TestContext.Current.CancellationToken);
+        Assert.False(import.IsCompleted);
+        Assert.True(model.IsEditable);
+        Assert.False(model.ShowsNarrationStatus || model.IsImportingAudio);
+        Assert.False(Projects.Load(id).Audio.Muted);
+        choice.SetResult(null);
+        await import;
+        Assert.Empty(changes);
+        Assert.False(Projects.Load(id).Audio.Muted);
+        Assert.Empty(model.MusicClips);
+        Assert.True(model.CanUndo);
+        Assert.True(model.CanAddMusic);
+        await CloseAsync(model);
+    }
+
+    [Fact]
+    public async Task ChoosingMusicStartsImportAndKeepsPendingEdits()
+    {
+        var id = CreateProject();
+        var model = await OpenAsync(id, enableTimelineImports: true);
+        model.IsMuted = true;
+        var file = Path.Combine(Projects.GetPaths(Projects.Load(id)).ProjectDirectory, "song.wav");
+        using (var writer = new NAudio.Wave.WaveFileWriter(file, new NAudio.Wave.WaveFormat(48000, 16, 2)))
+            writer.Write(new byte[48000 * 4].AsSpan());
+        var sawImportStatus = false;
+        model.PropertyChanged += (_, _) => sawImportStatus |= model.IsImportingAudio && !model.ShowsNarrationStatus;
+
+        await model.AddMusicAsync(() => Task.FromResult<string?>(file), null, TestContext.Current.CancellationToken);
+
+        Assert.False(model.HasError, model.ErrorMessage);
+        Assert.True(sawImportStatus);
+        Assert.False(model.IsImportingAudio);
+        Assert.Equal(Assert.Single(model.MusicClips).Id, model.SelectedMusic?.Id);
+        Assert.True(model.IsMuted);
+        await CloseAsync(model);
     }
 
     [Fact]

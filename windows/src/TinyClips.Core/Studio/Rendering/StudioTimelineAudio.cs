@@ -12,7 +12,7 @@ internal sealed class StudioTimelineAudio : IStudioPcmSource, IDisposable
     private readonly short[] _output = new short[BlockSamples * 2];
     private readonly CancellationToken _cancellationToken;
     private readonly StudioProject _project;
-    private StudioProject? _liveCleanup;
+    private StudioProject? _liveAudioSettings;
     private long _cursor;
 
     public StudioTimelineAudio(StudioProject project, StudioProjectPaths paths, CancellationToken cancellationToken, bool sourceClock = false)
@@ -52,7 +52,8 @@ internal sealed class StudioTimelineAudio : IStudioPcmSource, IDisposable
             var offset = StudioRenderingMath.SecondsToSamples(clip.ProjectStart, Format.SampleRate);
             var start = StudioRenderingMath.SecondsToSamples(clip.SourceStart, Format.SampleRate);
             var end = Math.Min(StudioRenderingMath.SecondsToSamples(clip.SourceEnd, Format.SampleRate), start + TotalSamples - offset);
-            if (end > start) entries.Add(new(clip.Id, path, source.Duration, clip.Volume, [new(start, end, offset)]));
+            if (end > start) entries.Add(new(clip.Id, path, source.Duration, clip.Volume, [new(start, end, offset)],
+                Music: clip.Music is null ? null : clip, VideoDuration: map.Duration));
         }
         _entries = entries.ToArray();
     }
@@ -61,7 +62,7 @@ internal sealed class StudioTimelineAudio : IStudioPcmSource, IDisposable
     public bool HasAudio => _entries.Length > 0;
     public long TotalSamples { get; }
 
-    internal void UpdateCleanup(StudioProject project) => Volatile.Write(ref _liveCleanup, StudioTimelineEditing.ToTimelineProject(project));
+    internal void UpdateAudioSettings(StudioProject project) => Volatile.Write(ref _liveAudioSettings, StudioTimelineEditing.ToTimelineProject(project));
 
     public void Seek(long sample)
     {
@@ -78,14 +79,15 @@ internal sealed class StudioTimelineAudio : IStudioPcmSource, IDisposable
         if (count <= 0) return false;
         Array.Clear(_mix);
         var end = _cursor + count;
-        var current = Volatile.Read(ref _liveCleanup) ?? _project;
+        var current = Volatile.Read(ref _liveAudioSettings) ?? _project;
         var settings = current.Timeline!;
         var active = new HashSet<string>(StringComparer.Ordinal);
         foreach (var entry in _entries)
         {
             var cleanup = entry.Clip is null ? null
                 : (settings.Clips.FirstOrDefault(clip => clip.Id == entry.Id)?.Audio ?? current.Audio).Cleanup;
-            var narration = entry.Clip is null ? settings.AudioClips?.FirstOrDefault(clip => clip.Id == entry.Id)?.Cleanup : null;
+            var audioClip = entry.Clip is null ? settings.AudioClips?.FirstOrDefault(clip => clip.Id == entry.Id) : null;
+            var volume = audioClip?.Volume ?? entry.Volume;
             foreach (var range in entry.Ranges)
             {
                 var from = Math.Max(_cursor, range.OutputStartSample);
@@ -106,13 +108,15 @@ internal sealed class StudioTimelineAudio : IStudioPcmSource, IDisposable
                     var projectStart = from + sourceOffset;
                     for (var i = 0; i < samples.Length / 2; i++)
                     {
-                        var gain = entry.Volume;
+                        var gain = volume;
                         if (entry.Clip is { } clip) gain *= StudioTimelineFrame.Gain(clip, (projectStart + i) / (double)Format.SampleRate);
+                        else if (entry.Music is { } music)
+                            gain *= StudioTimelineSound.MusicGain(music, (projectStart + i) / (double)Format.SampleRate, entry.VideoDuration);
                         var destination = checked((int)((projectStart + i - _cursor) * 2));
                         _mix[destination] += samples[i * 2] * gain;
                         _mix[destination + 1] += samples[i * 2 + 1] * gain;
                     }
-                }, _cancellationToken, cleanup, narration);
+                }, _cancellationToken, cleanup, audioClip?.Cleanup);
             }
         }
         foreach (var id in _readers.Keys.Where(id => !active.Contains(id)).ToArray())
@@ -136,7 +140,7 @@ internal sealed class StudioTimelineAudio : IStudioPcmSource, IDisposable
     }
 
     private sealed record Entry(string Id, string Path, double Duration, double Volume, StudioAudioSampleRange[] Ranges,
-        StudioTimelineMapClip? Clip = null, StudioProject? Project = null);
+        StudioTimelineMapClip? Clip = null, StudioProject? Project = null, StudioAudioClip? Music = null, double VideoDuration = 0);
     private delegate void MixSamples(ReadOnlySpan<int> samples, long offset);
 
     private sealed class Reader(StudioAudioMixSource source) : IDisposable

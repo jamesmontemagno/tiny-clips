@@ -177,6 +177,7 @@ public sealed class StudioInspectorPanelTests
     [InlineData(nameof(StudioGlyphs.DeleteProject), '\uE74D')]
     [InlineData(nameof(StudioGlyphs.Styles), '\uE790')]
     [InlineData(nameof(StudioGlyphs.Highlight), '\uE7E6')]
+    [InlineData(nameof(StudioGlyphs.AddMusic), '\uEC4F')]
     public void AButtonsGlyph_IsTheOneTheHandoffNames(string button, char glyph)
     {
         // The table of windows/docs/studio-button-icons.md, so that a glyph is not changed in passing.
@@ -194,7 +195,7 @@ public sealed class StudioInspectorPanelTests
             .ToDictionary(property => property.Name, property => (string)property.GetValue(null)!);
 
         // Named button glyphs follow the rail's glyphs.
-        Assert.Equal(35, named.Count);
+        Assert.Equal(36, named.Count);
         Assert.Equal(EveryPanel.Select(StudioInspectorPanels.GetGlyph), StudioGlyphs.All.Take(EveryPanel.Length));
         Assert.Equal(named.Values.Order(StringComparer.Ordinal), StudioGlyphs.All.Skip(EveryPanel.Length).Order(StringComparer.Ordinal));
 
@@ -228,7 +229,7 @@ public sealed class StudioInspectorPanelTests
     [InlineData(StudioInspectorPanel.Cut, "Cut", "Cuts")]
     [InlineData(StudioInspectorPanel.Speed, "Speed", "Speed changes")]
     [InlineData(StudioInspectorPanel.Captions, "Captions", "Captions: import, edit, and export")]
-    [InlineData(StudioInspectorPanel.Audio, "Audio", "Audio: narration, silences, mute and volume")]
+    [InlineData(StudioInspectorPanel.Audio, "Audio", "Audio: narration, music, silences, mute and volume")]
     [InlineData(StudioInspectorPanel.Project, "Project", "Project: badge, storage, and project folder")]
     public void APanel_IsCalledWhatItsRailItemSays_AndItsHelpSaysWhatItHoldsOnWindows(
         StudioInspectorPanel panel,

@@ -524,17 +524,17 @@ public sealed partial class StudioEditorSession
             }
             _annotationPreviewPending = false;
             timer.Change(interval, Timeout.InfiniteTimeSpan);
-            SyncPreview();
+            SyncGesturePreview();
         }), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         timer.Change(interval, Timeout.InfiniteTimeSpan);
-        SyncPreview();
+        SyncGesturePreview();
     }
 
     private void FinishAnnotationPreview()
     {
         _annotationPreviewTimer?.Dispose();
         _annotationPreviewTimer = null;
-        if (_annotationPreviewPending && !_isClosed) SyncPreview();
+        if (_annotationPreviewPending && !_isClosed) SyncGesturePreview();
         _annotationPreviewPending = false;
     }
 

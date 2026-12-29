@@ -107,6 +107,15 @@ public static class StudioFinishedCaptionTrack
             writer.Write(voice.Muted);
             Number(voice.Muted ? 0 : voice.Volume);
         }
+        // Item 5 (section 19.1): the effective fades of audible music, only when any is faded,
+        // so a project without them hashes as before.
+        var fades = new List<(int Index, double In, double Out)>();
+        for (var index = 0; index < voices.Length; index++)
+        {
+            if (voices[index] is not { Muted: false, Music: not null } music) continue;
+            var (fadeIn, fadeOut) = StudioTimelineSound.MusicFades(music, map.Duration);
+            if (fadeIn > 0 || fadeOut > 0) fades.Add((index, fadeIn, fadeOut));
+        }
         if (cleanup.Count > 0)
         {
             writer.Write(cleanup.Count);
@@ -119,6 +128,17 @@ public static class StudioFinishedCaptionTrack
                 writer.Write(settings.LevelVoice);
                 if (settings.ReduceNoise) Number(settings.NoiseStrength);
                 if (settings.LevelVoice) Number(settings.LevelStrength);
+            }
+        }
+        if (fades.Count > 0)
+        {
+            writer.Write((byte)2);
+            writer.Write(fades.Count);
+            foreach (var (index, fadeIn, fadeOut) in fades)
+            {
+                writer.Write(index);
+                Number(fadeIn);
+                Number(fadeOut);
             }
         }
         return "mix1:" + Convert.ToHexStringLower(SHA256.HashData(bytes.GetBuffer().AsSpan(0, checked((int)bytes.Length))));

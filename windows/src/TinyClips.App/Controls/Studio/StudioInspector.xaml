@@ -3609,15 +3609,37 @@
                     </StackPanel>
 
                     <StackPanel x:Name="AudioPanel" Spacing="12" Visibility="Collapsed">
-                        <Button
-                            x:Name="InspectorNarrationButton"
-                            AutomationProperties.AutomationId="StudioInspectorNarrationButton"
-                            IsEnabled="{x:Bind ViewModel.CanAddNarration, Mode=OneWay}" />
+                        <StackPanel Spacing="8">
+                            <TextBlock Style="{StaticResource StudioSectionHeadingStyle}" Text="Add" />
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Button
+                                    x:Name="InspectorNarrationButton"
+                                    AutomationProperties.AutomationId="StudioInspectorNarrationButton"
+                                    IsEnabled="{x:Bind ViewModel.CanAddNarration, Mode=OneWay}" />
+                                <Button
+                                    AutomationProperties.AutomationId="StudioInspectorMusicButton"
+                                    AutomationProperties.Name="Add music"
+                                    Click="{x:Bind ViewModel.RequestMusic}"
+                                    IsEnabled="{x:Bind ViewModel.CanAddMusic, Mode=OneWay}"
+                                    ToolTipService.ToolTip="Add a music file after the music already in the video. Each track can be moved, trimmed and faded.">
+                                    <local:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.AddMusic}" Text="Music&#x2026;" />
+                                </Button>
+                            </StackPanel>
+                        </StackPanel>
+                        <!--
+                            Room for the import progress. The window draws it over this space, outside
+                            the locked editor, so Cancel stays enabled while the file is copied.
+                        -->
+                        <Border
+                            x:Name="AudioImportSlot"
+                            Height="52"
+                            Visibility="{x:Bind ViewModel.IsImportingAudio, Mode=OneWay}" />
                         <ComboBox
                             x:Name="SoundChoice"
+                            Header="Select track"
                             HorizontalAlignment="Stretch"
                             AutomationProperties.AutomationId="StudioSoundChoice"
-                            AutomationProperties.Name="Edit sound"
+                            AutomationProperties.Name="Select track"
                             SelectionChanged="OnSoundChoiceChanged" />
                         <StackPanel x:Name="OriginalSound" Spacing="8">
                             <TextBlock Style="{StaticResource StudioSectionHeadingStyle}" Text="Original audio" />
@@ -3656,8 +3678,9 @@
                             <TextBlock Style="{StaticResource StudioNoteStyle}" Text="Silences follow this clip's source time. They don't mute narration, remove captions, or erase the original recording." />
                         </StackPanel>
                         <StackPanel x:Name="NarrationSound" Spacing="8" Visibility="Collapsed">
-                            <TextBlock Style="{StaticResource StudioSectionHeadingStyle}" Text="Narration" />
+                            <TextBlock x:Name="AudioClipHeading" Style="{StaticResource StudioSectionHeadingStyle}" Text="Narration" />
                             <CheckBox
+                                x:Name="AudioClipMute"
                                 AutomationProperties.AutomationId="StudioMuteNarration"
                                 Content="Mute narration"
                                 IsChecked="{x:Bind ViewModel.NarrationMuted, Mode=TwoWay}" />
@@ -3672,11 +3695,23 @@
                                 Step="0.01"
                                 ValueText="{x:Bind ViewModel.NarrationVolumeText, Mode=OneWay}"
                                 Value="{x:Bind ViewModel.NarrationVolume, Mode=TwoWay}" />
+                            <StackPanel x:Name="MusicFades" Spacing="8" Visibility="Collapsed">
+                                <NumberBox x:Name="MusicFadeIn" Header="Fade in (s)" AutomationProperties.AutomationId="StudioMusicFadeIn" AutomationProperties.Name="Music fade in, in seconds" Minimum="0" SmallChange="0.5" SpinButtonPlacementMode="Compact" ToolTipService.ToolTip="Rise from silence over this many seconds. 0 starts at full volume." ValueChanged="OnSoundTimeChanged" />
+                                <NumberBox x:Name="MusicFadeOut" Header="Fade out (s)" AutomationProperties.AutomationId="StudioMusicFadeOut" AutomationProperties.Name="Music fade out, in seconds" Minimum="0" SmallChange="0.5" SpinButtonPlacementMode="Compact" ToolTipService.ToolTip="Fall to silence over this many seconds before the music or the video ends. 0 stops at full volume." ValueChanged="OnSoundTimeChanged" />
+                            </StackPanel>
                             <NumberBox x:Name="VoiceStart" Header="Video start (s)" AutomationProperties.Name="Video start in seconds" SmallChange="0.1" SpinButtonPlacementMode="Compact" ValueChanged="OnSoundTimeChanged" />
                             <NumberBox x:Name="VoiceIn" Header="Audio in (s)" AutomationProperties.Name="Audio in point in seconds" SmallChange="0.1" SpinButtonPlacementMode="Compact" ValueChanged="OnSoundTimeChanged" />
                             <NumberBox x:Name="VoiceOut" Header="Audio out (s)" AutomationProperties.Name="Audio out point in seconds" SmallChange="0.1" SpinButtonPlacementMode="Compact" ValueChanged="OnSoundTimeChanged" />
                             <TextBlock x:Name="NarrationNote" Style="{StaticResource StudioNoteStyle}" />
-                            <Button Click="{x:Bind ViewModel.RemoveSelectedSound}" Content="Remove narration" ToolTipService.ToolTip="Remove this narration from the mix, not the project files" />
+                            <Button
+                                x:Name="ReplaceMusicButton"
+                                AutomationProperties.AutomationId="StudioReplaceMusicButton"
+                                Click="{x:Bind ViewModel.RequestReplaceMusic}"
+                                Content="Replace music&#x2026;"
+                                IsEnabled="{x:Bind ViewModel.CanAddMusic, Mode=OneWay}"
+                                ToolTipService.ToolTip="Play another file from the same start, with the same volume and fades"
+                                Visibility="Collapsed" />
+                            <Button x:Name="RemoveAudioClipButton" Click="{x:Bind ViewModel.RemoveSelectedSound}" Content="Remove narration" ToolTipService.ToolTip="Remove this narration from the mix, not the project files" />
                         </StackPanel>
                         <StackPanel Spacing="8" Visibility="{x:Bind ViewModel.ShowCleanup, Mode=OneWay}">
                             <TextBlock Style="{StaticResource StudioSectionHeadingStyle}" Text="Voice cleanup" />

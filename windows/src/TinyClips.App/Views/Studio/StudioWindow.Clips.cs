@@ -22,6 +22,7 @@ public sealed partial class StudioWindow
         strip.AddRequested += OnClipAddRequested;
         strip.CanRecordSegment = CanRecordSegment;
         ViewModel.AddNarrationRequested += OnAddNarration;
+        ViewModel.AddMusicRequested += OnAddMusic;
         ViewModel.AddImageOverlayRequested += OnAddImageOverlay;
         ViewModel.AddVideoOverlayRequested += OnAddVideoOverlay;
     }
@@ -99,6 +100,25 @@ public sealed partial class StudioWindow
         finally
         {
             if (!_isClosed) RequestFocus(FocusRequest.Opened);
+        }
+    }
+
+    private async void OnAddMusic(string? replaceId)
+    {
+        if (_isClosed || _isPromptOpen || !ViewModel.CanAddMusic) return;
+        try
+        {
+            async Task<string?> PickFile()
+            {
+                _isPromptOpen = true;
+                try { return await StudioWindowService.PickMusicAsync(this); }
+                finally { _isPromptOpen = false; }
+            }
+            await ViewModel.AddMusicAsync(PickFile, replaceId, _clipsLifetime.Token);
+        }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or IOException or UnauthorizedAccessException)
+        {
+            ViewModel.ShowError($"Could not open the music file: {ex.Message}");
         }
     }
 

@@ -6,7 +6,7 @@ using Vortice.Direct3D11;
 namespace TinyClips.Core.Studio.Preview;
 
 /// <summary>Project-clock preview using the same decoded composition and PCM as the exporter.</summary>
-public sealed class StudioTimelinePreview : IStudioSurfacePreview, IStudioSourceSeek
+public sealed class StudioTimelinePreview : IStudioSurfacePreview, IStudioSourceSeek, IStudioTimelineAudioSettings
 {
     private readonly object _commands = new();
     private readonly object _surfaceGate = new();
@@ -34,7 +34,7 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview, IStudioSource
     private StudioTimelineRenderer? _renderer;
     private WaveOut? _wave;
     private StudioTimelineAudio? _liveAudio;
-    private StudioProject? _voiceCleanupDraft;
+    private StudioProject? _audioSettingsDraft;
     private Exception? _audioFailure;
     private (string ClipId, double SourceTime)? _draft;
     private long _draftStamp;
@@ -87,13 +87,13 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview, IStudioSource
     public event EventHandler? IsPlayingChanged;
     public event EventHandler<StudioPreviewFailedEventArgs>? Failed;
 
-    internal void UpdateVoiceCleanup(StudioProject project)
+    void IStudioTimelineAudioSettings.UpdateAudioSettings(StudioProject project)
     {
         lock (_commands)
         {
             if (_disposed || _failed) return;
-            _voiceCleanupDraft = project;
-            _liveAudio?.UpdateCleanup(project);
+            _audioSettingsDraft = project;
+            _liveAudio?.UpdateAudioSettings(project);
         }
     }
 
@@ -106,7 +106,7 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview, IStudioSource
         {
             if (_disposed || _failed) return;
             _project = project;
-            _voiceCleanupDraft = null;
+            _audioSettingsDraft = null;
             _duration = duration;
             _position = Clamp(_position);
             _draft = null;
@@ -355,7 +355,7 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview, IStudioSource
                         lock (_commands)
                         {
                             _liveAudio = audio;
-                            if (_voiceCleanupDraft is { } draftProject) audio?.UpdateCleanup(draftProject);
+                            if (_audioSettingsDraft is { } draftProject) audio?.UpdateAudioSettings(draftProject);
                         }
                         _renderer?.CancelFadePreparation();
                         lock (_surfaceGate)
@@ -542,7 +542,7 @@ public sealed class StudioTimelinePreview : IStudioSurfacePreview, IStudioSource
             lock (_commands)
             {
                 _liveAudio = null;
-                _voiceCleanupDraft = null;
+                _audioSettingsDraft = null;
             }
             audio?.Dispose();
             _renderer?.CancelFadePreparation();

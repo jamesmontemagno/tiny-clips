@@ -16,7 +16,7 @@ public sealed class StudioEditorSessionFinishedCaptionTests : StudioEditorSessio
         Words = [new() { Start = 1.25, End = 1.5, Text = "Click" }, new() { Start = 1.5, End = 1.9, Text = "Save" }],
     };
 
-    private async Task<StudioEditorSession> OpenCutAsync(bool withFinished, FakeCaptionGenerator? generator = null)
+    private async Task<StudioEditorSession> OpenCutAsync(bool withFinished, FakeCaptionGenerator? generator = null, bool withMusic = false)
     {
         var id = CreateProject(duration: 6);
         var file = Path.Combine(AppContext.BaseDirectory, "StudioFixtures", "timeline", "finished-captions.json");
@@ -25,12 +25,87 @@ public sealed class StudioEditorSessionFinishedCaptionTests : StudioEditorSessio
         {
             project = project with { SchemaVersion = 3, Timeline = project.Timeline! with { FinishedCaptions = null } };
         }
+        if (withMusic)
+        {
+            var timeline = project.Timeline!;
+            var clips = timeline.AudioClips!;
+            project = project with { Timeline = timeline with { AudioClips = [clips[0] with { Music = new() { FadeIn = 0.5 } }, clips[1]] } };
+            if (timeline.FinishedCaptions is { } finished)
+                project = project with { Timeline = project.Timeline! with { FinishedCaptions = finished with { ReviewedMix = StudioFinishedCaptionTrack.Fingerprint(project) } } };
+        }
 
         Projects.Save(project);
         CaptionGenerator = generator;
         var session = await OpenAsync(id);
         Assert.True(session.IsReady, session.UnavailableMessage);
         return session;
+    }
+
+    [Fact]
+    public async Task MusicVolumeDrag_CoalescesOnlyAudioAndCommitsOnce()
+    {
+        var session = await OpenCutAsync(withFinished: true, withMusic: true);
+        var clips = session.Model!.Manifest.Timeline!.AudioClips!;
+        var song = clips[0];
+        double LiveGain() => session.Manifest!.Timeline!.AudioClips![0].Volume;
+        Assert.False(session.Model.FinishedCaptionsStale);
+        Changes.Clear();
+        Log.Clear();
+        Preview.Calls.Clear();
+
+        session.BeginGesture();
+        session.SetAudioClipGain(song.Id, 0.6);
+        session.SetAudioClipGain(song.Id, 0.7);
+        session.SetAudioClipGain(song.Id, 0.8);
+        session.SetAudioClipGain(song.Id, 0.8);
+        Assert.Throws<StudioProjectInvalidException>(() => session.SetAudioClipGain(song.Id, double.NaN));
+        Assert.Equal(0.8, LiveGain());
+        Assert.Equal(0.6, Assert.Single(Preview.AudioSettingsUpdates).Timeline!.AudioClips![0].Volume);
+        Advance(15);
+        Assert.Single(Preview.AudioSettingsUpdates);
+        Advance(1);
+        Assert.Equal([0.6, 0.8], Preview.AudioSettingsUpdates.Select(update => update.Timeline!.AudioClips![0].Volume));
+        Advance(StudioEditorSession.AutosaveDelay.TotalMilliseconds * 2);
+        Assert.Equal(0, LogCount("store.save"));
+        Assert.Empty(Preview.Calls);
+        Assert.False(session.CanUndo);
+
+        session.SetAudioClipGain(song.Id, 0.85);
+        session.SetAudioClipGain(song.Id, 0.9);
+        Assert.Equal(Enumerable.Repeat(StudioEditorChanges.AudioClipGain, 5), Changes);
+        session.EndGesture();
+        Assert.Single(Changes, change => change == StudioEditorChanges.Project);
+        Assert.Single(Preview.Calls, call => call == "UpdateProject");
+        Assert.Equal(0.9, Preview.LastProject!.Timeline!.AudioClips![0].Volume);
+        var edited = session.Model.Manifest.Timeline!.AudioClips!;
+        Assert.Equal(song with { Volume = 0.9 }, edited[0]);
+        Assert.Same(clips[1], edited[1]);
+        Assert.True(session.Model.FinishedCaptionsStale);
+        Advance(StudioEditorSession.AutosaveDelay.TotalMilliseconds);
+        Assert.Equal(1, LogCount("store.save"));
+        Assert.Equal([0.6, 0.8, 0.85], Preview.AudioSettingsUpdates.Select(update => update.Timeline!.AudioClips![0].Volume));
+        Assert.Equal(0.9, Projects.Load(session.ProjectId).Timeline!.AudioClips![0].Volume);
+        session.Undo();
+        Assert.False(session.CanUndo);
+        Assert.False(session.Model.FinishedCaptionsStale);
+        Assert.Equal(song.Volume, LiveGain());
+        session.Redo();
+        Assert.Equal(0.9, LiveGain());
+    }
+
+    [Fact]
+    public async Task ClosingDuringAMusicGainDragKeepsTheUnflushedSample()
+    {
+        var session = await OpenCutAsync(withFinished: false, withMusic: true);
+        const string id = "first";
+        session.BeginGesture();
+        session.SetAudioClipGain(id, 0.6);
+        session.SetAudioClipGain(id, 0.75);
+
+        await FinishAsync(session.CloseAsync());
+        Advance(StudioEditorSession.AutosaveDelay.TotalMilliseconds);
+        Assert.Single(Preview.AudioSettingsUpdates);
+        Assert.Equal(0.75, Projects.Load(session.ProjectId).Timeline!.AudioClips![0].Volume);
     }
 
     [Fact]

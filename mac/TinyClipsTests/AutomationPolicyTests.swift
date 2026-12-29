@@ -459,6 +459,23 @@ final class AutomationPolicyTests: XCTestCase {
     }
 
     @MainActor
+    func testAgentNeitherSeesNorEditsMusic() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let fixture = Self.repoRoot.appendingPathComponent("shared/studio/fixtures/timeline/music.json")
+        let project = try StudioJSON.makeDecoder().decode(StudioProject.self, from: Data(contentsOf: fixture))
+        let store = StudioProjectStore(rootURL: root)
+        try store.save(project)
+        let router = AutomationCommandRouter(controller: AutomationController(contract: try loadContract()), studioStore: store)
+        let read = try await router.execute(command: "studio.timeline.get", params: ["projectId": project.id])
+        XCTAssertEqual((read["audioClips"] as? [[String: Any]])?.compactMap { $0["clipId"] as? String }, ["first"])
+        let args: [String: Any] = ["projectId": project.id, "clipId": "song-1", "muted": true,
+                                   "expectedRevision": try XCTUnwrap(read["revision"]), "expectedModifiedAt": try XCTUnwrap(read["modifiedAt"])]
+        do { _ = try await router.execute(command: "studio.timeline.audio", params: args); XCTFail("Music is UI-only") }
+        catch let error as AutomationError { XCTAssertEqual(error.code, .notFound) }
+    }
+
+    @MainActor
     func testAgentPatchesVoiceCleanupPerEffectAndNeverTouchesComputerAudioUnasked() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }

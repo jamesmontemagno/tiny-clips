@@ -57,7 +57,7 @@ public static class StudioSegmentExport
         var duration = new StudioTimelineMap(stepTimeline, media).Duration;
         var end = origin + duration;
         var overlapping = (timeline.AudioClips ?? [])
-            .Where(clip => clip.ProjectStart < end && clip.ProjectEnd > origin)
+            .Where(clip => clip.Music is null && clip.ProjectStart < end && clip.ProjectEnd > origin)
             .ToArray();
 
         var step = project with

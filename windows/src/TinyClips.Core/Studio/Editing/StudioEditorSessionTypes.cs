@@ -168,8 +168,11 @@ public enum StudioEditorChanges
     PointerBounceAmount = 524288,
     VoiceCleanup = 1048576,
 
+    /// <summary>Only the selected music or narration gain changed during a slider gesture.</summary>
+    AudioClipGain = 2097152,
+
     All = State | Project | Playback | Export | Selection | Scene | ScreenRecording | Inspector | ProjectFolder | Captions
-        | Preview | AnnotationGeometry | ZoomFocus | AnnotationSlider | CanvasPadding | GradientDirection | CameraPlacement | TrimDraft | PointerSize | PointerBounceAmount | VoiceCleanup,
+        | Preview | AnnotationGeometry | ZoomFocus | AnnotationSlider | CanvasPadding | GradientDirection | CameraPlacement | TrimDraft | PointerSize | PointerBounceAmount | VoiceCleanup | AudioClipGain,
 }
 
 public sealed record StudioTrimDraft(string? ClipId, bool IsStart, double Start, double End, StudioTimeMap Map)

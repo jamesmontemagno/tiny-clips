@@ -11,9 +11,8 @@ internal static class StudioNarrationFlyout
 {
     internal static void Attach(Button button, StudioViewModel viewModel)
     {
-        const string title = "Add narration";
-        button.Content = new StudioButtonLabel { Text = title, Glyph = Core.Studio.Editing.StudioGlyphs.AddNarration };
-        AutomationProperties.SetName(button, title);
+        button.Content = new StudioButtonLabel { Text = "Narration", Glyph = Core.Studio.Editing.StudioGlyphs.AddNarration };
+        AutomationProperties.SetName(button, "Add narration");
         ToolTipService.SetToolTip(button, "Record or import speech at the project playhead. Move before the end of the video to add narration.");
         var header = new TextBlock { Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] };
         var devices = new ComboBox { Header = "Microphone", HorizontalAlignment = HorizontalAlignment.Stretch };

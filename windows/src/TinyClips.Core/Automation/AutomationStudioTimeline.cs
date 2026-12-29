@@ -78,7 +78,8 @@ public static class AutomationStudioTimeline
             }
             media.Add(item);
         }
-        var audioClips = new JsonArray((timeline.AudioClips ?? []).Select(clip =>
+        // Music is added and edited only in Studio (section 18.2).
+        var audioClips = new JsonArray((timeline.AudioClips ?? []).Where(clip => clip.Music is null).Select(clip =>
         {
             var sound = new JsonObject
             {
@@ -231,7 +232,7 @@ public static class AutomationStudioTimeline
         var id = parameters["clipId"]?.GetValue<string>();
         var index = Array.FindIndex(lane.Clips, c => c.Id == id);
         if (command == "studio.timeline.audio" && id is not null
-            && (index >= 0 || (lane.AudioClips ?? []).Any(c => c.Id == id)))
+            && (index >= 0 || (lane.AudioClips ?? []).Any(c => c.Id == id && c.Music is null)))
             return EditAudio(baseProject, id, parameters);
         if (index < 0) throw new AutomationException(AutomationErrorCodes.NotFound, "No clip with that ID in this timeline.");
         var clip = lane.Clips[index];

@@ -101,14 +101,14 @@ enum StudioNarrationMedia {
     static let rate = 48_000.0
     static let extensions = ["wav", "m4a", "aac", "mp3"]
 
-    static func copy(from url: URL, into directory: URL) async throws -> StudioAudioSource {
+    static func copy(from url: URL, into directory: URL, kind: String = "spoken recording") async throws -> StudioAudioSource {
         guard extensions.contains(url.pathExtension.lowercased()) else {
-            throw StudioProjectError.invalidProject("Choose a WAV, M4A, AAC or MP3 spoken recording.")
+            throw StudioProjectError.invalidProject("Choose a WAV, M4A, AAC or MP3 \(kind).")
         }
         let asset = AVURLAsset(url: url)
         let tracks = try await asset.loadTracks(withMediaType: .audio)
         guard tracks.count == 1, try await asset.loadTracks(withMediaType: .video).isEmpty else {
-            throw StudioProjectError.invalidProject("Choose an audio-only spoken recording with one audio track.")
+            throw StudioProjectError.invalidProject("Choose an audio-only \(kind) with one audio track.")
         }
         let id = UUID().uuidString.lowercased()
         let name = "narration-\(id).wav"
@@ -125,7 +125,7 @@ enum StudioNarrationMedia {
             try writer.append(sample)
         }
         guard reader.status == .completed, writer.frames > 0 else {
-            throw reader.error ?? StudioProjectError.invalidProject("The spoken recording is empty or incomplete.")
+            throw reader.error ?? StudioProjectError.invalidProject("The \(kind) is empty or incomplete.")
         }
         return StudioAudioSource(id: id, file: name, duration: Double(writer.frames) / rate)
     }

@@ -150,6 +150,22 @@ enum StudioFinishedCaptionTrack {
             count(cleanedCount)
             bytes.append(cleaned)
         }
+        // Item 5 (section 19.1): the effective fades of audible music, only when any is faded,
+        // so a project without them hashes as before.
+        let fades: [(index: Int, fadeIn: Double, fadeOut: Double)] = voices.enumerated().compactMap { index, voice in
+            guard !voice.muted, voice.isMusic else { return nil }
+            let fades = StudioTimelineSound.musicFades(voice, videoDuration: map.duration)
+            return fades.fadeIn > 0 || fades.fadeOut > 0 ? (index, fades.fadeIn, fades.fadeOut) : nil
+        }
+        if !fades.isEmpty {
+            bytes.append(2)
+            count(fades.count)
+            for fade in fades {
+                count(fade.index)
+                number(fade.fadeIn)
+                number(fade.fadeOut)
+            }
+        }
         return "mix1:" + SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
     }
 

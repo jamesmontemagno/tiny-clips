@@ -13,7 +13,7 @@ struct StudioAddNarration: View {
     @State private var deviceID = CaptureSettings.shared.selectedMicrophoneID
 
     var body: some View {
-        Button("Add Narration", systemImage: StudioSymbol.addNarration) {
+        Button("Narration", systemImage: StudioSymbol.addNarration) {
             viewModel.pause()
             devices = [MicrophoneDeviceOption(id: "", name: "System default")] + MicrophoneDeviceCatalog.availableOptions()
             shown = true
@@ -79,21 +79,32 @@ struct StudioAudioInspector<Original: View>: View {
     @State private var showsSystemCleanup = false
 
     var body: some View {
-        StudioAddNarration(viewModel: viewModel)
+        StudioInspectorSection(title: "Add") {
+            HStack(spacing: 8) {
+                StudioAddNarration(viewModel: viewModel)
+                Button("Music…", systemImage: StudioSymbol.addMusic) { viewModel.importMusic() }
+                    .disabled(!viewModel.canAddMusic)
+                    .help("Import a song to play under the video. It starts after the last music, or at the start of the video.")
+            }
+        }
         if !viewModel.narration.isEmpty {
-            InspectorMenuPicker(label: "Edit sound", selection: Binding(
-                get: { viewModel.selectedNarration?.id ?? "" },
-                set: { viewModel.selectSound(narrationID: $0.isEmpty ? nil : $0) }
-            ), value: viewModel.selectedNarration.map(narrationLabel) ?? "Original audio") {
-                Text("Original audio").tag("")
-                ForEach(viewModel.narration) { clip in
-                    Text(narrationLabel(clip)).tag(clip.id)
+            StudioInspectorSection(title: "Select track") {
+                InspectorMenuPicker(label: "Select track", selection: Binding(
+                    get: { viewModel.selectedNarration?.id ?? "" },
+                    set: { viewModel.selectSound(narrationID: $0.isEmpty ? nil : $0) }
+                ), value: viewModel.selectedNarration.map(narrationLabel) ?? "Original audio") {
+                    Text("Original audio").tag("")
+                    ForEach(viewModel.narration.filter { !$0.isMusic } + viewModel.music) { clip in
+                        Text(narrationLabel(clip)).tag(clip.id)
+                    }
                 }
             }
         }
         if let clip = viewModel.selectedNarration {
             narrationControls(clip).id(clip.id)
-            StudioLiveControls(editorState: viewModel.editorState) { narrationCleanup(clip.id) }
+            if !clip.isMusic {
+                StudioLiveControls(editorState: viewModel.editorState) { narrationCleanup(clip.id) }
+            }
         } else {
             StudioInspectorSection(title: "Original audio") { original() }
             StudioLiveControls(editorState: viewModel.editorState) { originalCleanup }
@@ -175,24 +186,41 @@ struct StudioAudioInspector<Original: View>: View {
     }
 
     private func narrationLabel(_ clip: StudioAudioClip) -> String {
-        "\(clip.title) · \(StudioEditorModel.formattedTime(clip.projectStart))\(clip.muted ? " · Muted" : "")\(clip.projectEnd > viewModel.videoDuration ? " · Past end" : "")"
+        "\(clip.isMusic && !clip.name.isEmpty ? "Music: " : "")\(clip.title) · \(StudioEditorModel.formattedTime(clip.projectStart))\(clip.muted ? " · Muted" : "")\(clip.projectEnd > viewModel.videoDuration ? " · Past end" : "")"
     }
 
     private func narrationControls(_ clip: StudioAudioClip) -> some View {
-        StudioInspectorSection(title: "Narration") {
-            Toggle("Mute narration", isOn: Binding(get: { clip.muted }, set: { viewModel.editNarration(clip.id, muted: $0) }))
-            StudioSliderRow(title: "Volume", accessibilityTitle: "Narration volume", value: clip.volume, range: 0...1,
-                            step: 0.01, valueText: "\(Int((clip.volume * 100).rounded()))%",
-                            onChange: { viewModel.editNarration(clip.id, volume: $0) },
-                            onEditingChanged: { if $0 { viewModel.beginGesture() } else { viewModel.endGesture() } })
-                .disabled(clip.muted)
+        let kind = clip.isMusic ? "music" : "narration"
+        return StudioInspectorSection(title: clip.isMusic ? "Music" : "Narration") {
+            Toggle("Mute \(kind)", isOn: Binding(get: { clip.muted }, set: { viewModel.editNarration(clip.id, muted: $0) }))
+            StudioLiveControls(editorState: viewModel.editorState) {
+                let volume = viewModel.narration.first { $0.id == clip.id }?.volume ?? clip.volume
+                StudioSliderRow(title: "Volume", accessibilityTitle: "\(kind.capitalized) volume", value: volume, range: 0...1,
+                                step: 0.01, valueText: "\(Int((volume * 100).rounded()))%",
+                                onChange: { viewModel.setAudioClipGain(clip.id, volume: $0) },
+                                onEditingChanged: gestureChanged)
+            }
+            .disabled(clip.muted)
             time("Video start", clip.projectStart) { viewModel.editNarration(clip.id, projectStart: $0) }
             time("Audio in", clip.sourceStart) { viewModel.editNarration(clip.id, sourceStart: $0) }
             time("Audio out", clip.sourceEnd) { viewModel.editNarration(clip.id, sourceEnd: $0) }
+            if let music = clip.music {
+                time("Fade in", music.fadeIn, minimum: 0) { viewModel.editMusicFades(clip.id, fadeIn: $0) }
+                    .disabled(clip.muted)
+                time("Fade out", music.fadeOut, minimum: 0) { viewModel.editMusicFades(clip.id, fadeOut: $0) }
+                    .disabled(clip.muted)
+            }
             Text(clip.projectEnd > viewModel.videoDuration ? "Audio past the end of the video is kept but not played."
-                 : "Video start stays fixed when you edit the picture.").font(.caption).foregroundStyle(.secondary)
-            Button("Remove Narration", systemImage: "minus.circle") { viewModel.editNarration(clip.id, remove: true) }
-                .help("Remove this narration from the mix, not the project files")
+                 : clip.isMusic ? "Music keeps its place when you edit the picture. Overlapping music with fades crossfades."
+                 : "Video start stays fixed when you edit the picture.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if clip.isMusic {
+                Button("Replace Music…", systemImage: "arrow.triangle.2.circlepath") { viewModel.importMusic(replacing: clip.id) }
+                    .disabled(!viewModel.canAddMusic)
+                    .help("Play another song from the same start, keeping volume and fades")
+            }
+            Button(clip.isMusic ? "Remove Music" : "Remove Narration", systemImage: "minus.circle") { viewModel.editNarration(clip.id, remove: true) }
+                .help("Remove this \(kind) from the mix, not the project files")
         }
     }
 
@@ -217,9 +245,13 @@ struct StudioAudioInspector<Original: View>: View {
         }
     }
 
-    private func time(_ label: String, _ value: Double, tenths: Bool = false, set: @escaping (Double) -> Void) -> some View {
+    private func time(_ label: String, _ value: Double, tenths: Bool = false, minimum: Double? = nil,
+                      set: @escaping (Double) -> Void) -> some View {
         let shown = tenths ? (value * 10).rounded() / 10 : value
-        let binding = Binding(get: { shown }, set: { if $0 != shown { set($0) } })
+        let binding = Binding(get: { shown }, set: { entered in
+            let value = minimum.map { max($0, entered) } ?? entered
+            if value != shown { set(value) }
+        })
         return HStack {
             Text(label)
             Spacer(minLength: 4)
@@ -276,7 +308,7 @@ struct StudioVoiceCleanupControls: View {
 }
 
 private extension StudioAudioClip {
-    var title: String { name.isEmpty ? "Narration" : name }
+    var title: String { name.isEmpty ? (isMusic ? "Music" : "Narration") : name }
 }
 
 struct StudioNarrationRow: View {
@@ -285,21 +317,26 @@ struct StudioNarrationRow: View {
     let recordings: [StudioAudioClip]
     let window: StudioTimeWindow
 
+    private var isMusic: Bool { recordings.first?.isMusic ?? (row >= viewModel.musicRowStart && !viewModel.music.isEmpty) }
+    private var title: String {
+        isMusic ? "music row \(row - viewModel.musicRowStart + 1)" : "narration row \(row + 1)"
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             Button {
                 viewModel.selectSound(narrationID: recordings.first?.id ?? viewModel.narration.first?.id)
             } label: {
-                Image(systemName: StudioSymbol.addNarration)
+                Image(systemName: isMusic ? StudioSymbol.addMusic : StudioSymbol.addNarration)
                     .font(.body)
                     .frame(width: StudioTimelineMetrics.iconColumnWidth, height: 24)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.link)
-            .accessibilityLabel("Show narration row \(row + 1) in Audio")
-            .help("Show narration row \(row + 1) in Audio")
+            .accessibilityLabel("Show \(title) in Audio")
+            .help("Show \(title) in Audio")
             if recordings.isEmpty {
-                Text("Narration starts past the end of the video.").font(.caption).foregroundStyle(.secondary)
+                Text("Narration and music start past the end of the video.").font(.caption).foregroundStyle(.secondary)
                 Spacer()
             } else {
                 StudioSoundLane(viewModel: viewModel, recordings: recordings, window: window).frame(height: 28)
@@ -372,7 +409,10 @@ private struct StudioSoundBlock: View {
     }
     private var source: StudioAudioSource? { viewModel.manifest?.timeline?.audioSources.first { $0.id == clip?.sourceId } }
     private var label: String {
-        let name = clip.map { $0.title + ($0.muted ? ", muted" : "") } ?? "Silence"
+        let name = clip.map { clip in
+            (clip.isMusic && !clip.name.isEmpty ? "Music, " : "") + clip.title + (clip.muted ? ", muted" : "")
+                + ((clip.music.map { music in music.fadeIn > 0 || music.fadeOut > 0 } ?? false) ? ", fades" : "")
+        } ?? "Silence"
         return "\(name), \(StudioEditorModel.formattedTime(start)) to \(StudioEditorModel.formattedTime(end))"
             + (end > duration ? ", audio past the end is not played" : "")
     }
@@ -394,7 +434,7 @@ private struct StudioSoundBlock: View {
             }
             if width >= 26 {
                 HStack(spacing: 3) {
-                    Image(systemName: clip?.muted == false ? StudioSymbol.addNarration : StudioSymbol.addSilence)
+                    Image(systemName: clip?.muted == false ? (clip?.isMusic == true ? StudioSymbol.addMusic : StudioSymbol.addNarration) : StudioSymbol.addSilence)
                     if width > 90 { Text(clip?.title ?? "Silence").lineLimit(1).frame(maxWidth: width * 0.5, alignment: .leading) }
                     if end > duration, width > 62 { Image(systemName: "ellipsis") }
                 }.font(.caption2).padding(.horizontal, 3).background(Color(nsColor: .controlBackgroundColor))

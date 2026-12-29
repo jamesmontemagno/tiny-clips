@@ -52,6 +52,9 @@ public sealed partial class StudioInspector : UserControl
     private bool _isSyncingSwatches;
     private bool _isSyncingAnnotations;
 
+    /// <summary>Where the Audio panel leaves room for the progress of an audio import.</summary>
+    internal FrameworkElement AudioImportPlaceholder => AudioImportSlot;
+
     public StudioInspector(StudioViewModel viewModel)
     {
         ViewModel = viewModel;

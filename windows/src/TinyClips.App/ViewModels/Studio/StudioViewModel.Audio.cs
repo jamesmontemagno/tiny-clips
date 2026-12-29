@@ -21,20 +21,31 @@ public sealed partial class StudioViewModel
     private string? _silenceClipId;
     private int? _silenceIndex;
     public bool CanAddNarration => _session.CanAddNarration && !IsAddingClips && !IsAddingNarration;
+    public bool CanAddMusic => _session.CanAddMusic && !IsAddingClips && !IsAddingNarration;
     public bool CanAddSilence => IsEditable && (IsTimeline || CanAddClips) && !IsPlanOnly && Playhead < SourceDuration;
     public bool IsAddingNarration => _audioCancel is not null;
+    /// <summary>A chosen narration or music file is being copied in. Its progress shows in the Audio panel.</summary>
+    public bool IsImportingAudio { get; private set; }
+    /// <summary>The floating card is for microphone takes, which need Stop, Retry and a level.</summary>
+    public bool ShowsNarrationStatus => IsAddingNarration && !IsImportingAudio && NarrationStatus.Length > 0;
     public bool IsRecordingNarration { get; private set; }
     public string NarrationStatus { get; private set; } = string.Empty;
     public string NarrationElapsed { get; private set; } = string.Empty;
     public double NarrationLevel { get; private set; }
     public bool IsSilenceLaneShown => IsLaneShown(StudioTimelineLane.Silence);
-    public StudioAudioClip[] Narrations => _session.Model?.Manifest.Timeline?.AudioClips ?? [];
+    /// <summary>Every narration and music clip, in the order they were added.</summary>
+    public StudioAudioClip[] AudioClips => _session.Model?.Manifest.Timeline?.AudioClips ?? [];
+    public StudioAudioClip[] Narrations => AudioClips.Where(clip => clip.Music is null).ToArray();
+    public StudioAudioClip[] MusicClips => AudioClips.Where(clip => clip.Music is not null).ToArray();
     public StudioTimeRange[] Silences => Project?.Audio.Silences ?? [];
-    public StudioAudioClip? SelectedNarration => Narrations.FirstOrDefault(clip => clip.Id == _voiceId);
+    public StudioAudioClip? SelectedAudioClip => AudioClips.FirstOrDefault(clip => clip.Id == _voiceId);
+    public StudioAudioClip? SelectedNarration => SelectedAudioClip is { Music: null } clip ? clip : null;
+    public StudioAudioClip? SelectedMusic => SelectedAudioClip is { Music: not null } clip ? clip : null;
     public int? SelectedSilenceIndex => _silenceClipId == SelectedClipId && _silenceIndex < Silences.Length ? _silenceIndex : null;
-    public bool HasSelectedSound => InspectorPanel == StudioInspectorPanel.Audio && (SelectedNarration != null || SelectedSilenceIndex.HasValue);
+    public bool HasSelectedSound => InspectorPanel == StudioInspectorPanel.Audio && (SelectedAudioClip != null || SelectedSilenceIndex.HasValue);
     internal StudioNarrationSource SourceOf(StudioAudioClip clip) => _session.Model!.Manifest.Timeline!.AudioSources!.First(s => s.Id == clip.SourceId);
-    internal static string NarrationTitle(StudioAudioClip clip) => string.IsNullOrEmpty(clip.Name) ? "Narration" : clip.Name;
+    internal static string NarrationTitle(StudioAudioClip clip) =>
+        string.IsNullOrEmpty(clip.Name) ? clip.Music is null ? "Narration" : "Music" : clip.Name;
 
     internal void SelectSound(string? voiceId = null, int? silence = null)
     {
@@ -54,17 +65,100 @@ public sealed partial class StudioViewModel
 
     public bool NarrationMuted
     {
-        get => SelectedNarration?.Muted == true;
-        set { if (SelectedNarration is { } clip && value != clip.Muted) EditVoice(clip.Id, muted: value); }
+        get => SelectedAudioClip?.Muted == true;
+        set { if (SelectedAudioClip is { } clip && value != clip.Muted) EditVoice(clip.Id, muted: value); }
     }
 
     public double NarrationVolume
     {
-        get => SelectedNarration?.Volume ?? 1;
-        set { if (SelectedNarration is { } clip && IsRequest(value, clip.Volume)) EditVoice(clip.Id, volume: value); }
+        get => SelectedAudioClip?.Volume ?? 1;
+        set
+        {
+            if (!IsEditable || SelectedAudioClip is not { } clip || !IsRequest(value, clip.Volume)) return;
+            try { _session.SetAudioClipGain(clip.Id, value); }
+            catch (StudioProjectInvalidException ex) { ShowError(ex.Message); RaiseAudioClipGainChanges(); }
+        }
     }
 
     public string NarrationVolumeText => StudioEditorText.GetPercentText(NarrationVolume);
+
+    private void RaiseAudioClipGainChanges()
+    {
+        OnPropertyChanged(nameof(NarrationVolume));
+        OnPropertyChanged(nameof(NarrationVolumeText));
+    }
+
+    internal event Action<string?>? AddMusicRequested;
+
+    /// <summary>Asks the window for a music file to add, or to play in place of the selected music's file.</summary>
+    public void RequestMusic() => AddMusicRequested?.Invoke(null);
+    public void RequestReplaceMusic() { if (SelectedMusic is { } clip) AddMusicRequested?.Invoke(clip.Id); }
+
+    internal async Task AddMusicAsync(Func<Task<string?>> chooseFile, string? replaceId, CancellationToken token)
+    {
+        if (!CanAddMusic) { ShowError("Add a video before adding music."); return; }
+        Pause();
+        using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
+        try
+        {
+            var path = await chooseFile();
+            if (path is null || _session.IsClosed) return;
+            cancel.Token.ThrowIfCancellationRequested();
+            if (!CanAddMusic) { ShowError("The editor is busy. Try again when it has finished."); return; }
+            CommitCaptionText();
+            _audioCancel = cancel;
+            ShowAudioImportStatus(replaceId is null ? "Adding music\u2026" : "Replacing music\u2026");
+            var before = AudioClips.Select(clip => clip.Id).ToHashSet(StringComparer.Ordinal);
+            await _session.ImportMusicAsync(path, replaceId, cancel.Token);
+            if (_session.IsClosed) return;
+            var clip = replaceId is null ? AudioClips.LastOrDefault(item => !before.Contains(item.Id)) : AudioClips.FirstOrDefault(item => item.Id == replaceId);
+            if (clip is null) return;
+            SelectSound(voiceId: clip.Id);
+            Announce(replaceId is null ? $"Music added at {StudioEditorModel.FormatTime(clip.ProjectStart)}." : "Music replaced.",
+                "StudioAudio", StudioAnnouncementKind.Information);
+        }
+        catch (OperationCanceledException ex) when (cancel.IsCancellationRequested || ex.CancellationToken.IsCancellationRequested || _session.IsClosed) { }
+        catch (Exception ex) when (IsAudioError(ex)) { ShowError($"Could not add music: {ex.Message}"); }
+        finally
+        {
+            if (_audioCancel == cancel)
+            {
+                _audioCancel = null;
+                IsImportingAudio = false;
+                OnPropertyChanged(string.Empty);
+            }
+        }
+    }
+
+    private async Task<string?> PickAudioWithStatusAsync(Func<Task<string?>> chooseFile, string status, CancellationToken token)
+    {
+        var path = await chooseFile();
+        token.ThrowIfCancellationRequested();
+        if (path is not null) ShowAudioImportStatus(status);
+        return path;
+    }
+
+    private void ShowAudioImportStatus(string status)
+    {
+        NarrationStatus = status;
+        IsImportingAudio = true;
+        OnPropertyChanged(nameof(NarrationStatus));
+        OnPropertyChanged(nameof(IsImportingAudio));
+        OnPropertyChanged(nameof(ShowsNarrationStatus));
+    }
+
+    internal void EditMusicFades(string id, double? fadeIn = null, double? fadeOut = null)
+    {
+        if (!IsEditable) return;
+        if (fadeIn is { } a && !double.IsFinite(a) || fadeOut is { } b && !double.IsFinite(b))
+        {
+            ShowError("Enter a fade length in seconds.");
+            OnPropertyChanged(string.Empty);
+            return;
+        }
+        try { _session.EditMusicFades(id, fadeIn, fadeOut); }
+        catch (StudioProjectInvalidException ex) { ShowError(ex.Message); OnPropertyChanged(string.Empty); }
+    }
 
     private static readonly StudioVoiceCleanup DefaultCleanup = new();
     private string?[]? CleanupTracks
@@ -76,8 +170,8 @@ public sealed partial class StudioViewModel
             return OriginalAudioPeaks is { } peaks && labels?.Length != peaks.TrackCount ? null : labels;
         }
     }
-    public bool ShowVoiceCleanup => SelectedNarration is not null || CleanupTracks?.Contains("microphone") == true;
-    public bool ShowComputerCleanup => SelectedNarration is null && (CleanupTracks?.Any(track => track != "microphone") ?? true);
+    public bool ShowVoiceCleanup => SelectedMusic is null && (SelectedNarration is not null || CleanupTracks?.Contains("microphone") == true);
+    public bool ShowComputerCleanup => SelectedAudioClip is null && (CleanupTracks?.Any(track => track != "microphone") ?? true);
     public bool IsCleanupEnabled => IsEditable && !(SelectedNarration?.Muted ?? IsMuted);
     public string VoiceCleanupLabel => SelectedNarration is null ? "Microphone" : "Narration";
     public string ComputerCleanupLabel => CleanupTracks?.Contains("system") == true ? "Also clean computer audio" : "Clean recording audio";
@@ -125,17 +219,18 @@ public sealed partial class StudioViewModel
         OnPropertyChanged(nameof(ComputerLevelStrengthText));
     }
 
-    internal void EditVoice(string id, bool? muted = null, double? volume = null, double? start = null,
+    internal void EditVoice(string id, bool? muted = null, double? start = null,
         double? audioIn = null, double? audioOut = null, bool remove = false)
     {
         if (!IsEditable) return;
         try
         {
-            _session.EditNarration(id, muted, volume, start, audioIn, audioOut, remove);
+            var music = AudioClips.Any(clip => clip.Id == id && clip.Music is not null);
+            _session.EditNarration(id, muted, projectStart: start, sourceStart: audioIn, sourceEnd: audioOut, remove: remove);
             if (remove)
             {
                 SelectSound();
-                Announce("Narration removed from the video.", "StudioAudio", StudioAnnouncementKind.Information);
+                Announce(music ? "Music removed from the video." : "Narration removed from the video.", "StudioAudio", StudioAnnouncementKind.Information);
             }
         }
         catch (StudioProjectInvalidException ex) { ShowError(ex.Message); OnPropertyChanged(string.Empty); }
@@ -172,7 +267,7 @@ public sealed partial class StudioViewModel
 
     public void RemoveSelectedSound()
     {
-        if (SelectedNarration is { } voice) EditVoice(voice.Id, remove: true);
+        if (SelectedAudioClip is { } voice) EditVoice(voice.Id, remove: true);
         else if (SelectedSilenceIndex is { } index) RemoveSilence(index);
     }
 
@@ -194,13 +289,14 @@ public sealed partial class StudioViewModel
         CommitCaptionText();
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
         _audioCancel = cancel;
-        NarrationStatus = device is null ? "Importing narration\u2026" : "Preparing microphone\u2026";
+        NarrationStatus = device is null ? string.Empty : "Preparing microphone\u2026";
         OnPropertyChanged(string.Empty);
         try
         {
             if (device is null)
             {
-                if (!await _session.PickAndImportNarrationAsync(chooseFile!, cancel.Token)) return;
+                if (!await _session.PickAndImportNarrationAsync(
+                    () => PickAudioWithStatusAsync(chooseFile!, "Importing narration\u2026", cancel.Token), cancel.Token)) return;
             }
             else if (RecordNarration is { } record)
             {
@@ -241,6 +337,7 @@ public sealed partial class StudioViewModel
             _audioCancel = _audioStop = _audioTakeCancel = null;
             _retryNarration = false;
             IsRecordingNarration = false;
+            IsImportingAudio = false;
             OnPropertyChanged(string.Empty);
         }
     }
@@ -310,11 +407,12 @@ public sealed partial class StudioViewModel
     private List<List<StudioAudioClip>> _rows = [];
 
     // Keep a dragged item on the same lane until the pointer releases it.
+    // Narration rows come first, then music rows from MusicRowStart, so neither kind shares a lane.
     internal IReadOnlyList<List<StudioAudioClip>> NarrationRows
     {
         get
         {
-            var clips = Narrations;
+            var clips = AudioClips;
             var duration = ProjectDuration;
             if (_packed == clips && _packedDuration == duration && (!_narrationLayoutHeld || IsInGesture)) return _rows;
             _narrationLayoutHeld = IsInGesture && _packed is not null && _packedDuration == duration && _packed.Length == clips.Length;
@@ -326,14 +424,33 @@ public sealed partial class StudioViewModel
                 _rows = _rows.Select(row => row.Select(clip => byId[clip.Id]).ToList()).ToList();
                 return _rows;
             }
-            _rows = [];
-            foreach (var clip in clips.Where(clip => clip.ProjectStart < duration).OrderBy(clip => clip.ProjectStart))
+            List<List<StudioAudioClip>> Pack(IEnumerable<StudioAudioClip> items)
             {
-                var row = _rows.FirstOrDefault(items => items[^1].ProjectEnd <= clip.ProjectStart);
-                if (row is null) _rows.Add([clip]);
-                else row.Add(clip);
+                var rows = new List<List<StudioAudioClip>>();
+                foreach (var clip in items.Where(clip => clip.ProjectStart < duration).OrderBy(clip => clip.ProjectStart))
+                {
+                    var row = rows.FirstOrDefault(row => row[^1].ProjectEnd <= clip.ProjectStart);
+                    if (row is null) rows.Add([clip]);
+                    else row.Add(clip);
+                }
+                return rows;
             }
+            _rows = Pack(clips.Where(clip => clip.Music is null));
+            _musicRowStart = _rows.Count;
+            _rows.AddRange(Pack(clips.Where(clip => clip.Music is not null)));
             return _rows;
+        }
+    }
+
+    private int _musicRowStart;
+
+    /// <summary>The first of <see cref="NarrationRows"/> that holds music.</summary>
+    internal int MusicRowStart
+    {
+        get
+        {
+            _ = NarrationRows;
+            return _musicRowStart;
         }
     }
 
@@ -397,7 +514,7 @@ public sealed partial class StudioViewModel
         _loadingPeaks = true;
         try
         {
-            while (!_session.IsClosed && Narrations.FirstOrDefault(c => !NarrationPeaks.ContainsKey(c.SourceId)) is { } clip)
+            while (!_session.IsClosed && AudioClips.FirstOrDefault(c => !NarrationPeaks.ContainsKey(c.SourceId)) is { } clip)
             {
                 NarrationPeaks[clip.SourceId] = await _session.ReadNarrationPeaksAsync(SourceOf(clip));
                 OnPropertyChanged(nameof(NarrationPeaks));
