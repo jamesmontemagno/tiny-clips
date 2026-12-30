@@ -11,6 +11,7 @@ own `CHANGELOG.md` at the repository root.
 - **Close all screenshot editors** in the editor's **More** menu, or Ctrl+Shift+W, closes every open screenshot editor, oldest first. An editor with unsaved edits or an unsaved screenshot comes forward and asks with its usual discard prompt; **Keep editing** stops and leaves it and the rest open. Editors that are saving, busy, or still opening stay open. Agents can list screenshot editors with `editor.list` and close only those with nothing to lose with `editor.closeAll`, as on macOS. (#879)
 
 ### Changed
+- Set the Windows app version to 3.1.0 and the direct and Store package versions to 3.1.0.0.
 - Windows nightly release notes now instruct you to download and open the App Installer file instead of using a protocol disabled by default. (#897)
 - **Agent Control setup:** Settings now explains that you can ask your agent to pair and approve its request in Tiny Clips, and that manual MCP setups can add `"--toolsets", "essentials"` to give the agent fewer tools. The manual MCP card no longer says workflow Skills need the plugin, because the MCP server now offers them to agents that support MCP Skills. These notes describe the next Agent release.
 - Studio's Audio inspector groups **Narration** and **Music…** under **Add**, with **Select track** below once tracks exist. The music picker opens without first saving or locking the project. After you choose a narration or music file, its progress and **Cancel** appear right under **Add** instead of in a floating card.

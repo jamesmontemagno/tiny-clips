@@ -5,6 +5,7 @@ Thank you for your interest in contributing to TinyClips! This guide covers ever
 ## Table of Contents
 
 - [Requirements](#requirements)
+- [Bumping the app version](#bumping-the-app-version)
 - [Project Setup](#project-setup)
 - [Project Structure](#project-structure)
 - [Development Tips](#development-tips)
@@ -29,6 +30,19 @@ For macOS application development:
 - No Apple Developer account is needed to run locally; see
   [Set up local signing](#5-set-up-local-signing-macos) to keep Screen Recording permission
   across rebuilds
+
+## Bumping the app version
+
+From the repository root, run this on macOS or Windows with PowerShell 7:
+
+```powershell
+pwsh -NoProfile -File ./scripts/bump-app-version.ps1 3.1.0
+```
+
+This updates both macOS app variants and the Windows app project and release
+manifests (MSIX versions end in `.0`). Add `-Platform Mac` or `-Platform Windows`
+to update just one platform. Nightly package versions, build numbers, release
+tags, and published update feeds are not changed.
 
 ---
 
