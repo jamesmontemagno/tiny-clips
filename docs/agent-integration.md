@@ -85,7 +85,7 @@ By default `tinyclips mcp` lists every tool for your platform, 92 on Windows. Th
 | `studio` | Studio projects: timeline, recording, overlays, audio, captions, highlights, zooms, and exports. |
 | `studio-plan` | Studio recording plans, takes, and plan templates. |
 
-Pass a comma-separated list, `essentials`, or `all` (the default). `essentials` is `capture`, `record`, `library`, and `editor`: 33 tools in about 5K tokens, for agents that take and share captures but don't edit Studio projects. You can combine it, as in `essentials,studio`. For example, add `"--toolsets", "essentials"` after `"mcp"` in `args`, or set `"env": { "TINYCLIPS_MCP_TOOLSETS": "capture,library" }`. With only `capture`, the server lists 14 tools in about 1.5K tokens. `tinyclips_status`, `tinyclips_doctor`, and `tinyclips_pair` are always listed.
+Pass a comma-separated list, `essentials`, or `all` (the default). `essentials` is `capture`, `record`, `library`, and `editor`: 33 tools in about 5K tokens, for agents that take and share captures but don't edit Studio projects. You can combine it, as in `essentials,studio`. For example, add `"--toolsets", "essentials"` after `"mcp"` in `args`, or set `"env": { "TINYCLIPS_MCP_TOOLSETS": "capture,library" }`. With only `capture`, the server lists 14 tools in about 1.5K tokens. `tinyclips_status`, `tinyclips_doctor`, and `tinyclips_pair` are always listed. `studio` and `studio-plan` also list `recording.stop` and `recording.status` from `record`, because they stop and check a Studio take.
 
 Add `--read-only` (or set `TINYCLIPS_MCP_READ_ONLY` to `on`) to list only tools that don't change Tiny Clips or your files: the `read` commands and `library.preview`. Read-only mode also hides `tinyclips_pair` and the prompts that change things.
 
@@ -93,7 +93,7 @@ The choice is fixed for the server process, as MCP expects; restart the MCP conn
 
 ### Pair from an MCP client
 
-`tinyclips_pair` asks Tiny Clips for the scopes the agent passes, such as `{"scopes":["read","capture"]}`, and waits while you approve or decline the request in the app. It then saves the token to the same pairing config as `tinyclips pair`, replacing any saved pairing, and never returns the token. The approval shows the MCP client's name, or the agent's optional `clientName`. Because it replaces the saved pairing, the tool is marked destructive, so clients usually ask before calling it. It returns `invalid_config` when the server has `TINYCLIPS_TOKEN` set, because that token would still be used. Read-only mode hides it.
+`tinyclips_pair` asks Tiny Clips for the scopes the agent passes, such as `{"scopes":["read","capture"]}`, and waits while you approve or decline the request in the app. It then saves the token to the same pairing config as `tinyclips pair`, replacing any saved pairing, and never returns the token. The approval shows the MCP client's name, or the agent's optional `clientName`, shortened to 100 characters. Because it replaces the saved pairing, the tool is marked destructive, so clients usually ask before calling it. It returns `invalid_config` when the server has `TINYCLIPS_TOKEN` set, because that token overrides any saved pairing, including one from `tinyclips pair`. To pair, replace or remove the token in the server's configuration, then restart the MCP connection. Read-only mode hides it.
 
 ### MCP prompts and Skills
 

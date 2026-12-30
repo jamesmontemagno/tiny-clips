@@ -1,5 +1,6 @@
 using System.Reflection;
 using System.Buffers.Binary;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
@@ -19,6 +20,16 @@ internal static class McpServer
     internal const string PairTool = "tinyclips_pair";
     private static readonly string[] ExportJobCommands = ["studio.export.start", "studio.export.status", "studio.export.cancel"];
 
+    /// <summary>
+    /// Commands listed with a command that needs them, even when their own toolset is off.
+    /// A Studio take is stopped with recording.stop and checked with recording.status.
+    /// </summary>
+    internal static readonly IReadOnlyDictionary<string, string[]> Companions = new Dictionary<string, string[]>(StringComparer.Ordinal)
+    {
+        ["studio.timeline.record"] = ["recording.stop", "recording.status"],
+        ["studio.plan.segment.record"] = ["recording.stop", "recording.status"],
+    };
+
     public static async Task RunAsync(CliEnvironment env, McpSettings settings, CancellationToken cancellationToken)
     {
         using var logging = LoggerFactory.Create(builder => builder
@@ -36,7 +47,7 @@ internal static class McpServer
         var builder = services.AddMcpServer(options =>
         {
             options.ServerInfo = ServerInfo;
-            options.ServerInstructions = Instructions(settings);
+            options.ServerInstructions = Instructions(settings, HasEnvironmentToken(env));
             options.Capabilities ??= new ServerCapabilities();
             options.Capabilities.Tools = new ToolsCapability();
             options.Capabilities.Prompts = new PromptsCapability();
@@ -89,7 +100,7 @@ internal static class McpServer
         return "data:image/png;base64," + Convert.ToBase64String(memory.ToArray());
     });
 
-    internal static string Instructions(McpSettings settings)
+    internal static string Instructions(McpSettings settings, bool environmentToken = false)
     {
         var contract = Contract.Current;
         var enabled = contract.Toolsets.Where(t => settings.Toolsets.Contains(t.Id)).Select(t => t.Id).ToArray();
@@ -97,9 +108,11 @@ internal static class McpServer
         var lines = new List<string>
         {
             "Controls the Tiny Clips screen capture app on this computer. Start with tinyclips_status for live app support, or tinyclips_doctor to diagnose the connection.",
-            settings.ReadOnly
-                ? "If a tool returns unauthorized, ask the user to run \"tinyclips pair\" and approve it in Tiny Clips."
-                : "If a tool returns unauthorized, call tinyclips_pair with only the scopes the task needs; the user approves it in Tiny Clips. The user can also run \"tinyclips pair\".",
+            environmentToken
+                ? "This server uses the TINYCLIPS_TOKEN in its environment, which overrides any saved pairing. If a tool returns unauthorized, ask the user to replace or remove that token in the MCP server's configuration, then restart the MCP connection."
+                : settings.ReadOnly
+                    ? "If a tool returns unauthorized, ask the user to run \"tinyclips pair\" and approve it in Tiny Clips."
+                    : "If a tool returns unauthorized, call tinyclips_pair with only the scopes the task needs; the user approves it in Tiny Clips. The user can also run \"tinyclips pair\".",
             "Sensitive tools (delete, discard) wait for the user to approve in the app.",
             $"Enabled toolsets: {string.Join(", ", enabled)}." + (disabled.Length > 0
                 ? $" Not enabled: {string.Join(", ", disabled)}. To use them, restart this server with --toolsets or TINYCLIPS_MCP_TOOLSETS."
@@ -114,13 +127,19 @@ internal static class McpServer
 
     private static bool IsReadOnly(CommandSpec command) => command.Scope == "read" || command.Name == "library.preview";
 
+    private static bool HasEnvironmentToken(CliEnvironment env) => env.GetVariable("TINYCLIPS_TOKEN") is { Length: > 0 };
+
     internal static bool IsEnabled(string toolName, McpSettings settings)
     {
         if (toolName is StatusTool or DoctorTool) return true;
         if (toolName == PairTool) return !settings.ReadOnly;
-        return Contract.Current.FromToolName(toolName) is { } command &&
-            settings.Toolsets.Contains(command.Toolset!) && (!settings.ReadOnly || IsReadOnly(command));
+        return Contract.Current.FromToolName(toolName) is { } command && (IsSelected(command, settings) ||
+            Companions.Any(pair => pair.Value.Contains(command.Name, StringComparer.Ordinal) &&
+                Contract.Current.Find(pair.Key) is { } owner && IsSelected(owner, settings)));
     }
+
+    private static bool IsSelected(CommandSpec command, McpSettings settings) =>
+        settings.Toolsets.Contains(command.Toolset!) && (!settings.ReadOnly || IsReadOnly(command));
 
     internal static IList<Tool> ListTools(string? platform = null, McpSettings? settings = null)
     {
@@ -284,13 +303,36 @@ internal static class McpServer
                 return Error("invalid_params", "\"clientName\" must be 1 to 100 characters.");
             clientName = trimmed;
         }
-        if (env.GetVariable("TINYCLIPS_TOKEN") is { Length: > 0 })
-            return Error("invalid_config", "TINYCLIPS_TOKEN is set for this MCP server, so a saved pairing would not be used. Remove it from the server's environment, or pair from a terminal with \"tinyclips pair\".");
+        if (HasEnvironmentToken(env))
+            return Error("invalid_config", "TINYCLIPS_TOKEN is set for this MCP server and overrides any saved pairing, so pairing here or with \"tinyclips pair\" would not take effect. Ask the user to replace or remove TINYCLIPS_TOKEN in the MCP server's configuration, then restart the MCP connection.");
 
-        clientName ??= $"{client?.Title ?? client?.Name ?? "MCP agent"} via Tiny Clips MCP on {Environment.MachineName}";
+        clientName ??= DefaultClientName(client, Environment.MachineName);
         var paired = await Pairing.PairAsync(env, clientName, scopes, (attempt, token) =>
             progress.ReportAsync(attempt + 1, null, "Approve the pairing request in Tiny Clips.", token), cancellationToken);
         return Result(paired);
+    }
+
+    /// <summary>
+    /// The approval name when the agent doesn't pass one: the MCP client and this computer, shortened to the
+    /// apps' 100-character limit so a long client name can't make pairing fail.
+    /// </summary>
+    internal static string DefaultClientName(Implementation? client, string machineName)
+    {
+        const int MaxLength = 100;
+        var label = new[] { client?.Title, client?.Name }.Select(name => name?.Trim()).FirstOrDefault(name => !string.IsNullOrEmpty(name)) ?? "MCP agent";
+        var suffix = " via Tiny Clips MCP" + (machineName.Trim() is { Length: > 0 } machine ? " on " + Shorten(machine, 27) : "");
+        return Shorten(label, MaxLength - suffix.Length) + suffix;
+    }
+
+    /// <summary>Shortens text to at most maxLength UTF-16 units with an ellipsis, without splitting a character.</summary>
+    private static string Shorten(string text, int maxLength)
+    {
+        if (text.Length <= maxLength) return text;
+        var end = 0;
+        var elements = StringInfo.GetTextElementEnumerator(text);
+        while (elements.MoveNext() && elements.ElementIndex + elements.GetTextElement().Length <= maxLength - 1)
+            end = elements.ElementIndex + elements.GetTextElement().Length;
+        return text[..end].TrimEnd() + "…";
     }
 
     /// <summary>

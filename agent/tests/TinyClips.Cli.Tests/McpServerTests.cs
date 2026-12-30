@@ -241,8 +241,44 @@ public class McpServerTests
             var refused = await client.CallToolAsync(McpServer.PairTool,
                 new Dictionary<string, object?> { ["scopes"] = new[] { "read" } }, cancellationToken: token);
             Assert.Equal("invalid_config", (string?)Body(refused)["error"]!["code"]);
+            Assert.Contains("restart the MCP connection", (string?)Body(refused)["error"]!["message"]);
             Assert.Empty(configured.Received);
+            Assert.Contains("TINYCLIPS_TOKEN", client.ServerInstructions);
+            Assert.DoesNotContain("call tinyclips_pair", client.ServerInstructions);
         });
+    }
+
+    [Fact]
+    public void DefaultPairingNameFitsTheAppsLimit()
+    {
+        Assert.Equal("Copilot via Tiny Clips MCP on PC",
+            McpServer.DefaultClientName(new Implementation { Name = "copilot", Title = "Copilot", Version = "1" }, "PC"));
+        Assert.Equal("MCP agent via Tiny Clips MCP on PC", McpServer.DefaultClientName(null, "PC"));
+
+        var name = McpServer.DefaultClientName(
+            new Implementation { Name = "agent", Title = string.Concat(Enumerable.Repeat("😀", 60)), Version = "1" }, new string('m', 60));
+        Assert.InRange(name.Length, 90, 100);
+        Assert.StartsWith("😀😀", name);
+        Assert.Contains("… via Tiny Clips MCP on mmm", name);
+        Assert.Equal(name, System.Text.Encoding.UTF8.GetString(System.Text.Encoding.UTF8.GetBytes(name)));
+    }
+
+    [Theory]
+    [InlineData("studio", "tinyclips_studio_timeline_record")]
+    [InlineData("studio-plan", "tinyclips_studio_plan_segment_record")]
+    public void StudioRecordingToolsetsAlsoListTheRecordingLifecycle(string toolset, string recordTool)
+    {
+        var settings = McpSettings.Parse(new Dictionary<string, string?> { ["toolsets"] = toolset }, [], new CliEnvironment());
+        var names = McpServer.ListTools(Contract.CurrentPlatform, settings).Select(tool => tool.Name).ToArray();
+        Assert.Contains(recordTool, names);
+        Assert.Contains("tinyclips_recording_stop", names);
+        Assert.Contains("tinyclips_recording_status", names);
+        Assert.DoesNotContain("tinyclips_recording_startVideo", names);
+        Assert.True(McpServer.IsEnabled("tinyclips_recording_stop", settings));
+
+        var readOnly = settings with { ReadOnly = true };
+        Assert.DoesNotContain("tinyclips_recording_status", McpServer.ListTools(Contract.CurrentPlatform, readOnly).Select(tool => tool.Name));
+        Assert.All(McpServer.Companions, pair => Assert.All(pair.Value.Prepend(pair.Key), name => Assert.NotNull(Contract.Current.Find(name))));
     }
 
     [Fact]
