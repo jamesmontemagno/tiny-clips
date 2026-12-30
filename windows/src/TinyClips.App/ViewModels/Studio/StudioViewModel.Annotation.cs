@@ -488,11 +488,11 @@ public sealed partial class StudioViewModel
     /// <summary>An emoji: its emoji, its size and its shadow, and no colors of its own.</summary>
     public bool HasAnnotationEmoji => SelectedAnnotation?.Kind == StudioAnnotationKinds.Emoji;
 
-    /// <summary>A blurred or pixelated redaction shows what is under it, and an emoji has its own colors.</summary>
-    public bool HasAnnotationColor => HasAnnotationStyle && !HasAnnotationRedactLevel && !HasAnnotationEmoji;
+    /// <summary>Media and emoji use their own colors. Blur and pixelate use what is under the redaction.</summary>
+    public bool HasAnnotationColor => HasAnnotationStyle && !HasAnnotationRedactLevel && !HasAnnotationEmoji && !HasAnnotationMedia;
 
-    /// <summary>A redaction has nothing that the size of the others makes thicker or bigger.</summary>
-    public bool HasAnnotationScale => HasAnnotationStyle && !HasAnnotationRedaction;
+    /// <summary>Scale changes stroke or text size, not the dimensions of a media overlay or redaction.</summary>
+    public bool HasAnnotationScale => HasAnnotationStyle && !HasAnnotationRedaction && !HasAnnotationMedia;
 
     public string AnnotationScaleTitle => SelectedAnnotation?.Kind switch
     {

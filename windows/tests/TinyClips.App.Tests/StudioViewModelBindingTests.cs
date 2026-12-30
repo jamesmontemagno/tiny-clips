@@ -419,6 +419,47 @@ public sealed class StudioViewModelBindingTests : StudioViewModelTestBase
     }
 
     [Fact]
+    public async Task MediaOverlays_HideStyleFillAndScale_WithoutHidingMediaControls()
+    {
+        var vm = await OpenAsync(CreateProject(project =>
+        {
+            var editor = new StudioEditorModel(StudioTimelineEditing.ToTimelineProject(project));
+            editor.AddAnnotation(StudioAnnotationKinds.Rectangle, 1, null);
+            editor.AddAnnotation(StudioAnnotationKinds.Image, 1, null, mediaSource: new StudioOverlaySource
+            {
+                Id = "picture", Kind = StudioOverlaySourceKind.Image, File = "picture.png", Width = 640, Height = 360,
+            });
+            editor.AddAnnotation(StudioAnnotationKinds.Video, 1, null, mediaSource: new StudioOverlaySource
+            {
+                Id = "intro", Kind = StudioOverlaySourceKind.Video, File = "intro.mp4", Width = 640, Height = 360, Duration = 5,
+            });
+            return editor.Manifest;
+        }), _controls);
+
+        foreach (var (index, isVideo) in new[] { (1, false), (2, true) })
+        {
+            vm.SelectAnnotation(index);
+            Pump();
+            Assert.False(vm.HasAnnotationStyleChips);
+            Assert.False(vm.HasAnnotationColor);
+            Assert.False(vm.HasAnnotationScale);
+            Assert.True(vm.HasAnnotationStyle); // The parent of the media controls stays visible.
+            Assert.True(vm.HasAnnotationMedia);
+            Assert.True(vm.HasAnnotationArea);
+            Assert.True(vm.HasAnnotationCornerRadius);
+            Assert.Equal(isVideo, vm.HasAnnotationVideo);
+        }
+
+        vm.SelectAnnotation(0);
+        Pump();
+        Assert.True(vm.HasAnnotationStyleChips);
+        Assert.True(vm.HasAnnotationColor);
+        Assert.True(vm.HasAnnotationScale);
+        Assert.False(vm.HasAnnotationMedia);
+        await CloseAsync(vm);
+    }
+
+    [Fact]
     public async Task AVideo_ShowsItsPlaybackControls_TheStartSliderTakesTheGestureFastPath_AndEachChoiceIsOneUndo()
     {
         var vm = await OpenAsync(CreateProject(project =>
