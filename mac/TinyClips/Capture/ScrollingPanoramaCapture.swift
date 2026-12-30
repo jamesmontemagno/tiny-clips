@@ -25,6 +25,18 @@ enum PanoramaCaptureError: LocalizedError, Equatable {
     case noFrames
     case alignmentFailed
 
+    // Agent Control forwards errorDescription verbatim. Only the alert uses displayMessage.
+    var displayMessage: String? {
+        switch self {
+        case .cancelled: return nil
+        case .noMovement: return L10n.text("RecoveryUIScrollNoMovement")
+        case .outputTooLarge: return L10n.text("RecoveryUIScrollTooLarge")
+        case .memoryLimit: return L10n.text("RecoveryUIScrollMemoryLimit")
+        case .noFrames: return L10n.text("NoticeNoFrames")
+        case .alignmentFailed: return L10n.text("RecoveryUIScrollAlignmentFailed")
+        }
+    }
+
     var errorDescription: String? {
         switch self {
         case .cancelled: return "Scrolling capture was cancelled."
@@ -45,9 +57,9 @@ enum PanoramaCaptureLimitReason: Equatable {
 
     var message: String {
         switch self {
-        case .memory: return "Memory limit reached, saving what was captured"
-        case .outputHeight: return "Maximum height reached, saving what was captured"
-        case .frameCount: return "Frame limit reached, saving what was captured"
+        case .memory: return L10n.text("RecoveryUIScrollSavingMemory")
+        case .outputHeight: return L10n.text("RecoveryUIScrollSavingHeight")
+        case .frameCount: return L10n.text("RecoveryUIScrollSavingFrames")
         }
     }
 }

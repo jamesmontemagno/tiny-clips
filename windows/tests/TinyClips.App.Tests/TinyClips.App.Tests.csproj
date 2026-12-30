@@ -12,6 +12,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\TinyClips.Core\TinyClips.Core.csproj" />
+    <Compile Include="..\AppText.cs" Link="AppText.cs" />
+    <Compile Include="..\..\src\TinyClips.App\Services\AppText.Count.cs" Link="AppText.Count.cs" />
+    <Compile Include="..\..\src\TinyClips.App\Settings\AppLanguage.cs" Link="Settings\AppLanguage.cs" />
+    <EmbeddedResource Include="..\..\src\TinyClips.App\Strings\en-US\Resources.resw" LogicalName="English.resw" WithCulture="false" />
     <!-- Compile the shipping view model without launching a packaged XAML application. -->
     <Compile Include="..\..\src\TinyClips.App\ViewModels\SettingsViewModel.cs" Link="SettingsViewModel.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\WhatsNewViewModel.cs" Link="WhatsNewViewModel.cs" />
@@ -95,6 +99,7 @@
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioAnnouncementEventArgs.cs" Link="Studio\StudioAnnouncementEventArgs.cs" />
     <!-- The chooser that asks how to start a Studio video (#593). -->
     <Compile Include="..\..\src\TinyClips.App\Models\Studio\StudioStartChoice.cs" Link="Studio\StudioStartChoice.cs" />
+    <Compile Include="..\..\src\TinyClips.App\Models\Studio\StudioProjectDisplay.cs" Link="Studio\StudioProjectDisplay.cs" />
     <Compile Include="..\..\src\TinyClips.App\ViewModels\Studio\StudioStartViewModel.cs" Link="Studio\StudioStartViewModel.cs" />
     <EmbeddedResource Include="..\..\src\TinyClips.App\Controls\Studio\*.xaml" Link="Studio\Markup\%(Filename)%(Extension)" LogicalName="StudioMarkup.%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\src\TinyClips.App\Views\Studio\*.xaml" Link="Studio\Markup\%(Filename)%(Extension)" LogicalName="StudioMarkup.%(Filename)%(Extension)" />

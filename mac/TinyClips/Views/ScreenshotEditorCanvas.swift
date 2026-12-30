@@ -20,11 +20,11 @@ private struct CropSelectionKeyboardTarget: View {
                 }
             }
             .accessibilityElement()
-            .accessibilityLabel("Crop selection")
+            .accessibilityLabel(L10n.text("EditorCropSelection"))
             .accessibilityValue(selectionDescription)
             .accessibilityHint(viewModel.hasCropSelection
-                ? "Arrow keys move the selection one pixel, or ten with Shift. Hold Option to resize it. Press Return to apply the crop; annotations stay editable."
-                : "Use Option–Left Arrow to trim the right edge or Option–Up Arrow to trim the bottom edge. VoiceOver actions can also make the crop narrower or shorter.")
+                ? L10n.text("EditorCropAdjustHint")
+                : L10n.text("EditorCropStartHint"))
             .focusable()
             .focused($isFocused)
             .focusEffectDisabled()
@@ -44,17 +44,17 @@ private struct CropSelectionKeyboardTarget: View {
             }
             .accessibilityActions {
                 if viewModel.hasCropSelection {
-                    Button("Move left") { move(x: -1, y: 0) }
-                    Button("Move right") { move(x: 1, y: 0) }
-                    Button("Move up") { move(x: 0, y: -1) }
-                    Button("Move down") { move(x: 0, y: 1) }
-                    Button("Make wider") { grow(width: 1, height: 0) }
-                    Button("Make taller") { grow(width: 0, height: 1) }
+                    Button(L10n.text("EditorMoveLeft")) { move(x: -1, y: 0) }
+                    Button(L10n.text("EditorMoveRight")) { move(x: 1, y: 0) }
+                    Button(L10n.text("EditorMoveUp")) { move(x: 0, y: -1) }
+                    Button(L10n.text("EditorMoveDown")) { move(x: 0, y: 1) }
+                    Button(L10n.text("EditorWider")) { grow(width: 1, height: 0) }
+                    Button(L10n.text("EditorTaller")) { grow(width: 0, height: 1) }
                 } else {
-                    Button("Select entire image") { viewModel.selectEntireImageForCrop() }
+                    Button(L10n.text("EditorSelectImage")) { viewModel.selectEntireImageForCrop() }
                 }
-                Button("Make narrower") { grow(width: -1, height: 0) }
-                Button("Make shorter") { grow(width: 0, height: -1) }
+                Button(L10n.text("EditorNarrower")) { grow(width: -1, height: 0) }
+                Button(L10n.text("EditorShorter")) { grow(width: 0, height: -1) }
             }
             // Take focus once a selection settles so the arrow keys act on it straight away.
             .onChange(of: viewModel.hasCropSelection) { _, hasSelection in
@@ -70,8 +70,8 @@ private struct CropSelectionKeyboardTarget: View {
     }
 
     private var selectionDescription: String {
-        guard let rect = viewModel.cropSelectionPixelRect else { return "No selection" }
-        return "\(Int(rect.width)) by \(Int(rect.height)) pixels, \(Int(rect.minX)) pixels from the left, \(Int(rect.minY)) pixels from the top"
+        guard let rect = viewModel.cropSelectionPixelRect else { return L10n.text("EditorNoSelection") }
+        return L10n.format("EditorCropDescription", Int(rect.width), Int(rect.height), Int(rect.minX), Int(rect.minY))
     }
 
     private func move(x: CGFloat, y: CGFloat) {
@@ -152,34 +152,34 @@ private struct LensKeyboardTarget: View {
                 return .handled
             }
             .accessibilityElement()
-            .accessibilityLabel(annotation == nil ? "Magnify canvas" : "Selected lens")
+            .accessibilityLabel(annotation == nil ? L10n.text("EditorMagnifyCanvas") : L10n.text("EditorSelectedLens"))
             .accessibilityValue(annotation.map(viewModel.lensDescription) ?? "")
             .accessibilityHint(accessibilityHint)
             .accessibilityActions {
                 if viewModel.selectedTool == .magnify {
-                    Button("Place lens at image center") { viewModel.placeLensAtCenter() }
+                    Button(L10n.text("EditorCenterLens")) { viewModel.placeLensAtCenter() }
                 }
                 if viewModel.annotations.contains(where: { $0.tool == .magnify }) {
-                    Button("Select next lens") { viewModel.cycleLensSelection() }
-                    Button("Select previous lens") { viewModel.cycleLensSelection(backwards: true) }
+                    Button(L10n.text("EditorNextLens")) { viewModel.cycleLensSelection() }
+                    Button(L10n.text("EditorPreviousLens")) { viewModel.cycleLensSelection(backwards: true) }
                 }
                 if annotation != nil {
-                    Button("Move left") { viewModel.nudgeLens(x: -1) }
-                    Button("Move right") { viewModel.nudgeLens(x: 1) }
-                    Button("Move up") { viewModel.nudgeLens(y: -1) }
-                    Button("Move down") { viewModel.nudgeLens(y: 1) }
+                    Button(L10n.text("EditorMoveLeft")) { viewModel.nudgeLens(x: -1) }
+                    Button(L10n.text("EditorMoveRight")) { viewModel.nudgeLens(x: 1) }
+                    Button(L10n.text("EditorMoveUp")) { viewModel.nudgeLens(y: -1) }
+                    Button(L10n.text("EditorMoveDown")) { viewModel.nudgeLens(y: 1) }
                 }
             }
     }
 
     private var accessibilityHint: Text {
         if annotation == nil {
-            return Text("Return places a lens at the image center. Option and the Left or Right Arrow select a lens.")
+            return Text(L10n.text("EditorLensStartHint"))
         }
         if viewModel.selectedTool == .magnify {
-            return Text("Return places another lens. Option and the Left or Right Arrow select a lens. Arrow keys move the selected lens, or hold Shift to move ten pixels.")
+            return Text(L10n.text("EditorLensAddHint"))
         }
-        return Text("Arrow keys move the lens one pixel, or ten with Shift. Option and the Left or Right Arrow select a lens.")
+        return Text(L10n.text("EditorLensMoveHint"))
     }
 }
 
@@ -536,12 +536,12 @@ struct ScreenshotEditorCanvasView: View {
                     }
                     .pointerStyle(cropPointerStyle)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel("Screenshot annotation canvas")
-                    .accessibilityValue(viewModel.editableSelectionIndex.map { "\(viewModel.annotations[$0].tool.label) selected" } ?? "")
+                    .accessibilityLabel(L10n.text("EditorCanvas"))
+                    .accessibilityValue(viewModel.editableSelectionIndex.map { L10n.format("EditorSelectedItem", viewModel.annotations[$0].tool.label) } ?? "")
                     .accessibilityHint(canvasAccessibilityHint)
                     .accessibilityActions {
                         if viewModel.editableSelectionIndex != nil {
-                            Button("Clear annotation selection") { _ = viewModel.clearAnnotationSelection() }
+                            Button(L10n.text("EditorClearSelection")) { _ = viewModel.clearAnnotationSelection() }
                         }
                     }
             }
@@ -648,19 +648,19 @@ struct ScreenshotEditorCanvasView: View {
     private var canvasAccessibilityHint: String {
         switch viewModel.selectedTool {
         case .magnify:
-            return "Click a detail to magnify it. For keyboard placement or selection, move to the Magnify canvas or Selected lens element."
+            return L10n.text("EditorCanvasLensHint")
         case .move:
-            return "Select an annotation, drag inside it to move, drag a corner handle to resize, or drag the rotation grip above it to rotate. Click blank space or press Escape to clear the selection."
+            return L10n.text("EditorCanvasMoveHint")
         case .background:
-            return "Use the Background section in the sidebar to add padding, a background, and a frame."
+            return L10n.text("EditorCanvasBackgroundHint")
         case .crop:
-            return "Drag an edge or corner to reframe the image, or draw a selection. Use the Crop selection element for keyboard and VoiceOver adjustments. Press Return to apply the crop. Annotations stay editable, and Undo restores the previous crop."
+            return L10n.text("EditorCanvasCropHint")
         default:
-            let placement = [.emoji, .number, .text, .callout, .pointer].contains(viewModel.selectedTool) ? "Click" : "Drag"
+            let click = [.emoji, .number, .text, .callout, .pointer].contains(viewModel.selectedTool)
             if viewModel.editableSelectionIndex != nil {
-                return "Drag the selected annotation or its handles to adjust it. Press Escape or right-click to deselect and change tool defaults. \(placement) elsewhere to add another. Use Move to select an older annotation."
+                return click ? L10n.text("EditorCanvasClickMore") : L10n.text("EditorCanvasDragMore")
             }
-            return "\(placement) to add an annotation. It will be selected for editing."
+            return click ? L10n.text("EditorCanvasClick") : L10n.text("EditorCanvasDrag")
         }
     }
 

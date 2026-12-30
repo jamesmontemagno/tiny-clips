@@ -118,6 +118,6 @@ public sealed class ScreenshotReplacementRenderTests
         foreach (var id in new[] { "EditorPrivacyStatus", "EditorProposalDescription" })
             Assert.Equal("Polite", (string?)Control(id).Attribute("AutomationProperties.LiveSetting"));
         Assert.Equal(new[] { "Scale to fit and center", "Keep pixel sizes and positions" },
-            Control("EditorProposalPlacement").Elements().Select(e => e.Value));
+            Control("EditorProposalPlacement").Elements().Select(e => e.LocalizedAttr("Content")));
     }
 }

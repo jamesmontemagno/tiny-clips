@@ -48,11 +48,13 @@ struct StudioStyleSample: View {
         let background = style.canvas.background
         let backdrop: String
         switch background.style {
-        case .none: backdrop = "black background"
-        case .solid: backdrop = "solid background"
-        default: backdrop = "gradient background"
+        case .none: backdrop = L10n.text("SavedStyleBlackBackground")
+        case .solid: backdrop = L10n.text("SavedStyleSolidBackground")
+        default: backdrop = L10n.text("SavedStyleGradientBackground")
         }
-        return "\(backdrop), \(StudioEditorModel.aspectName(style.canvas.aspect)) frame, \(StudioEditorModel.shapeName(style.camera.shape).lowercased()) camera, \(style.captions.position.rawValue) captions"
+        return L10n.format("SavedStyleSampleSummary", backdrop, StyleSummary.aspect(style.canvas.aspect),
+                           StyleSummary.cameraShape(style.camera.shape),
+                           style.captions.position == .top ? L10n.text("StudioLabelTop") : L10n.text("StudioLabelBottom"))
     }
 
     var body: some View {
@@ -64,12 +66,12 @@ struct StudioStyleSample: View {
             .clipShape(RoundedRectangle(cornerRadius: 6))
             .overlay(RoundedRectangle(cornerRadius: 6).stroke(.separator))
             .accessibilityHidden(true)
-            Text("An illustration with sample content. Your video uses these exact values.")
+            Text(L10n.text("SavedStyleIllustration"))
                 .settingsDescription()
         }
         .onChange(of: style) { _, value in layout = StudioStyleSampleLayout(style: value) }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Sample of \(name.isEmpty ? "this style" : name)")
+        .accessibilityLabel(name.isEmpty ? L10n.text("SavedStyleSample") : L10n.format("SavedStylePreviewName", name))
         .accessibilityValue(Self.summary(of: style))
     }
 
@@ -91,7 +93,7 @@ struct StudioStyleSample: View {
             }
         }
         for mark in [layout.shape, layout.line, layout.arrow, layout.callout, layout.text, layout.pointer].compactMap({ $0 }) {
-            drawMark(mark, in: &context)
+            drawMark(mark, canvas: canvas, in: &context)
         }
         drawCaption(layout.caption, canvas: canvas, in: &context)
     }
@@ -213,8 +215,8 @@ struct StudioStyleSample: View {
         }
     }
 
-    private static func drawMark(_ mark: StudioStyleSampleLayout.Mark, in context: inout GraphicsContext) {
-        let resolved = mark.resolved
+    private static func drawMark(_ mark: StudioStyleSampleLayout.Mark, canvas: CGRect, in context: inout GraphicsContext) {
+        var resolved = mark.resolved
         let fill = Color(studioHex: resolved.fill).opacity(resolved.opacity)
         func ink(_ start: CGPoint, _ end: CGPoint, opacity: Double = 1) -> GraphicsContext.Shading {
             guard let paint = resolved.inkGradient else { return .color(fill.opacity(opacity)) }
@@ -257,7 +259,8 @@ struct StudioStyleSample: View {
             context.stroke(outline, with: .color(Color(studioHex: resolved.textColor).opacity(resolved.opacity * resolved.fillOpacity)),
                            style: StrokeStyle(lineWidth: resolved.stroke, lineJoin: .round))
         case StudioAnnotationKind.callout, StudioAnnotationKind.text:
-            guard let layout = mark.box else { return }
+            resolved.text = resolved.kind == StudioAnnotationKind.callout ? L10n.text("SavedStyleSampleClick") : L10n.text("SavedStyleSampleStep")
+            let layout = StudioCompositor.annotationBoxLayout(resolved, canvasWidth: canvas.width, canvasHeight: canvas.height)
             let box = rect(layout.box)
             let boxFill = fill.opacity(resolved.fillOpacity)
             if let outline = StudioAnnotationGeometry.calloutOutline(resolved, box: layout.box) {
@@ -299,9 +302,10 @@ struct StudioStyleSample: View {
         }
         let font = Font.system(size: style.textHeight, weight: style.isBold ? .heavy : .medium)
         let center = CGPoint(x: canvas.midX, y: caption.top + style.textHeight / 2)
-        let label = StudioStyleSampleLayout.captionText
+        let label = L10n.text("SavedStyleSampleCaption")
         if style.panel.opacity > 0 {
-            let width = min(canvas.width * 0.9, Double(label.count) * style.textHeight * 0.55) + style.panelReach * 2
+            let measured = context.resolve(Text(label).font(font)).measure(in: canvas.size)
+            let width = min(canvas.width * 0.9, measured.width) + style.panelReach * 2
             let panel = CGRect(x: center.x - width / 2, y: caption.top - style.panelReach,
                                width: width, height: style.textHeight + style.panelReach * 2)
             context.fill(Path(roundedRect: panel, cornerRadius: style.panelReach * 1.5), with: .color(color(style.panel)))

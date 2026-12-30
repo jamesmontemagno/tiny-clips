@@ -22,9 +22,24 @@ final class AutomationScopeSelection: ObservableObject {
 
     init(contract: AutomationContract, requested: [String]) {
         options = contract.displayScopes.map {
-            Option(name: $0, description: contract.scopes[$0] ?? "", isSensitive: contract.isSensitive(scope: $0))
+            Option(name: $0, description: Self.description(for: $0, fallback: contract.scopes[$0] ?? ""),
+                   isSensitive: contract.isSensitive(scope: $0))
         }
         selected = Set(requested).intersection(contract.scopes.keys)
+    }
+
+    static func description(for scope: String, fallback: String) -> String {
+        switch scope {
+        case "read": L10n.text("AgentPrefScopeRead")
+        case "capture": L10n.text("AgentPrefScopeCapture")
+        case "record": L10n.text("AgentPrefScopeRecord")
+        case "edit": L10n.text("AgentPrefScopeEdit")
+        case "export": L10n.text("AgentPrefScopeExport")
+        case "settings": L10n.text("AgentPrefScopeSettings")
+        case "delete": L10n.text("AgentPrefScopeDelete")
+        case "discard": L10n.text("AgentPrefScopeDiscard")
+        default: fallback
+        }
     }
 
     /// The selected scopes in display order.
@@ -159,7 +174,7 @@ final class AutomationApprovalPanel: NSPanel, NSWindowDelegate, AutomationApprov
         isReleasedWhenClosed = false
         level = .floating
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        title = "Tiny Clips Agent Control"
+        title = L10n.text("ApprovalWindow")
         delegate = self
         let view = AutomationApprovalView(
             request: request,
@@ -242,23 +257,29 @@ private struct AutomationApprovalView: View {
                             .truncationMode(.middle)
                     }
                     if let selection = request.scopeSelection {
-                        AutomationScopeToggles(selection: selection)
+                        ViewThatFits(in: .vertical) {
+                            AutomationScopeToggles(selection: selection)
+                            ScrollView {
+                                AutomationScopeToggles(selection: selection)
+                            }
+                        }
+                        .frame(maxHeight: 340)
                     }
-                    Text("No answer within 2 minutes denies the request.")
+                    Text(L10n.text("ApprovalTimeout"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
             HStack {
                 Spacer()
-                Button("Deny", role: .cancel, action: onDeny)
+                Button(L10n.text("ApprovalDeny"), role: .cancel, action: onDeny)
                     .keyboardShortcut(.cancelAction)
-                    .accessibilityHint("Refuses this agent request.")
+                    .accessibilityHint(L10n.text("ApprovalDenyHint"))
                 if let selection = request.scopeSelection {
                     ScopeAwareAllowButton(selection: selection, title: request.allowTitle, action: onAllow)
                 } else {
                     Button(request.allowTitle, action: onAllow)
-                        .accessibilityHint("Lets the agent continue.")
+                        .accessibilityHint(L10n.text("ApprovalAllowHint"))
                 }
             }
         }
@@ -274,13 +295,14 @@ struct AutomationScopeToggles: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Permissions")
+            Text(L10n.text("AgentPrefPermissions"))
                 .font(.subheadline.weight(.semibold))
                 .accessibilityAddTraits(.isHeader)
             ForEach(selection.options) { option in
+                let label = option.isSensitive ? L10n.format("AgentPrefSensitive", option.name) : option.name
                 Toggle(isOn: selection.binding(for: option.name)) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(option.isSensitive ? "\(option.name) (asks every time)" : option.name)
+                        Text(label)
                         Text(option.description)
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -288,7 +310,7 @@ struct AutomationScopeToggles: View {
                     }
                 }
                 .toggleStyle(.checkbox)
-                .accessibilityLabel("\(option.name): \(option.description)")
+                .accessibilityLabel(L10n.format("AgentPrefScopeName", label, option.description))
             }
         }
         .padding(.top, 4)
@@ -304,7 +326,7 @@ private struct ScopeAwareAllowButton: View {
         Button(title, action: action)
             .disabled(selection.selected.isEmpty)
             .accessibilityHint(selection.selected.isEmpty
-                ? "Select at least one permission to pair."
-                : "Pairs the agent with the selected permissions.")
+                ? L10n.text("ApprovalMinimum")
+                : L10n.text("ApprovalGrant"))
     }
 }

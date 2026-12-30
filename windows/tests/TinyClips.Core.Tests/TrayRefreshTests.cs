@@ -37,7 +37,8 @@ public sealed class TrayRefreshTests
 
         Assert.True(footer >= 0 && direct > footer && store > direct && end > store);
         Assert.DoesNotContain("TrayRateAppButton", source[direct..store]);
-        Assert.Contains("\"Rate Tiny Clips\"", source[store..end]);
+        Assert.Contains("AppText.Get(\"MenuRate\")", source[store..end]);
+        Assert.Equal("Rate Tiny Clips", AppText.Get("MenuRate"));
         Assert.Contains("\"TrayRateAppButton\"", source[store..end]);
         Assert.Contains("new RelayCommand(OpenStoreReviewPromptFromTray)", source[store..end]);
         Assert.Contains("if (!Services.GetRequiredService<StoreReviewPromptState>().HasSubmittedReview)", source[store..end]);

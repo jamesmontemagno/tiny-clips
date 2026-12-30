@@ -18,13 +18,14 @@
                 Margin="4,8,0,4"
                 AutomationProperties.HeadingLevel="Level1"
                 Style="{StaticResource SubtitleTextBlockStyle}"
-                Text="Keyboard Shortcuts" />
+                x:Uid="KeyPrefHeading"
+                TextWrapping="Wrap" />
 
             <InfoBar
                 AutomationProperties.AutomationId="HotKeyInstructionsInfoBar"
                 IsClosable="False"
                 IsOpen="True"
-                Message="Global shortcuts work in other apps too. Only Screenshot is assigned by default. Choose Edit to set one, Delete to remove it, or Reset to restore its default."
+                x:Uid="KeyPrefInstructions"
                 Severity="Informational" />
 
             <InfoBar
@@ -38,9 +39,11 @@
                     Margin="4,16,0,8"
                     AutomationProperties.HeadingLevel="Level2"
                     Style="{StaticResource BodyStrongTextBlockStyle}"
-                    Text="Screenshots - global" />
+                    x:Uid="KeyPrefScreenshots"
+                    TextWrapping="Wrap" />
                 <controls:SettingsCard
-                    Header="Screenshot"
+                    x:Name="KeyPrefScreenshot"
+                    x:Uid="KeyPrefScreenshot"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE722;}">
                     <StackPanel Orientation="Horizontal" Spacing="12">
                     <Border
@@ -56,28 +59,25 @@
                     </Border>
                     <Button
                         AutomationProperties.AutomationId="EditScreenshotHotKeyButton"
-                        AutomationProperties.Name="Edit screenshot shortcut"
+                        x:Uid="KeyPrefEditScreenshot"
                         Click="OnEditHotKey"
-                        Content="Edit"
                         Tag="Screenshot" />
                     <Button
                         AutomationProperties.AutomationId="ResetScreenshotHotKeyButton"
-                        AutomationProperties.Name="Reset screenshot shortcut"
+                        x:Uid="KeyPrefResetScreenshot"
                         Click="OnResetHotKey"
-                        Content="Reset"
                         Tag="Screenshot" />
                     <Button
                         AutomationProperties.AutomationId="DeleteScreenshotHotKeyButton"
-                        AutomationProperties.Name="Delete screenshot shortcut"
+                        x:Uid="KeyPrefDeleteScreenshot"
                         Click="OnDeleteHotKey"
-                        Content="Delete"
                         Tag="Screenshot" />
                     </StackPanel>
                 </controls:SettingsCard>
 
                 <controls:SettingsCard
-                    Description="Skips the picker. With the countdown off, freezes the screen before you select so you can capture menus and tooltips."
-                    Header="Screenshot region"
+                    x:Name="KeyPrefRegion"
+                    x:Uid="KeyPrefRegion"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE7A8;}">
                     <StackPanel Orientation="Horizontal" Spacing="12">
                     <Border
@@ -93,28 +93,25 @@
                     </Border>
                     <Button
                         AutomationProperties.AutomationId="EditScreenshotRegionHotKeyButton"
-                        AutomationProperties.Name="Edit screenshot region shortcut"
+                        x:Uid="KeyPrefEditRegion"
                         Click="OnEditHotKey"
-                        Content="Edit"
                         Tag="ScreenshotRegion" />
                     <Button
                         AutomationProperties.AutomationId="ResetScreenshotRegionHotKeyButton"
-                        AutomationProperties.Name="Reset screenshot region shortcut"
+                        x:Uid="KeyPrefResetRegion"
                         Click="OnResetHotKey"
-                        Content="Reset"
                         Tag="ScreenshotRegion" />
                     <Button
                         AutomationProperties.AutomationId="DeleteScreenshotRegionHotKeyButton"
-                        AutomationProperties.Name="Delete screenshot region shortcut"
+                        x:Uid="KeyPrefDeleteRegion"
                         Click="OnDeleteHotKey"
-                        Content="Delete"
                         Tag="ScreenshotRegion" />
                     </StackPanel>
                 </controls:SettingsCard>
 
                 <controls:SettingsCard
-                    Description="Optional. Skips the capture picker and goes straight to window selection. Not set by default."
-                    Header="Screenshot window"
+                    x:Name="KeyPrefWindow"
+                    x:Uid="KeyPrefWindow"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE737;}">
                     <StackPanel Orientation="Horizontal" Spacing="12">
                     <Border
@@ -130,28 +127,25 @@
                     </Border>
                     <Button
                         AutomationProperties.AutomationId="EditScreenshotWindowHotKeyButton"
-                        AutomationProperties.Name="Edit screenshot window shortcut"
+                        x:Uid="KeyPrefEditWindow"
                         Click="OnEditHotKey"
-                        Content="Edit"
                         Tag="ScreenshotWindow" />
                     <Button
                         AutomationProperties.AutomationId="ResetScreenshotWindowHotKeyButton"
-                        AutomationProperties.Name="Reset screenshot window shortcut"
+                        x:Uid="KeyPrefResetWindow"
                         Click="OnResetHotKey"
-                        Content="Reset"
                         Tag="ScreenshotWindow" />
                     <Button
                         AutomationProperties.AutomationId="DeleteScreenshotWindowHotKeyButton"
-                        AutomationProperties.Name="Delete screenshot window shortcut"
+                        x:Uid="KeyPrefDeleteWindow"
                         Click="OnDeleteHotKey"
-                        Content="Delete"
                         Tag="ScreenshotWindow" />
                     </StackPanel>
                 </controls:SettingsCard>
 
                 <controls:SettingsCard
-                    Description="Optional. Skips the capture picker and captures a screen. Not set by default."
-                    Header="Screenshot screen"
+                    x:Name="KeyPrefScreen"
+                    x:Uid="KeyPrefScreen"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE7F4;}">
                     <StackPanel Orientation="Horizontal" Spacing="12">
                     <Border
@@ -167,21 +161,18 @@
                     </Border>
                     <Button
                         AutomationProperties.AutomationId="EditScreenshotScreenHotKeyButton"
-                        AutomationProperties.Name="Edit screenshot screen shortcut"
+                        x:Uid="KeyPrefEditScreen"
                         Click="OnEditHotKey"
-                        Content="Edit"
                         Tag="ScreenshotScreen" />
                     <Button
                         AutomationProperties.AutomationId="ResetScreenshotScreenHotKeyButton"
-                        AutomationProperties.Name="Reset screenshot screen shortcut"
+                        x:Uid="KeyPrefResetScreen"
                         Click="OnResetHotKey"
-                        Content="Reset"
                         Tag="ScreenshotScreen" />
                     <Button
                         AutomationProperties.AutomationId="DeleteScreenshotScreenHotKeyButton"
-                        AutomationProperties.Name="Delete screenshot screen shortcut"
+                        x:Uid="KeyPrefDeleteScreen"
                         Click="OnDeleteHotKey"
-                        Content="Delete"
                         Tag="ScreenshotScreen" />
                     </StackPanel>
                 </controls:SettingsCard>
@@ -190,10 +181,11 @@
                     Margin="4,16,0,8"
                     AutomationProperties.HeadingLevel="Level2"
                     Style="{StaticResource BodyStrongTextBlockStyle}"
-                    Text="Recording - global" />
+                    x:Uid="KeyPrefRecording"
+                    TextWrapping="Wrap" />
                 <controls:SettingsCard
-                    Description="Optional, not set by default. Makes an ordinary recording, not Studio."
-                    Header="Record video"
+                    x:Name="KeyPrefVideo"
+                    x:Uid="KeyPrefVideo"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE714;}">
                     <StackPanel Orientation="Horizontal" Spacing="12">
                     <Border
@@ -209,28 +201,25 @@
                     </Border>
                     <Button
                         AutomationProperties.AutomationId="EditVideoHotKeyButton"
-                        AutomationProperties.Name="Edit record video shortcut"
+                        x:Uid="KeyPrefEditVideo"
                         Click="OnEditHotKey"
-                        Content="Edit"
                         Tag="Video" />
                     <Button
                         AutomationProperties.AutomationId="ResetVideoHotKeyButton"
-                        AutomationProperties.Name="Reset record video shortcut"
+                        x:Uid="KeyPrefResetVideo"
                         Click="OnResetHotKey"
-                        Content="Reset"
                         Tag="Video" />
                     <Button
                         AutomationProperties.AutomationId="DeleteVideoHotKeyButton"
-                        AutomationProperties.Name="Delete record video shortcut"
+                        x:Uid="KeyPrefDeleteVideo"
                         Click="OnDeleteHotKey"
-                        Content="Delete"
                         Tag="Video" />
                     </StackPanel>
                 </controls:SettingsCard>
 
                 <controls:SettingsCard
-                    Header="Studio recording"
-                    Description="Optional, not set by default. Keeps editable screen and camera layers and opens Studio."
+                    x:Name="KeyPrefStudioRecording"
+                    x:Uid="KeyPrefStudioRecording"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE8D4;}">
                     <StackPanel Orientation="Horizontal" Spacing="12">
                         <Border
@@ -246,28 +235,25 @@
                         </Border>
                         <Button
                             AutomationProperties.AutomationId="EditStudioRecordingHotKeyButton"
-                            AutomationProperties.Name="Edit Studio recording shortcut"
+                            x:Uid="KeyPrefEditStudioRecording"
                             Click="OnEditHotKey"
-                            Content="Edit"
                             Tag="StudioRecording" />
                         <Button
                             AutomationProperties.AutomationId="ResetStudioRecordingHotKeyButton"
-                            AutomationProperties.Name="Reset Studio recording shortcut"
+                            x:Uid="KeyPrefResetStudioRecording"
                             Click="OnResetHotKey"
-                            Content="Reset"
                             Tag="StudioRecording" />
                         <Button
                             AutomationProperties.AutomationId="DeleteStudioRecordingHotKeyButton"
-                            AutomationProperties.Name="Delete Studio recording shortcut"
+                            x:Uid="KeyPrefDeleteStudioRecording"
                             Click="OnDeleteHotKey"
-                            Content="Delete"
                             Tag="StudioRecording" />
                     </StackPanel>
                 </controls:SettingsCard>
 
                 <controls:SettingsCard
-                    Description="Optional, not set by default."
-                    Header="Record GIF"
+                    x:Name="KeyPrefGif"
+                    x:Uid="KeyPrefGif"
                     HeaderIcon="{ui:FontIcon Glyph=&#xF4A9;}">
                     <StackPanel Orientation="Horizontal" Spacing="12">
                     <Border
@@ -283,28 +269,25 @@
                     </Border>
                     <Button
                         AutomationProperties.AutomationId="EditGifHotKeyButton"
-                        AutomationProperties.Name="Edit record GIF shortcut"
+                        x:Uid="KeyPrefEditGif"
                         Click="OnEditHotKey"
-                        Content="Edit"
                         Tag="Gif" />
                     <Button
                         AutomationProperties.AutomationId="ResetGifHotKeyButton"
-                        AutomationProperties.Name="Reset record GIF shortcut"
+                        x:Uid="KeyPrefResetGif"
                         Click="OnResetHotKey"
-                        Content="Reset"
                         Tag="Gif" />
                     <Button
                         AutomationProperties.AutomationId="DeleteGifHotKeyButton"
-                        AutomationProperties.Name="Delete record GIF shortcut"
+                        x:Uid="KeyPrefDeleteGif"
                         Click="OnDeleteHotKey"
-                        Content="Delete"
                         Tag="Gif" />
                     </StackPanel>
                 </controls:SettingsCard>
 
                 <controls:SettingsCard
-                    Description="Optional, not set by default. Active only during recording. You can always use the floating Stop button or tray."
-                    Header="Stop recording"
+                    x:Name="KeyPrefStop"
+                    x:Uid="KeyPrefStop"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE71A;}">
                     <StackPanel Orientation="Horizontal" Spacing="12">
                         <Border
@@ -320,21 +303,18 @@
                         </Border>
                         <Button
                             AutomationProperties.AutomationId="EditStopRecordingHotKeyButton"
-                            AutomationProperties.Name="Edit stop recording shortcut"
+                            x:Uid="KeyPrefEditStop"
                             Click="OnEditHotKey"
-                            Content="Edit"
                             Tag="StopRecording" />
                         <Button
                             AutomationProperties.AutomationId="ResetStopRecordingHotKeyButton"
-                            AutomationProperties.Name="Reset stop recording shortcut"
+                            x:Uid="KeyPrefResetStop"
                             Click="OnResetHotKey"
-                            Content="Reset"
                             Tag="StopRecording" />
                         <Button
                             AutomationProperties.AutomationId="DeleteStopRecordingHotKeyButton"
-                            AutomationProperties.Name="Delete stop recording shortcut"
+                            x:Uid="KeyPrefDeleteStop"
                             Click="OnDeleteHotKey"
-                            Content="Delete"
                             Tag="StopRecording" />
                     </StackPanel>
                 </controls:SettingsCard>
@@ -343,10 +323,11 @@
                     Margin="4,16,0,8"
                     AutomationProperties.HeadingLevel="Level2"
                     Style="{StaticResource BodyStrongTextBlockStyle}"
-                    Text="Precision tools and text recognition - global" />
+                    x:Uid="KeyPrefPrecision"
+                    TextWrapping="Wrap" />
                 <controls:SettingsCard
-                    Description="Optional, not set by default."
-                    Header="Recognize text"
+                    x:Name="KeyPrefOcr"
+                    x:Uid="KeyPrefOcr"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE8D2;}">
                     <StackPanel Orientation="Horizontal" Spacing="12">
                     <Border
@@ -362,27 +343,24 @@
                     </Border>
                     <Button
                         AutomationProperties.AutomationId="EditOcrHotKeyButton"
-                        AutomationProperties.Name="Edit recognize text shortcut"
+                        x:Uid="KeyPrefEditOcr"
                         Click="OnEditHotKey"
-                        Content="Edit"
                         Tag="RecognizeText" />
                     <Button
                         AutomationProperties.AutomationId="ResetOcrHotKeyButton"
-                        AutomationProperties.Name="Reset recognize text shortcut"
+                        x:Uid="KeyPrefResetOcr"
                         Click="OnResetHotKey"
-                        Content="Reset"
                         Tag="RecognizeText" />
                     <Button
                         AutomationProperties.AutomationId="DeleteOcrHotKeyButton"
-                        AutomationProperties.Name="Delete recognize text shortcut"
+                        x:Uid="KeyPrefDeleteOcr"
                         Click="OnDeleteHotKey"
-                        Content="Delete"
                         Tag="RecognizeText" />
                     </StackPanel>
                 </controls:SettingsCard>
                 <controls:SettingsCard
-                    Description="Optional, not set by default. Copies HEX."
-                    Header="Pick screen color"
+                    x:Name="KeyPrefColor"
+                    x:Uid="KeyPrefColor"
                     HeaderIcon="{ui:FontIcon Glyph=&#xEF3C;}">
                     <StackPanel Orientation="Horizontal" Spacing="12">
                         <Border
@@ -397,19 +375,16 @@
                                 Text="{x:Bind ViewModel.PickScreenColorHotKeyDisplay, Mode=OneWay}" />
                         </Border>
                         <Button
-                            AutomationProperties.Name="Edit pick screen color shortcut"
+                            x:Uid="KeyPrefEditColor"
                             Click="OnEditHotKey"
-                            Content="Edit"
                             Tag="PickScreenColor" />
                         <Button
-                            AutomationProperties.Name="Reset pick screen color shortcut"
+                            x:Uid="KeyPrefResetColor"
                             Click="OnResetHotKey"
-                            Content="Reset"
                             Tag="PickScreenColor" />
                         <Button
-                            AutomationProperties.Name="Delete pick screen color shortcut"
+                            x:Uid="KeyPrefDeleteColor"
                             Click="OnDeleteHotKey"
-                            Content="Delete"
                             Tag="PickScreenColor" />
                     </StackPanel>
                 </controls:SettingsCard>
@@ -419,110 +394,115 @@
                 Margin="4,16,0,8"
                 AutomationProperties.HeadingLevel="Level2"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="Window &amp; navigation shortcuts" />
+                x:Uid="KeyPrefReference"
+                TextWrapping="Wrap" />
             <TextBlock
                 Margin="4,0,4,8"
-                Text="Reference only. These fixed shortcuts work in the active Tiny Clips window, not in other apps. Text fields and focused controls keep their normal keyboard behavior."
+                x:Uid="KeyPrefReferenceIntro"
                 TextWrapping="Wrap" />
 
             <controls:SettingsExpander
-                Header="Screenshot editor"
+                x:Name="KeyPrefEditor"
+                x:Uid="KeyPrefEditor"
                 HeaderIcon="{ui:FontIcon Glyph=&#xE70F;}">
                 <controls:SettingsExpander.Items>
-                    <controls:SettingsCard Header="Undo / copy">
+                    <controls:SettingsCard x:Name="KeyPrefUndoCopy" x:Uid="KeyPrefUndoCopy">
                         <TextBlock FontFamily="Consolas" Text="Ctrl+Z / Ctrl+C" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard Header="Zoom in / out / fit">
+                    <controls:SettingsCard x:Name="KeyPrefZoom" x:Uid="KeyPrefZoom">
                         <TextBlock FontFamily="Consolas" Text="Ctrl++ / Ctrl+- / Ctrl+0" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard Header="Select / crop / rectangle / ellipse">
+                    <controls:SettingsCard x:Name="KeyPrefSelectCrop" x:Uid="KeyPrefSelectCrop">
                         <TextBlock FontFamily="Consolas" Text="V / C / R / O" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard Header="Arrow / line / pen / text">
+                    <controls:SettingsCard x:Name="KeyPrefDrawing" x:Uid="KeyPrefDrawing">
                         <TextBlock FontFamily="Consolas" Text="A / L / D / T" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard Header="Counter / emoji / magnify / redact">
+                    <controls:SettingsCard x:Name="KeyPrefMarkup" x:Uid="KeyPrefMarkup">
                         <TextBlock FontFamily="Consolas" Text="N / E / M / B" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard Header="Pan / delete annotation">
-                        <TextBlock FontFamily="Consolas" Text="Hold Space / Delete or Backspace" />
+                    <controls:SettingsCard x:Name="KeyPrefPan" x:Uid="KeyPrefPan">
+                        <TextBlock x:Uid="KeyPrefPanKeys" FontFamily="Consolas" TextWrapping="Wrap" />
                     </controls:SettingsCard>
                 </controls:SettingsExpander.Items>
             </controls:SettingsExpander>
 
             <controls:SettingsExpander
-                Header="Studio"
+                x:Name="KeyPrefStudio"
+                x:Uid="KeyPrefStudio"
                 HeaderIcon="{ui:FontIcon Glyph=&#xE8B7;}">
                 <controls:SettingsExpander.Items>
-                    <controls:SettingsCard Header="Play / pause; step frame / second">
+                    <controls:SettingsCard x:Name="KeyPrefPlayback" x:Uid="KeyPrefPlayback">
                         <TextBlock FontFamily="Consolas" Text="Space; Left/Right / Shift+Left/Right" TextWrapping="Wrap" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard Header="Trim start / end; seek start / end">
+                    <controls:SettingsCard x:Name="KeyPrefTrim" x:Uid="KeyPrefTrim">
                         <TextBlock FontFamily="Consolas" Text="I / O; Home / End" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard Header="Highlight In / Out; loop highlight">
+                    <controls:SettingsCard x:Name="KeyPrefHighlight" x:Uid="KeyPrefHighlight">
                         <TextBlock FontFamily="Consolas" Text="Shift+I / Shift+O; L" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard Header="Scene / cut / speed / zoom">
+                    <controls:SettingsCard x:Name="KeyPrefScene" x:Uid="KeyPrefScene">
                         <TextBlock FontFamily="Consolas" Text="S / X / R / Z" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard Header="Arrow / callout / text / box / ellipse / redact / emoji">
+                    <controls:SettingsCard x:Name="KeyPrefAnnotations" x:Uid="KeyPrefAnnotations">
                         <TextBlock FontFamily="Consolas" Text="A / C / T / H / E / B / M" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard Header="Layouts">
+                    <controls:SettingsCard x:Name="KeyPrefLayouts" x:Uid="KeyPrefLayouts">
                         <TextBlock FontFamily="Consolas" Text="1 / 2 / 3 / 4" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard Header="Open / save / Save as / export">
+                    <controls:SettingsCard x:Name="KeyPrefProjectFiles" x:Uid="KeyPrefProjectFiles">
                         <TextBlock FontFamily="Consolas" Text="Ctrl+O / Ctrl+S / Ctrl+Shift+S / Ctrl+E" TextWrapping="Wrap" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard Header="Undo / redo / duplicate / delete">
-                        <TextBlock FontFamily="Consolas" Text="Ctrl+Z / Ctrl+Y or Ctrl+Shift+Z / Ctrl+D / Delete" TextWrapping="Wrap" />
+                    <controls:SettingsCard x:Name="KeyPrefProjectEdits" x:Uid="KeyPrefProjectEdits">
+                        <TextBlock x:Uid="KeyPrefProjectEditKeys" FontFamily="Consolas" TextWrapping="Wrap" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard Header="Copy / paste annotation (text fields keep native copy / paste)">
+                    <controls:SettingsCard x:Name="KeyPrefCopyAnnotation" x:Uid="KeyPrefCopyAnnotation">
                         <TextBlock FontFamily="Consolas" Text="Ctrl+C / Ctrl+V" TextWrapping="Wrap" />
                     </controls:SettingsCard>
                 </controls:SettingsExpander.Items>
             </controls:SettingsExpander>
 
             <controls:SettingsExpander
-                Header="Clips Library"
+                x:Name="KeyPrefLibrary"
+                x:Uid="KeyPrefLibrary"
                 HeaderIcon="{ui:FontIcon Glyph=&#xE8B7;}">
                 <controls:SettingsExpander.Items>
-                    <controls:SettingsCard Header="Search / refresh">
+                    <controls:SettingsCard x:Name="KeyPrefSearch" x:Uid="KeyPrefSearch">
                         <TextBlock FontFamily="Consolas" Text="Ctrl+F / Ctrl+R" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard Header="Select all / copy / open">
+                    <controls:SettingsCard x:Name="KeyPrefSelectAll" x:Uid="KeyPrefSelectAll">
                         <TextBlock FontFamily="Consolas" Text="Ctrl+A / Ctrl+C / Enter" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard Header="Rename / delete / play-pause">
+                    <controls:SettingsCard x:Name="KeyPrefRename" x:Uid="KeyPrefRename">
                         <TextBlock FontFamily="Consolas" Text="F2 / Delete / Space" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard Header="Grid / list">
+                    <controls:SettingsCard x:Name="KeyPrefGrid" x:Uid="KeyPrefGrid">
                         <TextBlock FontFamily="Consolas" Text="Ctrl+Shift+G / Ctrl+Shift+L" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard Header="Details / selection mode">
+                    <controls:SettingsCard x:Name="KeyPrefDetails" x:Uid="KeyPrefDetails">
                         <TextBlock FontFamily="Consolas" Text="Ctrl+Shift+D / Ctrl+Shift+E" />
                     </controls:SettingsCard>
                 </controls:SettingsExpander.Items>
             </controls:SettingsExpander>
 
             <controls:SettingsExpander
-                Header="Navigation &amp; application"
+                x:Name="KeyPrefNavigation"
+                x:Uid="KeyPrefNavigation"
                 HeaderIcon="{ui:FontIcon Glyph=&#xE765;}">
                 <controls:SettingsExpander.Items>
-                    <controls:SettingsCard Header="Picker: region / screen / window / scroll">
+                    <controls:SettingsCard x:Name="KeyPrefPicker" x:Uid="KeyPrefPicker">
                         <TextBlock FontFamily="Consolas" Text="R / S / W / P" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard Header="Region selection: magnify" Description="While choosing a region.">
+                    <controls:SettingsCard x:Name="KeyPrefMagnify" x:Uid="KeyPrefMagnify">
                         <TextBlock FontFamily="Consolas" Text="M" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard Header="Scrolling capture: done / cancel" Description="While the scrolling-capture panel has focus.">
+                    <controls:SettingsCard x:Name="KeyPrefScroll" x:Uid="KeyPrefScroll">
                         <TextBlock FontFamily="Consolas" Text="Enter / Esc" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard Header="Video and GIF trim bar" Description="Arrows seek. Ctrl adjusts the start, Shift adjusts the end, and Page Up/Down move the range. Home/End seek to the beginning/end.">
+                    <controls:SettingsCard x:Name="KeyPrefTrimBar" x:Uid="KeyPrefTrimBar">
                         <TextBlock FontFamily="Consolas" Text="Left / Right / Page Up / Page Down / Home / End" TextWrapping="Wrap" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard Header="Close / cancel" Description="Editors use your Escape confirmation preference.">
+                    <controls:SettingsCard x:Name="KeyPrefClose" x:Uid="KeyPrefClose">
                         <TextBlock FontFamily="Consolas" Text="Esc" />
                     </controls:SettingsCard>
                 </controls:SettingsExpander.Items>

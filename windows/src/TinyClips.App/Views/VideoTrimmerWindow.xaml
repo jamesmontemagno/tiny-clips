@@ -7,7 +7,7 @@
     xmlns:editing="using:TinyClips.Core.Studio.Editing"
     xmlns:local="using:TinyClips.App"
     xmlns:studio="using:TinyClips.App.Controls.Studio"
-    Title="Tiny Clips — Trim Video">
+    x:Uid="TrimVideoWindow">
     <Window.SystemBackdrop>
         <MicaBackdrop />
     </Window.SystemBackdrop>
@@ -17,7 +17,7 @@
             x:Name="AppTitleBar"
             AutomationProperties.AutomationId="VideoTrimmerTitleBar"
             IsPaneToggleButtonVisible="False"
-            Title="Trim video">
+            x:Uid="TrimVideoTitle">
             <TitleBar.IconSource>
                 <ImageIconSource ImageSource="/Assets/AppIcon.ico" />
             </TitleBar.IconSource>
@@ -29,38 +29,32 @@
                     x:Name="FrameMenuButton"
                     VerticalAlignment="Stretch"
                     AutomationProperties.AutomationId="VideoFrameMenuButton"
-                    AutomationProperties.Name="Frame actions"
-                    AutomationProperties.HelpText="Annotate, copy or save the frame at the playhead."
-                    ToolTipService.ToolTip="Annotate, copy or save the frame at the playhead">
-                    <studio:StudioButtonLabel Glyph="&#xE722;" Text="Frame" />
+                    x:Uid="TrimVideoFrames">
+                    <studio:StudioButtonLabel Glyph="&#xE722;" x:Uid="TrimFrameLabel" />
                     <DropDownButton.Flyout>
                         <MenuFlyout Placement="BottomEdgeAlignedLeft">
                             <MenuFlyoutItem
                                 x:Name="AnnotateFrameButton"
                                 AutomationProperties.AutomationId="VideoAnnotateFrameButton"
-                                AutomationProperties.HelpText="Open the picture at the playhead in the screenshot editor"
-                                AutomationProperties.Name="Annotate this frame"
+                                x:Uid="TrimVideoAnnotate"
                                 Click="OnAnnotateFrame"
                                 Icon="Edit"
-                                IsEnabled="False"
-                                Text="Annotate this frame" />
+                                IsEnabled="False" />
                             <MenuFlyoutSeparator />
                             <MenuFlyoutItem
                                 x:Name="CopyFrameButton"
                                 AutomationProperties.AutomationId="VideoCopyFrameButton"
-                                AutomationProperties.Name="Copy current frame to clipboard"
+                                x:Uid="TrimCopyItem"
                                 Click="OnCopyFrame"
                                 Icon="Copy"
-                                IsEnabled="False"
-                                Text="Copy frame" />
+                                IsEnabled="False" />
                             <MenuFlyoutItem
                                 x:Name="ExportFrameButton"
                                 AutomationProperties.AutomationId="VideoExportFrameButton"
-                                AutomationProperties.Name="Export current frame as PNG"
+                                x:Uid="TrimVideoExport"
                                 Click="OnExportFrame"
                                 Icon="Save"
-                                IsEnabled="False"
-                                Text="Save frame as PNG" />
+                                IsEnabled="False" />
                         </MenuFlyout>
                     </DropDownButton.Flyout>
                 </DropDownButton>
@@ -69,18 +63,16 @@
                     Grid.Column="1"
                     VerticalAlignment="Stretch"
                     AutomationProperties.AutomationId="VideoSelectionMenuButton"
-                    AutomationProperties.Name="Selection actions"
-                    ToolTipService.ToolTip="Make a GIF or go to and adjust the In and Out marks">
-                    <studio:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.AddCut}" Text="Selection" />
+                    x:Uid="TrimSelectionMenu">
+                    <studio:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.AddCut}" x:Uid="TrimSelectionLabel" />
                     <DropDownButton.Flyout>
                         <MenuFlyout Placement="BottomEdgeAlignedLeft">
                             <MenuFlyoutItem
                                 x:Name="MakeGifButton"
                                 AutomationProperties.AutomationId="VideoMakeGifButton"
-                                AutomationProperties.Name="Make GIF from selection"
+                                x:Uid="TrimMakeGifItem"
                                 Click="OnMakeGif"
-                                IsEnabled="False"
-                                Text="Make GIF from selection">
+                                IsEnabled="False">
                                 <MenuFlyoutItem.Icon>
                                     <FontIcon Glyph="&#xE91B;" />
                                 </MenuFlyoutItem.Icon>
@@ -90,7 +82,7 @@
                             <MenuFlyoutItem
                                 AutomationProperties.AutomationId="VideoGoToInItem"
                                 Click="OnGoToIn"
-                                Text="Go to In">
+                                x:Uid="TrimGoInItem">
                                 <MenuFlyoutItem.Icon>
                                     <FontIcon Glyph="{x:Bind editing:StudioGlyphs.TrimStart}" />
                                 </MenuFlyoutItem.Icon>
@@ -98,7 +90,7 @@
                             <MenuFlyoutItem
                                 AutomationProperties.AutomationId="VideoGoToOutItem"
                                 Click="OnGoToOut"
-                                Text="Go to Out">
+                                x:Uid="TrimGoOutItem">
                                 <MenuFlyoutItem.Icon>
                                     <FontIcon Glyph="{x:Bind editing:StudioGlyphs.TrimEnd}" />
                                 </MenuFlyoutItem.Icon>
@@ -106,11 +98,11 @@
                             <MenuFlyoutItem
                                 AutomationProperties.AutomationId="VideoClearInItem"
                                 Click="OnClearIn"
-                                Text="Move In to start" />
+                                x:Uid="TrimMoveInItem" />
                             <MenuFlyoutItem
                                 AutomationProperties.AutomationId="VideoClearOutItem"
                                 Click="OnClearOut"
-                                Text="Move Out to end" />
+                                x:Uid="TrimMoveOutItem" />
                         </MenuFlyout>
                     </DropDownButton.Flyout>
                 </DropDownButton>
@@ -121,12 +113,9 @@
                     MinWidth="0"
                     VerticalAlignment="Center"
                     AutomationProperties.AutomationId="VideoRemoveAudioCheck"
-                    AutomationProperties.HelpText="Mute the preview and save the video without its recorded sound."
-                    AutomationProperties.Name="Remove audio"
+                    x:Uid="TrimAudioCheck"
                     Checked="OnRemoveAudioChanged"
-                    Content="Remove audio"
                     IsEnabled="False"
-                    ToolTipService.ToolTip="Mute the preview and save the video without its recorded sound."
                     Unchecked="OnRemoveAudioChanged" />
                 <StackPanel
                     x:Name="NoAudio"
@@ -136,18 +125,17 @@
                     Spacing="6"
                     Visibility="Collapsed">
                     <FontIcon AutomationProperties.AccessibilityView="Raw" FontSize="16" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Glyph="{x:Bind editing:StudioGlyphs.AddSilence}" />
-                    <TextBlock AutomationProperties.AutomationId="VideoNoAudio" Foreground="{ThemeResource TextFillColorSecondaryBrush}" Text="No audio" />
+                    <TextBlock AutomationProperties.AutomationId="VideoNoAudio" Foreground="{ThemeResource TextFillColorSecondaryBrush}" x:Uid="TrimNoAudioLabel" />
                 </StackPanel>
                 <Button
                     x:Name="ResetButton"
                     Grid.Column="5"
                     VerticalAlignment="Stretch"
                     AutomationProperties.AutomationId="VideoResetEditsButton"
-                    AutomationProperties.Name="Reset edits"
+                    x:Uid="TrimResetButton"
                     Click="OnResetEdits"
-                    IsEnabled="False"
-                    ToolTipService.ToolTip="Select the full recording with its original sound and play at 1x">
-                    <studio:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.ResetCrop}" Text="Reset edits" />
+                    IsEnabled="False">
+                    <studio:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.ResetCrop}" x:Uid="TrimResetLabel" />
                 </Button>
                 <Border Grid.Column="6" Width="1" Margin="6,4" Background="{ThemeResource DividerStrokeColorDefaultBrush}" />
                 <Button
@@ -155,13 +143,11 @@
                     Grid.Column="7"
                     VerticalAlignment="Stretch"
                     AutomationProperties.AutomationId="VideoDeleteButton"
-                    AutomationProperties.HelpText="Asks before permanently deleting the original recording."
-                    AutomationProperties.Name="Delete original recording"
+                    x:Uid="TrimDeleteButton"
                     Background="Transparent"
                     BorderBrush="Transparent"
-                    Click="OnDeleteVideo"
-                    ToolTipService.ToolTip="Delete the original recording…">
-                    <studio:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.Delete}" Text="Delete original…" />
+                    Click="OnDeleteVideo">
+                    <studio:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.Delete}" x:Uid="TrimDeleteLabel" />
                 </Button>
             </Grid>
         </Border>
@@ -179,7 +165,7 @@
                     x:Name="Player"
                     AreTransportControlsEnabled="False"
                     AutomationProperties.AutomationId="VideoTrimmerPlayer"
-                    AutomationProperties.Name="Video preview"
+                    x:Uid="TrimVideoPlayer"
                     Stretch="Uniform" />
                 <!--  Copy frame is a menu item, so its copy is confirmed here.  -->
                 <app:CopiedToast x:Name="CopyToast" />
@@ -200,9 +186,8 @@
                             Padding="0"
                             AutomationProperties.AcceleratorKey="Left"
                             AutomationProperties.AutomationId="VideoPrevFrameButton"
-                            AutomationProperties.Name="Previous frame"
-                            Click="OnPrevFrame"
-                            ToolTipService.ToolTip="Previous frame (Left Arrow)">
+                            x:Uid="TrimVideoPrevious"
+                            Click="OnPrevFrame">
                             <FontIcon AutomationProperties.AccessibilityView="Raw" FontSize="14" Glyph="&#xE76B;" />
                         </Button>
                         <ToggleButton
@@ -212,10 +197,8 @@
                             Padding="0"
                             AutomationProperties.AcceleratorKey="Space"
                             AutomationProperties.AutomationId="VideoPlayToggle"
-                            AutomationProperties.HelpText="Play or pause the selection. Playback resumes inside the selection or starts at In."
-                            AutomationProperties.Name="Play selection"
+                            x:Uid="TrimVideoPlay"
                             Checked="OnPlayToggled"
-                            ToolTipService.ToolTip="Play selection (Space)"
                             Unchecked="OnPlayToggled">
                             <FontIcon x:Name="PlayIcon" AutomationProperties.AccessibilityView="Raw" FontSize="14" Glyph="&#xE768;" />
                         </ToggleButton>
@@ -226,16 +209,15 @@
                             Padding="0"
                             AutomationProperties.AcceleratorKey="Right"
                             AutomationProperties.AutomationId="VideoNextFrameButton"
-                            AutomationProperties.Name="Next frame"
-                            Click="OnNextFrame"
-                            ToolTipService.ToolTip="Next frame (Right Arrow)">
+                            x:Uid="TrimVideoNext"
+                            Click="OnNextFrame">
                             <FontIcon AutomationProperties.AccessibilityView="Raw" FontSize="14" Glyph="&#xE76C;" />
                         </Button>
                         <!-- Only for a take with moments marked while recording. Jumping moves the playhead and nothing else. -->
                         <StackPanel
                             x:Name="MomentControls"
                             Margin="6,0,0,0"
-                            AutomationProperties.Name="Marked moments"
+                            x:Uid="TrimMomentsGroup"
                             Orientation="Horizontal"
                             Spacing="4"
                             Visibility="Collapsed">
@@ -247,9 +229,8 @@
                                 Padding="0"
                                 AutomationProperties.AcceleratorKey="Up"
                                 AutomationProperties.AutomationId="VideoPreviousMomentButton"
-                                AutomationProperties.Name="Previous moment"
-                                Click="OnPreviousMoment"
-                                ToolTipService.ToolTip="Move the playhead to the previous marked moment (Up Arrow)">
+                                x:Uid="TrimPreviousMark"
+                                Click="OnPreviousMoment">
                                 <FontIcon AutomationProperties.AccessibilityView="Raw" FontSize="14" Glyph="&#xE892;" />
                             </Button>
                             <FontIcon
@@ -265,9 +246,8 @@
                                 Padding="0"
                                 AutomationProperties.AcceleratorKey="Down"
                                 AutomationProperties.AutomationId="VideoNextMomentButton"
-                                AutomationProperties.Name="Next moment"
-                                Click="OnNextMoment"
-                                ToolTipService.ToolTip="Move the playhead to the next marked moment (Down Arrow)">
+                                x:Uid="TrimNextMark"
+                                Click="OnNextMoment">
                                 <FontIcon AutomationProperties.AccessibilityView="Raw" FontSize="14" Glyph="&#xE893;" />
                             </Button>
                         </StackPanel>
@@ -280,15 +260,14 @@
                         Text="00:00.000 / 00:00.000"
                         TextWrapping="Wrap"
                         Typography.NumeralAlignment="Tabular" />
-                    <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="Preview speed" />
+                    <TextBlock Grid.Column="2" VerticalAlignment="Center" x:Uid="TrimPreviewSpeedLabel" />
                     <DropDownButton
                         x:Name="SpeedButton"
                         Grid.Column="3"
                         MinWidth="88"
                         AutomationProperties.AutomationId="VideoPreviewSpeedButton"
-                        AutomationProperties.Name="Preview speed, 1x"
-                        Content="1x"
-                        ToolTipService.ToolTip="Changes playback in this window only. The saved video always plays at 1x.">
+                        x:Uid="TrimPreviewSpeedButton"
+                        Content="1x">
                         <DropDownButton.Flyout>
                             <MenuFlyout x:Name="SpeedMenu" Placement="Top" />
                         </DropDownButton.Flyout>
@@ -298,7 +277,7 @@
                 <local:TrimBar
                     x:Name="TrimBar"
                     AutomationProperties.AutomationId="VideoTrimBar"
-                    AutomationProperties.Name="Playhead and trim range"
+                    x:Uid="TrimVideoBar"
                     EndFractionChanged="OnTrimEndChanged"
                     RangeChanged="OnTrimRangeChanged"
                     SeekRequested="OnTrimSeek"
@@ -309,10 +288,9 @@
                         x:Name="SetInButton"
                         AutomationProperties.AcceleratorKey="I"
                         AutomationProperties.AutomationId="VideoSetInButton"
-                        AutomationProperties.Name="Set In"
-                        Click="OnSetIn"
-                        ToolTipService.ToolTip="Start the selection at the playhead (I)">
-                        <studio:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.TrimStart}" Text="Set In (I)" />
+                        x:Uid="TrimSetInButton"
+                        Click="OnSetIn">
+                        <studio:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.TrimStart}" x:Uid="TrimSetInLabel" />
                     </Button>
                     <studio:StudioTrimThumb
                         x:Name="InValue"
@@ -320,11 +298,9 @@
                         Padding="8,4"
                         VerticalAlignment="Center"
                         AutomationProperties.AutomationId="VideoInValue"
-                        AutomationProperties.HelpText="Use Left and Right Arrow to move In by one frame."
-                        AutomationProperties.Name="In"
+                        x:Uid="TrimInMark"
                         Background="{ThemeResource ControlFillColorSecondaryBrush}"
-                        CornerRadius="{ThemeResource ControlCornerRadius}"
-                        ToolTipService.ToolTip="Move In by one frame with Left or Right Arrow">
+                        CornerRadius="{ThemeResource ControlCornerRadius}">
                         <TextBlock x:Name="InLabel" Text="00:00.000" Typography.NumeralAlignment="Tabular" />
                     </studio:StudioTrimThumb>
                     <StackPanel Grid.Column="2" HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -332,7 +308,7 @@
                             x:Name="SelectionLabel"
                             AutomationProperties.AutomationId="VideoSelectionLabel"
                             Style="{StaticResource BodyStrongTextBlockStyle}"
-                            Text="0 s selected"
+                            x:Uid="TrimInitialDuration"
                             TextAlignment="Center"
                             TextWrapping="Wrap" />
                         <TextBlock
@@ -350,11 +326,9 @@
                         Padding="8,4"
                         VerticalAlignment="Center"
                         AutomationProperties.AutomationId="VideoOutValue"
-                        AutomationProperties.HelpText="Use Left and Right Arrow to move Out by one frame."
-                        AutomationProperties.Name="Out"
+                        x:Uid="TrimOutMark"
                         Background="{ThemeResource ControlFillColorSecondaryBrush}"
-                        CornerRadius="{ThemeResource ControlCornerRadius}"
-                        ToolTipService.ToolTip="Move Out by one frame with Left or Right Arrow">
+                        CornerRadius="{ThemeResource ControlCornerRadius}">
                         <TextBlock x:Name="OutLabel" Text="00:00.000" Typography.NumeralAlignment="Tabular" />
                     </studio:StudioTrimThumb>
                     <Button
@@ -362,10 +336,9 @@
                         Grid.Column="4"
                         AutomationProperties.AcceleratorKey="O"
                         AutomationProperties.AutomationId="VideoSetOutButton"
-                        AutomationProperties.Name="Set Out"
-                        Click="OnSetOut"
-                        ToolTipService.ToolTip="End the selection at the playhead (O). The frame at the playhead is not included.">
-                        <studio:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.TrimEnd}" Text="Set Out (O)" />
+                        x:Uid="TrimSetOutButton"
+                        Click="OnSetOut">
+                        <studio:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.TrimEnd}" x:Uid="TrimSetOutLabel" />
                     </Button>
                 </Grid>
                 <TextBlock
@@ -383,13 +356,13 @@
                     IsClosable="True"
                     IsOpen="False"
                     Severity="Error"
-                    Title="The copy was not saved">
+                    x:Uid="TrimSaveError">
                     <InfoBar.ActionButton>
                         <Button
                             x:Name="RetryButton"
                             AutomationProperties.AutomationId="VideoSaveRetryButton"
                             Click="OnRetrySave"
-                            Content="Retry" />
+                            x:Uid="TrimRetryButton" />
                     </InfoBar.ActionButton>
                 </InfoBar>
             </StackPanel>
@@ -403,7 +376,7 @@
                     MaxWidth="252"
                     Padding="10,6"
                     AutomationProperties.AutomationId="VideoOpenInStudioButton"
-                    AutomationProperties.Name="Continue in Studio"
+                    x:Uid="TrimStudioButton"
                     Click="OnOpenInStudio">
                     <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
                         <FontIcon AutomationProperties.AccessibilityView="Raw" FontSize="18" Glyph="&#xE81E;" />
@@ -411,14 +384,14 @@
                             <TextBlock
                                 AutomationProperties.AccessibilityView="Raw"
                                 Style="{StaticResource BodyStrongTextBlockStyle}"
-                                Text="Continue in Studio"
+                                x:Uid="TrimStudioLabel"
                                 TextWrapping="Wrap" />
                             <TextBlock
                                 x:Name="StudioDraftNote"
                                 AutomationProperties.AccessibilityView="Raw"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                 Style="{StaticResource CaptionTextBlockStyle}"
-                                Text="Saves an editable draft, not an MP4."
+                                x:Uid="TrimStudioNote"
                                 TextWrapping="Wrap" />
                         </StackPanel>
                     </Grid>
@@ -449,9 +422,8 @@
                     <Button
                         x:Name="CancelButton"
                         AutomationProperties.AutomationId="VideoCancelPreparationButton"
-                        AutomationProperties.Name="Cancel preparation"
+                        x:Uid="TrimCancelPreparation"
                         Click="OnCancelPreparation"
-                        Content="Cancel"
                         Visibility="Collapsed" />
                     <Button
                         x:Name="PrimaryButton"

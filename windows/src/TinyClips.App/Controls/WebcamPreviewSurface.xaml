@@ -19,14 +19,14 @@
     <Grid>
         <Ellipse
             x:Name="CircleShape"
-            AutomationProperties.Name="Live webcam preview"
+            x:Uid="DeviceSetupLiveWebcam"
             Fill="{StaticResource PreviewBrush}"
             Stroke="{ThemeResource TextFillColorPrimaryBrush}"
             StrokeThickness="2"
             Visibility="Collapsed" />
         <Rectangle
             x:Name="RectangleShape"
-            AutomationProperties.Name="Live webcam preview"
+            x:Uid="DeviceSetupLiveWebcam"
             Fill="{StaticResource PreviewBrush}"
             Stroke="{ThemeResource TextFillColorPrimaryBrush}"
             StrokeThickness="2" />

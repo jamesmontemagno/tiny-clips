@@ -10,7 +10,7 @@
 
     <Grid
         x:Name="RootGrid"
-        AutomationProperties.Name="Scrolling capture in progress"
+        x:Uid="OverlayUIScrollProgress"
         Background="Transparent"
         IsTabStop="True"
         PointerCanceled="OnPointerCaptureEnded"
@@ -46,7 +46,7 @@
             <StackPanel Orientation="Horizontal" Spacing="10">
                 <StackPanel
                     VerticalAlignment="Center"
-                    AutomationProperties.Name="Scrolling capture mode"
+                    x:Uid="OverlayUIScrollMode"
                     Orientation="Horizontal"
                     Spacing="6">
                     <FontIcon
@@ -57,7 +57,7 @@
                     <TextBlock
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Style="{StaticResource BodyStrongTextBlockStyle}"
-                        Text="Scrolling" />
+                        x:Uid="OverlayUIScrolling" />
                 </StackPanel>
 
                 <Rectangle
@@ -80,9 +80,7 @@
                         MinWidth="72"
                         VerticalAlignment="Center"
                         AutomationProperties.LiveSetting="Polite"
-                        AutomationProperties.Name="Captured frames: 0 frames"
-                        Style="{StaticResource BodyStrongTextBlockStyle}"
-                        Text="0 frames" />
+                        Style="{StaticResource BodyStrongTextBlockStyle}" />
                 </StackPanel>
 
                 <TextBlock
@@ -92,7 +90,7 @@
                     AutomationProperties.LiveSetting="Assertive"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Style="{StaticResource CaptionTextBlockStyle}"
-                    Text="Scroll the page, then press Enter"
+                    x:Uid="OverlayUIScrollPrompt"
                     TextWrapping="Wrap" />
 
                 <Rectangle
@@ -103,14 +101,12 @@
                 <Button
                     x:Name="DoneButton"
                     AutomationProperties.AutomationId="ScrollingCaptureDoneButton"
-                    AutomationProperties.Name="Finish scrolling capture"
-                    AutomationProperties.HelpText="Stops scrolling capture and stitches the captured frames."
+                    x:Uid="OverlayUIScrollFinish"
                     Click="OnDoneClick"
-                    Style="{StaticResource AccentButtonStyle}"
-                    ToolTipService.ToolTip="Finish scrolling capture (Enter)">
+                    Style="{StaticResource AccentButtonStyle}">
                     <StackPanel Orientation="Horizontal" Spacing="6">
                         <FontIcon FontFamily="Segoe Fluent Icons" FontSize="12" Glyph="&#xE73E;" />
-                        <TextBlock Text="Done" />
+                        <TextBlock x:Uid="OverlayUIDone" />
                     </StackPanel>
                 </Button>
 
@@ -120,10 +116,8 @@
                     Height="32"
                     Padding="0"
                     AutomationProperties.AutomationId="ScrollingCaptureCancelButton"
-                    AutomationProperties.Name="Cancel scrolling capture"
-                    AutomationProperties.HelpText="Discards the capture without saving."
-                    Click="OnCancelClick"
-                    ToolTipService.ToolTip="Cancel (Esc)">
+                    x:Uid="OverlayUIScrollCancel"
+                    Click="OnCancelClick">
                     <FontIcon FontFamily="Segoe Fluent Icons" FontSize="12" Glyph="&#xE711;" />
                 </Button>
             </StackPanel>

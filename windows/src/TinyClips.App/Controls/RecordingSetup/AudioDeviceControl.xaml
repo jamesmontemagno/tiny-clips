@@ -18,10 +18,8 @@
             MinWidth="0"
             Padding="0"
             AutomationProperties.AutomationId="SetupSystemAudioButton"
-            AutomationProperties.Name="System audio"
             Checked="OnSystemAudioToggleClicked"
-            Unchecked="OnSystemAudioToggleClicked"
-            ToolTipService.ToolTip="System audio">
+            Unchecked="OnSystemAudioToggleClicked">
             <FontIcon x:Name="SystemAudioIcon" FontSize="14" Glyph="&#xE767;" />
         </ToggleButton>
 
@@ -32,10 +30,8 @@
             MinWidth="0"
             Padding="0"
             AutomationProperties.AutomationId="SetupMicrophoneButton"
-            AutomationProperties.Name="Microphone"
             Checked="OnMicrophoneToggleClicked"
-            Unchecked="OnMicrophoneToggleClicked"
-            ToolTipService.ToolTip="Microphone">
+            Unchecked="OnMicrophoneToggleClicked">
             <Grid Width="18" Height="18">
                 <FontIcon
                     x:Name="MicrophoneIcon"
@@ -83,16 +79,14 @@
 
         <DropDownButton
             x:Name="MicrophoneDeviceButton"
-            AutomationProperties.AutomationId="SetupMicrophoneDeviceButton"
-            AutomationProperties.Name="Microphone device"
-            ToolTipService.ToolTip="Microphone device">
+            x:Uid="DeviceSetupMicDevice"
+            AutomationProperties.AutomationId="SetupMicrophoneDeviceButton">
             <StackPanel Orientation="Horizontal" Spacing="6">
                 <FontIcon FontFamily="Segoe Fluent Icons" FontSize="13" Glyph="&#xE720;" />
                 <TextBlock
                     x:Name="MicrophoneDeviceLabel"
                     Width="120"
                     VerticalAlignment="Center"
-                    Text="System default"
                     TextTrimming="CharacterEllipsis" />
             </StackPanel>
             <DropDownButton.Flyout>

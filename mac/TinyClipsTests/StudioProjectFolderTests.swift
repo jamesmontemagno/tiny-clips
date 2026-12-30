@@ -3,6 +3,15 @@ import XCTest
 @testable import TinyClips
 
 final class StudioProjectFolderTests: XCTestCase {
+    func testDisplayErrorsPreserveUserFilenamesAndUnderlyingDiagnostics() {
+        let filename = "編集 100% %@.mp4"
+        let error = StudioProjectFolderError.missingFile(filename)
+        XCTAssertTrue(error.studioDisplayMessage.contains(filename))
+        XCTAssertTrue(error.localizedDescription.hasPrefix("\(filename) is not in the project's folder."))
+        let external = NSError(domain: "Test", code: 1, userInfo: [NSLocalizedDescriptionKey: "Vendor diagnostic"])
+        XCTAssertEqual(external.studioDisplayMessage, "Vendor diagnostic")
+    }
+
     private var rootURL: URL!
     private var storeURL: URL!
     private var outsideURL: URL!

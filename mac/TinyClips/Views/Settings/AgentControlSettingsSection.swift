@@ -8,15 +8,17 @@ struct AgentControlSettingsSection: View {
 
     var body: some View {
         SettingsFormSection(
-            "Agent Control",
+            L10n.text("AgentPrefControl"),
+            searchID: "AgentPrefControl",
             icon: "terminal",
-            footer: "Each agent needs approval once and only gets the permissions you allow. Deleting and discarding always ask you first."
+            footer: L10n.text("AgentPrefControlFooter")
         ) {
             SettingsToggleRow(
-                title: "Allow agents to control Tiny Clips",
-                description: "Lets AI agents and scripts on this Mac use Tiny Clips through the Agent Plugin, MCP server, or command-line tool.",
+                title: L10n.text("AgentPrefAllow"),
+                searchID: "AgentPrefAllow",
+                description: L10n.text("AgentPrefAllowDetail"),
                 isOn: $automationEnabled,
-                help: "Starts a local endpoint that only apps running as your user can reach."
+                help: L10n.text("AgentPrefAllowHelp")
             )
 
             if automationEnabled {
@@ -29,11 +31,11 @@ struct AgentControlSettingsSection: View {
             }
         }
 
-        SettingsFormSection("Paired Agents", icon: "person.2") {
+        SettingsFormSection(L10n.text("AgentPrefPaired"), searchID: "AgentPrefPaired", icon: "person.2") {
             if controller.clients.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("No agents are paired")
-                    Text("Follow Get Started below to install the plugin or CLI, then pair an agent.")
+                    Text(L10n.text("AgentPrefEmpty"))
+                    Text(L10n.text("AgentPrefEmptyDetail"))
                         .settingsDescription()
                 }
                 .accessibilityElement(children: .combine)
@@ -57,23 +59,24 @@ struct AgentControlSettingsSection: View {
             }
         }
 
-        SettingsFormSection("Activity", icon: "text.page") {
+        SettingsFormSection(L10n.text("AgentPrefActivity"), searchID: "AgentPrefActivity", icon: "text.page") {
             SettingsActionRow(
-                title: "Audit log",
-                description: "Every agent request is recorded in a local audit log."
+                title: L10n.text("AgentPrefAudit"),
+                searchID: "AgentPrefAudit",
+                description: L10n.text("AgentPrefAuditDetail")
             ) {
-                Button("Open Audit Log") {
+                Button(L10n.text("AgentPrefOpenAudit")) {
                     openAuditLog()
                 }
-                .help("Show the agent activity log in Finder.")
+                .help(L10n.text("AgentPrefOpenAuditHelp"))
             }
         }
 
-        SettingsFormSection("Get Started", icon: "sparkles") {
+        SettingsFormSection(L10n.text("AgentPrefGetStarted"), searchID: "AgentPrefGetStarted", icon: "sparkles") {
             AgentControlSetupSteps()
         }
 
-        SettingsAdvancedSection("Set Up Without a Plugin", icon: "wrench.and.screwdriver") {
+        SettingsAdvancedSection(L10n.text("AgentPrefManual"), searchID: "AgentPrefManual", icon: "wrench.and.screwdriver") {
             AgentControlManualSetupSteps()
         }
     }
@@ -103,24 +106,24 @@ struct AgentConnectionRows: View {
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Agent control error: \(lastError)")
+                    .accessibilityLabel(L10n.format("AgentPrefError", lastError))
                 Spacer(minLength: 0)
-                Button("Try Again", action: retry)
+                Button(L10n.text("AgentPrefRetry"), action: retry)
             }
         } else {
-            LabeledContent("Status") {
+            LabeledContent(L10n.text("AgentPrefStatus")) {
                 if isRunning {
-                    Label("Listening for agents", systemImage: "dot.radiowaves.left.and.right")
+                    Label(L10n.text("AgentPrefListening"), systemImage: "dot.radiowaves.left.and.right")
                         .foregroundStyle(.green)
                         .accessibilityElement(children: .combine)
-                        .accessibilityLabel("Listening for agents")
+                        .accessibilityLabel(L10n.text("AgentPrefListening"))
                 } else {
-                    Label("Starting…", systemImage: "hourglass")
+                    Label(L10n.text("AgentPrefStarting"), systemImage: "hourglass")
                 }
             }
         }
 
-        LabeledContent("Endpoint") {
+        LabeledContent(L10n.text("AgentPrefEndpoint")) {
             HStack(spacing: 8) {
                 Text(endpointPath)
                     .font(.callout.monospaced())
@@ -129,7 +132,7 @@ struct AgentConnectionRows: View {
                     .truncationMode(.middle)
                     .frame(maxWidth: 380, alignment: .trailing)
                     .help(endpointPath)
-                AgentCopyButton(value: endpointPath, label: "Copy endpoint path")
+                AgentCopyButton(value: endpointPath, label: L10n.text("AgentPrefCopyEndpoint"))
             }
         }
     }
@@ -145,7 +148,7 @@ struct AgentClientRow: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(client.name)
-                Text(displayedScopes.joined(separator: ", "))
+                Text(displayedScopes.formatted(.list(type: .and).locale(L10n.locale)))
                     .settingsDescription()
                     .lineLimit(2)
                 Text(lastUsedText)
@@ -156,18 +159,18 @@ struct AgentClientRow: View {
 
             Spacer(minLength: 0)
 
-            Button("Permissions…") {
+            Button(L10n.text("AgentPrefEditPermissions")) {
                 isEditingPermissions = true
             }
-            .help("Choose what this agent is allowed to do.")
-            .accessibilityLabel("Change permissions for \(client.name)")
+            .help(L10n.text("AgentPrefPermissionsHelp"))
+            .accessibilityLabel(L10n.format("AgentPrefPermissionsName", client.name))
             .popover(isPresented: $isEditingPermissions) {
                 AgentPermissionsEditor(clientID: client.id)
             }
 
-            Button("Revoke", role: .destructive, action: revoke)
-                .help("Remove this agent's access. It will need to pair again.")
-                .accessibilityLabel("Revoke \(client.name)")
+            Button(L10n.text("AgentPrefRevoke"), role: .destructive, action: revoke)
+                .help(L10n.text("AgentPrefRevokeHelp"))
+                .accessibilityLabel(L10n.format("AgentPrefRevokeName", client.name))
         }
     }
 
@@ -179,9 +182,10 @@ struct AgentClientRow: View {
 
     private var lastUsedText: String {
         guard let lastUsed = client.lastUsedAt else {
-            return "Paired \(client.createdAt.formatted(date: .abbreviated, time: .shortened)), never used"
+            let date = client.createdAt.formatted(Date.FormatStyle(date: .abbreviated, time: .shortened, locale: L10n.locale))
+            return L10n.format("AgentPrefNeverUsed", date)
         }
-        return "Last used \(lastUsed.formatted(.relative(presentation: .named)))"
+        return L10n.format("AgentPrefLastUsed", lastUsed.formatted(.relative(presentation: .named).locale(L10n.locale)))
     }
 }
 
@@ -193,10 +197,10 @@ private struct AgentPermissionsEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Permissions")
+            Text(L10n.text("AgentPrefPermissions"))
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
-            Text("Changes apply right away. Delete and discard still ask you each time.")
+            Text(L10n.text("AgentPrefPermissionsDetail"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -204,6 +208,8 @@ private struct AgentPermissionsEditor: View {
                 let activeScopes = client.scopes.filter { contract.scopes[$0] != nil }
                 ForEach(contract.displayScopes, id: \.self) { scope in
                     let isOn = activeScopes.contains(scope)
+                    let label = contract.isSensitive(scope: scope) ? L10n.format("AgentPrefSensitive", scope) : scope
+                    let detail = AutomationScopeSelection.description(for: scope, fallback: contract.scopes[scope] ?? "")
                     Toggle(isOn: Binding(
                         get: { isOn },
                         set: { newValue in
@@ -213,8 +219,8 @@ private struct AgentPermissionsEditor: View {
                         }
                     )) {
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(contract.isSensitive(scope: scope) ? "\(scope) (asks every time)" : scope)
-                            Text(contract.scopes[scope] ?? "")
+                            Text(label)
+                            Text(detail)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -222,7 +228,7 @@ private struct AgentPermissionsEditor: View {
                     }
                     .toggleStyle(.checkbox)
                     .disabled(isOn && activeScopes.count == 1)
-                    .accessibilityLabel("\(scope): \(contract.scopes[scope] ?? "")")
+                    .accessibilityLabel(L10n.format("AgentPrefScopeName", label, detail))
                 }
             }
         }
@@ -233,6 +239,7 @@ private struct AgentPermissionsEditor: View {
     private var client: AutomationClient? {
         controller.clients.first { $0.id == clientID }
     }
+
 }
 
 // MARK: - Setup instructions
@@ -246,7 +253,7 @@ struct AgentControlSetupView: View {
 
             Divider()
 
-            DisclosureGroup("Set up without a plugin") {
+            DisclosureGroup(L10n.text("AgentPrefManualGuide")) {
                 VStack(alignment: .leading, spacing: 16) {
                     AgentControlManualSetupSteps()
                 }
@@ -294,45 +301,45 @@ struct AgentControlSetupSteps: View {
     private let setup = AgentSetupCommands.current
 
     var body: some View {
-        AgentSetupStep(number: 1, title: "Before you begin") {
-            Link("Install the .NET 10 SDK", destination: URL(string: "https://dotnet.microsoft.com/download/dotnet/10.0")!)
-            AgentSetupNote("Turn on Settings → Agent Control → Allow agents to control Tiny Clips and keep the app running. Pairing prompts appear in the app so you can choose the permissions to grant.")
+        AgentSetupStep(number: 1, title: L10n.text("AgentPrefBefore")) {
+            Link(L10n.text("AgentPrefInstallSDK"), destination: URL(string: "https://dotnet.microsoft.com/download/dotnet/10.0")!)
+            AgentSetupNote(L10n.text("AgentPrefBeforeDetail"))
         }
 
-        AgentSetupStep(number: 2, title: "Install the Agent Plugin", badge: "Recommended") {
-            AgentSetupNote("Choose one install method. Both install the same plugin; you only need one.")
+        AgentSetupStep(number: 2, title: L10n.text("AgentPrefInstallPlugin"), badge: L10n.text("AgentPrefRecommended")) {
+            AgentSetupNote(L10n.text("AgentPrefChooseMethod"))
 
             AgentSetupSubheading("VS Code")
-            Text("Run Chat: Install Plugin from Source from the Command Palette, then enter this repository URL.")
+            Text(L10n.text("AgentPrefVSCodeSteps"))
                 .fixedSize(horizontal: false, vertical: true)
-            AgentCommand("https://github.com/jamesmontemagno/tiny-clips.git", label: "Copy VS Code plugin repository URL")
+            AgentCommand("https://github.com/jamesmontemagno/tiny-clips.git", label: L10n.text("AgentPrefCopyURL"))
 
             AgentSetupSubheading("GitHub Copilot CLI")
-            AgentCommand("copilot plugin marketplace add jamesmontemagno/tiny-clips", label: "Copy Copilot CLI marketplace command")
-            AgentCommand("copilot plugin install tinyclips@tinyclips", label: "Copy Copilot CLI plugin install command")
+            AgentCommand("copilot plugin marketplace add jamesmontemagno/tiny-clips", label: L10n.text("AgentPrefCopyMarketplace"))
+            AgentCommand("copilot plugin install tinyclips@tinyclips", label: L10n.text("AgentPrefCopyPlugin"))
         }
 
-        AgentSetupStep(number: 3, title: "Pair your agent") {
-            Text("Pair once, then approve the requested permissions in Tiny Clips.")
+        AgentSetupStep(number: 3, title: L10n.text("AgentPrefPair")) {
+            Text(L10n.text("AgentPrefPairDetail"))
                 .fixedSize(horizontal: false, vertical: true)
             if setup.isNightly {
-                AgentSetupNote("These commands select Nightly in this terminal. Launch your agent from the same terminal or use the manual MCP configuration below.")
+                AgentSetupNote(L10n.text("AgentPrefNightly"))
             }
-            AgentCommand(setup.command("dnx TinyClips --yes -- pair --name \"My agent\""), label: "Copy pair command")
+            AgentCommand(setup.command("dnx TinyClips --yes -- pair --name \"My agent\""), label: L10n.text("AgentPrefCopyPair"))
 
-            AgentSetupSubheading("Check the connection")
-            AgentCommand(setup.command("dnx TinyClips --yes -- status"), label: "Copy status command")
+            AgentSetupSubheading(L10n.text("AgentPrefCheck"))
+            AgentCommand(setup.command("dnx TinyClips --yes -- status"), label: L10n.text("AgentPrefCopyStatus"))
         }
 
-        AgentSetupStep(number: 4, title: "Try it") {
-            Text("Start a fresh agent session, then ask:")
+        AgentSetupStep(number: 4, title: L10n.text("AgentPrefTry")) {
+            Text(L10n.text("AgentPrefTryDetail"))
             AgentCommand(
-                "Use Tiny Clips to capture the Copilot window, inspect the image, add an arrow toward Create PR and an eyes emoji, and save a new copy.",
-                label: "Copy example prompt",
+                L10n.text("AgentPrefPrompt"),
+                label: L10n.text("AgentPrefCopyPrompt"),
                 isCode: false
             )
             Link(
-                "Full setup, Skills, and example prompts",
+                L10n.text("AgentPrefGuide"),
                 destination: URL(string: "https://github.com/jamesmontemagno/tiny-clips/blob/main/docs/agent-integration.md")!
             )
         }
@@ -344,28 +351,28 @@ struct AgentControlManualSetupSteps: View {
     private let setup = AgentSetupCommands.current
 
     var body: some View {
-        AgentSetupStep(title: "Use the CLI directly") {
-            AgentSetupNote("For terminal agents and scripts without plugin support, choose either dnx or a global CLI install.")
+        AgentSetupStep(title: L10n.text("AgentPrefCLI")) {
+            AgentSetupNote(L10n.text("AgentPrefCLIDetail"))
 
-            AgentSetupSubheading("Run without a global install")
-            AgentCommand(setup.command("dnx TinyClips --yes -- pair --name \"My agent\""), label: "Copy dnx pair command")
-            AgentCommand(setup.command("dnx TinyClips --yes -- status"), label: "Copy dnx status command")
+            AgentSetupSubheading(L10n.text("AgentPrefRunDnx"))
+            AgentCommand(setup.command("dnx TinyClips --yes -- pair --name \"My agent\""), label: L10n.text("AgentPrefCopyDnxPair"))
+            AgentCommand(setup.command("dnx TinyClips --yes -- status"), label: L10n.text("AgentPrefCopyDnxStatus"))
 
-            AgentSetupSubheading("Or install once, then use the tinyclips command")
-            AgentCommand("dotnet tool install -g TinyClips", label: "Copy global CLI install command")
-            AgentCommand(setup.command("tinyclips pair --name \"My agent\""), label: "Copy global CLI pair command")
-            AgentCommand(setup.command("tinyclips status"), label: "Copy global CLI status command")
+            AgentSetupSubheading(L10n.text("AgentPrefInstallGlobal"))
+            AgentCommand("dotnet tool install -g TinyClips", label: L10n.text("AgentPrefCopyInstall"))
+            AgentCommand(setup.command("tinyclips pair --name \"My agent\""), label: L10n.text("AgentPrefCopyGlobalPair"))
+            AgentCommand(setup.command("tinyclips status"), label: L10n.text("AgentPrefCopyGlobalStatus"))
         }
 
-        AgentSetupStep(title: "Manual MCP setup") {
-            Text("For agents that support MCP but not plugins, pair using either route above, then add this local stdio server in the agent's MCP settings. The agent must run as the same macOS user. Restart or reload its MCP connection after configuring it.")
+        AgentSetupStep(title: L10n.text("AgentPrefMCP")) {
+            Text(L10n.text("AgentPrefMCPDetail"))
                 .fixedSize(horizontal: false, vertical: true)
             if let configuration = try? setup.mcpConfiguration() {
-                AgentCommand(configuration, label: "Copy MCP configuration")
+                AgentCommand(configuration, label: L10n.text("AgentPrefCopyMCP"))
             } else {
-                AgentSetupNote("Could not generate the MCP configuration. See the Agent integration guide for manual setup.")
+                AgentSetupNote(L10n.text("AgentPrefMCPError"))
             }
-            AgentSetupNote("If you installed the global CLI, use command tinyclips with args [\"mcp\"] instead. MCP setup varies by agent; workflow Skills are included with the plugin, not this manual configuration.")
+            AgentSetupNote(L10n.text("AgentPrefMCPGlobal"))
         }
     }
 }
@@ -379,7 +386,7 @@ private struct AgentSetupStep<Content: View>: View {
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             if let number {
-                Text("\(number)")
+                Text(number.formatted())
                     .font(.caption.weight(.bold))
                     .monospacedDigit()
                     .frame(width: 20, height: 20)
@@ -391,7 +398,7 @@ private struct AgentSetupStep<Content: View>: View {
                 HStack(spacing: 8) {
                     Text(title)
                         .font(.headline)
-                        .accessibilityLabel(number.map { "Step \($0): \(title)" } ?? title)
+                        .accessibilityLabel(number.map { L10n.format("AgentPrefStep", $0, title) } ?? title)
                         .accessibilityAddTraits(.isHeader)
                     if let badge {
                         Text(badge)
@@ -506,7 +513,7 @@ private struct AgentCopyButton: View {
     }
 
     private var failureText: String {
-        "Could not copy. Select the text and copy it manually."
+        L10n.text("AgentPrefCopyError")
     }
 
     private func copy() {
@@ -514,7 +521,7 @@ private struct AgentCopyButton: View {
         pasteboard.clearContents()
         let didCopy = pasteboard.setString(value, forType: .string)
         outcome = didCopy ? .copied : .failed
-        AccessibilityNotification.Announcement(didCopy ? "Copied" : failureText).post()
+        AccessibilityNotification.Announcement(didCopy ? L10n.text("AgentPrefCopied") : failureText).post()
 
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(2))

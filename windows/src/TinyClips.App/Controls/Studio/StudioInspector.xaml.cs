@@ -67,17 +67,23 @@ public sealed partial class StudioInspector : UserControl
         {
             var label = layout switch
             {
-                StudioLayout.Screen => "Screen",
-                StudioLayout.Bubble => "Bubble",
-                StudioLayout.SideBySide => "Side by side",
-                _ => "Camera",
+                StudioLayout.Screen => AppText.Get("InspectorAnnotationAttachScreen.Content"),
+                StudioLayout.Bubble => AppText.Get("MarkUIBubble"),
+                StudioLayout.SideBySide => AppText.Get("PlanUISideBySide"),
+                _ => AppText.Get("DeviceSetupCamera.Text"),
             };
             AddPictureChoice(LayoutChoice, label, $"StudioLayout{layout}", LayoutGlyph(layout));
         }
 
         foreach (var shape in Enum.GetValues<StudioCameraShape>())
         {
-            var name = StudioEditorModel.GetShapeName(shape);
+            var name = shape switch
+            {
+                StudioCameraShape.Circle => AppText.Get("VidPrefCircle.Content"),
+                StudioCameraShape.RoundedRectangle => AppText.Get("VidPrefRounded.Content"),
+                StudioCameraShape.Squircle => AppText.Get("SavedStyleSquircle"),
+                _ => AppText.Get("VidPrefRectangle.Content"),
+            };
             AddPictureChoice(ShapeChoice, name, $"StudioCameraShape_{shape}", ShapeGlyph(shape));
         }
 
@@ -86,12 +92,24 @@ public sealed partial class StudioInspector : UserControl
 
         foreach (var anchor in Enum.GetValues<StudioAnchor>())
         {
-            PositionChoice.Items.Add(StudioEditorModel.GetAnchorName(anchor));
+            PositionChoice.Items.Add(anchor switch
+            {
+                StudioAnchor.TopLeft => AppText.Get("VidPrefTopLeft.Content"),
+                StudioAnchor.TopRight => AppText.Get("VidPrefTopRight.Content"),
+                StudioAnchor.BottomLeft => AppText.Get("VidPrefBottomLeft.Content"),
+                _ => AppText.Get("VidPrefBottomRight.Content"),
+            });
         }
 
         foreach (var cutout in Enum.GetValues<StudioCameraCutout>())
         {
-            var choice = CreateChoice(StudioEditorModel.GetCutoutName(cutout), $"StudioCameraCutout_{cutout}");
+            var label = cutout switch
+            {
+                StudioCameraCutout.Blur => AppText.Get("InspectorAnnotationRedactStyleBlur.Content"),
+                StudioCameraCutout.Remove => AppText.Get("LibraryRemove"),
+                _ => AppText.Get("MarkUIKeep"),
+            };
+            var choice = CreateChoice(label, $"StudioCameraCutout_{cutout}");
             if (cutout == StudioCameraCutout.Remove)
             {
                 // What the note under the choice says once this is chosen, said before it is.
@@ -113,7 +131,7 @@ public sealed partial class StudioInspector : UserControl
         AddTextChoices();
         AddPointerChoices();
         CaptionsHeaderIcon.Glyph = StudioInspectorPanels.GetGlyph(StudioInspectorPanel.Captions);
-        CaptionRetryButton.Content = StudioCaptionPanelText.TryAnotherModel;
+        CaptionRetryButton.Content = AppText.Get("MarkUIAnotherModel");
         StudioGlyphRow.Attach(CaptionEditRow);
 
         Loaded += OnLoaded;
@@ -129,7 +147,7 @@ public sealed partial class StudioInspector : UserControl
                 continue;
             }
 
-            var name = StudioEditorText.GetAnnotationKindName(kind);
+            var name = AnnotationKindName(kind);
             var item = new MenuFlyoutItem
             {
                 Text = name,
@@ -142,7 +160,19 @@ public sealed partial class StudioInspector : UserControl
                 },
             };
             AutomationProperties.SetAutomationId(item, $"StudioAdd{shape}Button");
-            AutomationProperties.SetName(item, $"Add {name.ToLowerInvariant()}");
+            AutomationProperties.SetName(item, shape switch
+            {
+                ShapeKind.Rectangle => AppText.Get("MarkUIAddRect"),
+                ShapeKind.Ellipse => AppText.Get("MarkUIAddEllipse"),
+                ShapeKind.Star => AppText.Get("MarkUIAddStar"),
+                ShapeKind.Triangle => AppText.Get("MarkUIAddTriangle"),
+                ShapeKind.Diamond => AppText.Get("MarkUIAddDiamond"),
+                ShapeKind.Polygon => AppText.Get("MarkUIAddPolygon"),
+                ShapeKind.Heart => AppText.Get("MarkUIAddHeart"),
+                ShapeKind.Checkmark => AppText.Get("MarkUIAddCheck"),
+                ShapeKind.XMark => AppText.Get("MarkUIAddX"),
+                _ => name,
+            });
             item.Click += (_, _) => ViewModel.AddShapeAtPlayhead(kind);
             AddShapeMenu.Items.Add(item);
         }
@@ -151,8 +181,8 @@ public sealed partial class StudioInspector : UserControl
     // Text and a callout are one tool. The menu offers the two kinds, as the shapes offer theirs.
     private void AddTextChoices()
     {
-        AddTextChoice("Text", "Add text", "StudioAddPlainTextButton", StudioGlyphs.AddText, "T", () => ViewModel.AddTextAtPlayhead());
-        AddTextChoice("Callout", "Add callout", "StudioAddCalloutButton", StudioGlyphs.AddCallout, "C", () => ViewModel.AddCalloutAtPlayhead());
+        AddTextChoice(AppText.Get("InspectorTextLabel.Text"), AppText.Get("ShotToolsAddText"), "StudioAddPlainTextButton", StudioGlyphs.AddText, "T", () => ViewModel.AddTextAtPlayhead());
+        AddTextChoice(AppText.Get("ShotToolsCalloutLabel.Text"), AppText.Get("MarkUIAddCallout"), "StudioAddCalloutButton", StudioGlyphs.AddCallout, "C", () => ViewModel.AddCalloutAtPlayhead());
     }
 
     private void AddTextChoice(string text, string name, string id, string glyph, string key, Action add)
@@ -174,10 +204,15 @@ public sealed partial class StudioInspector : UserControl
     {
         foreach (var style in Enum.GetValues<StudioPointerStyle>())
         {
-            var name = StudioEditorText.GetPointerStyleName(style);
+            var (name, action) = style switch
+            {
+                StudioPointerStyle.Hand => (AppText.Get("InspectorAnnotationPointerStyleHand.Content"), AppText.Get("MarkUIAddHandPointer")),
+                StudioPointerStyle.Text => (AppText.Get("MarkUITextCursor"), AppText.Get("MarkUIAddCursor")),
+                _ => (AppText.Get("InspectorAnnotationPointerStyleArrow.Content"), AppText.Get("MarkUIAddArrowPointer")),
+            };
             var item = new MenuFlyoutItem { Text = name, Icon = CreatePointerIcon(style) };
             AutomationProperties.SetAutomationId(item, $"StudioAddPointer{style}Button");
-            AutomationProperties.SetName(item, style == StudioPointerStyle.Text ? "Add text cursor" : $"Add {name.ToLowerInvariant()} pointer");
+            AutomationProperties.SetName(item, action);
             item.Click += (_, _) => ViewModel.AddPointerAtPlayhead(style);
             AddPointerMenu.Items.Add(item);
         }
@@ -415,11 +450,19 @@ public sealed partial class StudioInspector : UserControl
         var itemStyle = (Style)Resources["StudioCaptionLookItemStyle"];
         foreach (var appearance in Enum.GetValues<StudioCaptionAppearance>())
         {
-            var name = StudioCaptionPanelText.GetLookName(appearance);
+            var name = appearance switch
+            {
+                StudioCaptionAppearance.ContrastPanel => AppText.Get("SavedStyleCaptionPanel"),
+                StudioCaptionAppearance.BoldImpact => AppText.Get("SavedStyleCaptionBold"),
+                StudioCaptionAppearance.CleanShadow => AppText.Get("SavedStyleCaptionShadow"),
+                _ => AppText.Get("SavedStyleCaptionOutline"),
+            };
+            var tile = new StudioCaptionLookTile(appearance);
+            SetTileLabel(tile, name);
             var item = new GridViewItem
             {
                 Style = itemStyle,
-                Content = new StudioCaptionLookTile(appearance),
+                Content = tile,
             };
             AutomationProperties.SetName(item, name);
             AutomationProperties.SetAutomationId(item, $"StudioCaptionLook_{appearance}");
@@ -446,22 +489,40 @@ public sealed partial class StudioInspector : UserControl
         }
     }
 
+    private static void SetTileLabel(StackPanel tile, string name)
+    {
+        if (tile.Children.OfType<TextBlock>().FirstOrDefault() is { } label)
+        {
+            label.Text = name;
+        }
+    }
+
     // Each style of click highlight is drawn as the video draws it, three to a row.
     private void AddClickStyles()
     {
         var itemStyle = (Style)Resources["StudioCaptionLookItemStyle"];
         foreach (var style in Enum.GetValues<StudioClickStyle>())
         {
-            var name = StudioClickStyleTile.GetName(style);
+            var (name, help) = style switch
+            {
+                StudioClickStyle.Ripple => (AppText.Get("SavedStyleRipple"), AppText.Get("MarkUIRippleHelp")),
+                StudioClickStyle.Pulse => (AppText.Get("SavedStylePulse"), AppText.Get("MarkUIPulseHelp")),
+                StudioClickStyle.Target => (AppText.Get("SavedStyleTarget"), AppText.Get("MarkUITargetHelp")),
+                StudioClickStyle.Burst => (AppText.Get("SavedStyleBurst"), AppText.Get("MarkUIBurstHelp")),
+                StudioClickStyle.Confetti => (AppText.Get("SavedStyleConfetti"), AppText.Get("MarkUIConfettiHelp")),
+                _ => (AppText.Get("SavedStyleRing"), AppText.Get("MarkUIRingHelp")),
+            };
+            var tile = new StudioClickStyleTile(style) { ClickColor = ViewModel.ClickRingColor };
+            SetTileLabel(tile, name);
             var item = new GridViewItem
             {
                 Style = itemStyle,
-                Content = new StudioClickStyleTile(style) { ClickColor = ViewModel.ClickRingColor },
+                Content = tile,
             };
             AutomationProperties.SetName(item, name);
-            AutomationProperties.SetHelpText(item, StudioClickStyleTile.GetDescription(style));
+            AutomationProperties.SetHelpText(item, help);
             AutomationProperties.SetAutomationId(item, $"StudioClickStyle_{style}");
-            ToolTipService.SetToolTip(item, StudioClickStyleTile.GetDescription(style));
+            ToolTipService.SetToolTip(item, help);
             ClickStyles.Items.Add(item);
         }
 
@@ -697,10 +758,42 @@ public sealed partial class StudioInspector : UserControl
     /// One item of the rail: the panel's glyph over its name. A screen reader is given the name
     /// and, as help, what the panel holds, which is also the item's tooltip.
     /// </summary>
+    private static string PanelName(StudioInspectorPanel panel) => panel switch
+    {
+        StudioInspectorPanel.Scene => AppText.Get("BookStudioDiagramScene.Text"),
+        StudioInspectorPanel.Background => AppText.Get("EditorBackground"),
+        StudioInspectorPanel.Screen => AppText.Get("InspectorAnnotationAttachScreen.Content"),
+        StudioInspectorPanel.Pointer => AppText.Get("InspectorPointerLabel.Text"),
+        StudioInspectorPanel.Camera => AppText.Get("DeviceSetupCamera.Text"),
+        StudioInspectorPanel.Zoom => AppText.Get("StudioControlZoomText.Text"),
+        StudioInspectorPanel.Cut => AppText.Get("LaneUICutLabel.Text"),
+        StudioInspectorPanel.Speed => AppText.Get("StudioControlSpeedText.Text"),
+        StudioInspectorPanel.Annotate => AppText.Get("MarkUIAnnotate"),
+        StudioInspectorPanel.Captions => AppText.Get("SavedStyleCaptions"),
+        StudioInspectorPanel.Audio => AppText.Get("VidPrefAudio.Text"),
+        StudioInspectorPanel.Project => AppText.Get("StudioProject.Text"),
+        _ => StudioInspectorPanels.GetTitle(panel),
+    };
+
     private static ListViewItem CreateRailItem(StudioInspectorPanel panel, Style itemStyle, Style labelStyle)
     {
-        var title = StudioInspectorPanels.GetTitle(panel);
-        var summary = StudioInspectorPanels.GetSummary(panel);
+        var title = PanelName(panel);
+        var summary = panel switch
+        {
+            StudioInspectorPanel.Scene => AppText.Get("MarkUISceneSummary"),
+            StudioInspectorPanel.Background => AppText.Get("MarkUIBackgroundSummary"),
+            StudioInspectorPanel.Screen => AppText.Get("MarkUIScreenSummary"),
+            StudioInspectorPanel.Pointer => AppText.Get("MarkUIPointerSummary"),
+            StudioInspectorPanel.Camera => AppText.Get("MarkUICameraSummary"),
+            StudioInspectorPanel.Zoom => AppText.Get("MarkUIZooms"),
+            StudioInspectorPanel.Cut => AppText.Get("MarkUICuts"),
+            StudioInspectorPanel.Speed => AppText.Get("MarkUISpeedChanges"),
+            StudioInspectorPanel.Annotate => AppText.Get("MarkUIAnnotateSummary"),
+            StudioInspectorPanel.Captions => AppText.Get("MarkUICaptionsSummary"),
+            StudioInspectorPanel.Audio => AppText.Get("MarkUIAudioSummary"),
+            StudioInspectorPanel.Project => AppText.Get("MarkUIProjectSummary"),
+            _ => StudioInspectorPanels.GetSummary(panel),
+        };
 
         // The item says its name itself, so screen readers skip what it is drawn with.
         var glyph = new FontIcon { Glyph = StudioInspectorPanels.GetGlyph(panel), FontSize = 16 };
@@ -755,7 +848,7 @@ public sealed partial class StudioInspector : UserControl
         SetVisible(CaptionsPanel, panel == StudioInspectorPanel.Captions);
         SetVisible(AudioPanel, panel == StudioInspectorPanel.Audio);
         SetVisible(ProjectPanel, panel == StudioInspectorPanel.Project);
-        PanelTitle.Text = StudioInspectorPanels.GetTitle(panel);
+        PanelTitle.Text = PanelName(panel);
         PanelScroll.ChangeView(null, 0, null, disableAnimation: true);
     }
 
@@ -1140,6 +1233,52 @@ public sealed partial class StudioInspector : UserControl
     // The annotations. The list and the text box are kept in step here, not by a binding: a row keeps
     // its place while its text is typed, and the box keeps its caret.
 
+    private static string AnnotationKindName(string kind) => kind switch
+    {
+        StudioAnnotationKinds.Arrow => AppText.Get("EditorArrow"),
+        StudioAnnotationKinds.Line => AppText.Get("EditorLine"),
+        StudioAnnotationKinds.Pointer => AppText.Get("MarkUIMousePointer"),
+        StudioAnnotationKinds.Callout => AppText.Get("ShotToolsCalloutLabel.Text"),
+        StudioAnnotationKinds.Text => AppText.Get("EditorText"),
+        StudioAnnotationKinds.Rectangle => AppText.Get("EditorRectangle"),
+        StudioAnnotationKinds.Ellipse => AppText.Get("EditorEllipse"),
+        StudioAnnotationKinds.Star => AppText.Get("EditorStar"),
+        StudioAnnotationKinds.Triangle => AppText.Get("EditorTriangle"),
+        StudioAnnotationKinds.Diamond => AppText.Get("EditorDiamond"),
+        StudioAnnotationKinds.Polygon => AppText.Get("EditorPolygon"),
+        StudioAnnotationKinds.Heart => AppText.Get("EditorHeart"),
+        StudioAnnotationKinds.Checkmark => AppText.Get("EditorCheckmark"),
+        StudioAnnotationKinds.XMark => AppText.Get("EditorXMark"),
+        StudioAnnotationKinds.Redact => AppText.Get("OverlayUIRedaction"),
+        StudioAnnotationKinds.Emoji => AppText.Get("EditorEmoji"),
+        StudioAnnotationKinds.Magnify => AppText.Get("EditorMagnify"),
+        StudioAnnotationKinds.Image => AppText.Get("InspectorImageLabel.Text"),
+        StudioAnnotationKinds.Video => AppText.Get("InspectorVideoLabel.Text"),
+        _ => AppText.Get("MarkUIAnnotation"),
+    };
+
+    private static string AnnotationLayerLabel(StudioAnnotation annotation)
+    {
+        var name = AnnotationKindName(annotation.Kind);
+        if (annotation.Kind == StudioAnnotationKinds.Magnify)
+        {
+            var zoom = (double)annotation.Lens.Zoom;
+            return AppText.Format("MarkUILensLabelWin", name, double.IsFinite(zoom) ? Math.Clamp(zoom, 1, 5) : 1);
+        }
+
+        if (annotation.Kind is StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Line or StudioAnnotationKinds.Pointer
+            || StudioAnnotationKinds.IsArea(annotation.Kind))
+        {
+            return name;
+        }
+
+        var words = string.Join(' ', annotation.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (words.Length == 0) return name;
+        var letters = new StringInfo(words);
+        var snippet = letters.LengthInTextElements > 24 ? letters.SubstringByTextElements(0, 24).TrimEnd() + "…" : words;
+        return AppText.Format("AgentPrefScopeName", name, snippet);
+    }
+
     /// <summary>Fills the list of annotations, the top of the picture first, and marks the selected one.</summary>
     private void SyncAnnotationLayers()
     {
@@ -1167,8 +1306,10 @@ public sealed partial class StudioInspector : UserControl
                 var annotation = annotations[index];
                 var item = (ListViewItem)items[row];
                 item.Tag = index;
-                item.Content = StudioEditorText.GetAnnotationLabel(annotation);
-                AutomationProperties.SetName(item, StudioEditorText.GetAnnotationDescription(annotation));
+                var label = AnnotationLayerLabel(annotation);
+                item.Content = label;
+                AutomationProperties.SetName(item, AppText.Format("MarkUIAnnotationRangeWin", label,
+                    double.IsFinite(annotation.Start) ? annotation.Start : 0, double.IsFinite(annotation.End) ? annotation.End : 0));
                 AutomationProperties.SetAutomationId(item, string.Create(CultureInfo.InvariantCulture, $"StudioAnnotationLayer_{row}"));
             }
 
@@ -1250,6 +1391,35 @@ public sealed partial class StudioInspector : UserControl
         }
     }
 
+    private static string EmojiName(string emoji, string fallback) => emoji switch
+    {
+        "👍" => AppText.Get("MarkUIThumbsUp"),
+        "👎" => AppText.Get("MarkUIThumbsDown"),
+        "👏" => AppText.Get("MarkUIClap"),
+        "🙌" => AppText.Get("MarkUIHands"),
+        "🎉" => AppText.Get("MarkUIParty"),
+        "🔥" => AppText.Get("MarkUIFire"),
+        "✅" => AppText.Get("MarkUICheckButton"),
+        "❌" => AppText.Get("MarkUICross"),
+        "⚠️" => AppText.Get("MarkUIWarning"),
+        "❗" => AppText.Get("MarkUIExclamation"),
+        "❓" => AppText.Get("MarkUIQuestion"),
+        "💡" => AppText.Get("MarkUIBulb"),
+        "⭐" => AppText.Get("EditorStar"),
+        "❤️" => AppText.Get("MarkUIRedHeart"),
+        "😂" => AppText.Get("MarkUIJoy"),
+        "😮" => AppText.Get("MarkUIOpenMouth"),
+        "🤔" => AppText.Get("MarkUIThinking"),
+        "😎" => AppText.Get("MarkUISunglasses"),
+        "👀" => AppText.Get("MarkUIEyes"),
+        "👉" => AppText.Get("MarkUIPointRight"),
+        "👈" => AppText.Get("MarkUIPointLeft"),
+        "👆" => AppText.Get("MarkUIPointUp"),
+        "👇" => AppText.Get("MarkUIPointDown"),
+        "🚀" => AppText.Get("MarkUIRocket"),
+        _ => fallback,
+    };
+
     /// <summary>The common emoji, one button each, named as a screen reader should say them.</summary>
     private void BuildAnnotationEmojiChoices()
     {
@@ -1272,7 +1442,8 @@ public sealed partial class StudioInspector : UserControl
 
         for (var index = 0; index < choices.Count; index++)
         {
-            var (emoji, name) = choices[index];
+            var (emoji, fallback) = choices[index];
+            var name = EmojiName(emoji, fallback);
             var choice = new ToggleButton
             {
                 Content = new TextBlock { Text = emoji, FontFamily = new FontFamily("Segoe UI Emoji"), FontSize = 18, IsColorFontEnabled = true },
@@ -1365,8 +1536,20 @@ public sealed partial class StudioInspector : UserControl
                 chip.BorderBrush = new SolidColorBrush(ParseHex(outline));
                 chip.BorderThickness = new Thickness(4);
             }
-            var finish = gradient is not null ? " gradient" : outline is not null ? " outline" : string.Empty;
-            var name = $"{style}{finish} style";
+            var name = style switch
+            {
+                StudioAnnotationStyle.Red => AppText.Get("MarkUIRedStyle"),
+                StudioAnnotationStyle.Blue => AppText.Get("MarkUIBlueStyle"),
+                StudioAnnotationStyle.Yellow => AppText.Get("MarkUIYellowStyle"),
+                StudioAnnotationStyle.White => AppText.Get("MarkUIWhiteStyle"),
+                StudioAnnotationStyle.Dark => AppText.Get("MarkUIDarkStyle"),
+                StudioAnnotationStyle.Lagoon => AppText.Get("MarkUILagoonStyle"),
+                StudioAnnotationStyle.Berry => AppText.Get("MarkUIBerryStyle"),
+                StudioAnnotationStyle.Sunrise => AppText.Get("MarkUISunriseStyle"),
+                StudioAnnotationStyle.Sticker => AppText.Get("MarkUIStickerStyle"),
+                StudioAnnotationStyle.Neon => AppText.Get("MarkUINeonStyle"),
+                _ => AppText.Get("StudioStyleCustom"),
+            };
             AutomationProperties.SetAutomationId(chip, $"StudioAnnotationStyle_{style}");
             AutomationProperties.SetName(chip, name);
             ToolTipService.SetToolTip(chip, name);
@@ -1436,7 +1619,20 @@ public sealed partial class StudioInspector : UserControl
         {
             if (ParseHex(StudioAnnotationGeometry.GetStyleColors(style).Fill) == color)
             {
-                return style.ToString();
+                return style switch
+                {
+                    StudioAnnotationStyle.Red => AppText.Get("ShotToolsColorRed"),
+                    StudioAnnotationStyle.Blue => AppText.Get("ShotToolsColorBlue"),
+                    StudioAnnotationStyle.Yellow => AppText.Get("ShotToolsColorYellow"),
+                    StudioAnnotationStyle.White => AppText.Get("ShotToolsColorWhite"),
+                    StudioAnnotationStyle.Dark => AppText.Get("MarkUIDark"),
+                    StudioAnnotationStyle.Lagoon => AppText.Get("ShotToolsColorLagoon"),
+                    StudioAnnotationStyle.Berry => AppText.Get("ShotToolsColorBerry"),
+                    StudioAnnotationStyle.Sunrise => AppText.Get("ShotToolsColorSunrise"),
+                    StudioAnnotationStyle.Sticker => AppText.Get("MarkUISticker"),
+                    StudioAnnotationStyle.Neon => AppText.Get("ShotToolsColorNeon"),
+                    _ => null,
+                };
             }
         }
 
@@ -1722,12 +1918,58 @@ public sealed partial class StudioInspector : UserControl
                 Tag = swatch,
                 Content = new Border { Style = fillStyle, Background = CreateFill(swatch) },
             };
-            AutomationProperties.SetName(item, swatch.AccessibleName);
+            var label = SwatchLabel(swatch);
+            AutomationProperties.SetName(item, AppText.Format("ShotToolsBackgroundName", label));
             AutomationProperties.SetAutomationId(item, $"StudioSwatch_{swatch.Id}");
-            ToolTipService.SetToolTip(item, swatch.Label);
+            ToolTipService.SetToolTip(item, label);
             grid.Items.Add(item);
         }
     }
+
+    private static string SwatchLabel(StudioSwatch swatch) => swatch.Id switch
+    {
+        "white" => AppText.Get("ShotToolsColorWhite"),
+        "ink" => AppText.Get("ShotToolsColorInk"),
+        "coral" => AppText.Get("ShotToolsColorCoral"),
+        "lemon" => AppText.Get("ShotToolsColorLemon"),
+        "mint" => AppText.Get("ShotToolsColorMint"),
+        "sky" => AppText.Get("ShotToolsColorSky"),
+        "lilac" => AppText.Get("ShotToolsColorLilac"),
+        "bubblegum" => AppText.Get("ShotToolsColorBubblegum"),
+        "tangerine" => AppText.Get("ShotToolsColorTangerine"),
+        "lagoon" => AppText.Get("ShotToolsColorLagoon"),
+        "plum" => AppText.Get("ShotToolsColorPlum"),
+        "slate" => AppText.Get("ShotToolsColorSlate"),
+        "sunset" => AppText.Get("ShotToolsColorSunset"),
+        "ocean" => AppText.Get("ShotToolsColorOcean"),
+        "candy" => AppText.Get("ShotToolsColorCandy"),
+        "forest" => AppText.Get("ShotToolsColorForest"),
+        "ember" => AppText.Get("ShotToolsColorEmber"),
+        "aurora" => AppText.Get("ShotToolsColorAurora"),
+        "peach" => AppText.Get("ShotToolsColorPeach"),
+        "glacier" => AppText.Get("ShotToolsColorGlacier"),
+        "neon" => AppText.Get("ShotToolsColorNeon"),
+        "mango" => AppText.Get("ShotToolsColorMango"),
+        "midnight" => AppText.Get("ShotToolsColorMidnight"),
+        "prism" => AppText.Get("ShotToolsColorPrism"),
+        "ivory" => AppText.Get("MarkUIIvory"),
+        "sand" => AppText.Get("MarkUISand"),
+        "rose" => AppText.Get("MarkUIRose"),
+        "terracotta" => AppText.Get("MarkUITerracotta"),
+        "sage" => AppText.Get("MarkUISage"),
+        "olive" => AppText.Get("MarkUIOlive"),
+        "navy" => AppText.Get("MarkUINavy"),
+        "cobalt" => AppText.Get("MarkUICobalt"),
+        "dawn" => AppText.Get("MarkUIDawn"),
+        "dusk" => AppText.Get("MarkUIDusk"),
+        "meadow" => AppText.Get("MarkUIMeadow"),
+        "tide" => AppText.Get("MarkUITide"),
+        "lavender" => AppText.Get("MarkUILavender"),
+        "copper" => AppText.Get("MarkUICopper"),
+        "arctic" => AppText.Get("MarkUIArctic"),
+        "berry" => AppText.Get("ShotToolsColorBerry"),
+        _ => swatch.Label,
+    };
 
     private static Brush CreateFill(StudioSwatch swatch) =>
         swatch.Secondary is { } secondary

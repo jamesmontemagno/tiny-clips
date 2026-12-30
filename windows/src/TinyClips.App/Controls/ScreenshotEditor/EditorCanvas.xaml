@@ -42,7 +42,7 @@
         CornerRadius="{ThemeResource OverlayCornerRadius}">
         <ScrollView
             x:Name="ViewportScrollView"
-            AutomationProperties.Name="Screenshot zoom and pan viewport"
+            x:Uid="EditorViewport"
             ContentOrientation="None"
             HorizontalAnchorRatio="0.5"
             HorizontalScrollBarVisibility="Auto"
@@ -78,8 +78,7 @@
                 </Canvas>
                 <Canvas
                     x:Name="OverlayCanvas"
-                    AutomationProperties.HelpText="In Crop, Alt and arrows resize, arrows move, Shift steps ten pixels, Enter applies, and Escape clears. In Magnify, Enter places a lens at the image center, Control Tab selects the next lens, and arrow keys move the selected lens. In Text, Control Tab selects the next text or callout and Enter edits its text. Arrow keys move a selected callout, Shift Left or Right changes its width, and Alt and arrows move its tip. Press Escape or right-click to deselect an annotation. Hold Space and drag to pan."
-                    AutomationProperties.Name="Screenshot annotation canvas"
+                    x:Uid="EditorAnnotationCanvas"
                     Background="Transparent"
                     DoubleTapped="OnOverlayDoubleTapped"
                     IsTabStop="True"
@@ -180,60 +179,54 @@
             CornerRadius="{ThemeResource ControlCornerRadius}">
             <StackPanel Orientation="Horizontal" Spacing="2">
                 <Button
-                    AutomationProperties.Name="Zoom out"
-                    Click="OnZoomOut"
-                    ToolTipService.ToolTip="Zoom out (Ctrl+-)">
+                    x:Uid="EditorZoomOutButton"
+                    Click="OnZoomOut">
                     <FontIcon Glyph="&#xE71F;" />
                 </Button>
                 <DropDownButton
                     x:Name="ZoomPercentageButton"
-                    AutomationProperties.Name="Zoom percentage"
-                    Content="100%"
-                    ToolTipService.ToolTip="Choose zoom percentage">
+                    x:Uid="EditorZoomPercentage">
                     <DropDownButton.Flyout>
                         <MenuFlyout>
-                            <MenuFlyoutItem Click="OnZoomPreset" Tag="0.25" Text="25%" />
-                            <MenuFlyoutItem Click="OnZoomPreset" Tag="0.5" Text="50%" />
-                            <MenuFlyoutItem Click="OnZoomPreset" Tag="0.75" Text="75%" />
-                            <MenuFlyoutItem Click="OnZoomPreset" Tag="1" Text="100% (Fit)" />
-                            <MenuFlyoutItem Click="OnZoomPreset" Tag="1.25" Text="125%" />
-                            <MenuFlyoutItem Click="OnZoomPreset" Tag="1.5" Text="150%" />
-                            <MenuFlyoutItem Click="OnZoomPreset" Tag="2" Text="200%" />
-                            <MenuFlyoutItem Click="OnZoomPreset" Tag="3" Text="300%" />
-                            <MenuFlyoutItem Click="OnZoomPreset" Tag="4" Text="400%" />
+                            <MenuFlyoutItem Click="OnZoomPreset" Tag="0.25" x:Uid="ShotToolsZoom25" />
+                            <MenuFlyoutItem Click="OnZoomPreset" Tag="0.5" x:Uid="ShotToolsZoom50" />
+                            <MenuFlyoutItem Click="OnZoomPreset" Tag="0.75" x:Uid="ShotToolsZoom75" />
+                            <MenuFlyoutItem Click="OnZoomPreset" Tag="1" x:Uid="EditorFitPreset" />
+                            <MenuFlyoutItem Click="OnZoomPreset" Tag="1.25" x:Uid="ShotToolsZoom125" />
+                            <MenuFlyoutItem Click="OnZoomPreset" Tag="1.5" x:Uid="ShotToolsZoom150" />
+                            <MenuFlyoutItem Click="OnZoomPreset" Tag="2" x:Uid="ShotToolsZoom200" />
+                            <MenuFlyoutItem Click="OnZoomPreset" Tag="3" x:Uid="ShotToolsZoom300" />
+                            <MenuFlyoutItem Click="OnZoomPreset" Tag="4" x:Uid="ShotToolsZoom400" />
                         </MenuFlyout>
                     </DropDownButton.Flyout>
                 </DropDownButton>
                 <Button
-                    AutomationProperties.Name="Zoom in"
-                    Click="OnZoomIn"
-                    ToolTipService.ToolTip="Zoom in (Ctrl++)">
+                    x:Uid="EditorZoomInButton"
+                    Click="OnZoomIn">
                     <FontIcon Glyph="&#xE710;" />
                 </Button>
                 <Button
-                    AutomationProperties.Name="Fit screenshot to viewport"
-                    Click="OnFit"
-                    Content="Fit"
-                    ToolTipService.ToolTip="Fit screenshot to viewport (Ctrl+0)" />
+                    x:Uid="EditorFitButton"
+                    Click="OnFit" />
                 <ToggleButton
                     x:Name="NativeSizeToggleButton"
                     AutomationProperties.AutomationId="ScreenshotEditorNativeSizeButton"
-                    AutomationProperties.HelpText="Displays one captured pixel per physical display pixel."
-                    AutomationProperties.Name="Show screenshot at actual size"
+                    x:Uid="EditorActualSizeButton"
                     Click="OnNativeSize"
-                    Content="1:1"
-                    ToolTipService.ToolTip="Display one captured pixel per physical display pixel" />
+                    Content="1:1" />
             </StackPanel>
         </Border>
 
         <TextBlock
             x:Name="HintText"
+            TextWrapping="Wrap"
+            TextAlignment="Center"
             Margin="0,0,0,12"
             HorizontalAlignment="Center"
             VerticalAlignment="Bottom"
             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
             IsHitTestVisible="False"
             Style="{StaticResource CaptionTextBlockStyle}"
-            Text="Pick a tool, then draw on the image. Crop, annotate, then save." />
+            x:Uid="ShotToolsCanvasHint" />
     </Grid>
 </UserControl>

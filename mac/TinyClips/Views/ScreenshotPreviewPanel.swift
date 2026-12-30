@@ -115,7 +115,7 @@ private final class ScreenshotPreviewPanel: NSPanel {
         self.lease = lease
         super.init(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: Self.height),
                    styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
-        title = "Screenshot Preview"
+        title = L10n.text("OverlayUIPreview")
         setAccessibilityLabel(title)
         isReleasedWhenClosed = false
         level = .floating
@@ -132,7 +132,7 @@ private final class ScreenshotPreviewPanel: NSPanel {
             copy: { [weak self] in
                 guard let self, !self.isLeaving, !self.isConfirmingCopy else { return false }
                 guard SaveService.shared.copyScreenshotToClipboard(from: url) else {
-                    SaveService.shared.showError("Could not copy the screenshot.")
+                    SaveService.shared.showError(L10n.text("OverlayUICopyScreenshotFailed"))
                     return false
                 }
                 leaveAfterCopyConfirmation()
@@ -285,29 +285,29 @@ private struct ScreenshotPreviewCard: View {
                         .strokeBorder(Color(nsColor: .separatorColor))
                         .allowsHitTesting(false)
                 }
-                .accessibilityLabel("Screenshot thumbnail")
-                .accessibilityHint("Drag the screenshot into another app.")
-                .help("Drag the screenshot into another app")
+                .accessibilityLabel(L10n.text("OverlayUIThumbnail"))
+                .accessibilityHint(L10n.text("OverlayUIDrag"))
+                .help(L10n.text("OverlayUIDrag"))
             HStack(spacing: 4) {
-                action("Copy screenshot", perform: { if copy() { copyFeedback.didCopy() } }) {
+                action(L10n.text("OverlayUICopyShot"), perform: { if copy() { copyFeedback.didCopy() } }) {
                     CopyFeedbackIcon(systemImage: "document.on.document", isCopied: copyFeedback.isCopied(),
                                      tintsCheckmark: false)
                 }
                 .buttonStyle(.borderedProminent)
-                if canAnnotate { action("Annotate screenshot", icon: "pencil", perform: annotate) }
-                action(isTemporary ? "Save As…" : "Show in Finder",
+                if canAnnotate { action(L10n.text("OverlayUIAnnotate"), icon: "pencil", perform: annotate) }
+                action(isTemporary ? L10n.text("EditorSaveAs") : L10n.text("LibraryFinder"),
                        icon: isTemporary ? "square.and.arrow.down" : "folder", perform: saveOrShow)
                 Spacer(minLength: 4)
                 Divider().frame(height: 18).padding(.horizontal, 3)
                 Toggle(isOn: Binding(get: { pinned }, set: { pinned = $0; pin($0) })) {
-                    Label("Pin preview", systemImage: pinned ? "pin.fill" : "pin")
+                    Label(L10n.text("OverlayUIPin"), systemImage: pinned ? "pin.fill" : "pin")
                         .labelStyle(.iconOnly)
                         .frame(width: 20, height: 22)
                 }
                 .toggleStyle(.button)
-                .accessibilityHint("Keep the preview open until you close or unpin it.")
-                .help(pinned ? "Unpin preview" : "Pin preview")
-                action("Close preview", icon: "xmark", perform: close)
+                .accessibilityHint(L10n.text("OverlayUIPinHint"))
+                .help(pinned ? L10n.text("OverlayUIUnpin") : L10n.text("OverlayUIPin"))
+                action(L10n.text("OverlayUIClose"), icon: "xmark", perform: close)
                     .keyboardShortcut(.cancelAction)
             }
             .buttonStyle(.borderless)
@@ -323,11 +323,11 @@ private struct ScreenshotPreviewCard: View {
         .onHover(perform: hover)
     }
 
-    private func action(_ title: LocalizedStringKey, icon: String, perform: @escaping () -> Void) -> some View {
+    private func action(_ title: String, icon: String, perform: @escaping () -> Void) -> some View {
         action(title, perform: perform) { Image(systemName: icon) }
     }
 
-    private func action<Icon: View>(_ title: LocalizedStringKey, perform: @escaping () -> Void,
+    private func action<Icon: View>(_ title: String, perform: @escaping () -> Void,
                                     @ViewBuilder label: () -> Icon) -> some View {
         let icon = label()
         return Button(action: perform) {
@@ -367,7 +367,7 @@ private struct ScreenshotPreviewDragSource: NSViewRepresentable {
         override func mouseDragged(with event: NSEvent) {
             guard dragWindow == nil, let url, let image, let window else { return }
             guard FileManager.default.fileExists(atPath: url.path) else {
-                SaveService.shared.showError("The screenshot file is no longer available.")
+                SaveService.shared.showError(L10n.text("NoticeScreenshotUnavailable"))
                 return
             }
             let item = NSDraggingItem(pasteboardWriter: url as NSURL)

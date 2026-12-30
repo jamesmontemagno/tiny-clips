@@ -17,18 +17,19 @@ public sealed partial class ScrollingCaptureWindow : Window
 {
     private const int RegionOutsideOffsetDip = 12;
     private const int BottomOffsetDip = 32;
-    private const string DefaultStatus = "Scroll the page, then press Enter";
 
     // Remembered across captures within a session so a dragged panel stays where the user put it.
     private static PointInt32? _lastPosition;
 
     private readonly FloatingWindowDragger _dragger;
+    private bool _hasStatus;
     private bool _completed;
     private bool _closed;
 
     public ScrollingCaptureWindow()
     {
         InitializeComponent();
+        UpdateFrameCount(0);
         WindowCaptureVisibility.Register(this);
 
         var presenter = OverlappedPresenter.CreateForContextMenu();
@@ -59,14 +60,15 @@ public sealed partial class ScrollingCaptureWindow : Window
 
     public void UpdateFrameCount(int count)
     {
-        var label = count == 1 ? "1 frame" : $"{count} frames";
+        var label = AppText.Count("TrimFrames", count);
         FrameCountText.Text = label;
         // The live region announces its name, so keep it in sync with the visible label.
-        AutomationProperties.SetName(FrameCountText, $"Captured frames: {label}");
+        AutomationProperties.SetName(FrameCountText, AppText.Format("OverlayUIFrames", label));
     }
 
     public void ShowStatus(string message)
     {
+        _hasStatus = true;
         StatusText.Text = message;
         StatusText.Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCautionBrush"];
     }
@@ -78,14 +80,14 @@ public sealed partial class ScrollingCaptureWindow : Window
         DoneButton.IsEnabled = false;
         CancelButton.IsEnabled = false;
         PulseStoryboard.Stop();
-        if (StatusText.Text == DefaultStatus)
+        if (!_hasStatus)
         {
-            StatusText.Text = "Saving…";
+            StatusText.Text = AppText.Get("TrimSavingProgress");
         }
 
-        AutomationProperties.SetName(RootGrid, "Scrolling capture saving");
-        AutomationProperties.SetHelpText(DoneButton, "Saving captured frames.");
-        AutomationProperties.SetHelpText(CancelButton, "Saving captured frames.");
+        AutomationProperties.SetName(RootGrid, AppText.Get("OverlayUIScrollSaving"));
+        AutomationProperties.SetHelpText(DoneButton, AppText.Get("OverlayUISavingFrames"));
+        AutomationProperties.SetHelpText(CancelButton, AppText.Get("OverlayUISavingFrames"));
     }
 
     public void ClosePanel()

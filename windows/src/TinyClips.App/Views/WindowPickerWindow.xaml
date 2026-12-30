@@ -4,13 +4,12 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:local="using:TinyClips.App"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Title="Choose a window to capture">
+    x:Uid="PickerTargetWindow">
 
     <local:FocusableOverlaySurface
         x:Name="FocusSurface"
+        x:Uid="PickerTargetOverlay"
         AutomationProperties.AutomationId="WindowPickerOverlay"
-        AutomationProperties.HelpText="Point at a window and click to capture it. Press Tab to move between windows, Enter to capture, or Escape to cancel."
-        AutomationProperties.Name="Choose a window to capture"
         PreviewKeyDown="OnPreviewKeyDown">
         <Grid
             x:Name="RootGrid"
@@ -72,8 +71,10 @@
                 IsHitTestVisible="False">
                 <TextBlock
                     x:Name="HintText"
+                    x:Uid="PickerTargetHint"
                     Style="{StaticResource BodyTextBlockStyle}"
-                    Text="Click a window to capture · Tab to cycle · Enter to select · Esc to cancel" />
+                    TextAlignment="Center"
+                    TextWrapping="Wrap" />
             </Border>
             <TextBlock
                 x:Name="AnnouncementAnchor"

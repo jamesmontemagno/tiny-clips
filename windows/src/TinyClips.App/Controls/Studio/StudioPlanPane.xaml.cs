@@ -90,20 +90,21 @@ public sealed partial class StudioPlanPane : UserControl
         NotesBox.MaxLength = StudioPlanTemplate.MaxNotesLength;
         ScriptBox.MaxLength = StudioPlanTemplate.MaxScriptLength;
 
-        _askItem = CaptureItem("Ask when recording", StudioCaptureMode.Ask);
-        _screenItem = CaptureItem("Screen", StudioCaptureMode.Screen);
-        _windowItem = CaptureItem("Window", StudioCaptureMode.Window);
-        _regionItem = CaptureItem("Region", StudioCaptureMode.Region);
-        _cameraItem = CaptureItem("Camera only", StudioCaptureMode.Camera);
+        _askItem = CaptureItem(AppText.Get("PlanUIAsk"), StudioCaptureMode.Ask);
+        _screenItem = CaptureItem(AppText.Get("PickerScreen.Text"), StudioCaptureMode.Screen);
+        _windowItem = CaptureItem(AppText.Get("PickerWindow.Text"), StudioCaptureMode.Window);
+        _regionItem = CaptureItem(AppText.Get("PickerRegion.Text"), StudioCaptureMode.Region);
+        _cameraItem = CaptureItem(AppText.Get("PlanUICameraOnly"), StudioCaptureMode.Camera);
         CaptureChoice.Items.Add(_askItem);
         CaptureChoice.Items.Add(_screenItem);
         CaptureChoice.Items.Add(_windowItem);
         CaptureChoice.Items.Add(_cameraItem);
 
-        LayoutChoice.Items.Add(new ComboBoxItem { Content = "Project default", Tag = null });
+        LayoutChoice.Items.Add(new ComboBoxItem { Content = AppText.Get("PlanUIDefault"), Tag = null });
         foreach (var layout in Enum.GetValues<StudioLayout>())
         {
-            LayoutChoice.Items.Add(new ComboBoxItem { Content = StudioEditorModel.GetLayoutName(layout), Tag = layout });
+            var name = StudioViewModel.LayoutName(layout);
+            LayoutChoice.Items.Add(new ComboBoxItem { Content = name, Tag = layout });
         }
 
         TitleBox.TextChanging += (_, args) => MarkTyped(TypedText.Title, args);
@@ -424,18 +425,18 @@ public sealed partial class StudioPlanPane : UserControl
         }
 
         SegmentSection.Visibility = Visibility.Visible;
-        SegmentHeading.Text = $"Segment {item.NumberText} of {item.Count}";
+        SegmentHeading.Text = AppText.Format("PlanUIPosition", item.Number, item.Count);
         SegmentDetailText.Text = item.Detail;
         var highlights = segment.Highlights ?? [];
         var needsReview = highlights.Count(highlight => ViewModel.HighlightRange(segment.Id, highlight) is null);
-        HighlightsButton.Content = needsReview > 0 ? $"Highlights · {needsReview} need review"
-            : highlights.Length > 0 ? $"Highlights ({highlights.Length})" : "Highlights";
+        HighlightsButton.Content = needsReview > 0 ? AppText.Format("PlanUIHighlightsReview", needsReview)
+            : highlights.Length > 0 ? AppText.Format("PlanUIHighlightsCount", highlights.Length) : AppText.Get("PlanUIHighlights");
         HighlightsButton.Visibility = highlights.Length > 0 || segment.Status == StudioSegmentStatus.Recorded
             ? Visibility.Visible : Visibility.Collapsed;
 
         var again = item.HasTakes || item.Status == StudioSegmentStatus.Recorded;
-        RecordSegmentText.Text = again ? "Record again" : "Record";
-        var recordName = again ? "Record this segment again" : "Record this segment";
+        RecordSegmentText.Text = again ? AppText.Get("PlanUIRecordAgain") : AppText.Get("StudioControlRecordText.Text");
+        var recordName = again ? AppText.Get("PlanUIRecordSegmentAgain") : AppText.Get("PlanUIRecordSegment");
         AutomationProperties.SetName(RecordSegmentButton, recordName);
         ToolTipService.SetToolTip(RecordSegmentButton, recordName);
 
@@ -542,20 +543,20 @@ public sealed partial class StudioPlanPane : UserControl
         HighlightsMenu.Items.Clear();
         if (ViewModel.SelectedSegment is not { } segment) return;
         var canReview = ViewModel.CanExportSegment(segment.Id);
-        HighlightsMenu.Items.Add(MenuItem("New highlight", StudioGlyphs.Highlight, "StudioPlanAddHighlight",
+        HighlightsMenu.Items.Add(MenuItem(AppText.Get("PlanUINewHighlight"), StudioGlyphs.Highlight, "StudioPlanAddHighlight",
             canReview && ViewModel.CanAddHighlight, () => ViewModel.AddStepHighlight(segment.Id)));
         foreach (var highlight in segment.Highlights ?? [])
         {
             var stale = ViewModel.HighlightRange(segment.Id, highlight) is null;
-            var actions = new MenuFlyoutSubItem { Text = stale ? $"{highlight.Name} — Needs review" : highlight.Name };
-            actions.Items.Add(MenuItem(stale ? "Fix on timeline" : "Show on timeline", TakeGlyph,
+            var actions = new MenuFlyoutSubItem { Text = stale ? AppText.Format("PlanUIReviewName", highlight.Name) : highlight.Name };
+            actions.Items.Add(MenuItem(stale ? AppText.Get("PlanUIFixOnTimeline") : AppText.Get("PlanUIShowOnTimeline"), TakeGlyph,
                 "StudioPlanShowHighlight", ViewModel.IsReady, () => ViewModel.ShowStepHighlight(segment.Id, highlight.Id)));
-            actions.Items.Add(MenuItem("Export highlight…", ExportGlyph, "StudioPlanExportHighlight", canReview && !stale, () =>
+            actions.Items.Add(MenuItem(AppText.Get("PlanUIExportHighlightMenu"), ExportGlyph, "StudioPlanExportHighlight", canReview && !stale, () =>
             {
                 Later(() => ShowStepExport(segment.Id, highlight, anchor: HighlightsButton));
                 return true;
             }));
-            actions.Items.Add(MenuItem("Remove highlight", "\uE74D", "StudioPlanRemoveHighlight", ViewModel.CanEditPlan,
+            actions.Items.Add(MenuItem(AppText.Get("PlanUIRemoveHighlight"), "\uE74D", "StudioPlanRemoveHighlight", ViewModel.CanEditPlan,
                 () => ViewModel.RemoveHighlight(segment.Id, highlight.Id)));
             HighlightsMenu.Items.Add(actions);
         }
@@ -821,7 +822,7 @@ public sealed partial class StudioPlanPane : UserControl
         SegmentMenu.Items.Clear();
         if (ViewModel.SelectedSegment is not { } segment || ViewModel.Plan is not { } plan)
         {
-            SegmentMenu.Items.Add(new MenuFlyoutItem { Text = "No segment chosen", IsEnabled = false });
+            SegmentMenu.Items.Add(new MenuFlyoutItem { Text = AppText.Get("PlanUINoSelection"), IsEnabled = false });
             return;
         }
 
@@ -830,26 +831,26 @@ public sealed partial class StudioPlanPane : UserControl
         switch (segment.Status)
         {
             case StudioSegmentStatus.Skipped:
-                SegmentMenu.Items.Add(InclusionItem("Include", IncludeGlyph, "StudioPlanIncludeItem", id, StudioSegmentInclusion.Include, canEdit));
-                SegmentMenu.Items.Add(InclusionItem("Leave out of video", ExcludeGlyph, "StudioPlanExcludeItem", id, StudioSegmentInclusion.Exclude, canEdit));
+                SegmentMenu.Items.Add(InclusionItem(AppText.Get("PlanUIInclude"), IncludeGlyph, "StudioPlanIncludeItem", id, StudioSegmentInclusion.Include, canEdit));
+                SegmentMenu.Items.Add(InclusionItem(AppText.Get("PlanUILeaveOut"), ExcludeGlyph, "StudioPlanExcludeItem", id, StudioSegmentInclusion.Exclude, canEdit));
                 break;
             case StudioSegmentStatus.Excluded:
-                SegmentMenu.Items.Add(InclusionItem("Include", IncludeGlyph, "StudioPlanIncludeItem", id, StudioSegmentInclusion.Include, canEdit));
-                SegmentMenu.Items.Add(InclusionItem("Skip", SkipGlyph, "StudioPlanSkipItem", id, StudioSegmentInclusion.Skip, canEdit));
+                SegmentMenu.Items.Add(InclusionItem(AppText.Get("PlanUIInclude"), IncludeGlyph, "StudioPlanIncludeItem", id, StudioSegmentInclusion.Include, canEdit));
+                SegmentMenu.Items.Add(InclusionItem(AppText.Get("PlanUISkip"), SkipGlyph, "StudioPlanSkipItem", id, StudioSegmentInclusion.Skip, canEdit));
                 break;
             default:
-                SegmentMenu.Items.Add(InclusionItem("Skip", SkipGlyph, "StudioPlanSkipItem", id, StudioSegmentInclusion.Skip, canEdit));
-                SegmentMenu.Items.Add(InclusionItem("Leave out of video", ExcludeGlyph, "StudioPlanExcludeItem", id, StudioSegmentInclusion.Exclude, canEdit));
+                SegmentMenu.Items.Add(InclusionItem(AppText.Get("PlanUISkip"), SkipGlyph, "StudioPlanSkipItem", id, StudioSegmentInclusion.Skip, canEdit));
+                SegmentMenu.Items.Add(InclusionItem(AppText.Get("PlanUILeaveOut"), ExcludeGlyph, "StudioPlanExcludeItem", id, StudioSegmentInclusion.Exclude, canEdit));
                 break;
         }
 
         var takes = segment.Takes.OrderByDescending(take => take.CreatedAt).ToArray();
-        var exportStep = MenuItem("Export step…", ExportGlyph, "StudioPlanExportStepItem", ViewModel.CanExportSegment(id), () =>
+        var exportStep = MenuItem(AppText.Get("PlanUIExportStepMenu"), ExportGlyph, "StudioPlanExportStepItem", ViewModel.CanExportSegment(id), () =>
         {
             Later(() => ShowStepExport(id));
             return true;
         });
-        ToolTipService.SetToolTip(exportStep, "Preview and export this step as its own video");
+        ToolTipService.SetToolTip(exportStep, AppText.Get("PlanUIExportStepHelp"));
         SegmentMenu.Items.Add(new MenuFlyoutSeparator());
         SegmentMenu.Items.Add(exportStep);
         if (takes.Length > 0)
@@ -859,7 +860,7 @@ public sealed partial class StudioPlanPane : UserControl
 
         if (takes.Length > 1)
         {
-            var use = new MenuFlyoutSubItem { Text = "Use take", Icon = Glyph(TakeGlyph), IsEnabled = canEdit };
+            var use = new MenuFlyoutSubItem { Text = AppText.Get("PlanUIUseTake"), Icon = Glyph(TakeGlyph), IsEnabled = canEdit };
             AutomationProperties.SetAutomationId(use, "StudioPlanUseTakeMenu");
             foreach (var take in takes)
             {
@@ -885,7 +886,7 @@ public sealed partial class StudioPlanPane : UserControl
 
             SegmentMenu.Items.Add(use);
 
-            var delete = new MenuFlyoutSubItem { Text = "Delete take", Icon = Glyph(StudioGlyphs.Delete), IsEnabled = canEdit };
+            var delete = new MenuFlyoutSubItem { Text = AppText.Get("PlanUIDeleteTake"), Icon = Glyph(StudioGlyphs.Delete), IsEnabled = canEdit };
             AutomationProperties.SetAutomationId(delete, "StudioPlanDeleteTakeMenu");
             foreach (var take in takes)
             {
@@ -896,7 +897,7 @@ public sealed partial class StudioPlanPane : UserControl
         }
         else if (takes.Length == 1)
         {
-            var only = DeleteTakeItem(id, takes[0], $"Delete “{takes[0].Name}”…");
+            var only = DeleteTakeItem(id, takes[0], AppText.Format("PlanUIDeleteTakeMenu", takes[0].Name));
             only.Icon = Glyph(StudioGlyphs.Delete);
             only.IsEnabled = canEdit;
             SegmentMenu.Items.Add(only);
@@ -904,14 +905,14 @@ public sealed partial class StudioPlanPane : UserControl
 
         var index = Array.FindIndex(plan.Segments, candidate => candidate.Id == id);
         SegmentMenu.Items.Add(new MenuFlyoutSeparator());
-        var up = MenuItem("Move up", StudioGlyphs.BringForward, "StudioPlanMoveUpItem", canEdit && index > 0, () => ViewModel.MoveSegmentBy(id, -1));
+        var up = MenuItem(AppText.Get("PlanUIMoveUp"), StudioGlyphs.BringForward, "StudioPlanMoveUpItem", canEdit && index > 0, () => ViewModel.MoveSegmentBy(id, -1));
         up.KeyboardAcceleratorTextOverride = "Alt+Up";
         SegmentMenu.Items.Add(up);
-        var down = MenuItem("Move down", StudioGlyphs.SendBack, "StudioPlanMoveDownItem", canEdit && index >= 0 && index < plan.Segments.Length - 1, () => ViewModel.MoveSegmentBy(id, 1));
+        var down = MenuItem(AppText.Get("PlanUIMoveDown"), StudioGlyphs.SendBack, "StudioPlanMoveDownItem", canEdit && index >= 0 && index < plan.Segments.Length - 1, () => ViewModel.MoveSegmentBy(id, 1));
         down.KeyboardAcceleratorTextOverride = "Alt+Down";
         SegmentMenu.Items.Add(down);
         SegmentMenu.Items.Add(new MenuFlyoutSeparator());
-        var remove = MenuItem("Remove segment", StudioGlyphs.Delete, "StudioPlanRemoveSegmentItem", canEdit, () => ViewModel.RemoveSegment(id));
+        var remove = MenuItem(AppText.Get("PlanUIRemoveSegment"), StudioGlyphs.Delete, "StudioPlanRemoveSegmentItem", canEdit, () => ViewModel.RemoveSegment(id));
         remove.KeyboardAcceleratorTextOverride = "Delete";
         SegmentMenu.Items.Add(remove);
     }
@@ -927,8 +928,8 @@ public sealed partial class StudioPlanPane : UserControl
         {
             var confirmed = await ConfirmAsync(
                 SegmentMoreButton,
-                $"Delete “{take.Name}”? Its recordings are deleted for good, and this can't be undone.",
-                "Delete take",
+                AppText.Format("PlanUIDeleteTakeQuestion", take.Name),
+                AppText.Get("PlanUIDeleteTake"),
                 "StudioPlanConfirmDeleteTake");
             if (confirmed && !_isDetached)
             {
@@ -961,21 +962,21 @@ public sealed partial class StudioPlanPane : UserControl
         ViewModel.BeginChapterReview();
         var rowsPanel = new StackPanel { Spacing = 8 };
         var scroller = new ScrollViewer { Content = rowsPanel, MaxHeight = 245, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
-        var preview = new TextBox { Header = "Clipboard preview", IsReadOnly = true, AcceptsReturn = true, MaxHeight = 120 };
-        AutomationProperties.SetName(preview, "Clipboard preview");
+        var preview = new TextBox { Header = AppText.Get("PlanUIClipboardPreview"), IsReadOnly = true, AcceptsReturn = true, MaxHeight = 120 };
+        AutomationProperties.SetName(preview, AppText.Get("PlanUIClipboardPreview"));
         preview.TextWrapping = TextWrapping.Wrap;
         var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
         AutomationProperties.SetLiveSetting(status, AutomationLiveSetting.Polite);
-        var copy = new Button { Content = "Copy chapters" };
-        var close = new Button { Content = "Close" };
+        var copy = new Button { Content = AppText.Get("PlanUICopyChapters") };
+        var close = new Button { Content = AppText.Get("PlanUIClose") };
         var panel = new StackPanel
         {
             Width = 384,
             Spacing = 12,
             Children =
             {
-                new TextBlock { Text = "Review chapters", Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"] },
-                new TextBlock { Text = "Review and copy timestamps and public titles. Chapters are not embedded in the video.", TextWrapping = TextWrapping.Wrap },
+                new TextBlock { Text = AppText.Get("PlanUIReviewChapters"), Style = (Style)Application.Current.Resources["SubtitleTextBlockStyle"] },
+                new TextBlock { Text = AppText.Get("PlanUIReviewChaptersHint"), TextWrapping = TextWrapping.Wrap },
                 scroller,
                 preview,
                 status,
@@ -1003,11 +1004,12 @@ public sealed partial class StudioPlanPane : UserControl
         {
             (string text, string? message) = review switch
             {
-                null => ("", "Chapter times are unavailable. Reopen the project and try again."),
-                { Rows.Count: 0 } => ("", "Include a recorded step to review chapters."),
+                null => ("", AppText.Get("PlanUINoTimes")),
+                { Rows.Count: 0 } => ("", AppText.Get("PlanUIRecordForChapters")),
                 _ => StudioPlanChapters.Preview(Draft()),
             };
             preview.Text = text;
+            if (message is not null) message = ChapterMessage(message, exporting: false);
             copy.IsEnabled = !copying && message is null;
             SetStatus(notice is null || message is null ? notice ?? message ?? "" : $"{notice} {message}");
         }
@@ -1023,11 +1025,11 @@ public sealed partial class StudioPlanPane : UserControl
                 {
                     var number = controls.Count + 1;
                     var jump = new Button { Content = chapter.TimeText, MinWidth = 72 };
-                    AutomationProperties.SetName(jump, $"Jump to chapter {number} at {chapter.TimeText}");
-                    var title = new TextBox { Text = chapter.SuggestedTitle, PlaceholderText = "Public title" };
-                    AutomationProperties.SetName(title, $"Public title for chapter {number}");
-                    var include = new CheckBox { Content = "Include in copy", IsChecked = true, MinWidth = 0 };
-                    AutomationProperties.SetName(include, $"Include chapter {number} in copy");
+                    AutomationProperties.SetName(jump, AppText.Format("PlanUIJump", number, chapter.TimeText));
+                    var title = new TextBox { Text = chapter.SuggestedTitle, PlaceholderText = AppText.Get("PlanUIPublicTitle") };
+                    AutomationProperties.SetName(title, AppText.Format("PlanUITitleFor", number));
+                    var include = new CheckBox { Content = AppText.Get("PlanUIInCopy"), IsChecked = true, MinWidth = 0 };
+                    AutomationProperties.SetName(include, AppText.Format("PlanUIChapterInCopy", number));
                     var row = new Grid { ColumnSpacing = 8 };
                     row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
                     row.ColumnDefinitions.Add(new ColumnDefinition { Width = new(1, GridUnitType.Star) });
@@ -1041,7 +1043,7 @@ public sealed partial class StudioPlanPane : UserControl
                     controls.Add((chapter, title, include));
                     jump.Click += (_, _) =>
                     {
-                        if (!ViewModel.JumpToChapter(current, chapter)) SetStatus("Could not jump to that chapter.");
+                        if (!ViewModel.JumpToChapter(current, chapter)) SetStatus(AppText.Get("PlanUIJumpError"));
                     };
                     title.TextChanged += (_, _) => UpdatePreview();
                     include.Checked += (_, _) => UpdatePreview();
@@ -1054,7 +1056,7 @@ public sealed partial class StudioPlanPane : UserControl
         void ReviewChanged(object? _, PropertyChangedEventArgs args)
         {
             if (args.PropertyName == nameof(StudioViewModel.ChapterReview))
-                BuildRows("The cut or plan changed. Review the refreshed chapters before copying.");
+                BuildRows(AppText.Get("PlanUIReviewAgain"));
         }
 
         BuildRows();
@@ -1107,7 +1109,7 @@ public sealed partial class StudioPlanPane : UserControl
         var hasSegments = ViewModel.Plan is { Segments.Length: > 0 };
         var canEdit = ViewModel.CanEditPlan;
 
-        var add = new MenuFlyoutSubItem { Text = "Add from template", Icon = Glyph(AddFromTemplateGlyph), IsEnabled = hasStore && canEdit };
+        var add = new MenuFlyoutSubItem { Text = AppText.Get("PlanUIAddFromTemplate"), Icon = Glyph(AddFromTemplateGlyph), IsEnabled = hasStore && canEdit };
         AutomationProperties.SetAutomationId(add, "StudioPlanAddFromTemplate");
         var builtIn = templates.Where(template => template.IsBuiltIn && !template.IsHidden).ToArray();
         var own = templates.Where(template => !template.IsBuiltIn).ToArray();
@@ -1128,29 +1130,29 @@ public sealed partial class StudioPlanPane : UserControl
 
         if (templates.Count == 0)
         {
-            add.Items.Add(new MenuFlyoutItem { Text = "No templates", IsEnabled = false });
+            add.Items.Add(new MenuFlyoutItem { Text = AppText.Get("PlanUINoTemplates"), IsEnabled = false });
         }
 
         TemplatesMenu.Items.Add(add);
         TemplatesMenu.Items.Add(new MenuFlyoutSeparator());
 
-        var save = new MenuFlyoutItem { Text = "Save plan as template…", Icon = Glyph(StudioGlyphs.SaveProject), IsEnabled = hasStore && hasSegments };
+        var save = new MenuFlyoutItem { Text = AppText.Get("PlanUISaveTemplateMenu"), Icon = Glyph(StudioGlyphs.SaveProject), IsEnabled = hasStore && hasSegments };
         AutomationProperties.SetAutomationId(save, "StudioPlanSaveTemplateItem");
         save.Click += (_, _) => Later(ShowSaveTemplate);
         TemplatesMenu.Items.Add(save);
 
-        var export = new MenuFlyoutItem { Text = "Export plan as file…", Icon = Glyph(ExportGlyph), IsEnabled = hasSegments && ChooseTemplateExportFile is not null };
+        var export = new MenuFlyoutItem { Text = AppText.Get("PlanUIExportFile"), Icon = Glyph(ExportGlyph), IsEnabled = hasSegments && ChooseTemplateExportFile is not null };
         AutomationProperties.SetAutomationId(export, "StudioPlanExportItem");
         export.Click += (_, _) => Later(ExportPlanAsync);
         TemplatesMenu.Items.Add(export);
 
-        var import = new MenuFlyoutItem { Text = "Import template file…", Icon = Glyph(ImportGlyph), IsEnabled = hasStore && ChooseTemplateFile is not null };
+        var import = new MenuFlyoutItem { Text = AppText.Get("StudioImportFile.Text"), Icon = Glyph(ImportGlyph), IsEnabled = hasStore && ChooseTemplateFile is not null };
         AutomationProperties.SetAutomationId(import, "StudioPlanImportTemplateItem");
         import.Click += (_, _) => Later(ImportTemplateAsync);
         TemplatesMenu.Items.Add(import);
 
         TemplatesMenu.Items.Add(new MenuFlyoutSeparator());
-        var manage = new MenuFlyoutSubItem { Text = "Manage templates", Icon = Glyph(ManageGlyph), IsEnabled = hasStore && templates.Count > 0 };
+        var manage = new MenuFlyoutSubItem { Text = AppText.Get("PlanUIManageTemplates"), Icon = Glyph(ManageGlyph), IsEnabled = hasStore && templates.Count > 0 };
         AutomationProperties.SetAutomationId(manage, "StudioPlanManageTemplates");
         foreach (var template in templates)
         {
@@ -1164,7 +1166,7 @@ public sealed partial class StudioPlanPane : UserControl
     {
         var item = new MenuFlyoutItem
         {
-            Text = template.Error is null ? template.Name : $"{template.Name} (can't be read)",
+            Text = template.Error is null ? template.DisplayName() : AppText.Format("PlanUIUnreadableName", template.DisplayName()),
             IsEnabled = template.Error is null,
         };
         AutomationProperties.SetAutomationId(item, $"StudioPlanApplyTemplate_{template.Id}");
@@ -1183,18 +1185,18 @@ public sealed partial class StudioPlanPane : UserControl
     {
         var item = new MenuFlyoutSubItem
         {
-            Text = template.IsHidden ? $"{template.Name} (hidden)"
-                : template.IsBuiltIn ? $"{template.Name} (built-in)" : template.Name,
+            Text = template.IsHidden ? AppText.Format("PlanUIHiddenName", template.DisplayName())
+                : template.IsBuiltIn ? AppText.Format("PlanUIBuiltInName", template.DisplayName()) : template.Name,
         };
         AutomationProperties.SetAutomationId(item, $"StudioPlanManageTemplate_{template.Id}");
         var isReadable = template.Error is null;
 
-        var duplicate = new MenuFlyoutItem { Text = "Duplicate", Icon = Glyph(DuplicateGlyph), IsEnabled = isReadable };
+        var duplicate = new MenuFlyoutItem { Text = AppText.Get("StudioControlDuplicateText.Text"), Icon = Glyph(DuplicateGlyph), IsEnabled = isReadable };
         AutomationProperties.SetAutomationId(duplicate, $"StudioPlanDuplicateTemplate_{template.Id}");
         duplicate.Click += (_, _) => Later(async () => Report(await ViewModel.DuplicateTemplateAsync(template.Id)));
         item.Items.Add(duplicate);
 
-        var export = new MenuFlyoutItem { Text = "Export…", Icon = Glyph(ExportGlyph), IsEnabled = isReadable && ChooseTemplateExportFile is not null };
+        var export = new MenuFlyoutItem { Text = AppText.Get("PlanUIExport"), Icon = Glyph(ExportGlyph), IsEnabled = isReadable && ChooseTemplateExportFile is not null };
         AutomationProperties.SetAutomationId(export, $"StudioPlanExportTemplate_{template.Id}");
         export.Click += (_, _) => Later(async () =>
         {
@@ -1207,7 +1209,7 @@ public sealed partial class StudioPlanPane : UserControl
 
         if (template.IsBuiltIn)
         {
-            var visibility = new MenuFlyoutItem { Text = template.IsHidden ? "Restore template" : "Hide template" };
+            var visibility = new MenuFlyoutItem { Text = template.IsHidden ? AppText.Get("PlanUIRestore") : AppText.Get("PlanUIHide") };
             AutomationProperties.SetAutomationId(visibility, $"StudioPlanTemplateVisibility_{template.Id}");
             visibility.Click += (_, _) => Later(async () =>
                 Report(await ViewModel.SetTemplateHiddenAsync(template.Id, !template.IsHidden)));
@@ -1215,14 +1217,14 @@ public sealed partial class StudioPlanPane : UserControl
         }
         else
         {
-            var delete = new MenuFlyoutItem { Text = "Delete…", Icon = Glyph(StudioGlyphs.Delete) };
+            var delete = new MenuFlyoutItem { Text = AppText.Get("PlanUIDelete"), Icon = Glyph(StudioGlyphs.Delete) };
             AutomationProperties.SetAutomationId(delete, $"StudioPlanDeleteTemplate_{template.Id}");
             delete.Click += (_, _) => Later(async () =>
             {
                 var confirmed = await ConfirmAsync(
                     TemplatesButton,
-                    $"Delete the template “{template.Name}”? This can't be undone. Plans made from it keep their segments.",
-                    "Delete template",
+                    AppText.Format("PlanUIDeleteTemplateQuestion", template.Name),
+                    AppText.Get("PlanUIDeleteTemplate"),
                     "StudioPlanConfirmDeleteTemplate");
                 if (confirmed && !_isDetached)
                 {
@@ -1235,10 +1237,19 @@ public sealed partial class StudioPlanPane : UserControl
         return item;
     }
 
+    internal static string ChapterMessage(string message, bool exporting) => message switch
+    {
+        "Replace blank or file-like titles, or leave them out." => AppText.Get("PlanUIBlankTitles"),
+        "Some times display the same. Combine the titles and leave out one of those labels." => AppText.Get("PlanUIDuplicateTimes"),
+        "Include at least one label to copy." => exporting ? AppText.Get("PlanUIIncludeExport") : AppText.Get("PlanUIIncludeCopy"),
+        _ => message,
+    };
+
     private static string Describe(StudioPlanTemplateInfo template)
     {
-        var count = template.SegmentCount == 1 ? "1 segment" : $"{template.SegmentCount} segments";
-        return string.IsNullOrWhiteSpace(template.Description) ? count : $"{template.Description} ({count})";
+        var count = AppText.Count("StudioSegments", template.SegmentCount);
+        var description = template.DisplayDescription();
+        return string.IsNullOrWhiteSpace(description) ? count : $"{description} ({count})";
     }
 
     private void ShowSaveTemplate()
@@ -1251,15 +1262,15 @@ public sealed partial class StudioPlanPane : UserControl
         CommitText();
         var nameBox = new TextBox
         {
-            Header = "Name",
+            Header = AppText.Get("LibraryNameBox.Header"),
             Text = StudioEditorText.GetClipName(ViewModel.ClipName),
             MaxLength = StudioPlanTemplate.MaxNameLength,
         };
         AutomationProperties.SetAutomationId(nameBox, "StudioPlanTemplateName");
         var descriptionBox = new TextBox
         {
-            Header = "Description",
-            PlaceholderText = "Optional",
+            Header = AppText.Get("PlanUIDescription"),
+            PlaceholderText = AppText.Get("PlanUIOptional"),
             AcceptsReturn = true,
             TextWrapping = TextWrapping.Wrap,
             MaxLength = StudioPlanTemplate.MaxDescriptionLength,
@@ -1270,9 +1281,9 @@ public sealed partial class StudioPlanPane : UserControl
         var message = new TextBlock { TextWrapping = TextWrapping.Wrap, Visibility = Visibility.Collapsed };
         AutomationProperties.SetAutomationId(message, "StudioPlanTemplateMessage");
         AutomationProperties.SetLiveSetting(message, AutomationLiveSetting.Assertive);
-        var save = new Button { Content = "Save", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+        var save = new Button { Content = AppText.Get("LibrarySaveButton.Content"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         AutomationProperties.SetAutomationId(save, "StudioPlanTemplateSaveButton");
-        var cancel = new Button { Content = "Cancel" };
+        var cancel = new Button { Content = AppText.Get("GeneralCancel") };
         AutomationProperties.SetAutomationId(cancel, "StudioPlanTemplateCancelButton");
         var panel = new StackPanel
         {
@@ -1280,7 +1291,7 @@ public sealed partial class StudioPlanPane : UserControl
             Spacing = 12,
             Children =
             {
-                new TextBlock { Text = "Save plan as template", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] },
+                new TextBlock { Text = AppText.Get("PlanUISaveTemplate"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] },
                 nameBox,
                 descriptionBox,
                 message,
@@ -1293,7 +1304,7 @@ public sealed partial class StudioPlanPane : UserControl
                 },
             },
         };
-        AutomationProperties.SetName(panel, "Save plan as template");
+        AutomationProperties.SetName(panel, AppText.Get("PlanUISaveTemplate"));
         var flyout = new Flyout { Content = panel, Placement = FlyoutPlacementMode.BottomEdgeAlignedRight };
 
         // Once a template of that name is found, Save becomes Replace, until the name changes.
@@ -1314,7 +1325,7 @@ public sealed partial class StudioPlanPane : UserControl
             if (replace)
             {
                 replace = false;
-                save.Content = "Save";
+                save.Content = AppText.Get("LibrarySaveButton.Content");
                 Say(string.Empty);
             }
         };
@@ -1343,7 +1354,7 @@ public sealed partial class StudioPlanPane : UserControl
             {
                 case StudioPlanTemplateOutcomeKind.Exists:
                     replace = true;
-                    save.Content = "Replace";
+                    save.Content = AppText.Get("StudioReplace.Content");
                     Say(outcome.Message);
                     break;
                 case StudioPlanTemplateOutcomeKind.Failed:
@@ -1393,7 +1404,7 @@ public sealed partial class StudioPlanPane : UserControl
         var outcome = await ViewModel.ImportTemplateAsync(path, replace: false);
         if (outcome.Kind == StudioPlanTemplateOutcomeKind.Exists)
         {
-            if (!await ConfirmAsync(TemplatesButton, outcome.Message, "Replace", "StudioPlanConfirmReplaceTemplate") || _isDetached)
+            if (!await ConfirmAsync(TemplatesButton, outcome.Message, AppText.Get("StudioReplace.Content"), "StudioPlanConfirmReplaceTemplate") || _isDetached)
             {
                 return;
             }
@@ -1443,7 +1454,7 @@ public sealed partial class StudioPlanPane : UserControl
         var confirmed = false;
         var confirm = new Button { Content = confirmText, Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         AutomationProperties.SetAutomationId(confirm, automationId);
-        var cancel = new Button { Content = "Cancel" };
+        var cancel = new Button { Content = AppText.Get("GeneralCancel") };
         AutomationProperties.SetAutomationId(cancel, automationId + "Cancel");
         var text = new TextBlock { Text = question, TextWrapping = TextWrapping.Wrap };
         var panel = new StackPanel
@@ -1534,7 +1545,7 @@ public sealed partial class StudioPlanPane : UserControl
         {
             if (!_isDetached)
             {
-                ViewModel.ShowError($"Something went wrong with the plan: {ex.Message}");
+                ViewModel.ShowError(AppText.Format("PlanUIPlanError", ex.Message));
             }
         }
     }

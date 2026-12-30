@@ -5,9 +5,8 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
+using TinyClips.App.Models.Studio;
 using TinyClips.App.ViewModels.Studio;
-using TinyClips.Core.Studio;
-using TinyClips.Core.Studio.Editing;
 
 namespace TinyClips.App.Settings.Sections;
 
@@ -84,7 +83,7 @@ public sealed partial class StudioSettingsSection : UserControl, ISettingsSectio
         }
         catch (Exception ex)
         {
-            failure = StudioProjectFolderText.GetOpenFailure(ex);
+            failure = StudioProjectDisplay.OpenFailure(ex);
         }
         finally
         {
@@ -98,9 +97,9 @@ public sealed partial class StudioSettingsSection : UserControl, ISettingsSectio
 
         var dialog = new ContentDialog
         {
-            Title = "The project was not opened",
+            Title = AppText.Get("ExtraPrefOpenFailed"),
             Content = failure,
-            CloseButtonText = "OK",
+            CloseButtonText = AppText.Get("ExtraPrefOK"),
         };
         if (await TryShowAsync(dialog) is null)
         {
@@ -138,7 +137,7 @@ public sealed partial class StudioSettingsSection : UserControl, ISettingsSectio
         var saving = ViewModel.SaveStudioScreenRecordingAsync(draft);
         if (draft.IsSavingRecording && !_closed)
         {
-            TellScreenReader(button, StudioScreenRecording.SavingMessage, "StudioDraftRecordingSaving");
+            TellScreenReader(button, AppText.Get("ExtraPrefSavingRecording"), "StudioDraftRecordingSaving");
         }
 
         var (path, error) = await saving;
@@ -156,15 +155,15 @@ public sealed partial class StudioSettingsSection : UserControl, ISettingsSectio
 
         var failure = new ContentDialog
         {
-            Title = "The screen recording was not saved",
+            Title = AppText.Get("ExtraPrefSaveFailed"),
             Content = error,
-            CloseButtonText = "OK",
+            CloseButtonText = AppText.Get("ExtraPrefOK"),
         };
         if (await TryShowAsync(failure) is null)
         {
             // Settings was closed while the recording was being copied, or is asking something
             // else. The failure is said all the same.
-            App.ShowMessageNotification($"The screen recording was not saved. {error}");
+            App.ShowMessageNotification($"{failure.Title}\n{error}");
         }
     }
 
@@ -199,12 +198,11 @@ public sealed partial class StudioSettingsSection : UserControl, ISettingsSectio
 
         var confirmation = new ContentDialog
         {
-            Title = "Delete this draft?",
-            Content = draft.DeleteNote is { } note
-                ? $"\"{draft.Name}\" and its recordings will be removed. This cannot be undone. {note}"
-                : $"\"{draft.Name}\" and its recordings will be removed. This cannot be undone.",
-            PrimaryButtonText = "Delete",
-            CloseButtonText = "Cancel",
+            Title = AppText.Get("ExtraPrefDeleteDraft"),
+            Content = AppText.Format("ExtraPrefDeleteWarning", draft.Name)
+                + (draft.DeleteNote is { } note ? " " + note : ""),
+            PrimaryButtonText = AppText.Get("LibraryDelete"),
+            CloseButtonText = AppText.Get("GeneralCancel"),
             DefaultButton = ContentDialogButton.Close,
         };
 
@@ -228,13 +226,13 @@ public sealed partial class StudioSettingsSection : UserControl, ISettingsSectio
 
         var failure = new ContentDialog
         {
-            Title = "The draft was not deleted",
+            Title = AppText.Get("ExtraPrefDeleteFailed"),
             Content = error,
-            CloseButtonText = "OK",
+            CloseButtonText = AppText.Get("ExtraPrefOK"),
         };
         if (await TryShowAsync(failure) is null)
         {
-            App.ShowMessageNotification($"The draft was not deleted. {error}");
+            App.ShowMessageNotification($"{failure.Title}\n{error}");
         }
     }
 

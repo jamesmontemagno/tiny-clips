@@ -5,7 +5,7 @@ import SwiftUI
 
 struct MicrophoneInputReading: Sendable {
     var level: Double = 0
-    var status = "Starting microphone..."
+    var status = L10n.text("DeviceSetupMicStarting")
     var failed = false
 }
 
@@ -31,12 +31,12 @@ struct MicrophoneInputState {
 
     mutating func read(now: TimeInterval, running: Bool) -> MicrophoneInputReading {
         guard running, now - lastPacket < 2 else {
-            return .init(status: "Microphone unavailable. Check its connection or choose another input.", failed: true)
+            return .init(status: L10n.text("DeviceSetupMicDisconnected"), failed: true)
         }
         guard receivedPacket else { return .init() }
         let current = level
         level *= 0.75
-        return .init(level: current, status: now - lastSignal >= 3 ? "No input detected" : "Listening")
+        return .init(level: current, status: now - lastSignal >= 3 ? L10n.text("DeviceSetupNoInput") : L10n.text("DeviceSetupListening"))
     }
 }
 
@@ -108,8 +108,8 @@ final class MicrophoneSetupMonitor: ObservableObject {
         if authorized != .authorized {
             reading = .init(
                 status: authorized == .notDetermined
-                    ? "Waiting for microphone access..."
-                    : "Microphone access is off. Allow it in System Settings.",
+                    ? L10n.text("NoticeWaitingForMicrophone")
+                    : L10n.text("NoticeMacMicrophoneOff"),
                 failed: authorized != .notDetermined
             )
         }
@@ -192,7 +192,7 @@ private final class MicrophonePreviewCapture: NSObject, AVCaptureAudioDataOutput
                 self.releaseCapture()
                 NSLog("Microphone preview failed: %@", error.localizedDescription)
                 publish(.init(
-                    status: "Microphone preview couldn't start. Check the device or choose another input.",
+                    status: L10n.text("NoticeMicrophonePreviewFailed"),
                     failed: true
                 ))
             }
@@ -202,7 +202,7 @@ private final class MicrophonePreviewCapture: NSObject, AVCaptureAudioDataOutput
     func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let session, session.outputs.contains(where: { $0 === output }) else { return }
         guard let rms = MicrophoneInputLevel.rms(from: sampleBuffer) else {
-            failure = "Microphone data couldn't be read. Choose another input."
+            failure = L10n.text("DeviceSetupMicReadError")
             return
         }
         state.receive(rms: rms, now: ProcessInfo.processInfo.systemUptime)
@@ -259,7 +259,7 @@ struct MicrophoneInputMeter: View {
         .animation(.linear(duration: 0.1), value: reading.level)
         .help(reading.status)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Microphone input level")
-        .accessibilityValue("\(Int(reading.level * 100)) percent. \(reading.status)")
+        .accessibilityLabel(L10n.text("MicInputLevel"))
+        .accessibilityValue(L10n.format("MicInputValue", Int(reading.level * 100), reading.status))
     }
 }

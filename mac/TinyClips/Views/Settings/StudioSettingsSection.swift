@@ -40,22 +40,21 @@ private final class StudioSettingsProjects: ObservableObject {
 
 extension StudioStorageSummary {
     var storageText: String {
-        guard projectCount > 0 else { return "No projects" }
-        let label = projectCount == 1 ? "project" : "projects"
-        return "\(projectCount) \(label), \(sizeText(totalBytes))"
+        guard projectCount > 0 else { return L10n.text("ExtraPrefNoProjects") }
+        return L10n.format("ExtraPrefProjectSize", projectCount, sizeText(totalBytes))
     }
 
     func limitBreakdown(sizeCapBytes: Int64) -> String? {
         guard projectCount > 0, sizeCapBytes > 0 else { return nil }
-        return "\(sizeText(countedBytes)) toward the limit · \(sizeText(excludedBytes)) excluded"
+        return L10n.format("ExtraPrefBreakdown", sizeText(countedBytes), sizeText(excludedBytes))
     }
 
     func nothingRemovedText(sizeCapBytes: Int64) -> String {
-        guard sizeCapBytes > 0, totalBytes > sizeCapBytes else { return "Nothing to remove." }
+        guard sizeCapBytes > 0, totalBytes > sizeCapBytes else { return L10n.text("ExtraPrefNothing") }
         if countedBytes <= sizeCapBytes {
-            return "Nothing to remove. Drafts, pinned projects and other protected projects don’t count toward the limit."
+            return L10n.text("ExtraPrefProtected")
         }
-        return "Nothing removed. The size rule keeps open projects and the most recently opened project. Cleanup retries failed deletions later."
+        return L10n.text("ExtraPrefKept")
     }
 }
 
@@ -107,9 +106,9 @@ struct StudioSettingsSection: View {
     /// the same as one that is gone.
     private static var exportMissingNote: String {
         #if APPSTORE
-        return "Its exported video is not where it was saved, has been changed since, or is in a folder Tiny Clips can no longer open."
+        return L10n.text("ExtraPrefMissingStore")
         #else
-        return "Its exported video is no longer where it was saved, or has been changed since."
+        return L10n.text("ExtraPrefMissing")
         #endif
     }
 
@@ -122,88 +121,94 @@ struct StudioSettingsSection: View {
 
     var body: some View {
         SettingsFormSection(
-            "Recording",
+            L10n.text("ExtraPrefRecording"),
+            searchID: "ExtraPrefRecording",
             icon: "square.stack.3d.up",
-            footer: "Studio keeps the screen and camera as separate layers and opens the editor when the recording ends. Studio Recording… in the menu bar can first ask whether to record now, plan a video, start from a template, or continue a planned project. Record Video is always an ordinary recording."
+            footer: L10n.text("ExtraPrefRecordingFooter")
         ) {
             SettingsToggleRow(
-                title: "Ask how to start Studio",
+                title: L10n.text("ExtraPrefAskStudio"),
+                searchID: "ExtraPrefAskStudio",
                 isOn: $settings.studioAskHowToStart,
-                help: "When this is off, Studio starts recording straight away. Planned projects are still in the Clips Library, under Studio Projects."
+                help: L10n.text("ExtraPrefAskStudioHelp")
             )
             .task { studioProjects.reload() }
         }
 
         SettingsFormSection(
-            "Projects",
+            L10n.text("ExtraPrefProjects"),
+            searchID: "ExtraPrefProjects",
             icon: "folder",
-            footer: "Recordings you kept as drafts are listed below. Exported videos reopen their project from the Clips Library."
+            footer: L10n.text("ExtraPrefProjectsFooter")
         ) {
             SettingsActionRow(
-                title: "Open a saved project",
-                description: "Opens a project saved with Save Project, from its .tinyclips file."
+                title: L10n.text("ExtraPrefOpenProject"),
+                searchID: "ExtraPrefOpenProject",
+                description: L10n.text("ExtraPrefOpenProjectDetail")
             ) {
-                Button("Open Project…") {
+                Button(L10n.text("StudioOpenProject")) {
                     StudioWindowRegistry.shared.chooseProjectFileToOpen()
                 }
-                .help("Open a project that was saved as a folder, from its .tinyclips file.")
+                .help(L10n.text("ExtraPrefOpenProjectHelp"))
             }
 
             SettingsToggleRow(
-                title: "Show project in Finder after first save",
+                title: L10n.text("ExtraPrefShowProject"),
+                searchID: "ExtraPrefShowProject",
                 isOn: $settings.studioRevealAfterFirstSave
             )
         }
 
         SettingsFormSection(
-            "Storage",
+            L10n.text("ExtraPrefStorage"),
+            searchID: "ExtraPrefStorage",
             icon: "internaldrive",
-            footer: "The limit controls automatic cleanup, not how much you can save. Drafts, projects marked “Keep this project” and projects with missing exports don’t count toward the limit and are never removed automatically. Cleanup never deletes exported videos."
+            footer: L10n.text("ExtraPrefStorageFooter")
         ) {
-            Picker("Keep exported projects for", selection: $settings.studioSourceRetentionDays) {
-                Text("7 days").tag(7)
-                Text("14 days").tag(14)
-                Text("30 days").tag(30)
-                Text("90 days").tag(90)
-                Text("Until I delete them").tag(0)
+            Picker(L10n.text("ExtraPrefRetention"), selection: $settings.studioSourceRetentionDays) {
+                ForEach([7, 14, 30, 90], id: \.self) { days in
+                    Text(L10n.format("ExtraPrefDays", days)).tag(days)
+                }
+                Text(L10n.text("ExtraPrefUntilDelete")).tag(0)
             }
-            .help("How long a project stays editable after you last opened it.")
-            .settingsSearchAnchor("Keep exported projects for")
+            .help(L10n.text("ExtraPrefRetentionHelp"))
+            .settingsSearchAnchor("ExtraPrefRetention")
 
-            Picker("Storage limit", selection: $settings.studioStorageCapGigabytes) {
-                Text("5 GB").tag(5)
-                Text("10 GB").tag(10)
-                Text("20 GB").tag(20)
-                Text("50 GB").tag(50)
-                Text("No limit").tag(0)
+            Picker(L10n.text("ExtraPrefLimit"), selection: $settings.studioStorageCapGigabytes) {
+                ForEach([5, 10, 20, 50], id: \.self) { gigabytes in
+                    Text(L10n.format("ExtraPrefGB", gigabytes)).tag(gigabytes)
+                }
+                Text(L10n.text("ExtraPrefNoLimit")).tag(0)
             }
-            .help("When exported projects use more than this, the ones opened longest ago are removed first, and the one you opened last is always kept. Drafts and projects you keep are not counted.")
-            .settingsSearchAnchor("Storage limit")
+            .help(L10n.text("ExtraPrefLimitHelp"))
+            .settingsSearchAnchor("ExtraPrefLimit")
 
             LabeledContent {
                 Text(studioProjects.storage.storageText)
             } label: {
-                Text("Storage used")
+                Text(L10n.text("ExtraPrefStorageUsed"))
                 if let detail = studioProjects.storage.limitBreakdown(sizeCapBytes: settings.studioCleanupOptions.sizeCapBytes) {
                     Text(detail)
                 }
             }
+            .settingsSearchAnchor("ExtraPrefStorageUsed")
 
             SettingsActionRow(
-                title: "Clean up",
-                description: cleanUpResult ?? "Removes the projects that are past these limits."
+                title: L10n.text("ExtraPrefClean"),
+                searchID: "ExtraPrefClean",
+                description: cleanUpResult ?? L10n.text("ExtraPrefCleanDetail")
             ) {
-                Button(isCleaningUp ? "Cleaning Up…" : "Clean Up Now") {
+                Button(isCleaningUp ? L10n.text("ExtraPrefCleaning") : L10n.text("ExtraPrefCleanNow")) {
                     cleanUpNow()
                 }
                 .disabled(isCleaningUp)
-                .help("Remove the projects that are past these limits now.")
+                .help(L10n.text("ExtraPrefCleanHelp"))
             }
         }
 
         let rows = draftRows
         if !rows.isEmpty {
-            SettingsFormSection("Drafts", icon: "doc.on.doc", footer: savedRecordingNoteText(in: rows)) {
+            SettingsFormSection(L10n.text("ExtraPrefDrafts"), searchID: "ExtraPrefDrafts", icon: "doc.on.doc", footer: savedRecordingNoteText(in: rows)) {
                 ForEach(rows) { row in
                     draftRow(row)
                 }
@@ -247,23 +252,23 @@ struct StudioSettingsSection: View {
                     Image(systemName: "square.and.arrow.down")
                 }
                 .disabled(isSaving)
-                .accessibilityLabel("Save the screen recording of \(row.spokenName)")
-                .help("Save this project's screen recording to your videos folder as an ordinary video. The project is kept as it is.")
+                .accessibilityLabel(L10n.format("ExtraPrefSaveDraftLabel", row.spokenName))
+                .help(L10n.text("ExtraPrefSaveDraftHelp"))
             }
 
             if row.canOpen {
-                Button("Open") {
+                Button(L10n.text("StudioOpen")) {
                     StudioWindowRegistry.shared.open(projectID: row.id)
                 }
-                .accessibilityLabel("Open \(row.spokenName) in Studio")
+                .accessibilityLabel(L10n.format("MenuOpenInStudio", row.spokenName))
             }
 
-            Button("Delete…", role: .destructive) {
+            Button(L10n.text("LibraryDeleteAction"), role: .destructive) {
                 confirmDelete(row)
             }
             .disabled(isOpen)
-            .accessibilityLabel("Delete \(row.spokenName)")
-            .help(isOpen ? "Close this draft in Studio before deleting it." : "Delete this draft and its recordings.")
+            .accessibilityLabel(L10n.format("MenuDeleteItem", row.spokenName))
+            .help(isOpen ? L10n.text("ExtraPrefCloseDraft") : L10n.text("ExtraPrefDeleteDraftHelp"))
         }
     }
 
@@ -291,9 +296,9 @@ struct StudioSettingsSection: View {
             .map { project in
                 DraftRow(
                     id: project.id,
-                    name: "Unreadable Project",
+                    name: L10n.text("ExtraPrefUnreadable"),
                     detail: detailText(createdAt: project.createdAt, bytes: project.sizeOnDisk),
-                    note: "Studio cannot read this project. It may be damaged, or made by a newer version of Tiny Clips.",
+                    note: L10n.text("ExtraPrefUnreadableDetail"),
                     canOpen: false,
                     canSaveRecording: project.hasScreenRecording
                 )
@@ -304,15 +309,15 @@ struct StudioSettingsSection: View {
     private static func draftNote(for project: StudioProjectSummary) -> String? {
         let notes = [
             project.exportMissing ? exportMissingNote : nil,
-            project.takeOf.map { "Recorded for “\($0.libraryName)”, which keeps its own copy." },
-            project.isPlanOnly ? "A plan with nothing recorded yet." : nil,
+            project.takeOf.map { L10n.format("ExtraPrefRecordedFor", $0.libraryName) },
+            project.isPlanOnly ? L10n.text("ExtraPrefPlanOnly") : nil,
         ].compactMap { $0 }
         return notes.isEmpty ? nil : notes.joined(separator: " ")
     }
 
     private func displayName(_ project: StudioProjectSummary) -> String {
         let name = project.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        return name.isEmpty ? "Untitled Recording" : name
+        return name.isEmpty ? L10n.text("MenuUntitledRecording") : name
     }
 
     private func detailText(createdAt: Date, bytes: Int64) -> String {
@@ -330,15 +335,9 @@ struct StudioSettingsSection: View {
                 await studioProjects.reload()?.value
                 isCleaningUp = false
                 guard let removed else { return }
-                let result: String
-                switch removed {
-                case 0:
-                    result = studioProjects.storage.nothingRemovedText(sizeCapBytes: sizeCapBytes)
-                case 1:
-                    result = "Removed 1 project."
-                default:
-                    result = "Removed \(removed) projects."
-                }
+                let result = removed == 0
+                    ? studioProjects.storage.nothingRemovedText(sizeCapBytes: sizeCapBytes)
+                    : L10n.format("ExtraPrefRemoved", removed)
                 cleanUpResult = result
                 // The line appears beside a button that already has the focus, where VoiceOver
                 // would not come by it.
@@ -356,10 +355,10 @@ struct StudioSettingsSection: View {
                 // The saved video is announced the way every saved video is. With the settings
                 // as they come that shows nothing on the screen, so it is said here as well.
                 let url = try await StudioMaintenance.saveScreenRecording(projectID: id)
-                savedRecordingNote = SavedRecordingNote(projectID: id, text: "Saved as \(url.lastPathComponent).")
+                savedRecordingNote = SavedRecordingNote(projectID: id, text: L10n.format("ExtraPrefSavedAs", url.lastPathComponent))
             } catch {
                 savedRecordingNote = nil
-                SaveService.shared.showError("The screen recording could not be saved: \(error.localizedDescription)")
+                SaveService.shared.showError(L10n.format("ExtraPrefSaveFailed", error.studioDisplayMessage))
             }
             savingRecordingIDs.remove(id)
         }
@@ -372,13 +371,13 @@ struct StudioSettingsSection: View {
 
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Delete this draft?"
-        alert.informativeText = "\"\(row.name)\" and its recordings will be removed. This cannot be undone."
+        alert.messageText = L10n.text("ExtraPrefDeleteDraft")
+        alert.informativeText = L10n.format("ExtraPrefDeleteWarning", row.name)
             + (row.deletionNote.map { " " + $0 } ?? "")
         // Use standard button contrast; destructive styling can hide Delete in dark mode.
         // Cancel comes first so Return never deletes a recording.
-        let cancelButton = alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: "Delete")
+        let cancelButton = alert.addButton(withTitle: L10n.text("GeneralCancel"))
+        alert.addButton(withTitle: L10n.text("LibraryDelete"))
         // With Keyboard Navigation switched on, Space presses the button that has the focus.
         // That is to be Cancel. The alert is laid out here, so that what is set after it is
         // what the alert opens with.
@@ -391,7 +390,7 @@ struct StudioSettingsSection: View {
     /// Says so when a draft is open in an editor, where it cannot be deleted from here.
     private func isOpenInStudio(_ row: DraftRow) -> Bool {
         guard StudioWindowRegistry.shared.openProjectIDs.contains(row.id) else { return false }
-        SaveService.shared.showError("\"\(row.name)\" is open in Studio. Close it there before deleting it.")
+        SaveService.shared.showError(L10n.format("ExtraPrefDraftOpen", row.name))
         return true
     }
 
@@ -400,7 +399,7 @@ struct StudioSettingsSection: View {
         do {
             try StudioProjectStore.shared.delete(id: draft.id)
         } catch {
-            SaveService.shared.showError("The draft could not be deleted: \(error.localizedDescription)")
+            SaveService.shared.showError(L10n.format("ExtraPrefDeleteFailed", error.studioDisplayMessage))
         }
         studioProjects.reload()
     }

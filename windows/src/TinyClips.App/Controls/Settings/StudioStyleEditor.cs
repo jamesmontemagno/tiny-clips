@@ -42,33 +42,33 @@ public sealed partial class StudioStyleEditor : UserControl
         _finished = finished;
         _style = StudioStyleDraft.Normalize(original?.Style ?? start ?? StudioStyleDraft.New());
 
-        _name.Header = "Style name";
-        _name.PlaceholderText = "e.g. Product demo";
+        _name.Header = AppText.Get("SavedStyleNameBox.Header");
+        _name.PlaceholderText = AppText.Get("SavedStyleDemoExample");
         _name.MaxLength = StudioStyleFile.MaxNameLength;
         _name.Text = original?.Name ?? StudioStyleDraft.SuggestName(suggestedName, catalog.Styles.Select(style => style.Name));
         AutomationProperties.SetAutomationId(_name, "StudioStyleName");
-        AutomationProperties.SetName(_name, "Style name");
+        AutomationProperties.SetName(_name, AppText.Get("SavedStyleNameBox.Header"));
         _name.KeyDown += OnNameKeyDown;
 
-        _description.Header = "Description (optional)";
+        _description.Header = AppText.Get("SavedStyleDescriptionHint");
         _description.MaxLength = StudioStyleFile.MaxDescriptionLength;
         _description.Text = original?.Description ?? string.Empty;
         _description.TextWrapping = TextWrapping.Wrap;
         AutomationProperties.SetAutomationId(_description, "StudioStyleDescription");
-        AutomationProperties.SetName(_description, "Style description");
+        AutomationProperties.SetName(_description, AppText.Get("SavedStyleDescription"));
 
         var effective = StudioStyleSampleLayout.Compute(_style);
         BuildOptions(effective);
 
         var hint = new TextBlock
         {
-            Text = "An illustration with sample content. Your video uses these exact values.",
+            Text = AppText.Get("SavedStyleIllustration"),
             TextWrapping = TextWrapping.Wrap,
             Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
             Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
         };
         _sample.Height = 260;
-        _preview.Children.Add(new TextBlock { Text = "Live preview", Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
+        _preview.Children.Add(new TextBlock { Text = AppText.Get("SavedStylePreview.Text"), Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"] });
         _preview.Children.Add(_sample);
         _preview.Children.Add(hint);
 
@@ -77,10 +77,10 @@ public sealed partial class StudioStyleEditor : UserControl
         _error.Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCriticalBrush"];
         AutomationProperties.SetLiveSetting(_error, AutomationLiveSetting.Assertive);
 
-        var cancel = new Button { Content = "Cancel" };
+        var cancel = new Button { Content = AppText.Get("GeneralCancel") };
         AutomationProperties.SetAutomationId(cancel, "CancelStudioStyle");
         cancel.Click += (_, _) => _finished(null);
-        var save = new Button { Content = "Save style", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+        var save = new Button { Content = AppText.Get("SavedStyleSave.Content"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         AutomationProperties.SetAutomationId(save, "SaveStudioStyle");
         save.Click += (_, _) => Save();
         var buttons = new StackPanel { HorizontalAlignment = HorizontalAlignment.Right, Orientation = Orientation.Horizontal, Spacing = 8 };
@@ -157,9 +157,9 @@ public sealed partial class StudioStyleEditor : UserControl
     private void Save()
     {
         var name = _name.Text.Trim();
-        if (StudioStyleFile.NameProblem(name) is { } problem)
+        if (StudioStyleFile.NameProblem(name) is not null)
         {
-            ShowError(problem);
+            ShowError(AppText.Get("SavedStyleStudioName"));
             _name.Focus(FocusState.Programmatic);
             return;
         }
@@ -175,12 +175,12 @@ public sealed partial class StudioStyleEditor : UserControl
         }
         catch (StudioStyleCatalogException ex) when (ex.Error == StudioStyleCatalogError.NameInUse)
         {
-            ShowError($"A style named “{name}” already exists. Choose another name.");
+            ShowError(StudioStylesPanel.ErrorMessage(ex, name));
             _name.Focus(FocusState.Programmatic);
         }
         catch (Exception ex) when (ex is StudioStyleCatalogException or StudioStyleInvalidException or IOException or UnauthorizedAccessException)
         {
-            ShowError(ex.Message);
+            ShowError(StudioStylesPanel.ErrorMessage(ex));
         }
     }
 
@@ -217,78 +217,75 @@ public sealed partial class StudioStyleEditor : UserControl
         var callout = effective.Callout?.Resolved;
         var text = effective.Text?.Resolved;
 
-        var background = Group("Background", true);
-        AddChoice(background, "Background", "Background type",
-            [(StudioBackgroundStyle.None, "None (black)"), (StudioBackgroundStyle.Solid, "Solid color"), (StudioBackgroundStyle.Gradient, "Gradient")],
+        var background = Group("Background", AppText.Get("EditorBackground"), true);
+        AddChoice(background, AppText.Get("SavedStyleBackgroundType"),
+            [(StudioBackgroundStyle.None, AppText.Get("SavedStyleNoneBlack")), (StudioBackgroundStyle.Solid, AppText.Get("InspectorBackgroundStyleSolid.Content")), (StudioBackgroundStyle.Gradient, AppText.Get("InspectorBackgroundStyleGradient.Content"))],
             s => s.Canvas.Background.Style,
             (s, v) => s with { Canvas = s.Canvas with { Background = s.Canvas.Background with { Style = v, Secondary = v == StudioBackgroundStyle.Gradient ? s.Canvas.Background.Secondary ?? DefaultSecondary : null } } });
-        var first = AddColor(background, "Color", "Background color", _style.Canvas.Background.Primary, false,
+        var first = AddColor(background, "Backgroundcolor", AppText.Get("InspectorColorLabel.Text"), _style.Canvas.Background.Primary, false,
             hex => Change(s => s with { Canvas = s.Canvas with { Background = s.Canvas.Background with { Primary = hex ?? s.Canvas.Background.Primary } } }));
         Conditional(first, s => s.Canvas.Background.Style != StudioBackgroundStyle.None);
-        var second = AddColor(background, "Second color", "Second gradient color", _style.Canvas.Background.Secondary ?? DefaultSecondary, false,
+        var second = AddColor(background, "Secondgradientcolor", AppText.Get("InspectorSecondColorLabel.Text"), _style.Canvas.Background.Secondary ?? DefaultSecondary, false,
             hex => Change(s => s with { Canvas = s.Canvas with { Background = s.Canvas.Background with { Secondary = hex ?? s.Canvas.Background.Secondary } } }));
         Conditional(second, s => s.Canvas.Background.Style == StudioBackgroundStyle.Gradient);
-        var direction = AddSlider(background, "Direction", "Gradient direction", 0, StudioStyleDraft.GradientDirectionMaximum, 1, _style.Canvas.Background.GradientDirectionDegrees,
+        var direction = AddSlider(background, AppText.Get("InspectorGradientDirectionSlider.Title"), 0, StudioStyleDraft.GradientDirectionMaximum, 1, _style.Canvas.Background.GradientDirectionDegrees,
             value => $"{value:0}°",
             value => Change(s => s with { Canvas = s.Canvas with { Background = s.Canvas.Background with { GradientDirectionDegrees = value } } }));
         Conditional(direction, s => s.Canvas.Background.Style == StudioBackgroundStyle.Gradient);
 
-        var frame = Group("Frame", false);
-        AddChoice(frame, "Shape of the frame", "Frame aspect",
+        var frame = Group("Frame", AppText.Get("EditorControlFrameHeader.Header"), false);
+        AddChoice(frame, AppText.Get("SavedStyleAspect"),
             [
-                (StudioCanvasAspect.Auto, "Match the recording"),
-                (StudioCanvasAspect.Square, "Square (1:1)"),
-                (StudioCanvasAspect.Landscape4X3, "Landscape 4:3"),
-                (StudioCanvasAspect.Landscape16X9, "Landscape 16:9"),
-                (StudioCanvasAspect.Portrait3X4, "Portrait 3:4"),
-                (StudioCanvasAspect.Portrait9X16, "Portrait 9:16"),
+                (StudioCanvasAspect.Auto, AppText.Get("SavedStyleMatchRecording")),
+                (StudioCanvasAspect.Square, AppText.Get("SavedStyleSquare")),
+                (StudioCanvasAspect.Landscape4X3, AppText.Format("SavedStyleLandscape", "4:3")),
+                (StudioCanvasAspect.Landscape16X9, AppText.Format("SavedStyleLandscape", "16:9")),
+                (StudioCanvasAspect.Portrait3X4, AppText.Format("SavedStylePortrait", "3:4")),
+                (StudioCanvasAspect.Portrait9X16, AppText.Format("SavedStylePortrait", "9:16")),
             ],
             s => s.Canvas.Aspect,
             (s, v) => s with { Canvas = s.Canvas with { Aspect = v } });
-        AddSlider(frame, "Padding", "Frame padding", 0, StudioStyleDraft.PaddingMaximum, 0.005, _style.Canvas.Padding, Percent,
+        AddSlider(frame, AppText.Get("InspectorPaddingSlider.Title"), 0, StudioStyleDraft.PaddingMaximum, 0.005, _style.Canvas.Padding, Percent,
             value => Change(s => s with { Canvas = s.Canvas with { Padding = value } }));
 
-        var screen = Group("Screen card", false);
-        AddSlider(screen, "Corner radius", "Screen corner radius", 0, StudioStyleDraft.ScreenCornerRadiusMaximum, 0.005, _style.Screen.CornerRadius, Percent,
+        var screen = Group("Screencard", AppText.Get("SavedStyleScreenCard"), false);
+        AddSlider(screen, AppText.Get("InspectorScreenCornerRadiusSlider.Title"), 0, StudioStyleDraft.ScreenCornerRadiusMaximum, 0.005, _style.Screen.CornerRadius, Percent,
             value => Change(s => s with { Screen = s.Screen with { CornerRadius = value } }));
-        AddSlider(screen, "Shadow", "Screen shadow", 0, 1, 0.05, _style.Screen.Shadow, Percent,
+        AddSlider(screen, AppText.Get("InspectorScreenShadowSlider.Title"), 0, 1, 0.05, _style.Screen.Shadow, Percent,
             value => Change(s => s with { Screen = s.Screen with { Shadow = value } }));
 
-        var camera = Group("Camera", false);
-        AddChoice(camera, "Shape", "Camera shape",
-            [
-                (StudioCameraShape.Circle, "Circle"),
-                (StudioCameraShape.RoundedRectangle, "Rounded rectangle"),
-                (StudioCameraShape.Squircle, "Squircle"),
-                (StudioCameraShape.Rectangle, "Rectangle"),
-            ],
+        var camera = Group("Camera", AppText.Get("DeviceSetupCamera.Text"), false);
+        AddChoice(camera, AppText.Get("InspectorShapeLabel.Text"),
+            Enum.GetValues<StudioCameraShape>().Select(shape => (shape, StudioStyleVisuals.ShapeName(shape))).ToArray(),
             s => s.Camera.Shape,
             (s, v) => s with { Camera = s.Camera with { Shape = v } });
-        AddSlider(camera, "Corner radius", "Camera corner radius", 0, StudioStyleDraft.CameraCornerRadiusMaximum, 0.01, _style.Camera.CornerRadius, Percent,
+        AddSlider(camera, AppText.Get("InspectorScreenCornerRadiusSlider.Title"), 0, StudioStyleDraft.CameraCornerRadiusMaximum, 0.01, _style.Camera.CornerRadius, Percent,
             value => Change(s => s with { Camera = s.Camera with { CornerRadius = value } }));
-        AddToggle(camera, "Mirror the camera", "Mirror camera", _style.Camera.Mirror,
+        AddToggle(camera, AppText.Get("SavedStyleMirror"), _style.Camera.Mirror,
             value => Change(s => s with { Camera = s.Camera with { Mirror = value } }));
-        AddSlider(camera, "Border width", "Camera border width", 0, StudioStyleDraft.CameraBorderWidthMaximum, 0.001, _style.Camera.BorderWidth, value => $"{value * 100:0.0}%",
+        AddSlider(camera, AppText.Get("SavedStyleBorderWidth"), 0, StudioStyleDraft.CameraBorderWidthMaximum, 0.001, _style.Camera.BorderWidth, value => value.ToString("P1"),
             value => Change(s => s with { Camera = s.Camera with { BorderWidth = value } }));
-        AddColor(camera, "Border color", "Camera border color", _style.Camera.BorderColor, false,
+        AddColor(camera, "Camerabordercolor", AppText.Get("SavedStyleBorderColor"), _style.Camera.BorderColor, false,
             hex => Change(s => s with { Camera = s.Camera with { BorderColor = hex ?? s.Camera.BorderColor } }));
-        AddSlider(camera, "Shadow", "Camera shadow", 0, 1, 0.05, _style.Camera.Shadow, Percent,
+        AddSlider(camera, AppText.Get("InspectorScreenShadowSlider.Title"), 0, 1, 0.05, _style.Camera.Shadow, Percent,
             value => Change(s => s with { Camera = s.Camera with { Shadow = value } }));
-        AddChoice(camera, "Cutout (not drawn in the sample)", "Camera cutout",
-            [(StudioCameraCutout.None, "None"), (StudioCameraCutout.Blur, "Blur"), (StudioCameraCutout.Remove, "Remove background")],
+        AddChoice(camera, AppText.Get("InspectorCameraBackgroundLabel.Text"),
+            [(StudioCameraCutout.None, AppText.Get("InspectorBackgroundStyleNone.Content")), (StudioCameraCutout.Blur, AppText.Get("EditorControlBlurContent.Content")), (StudioCameraCutout.Remove, AppText.Get("SavedStyleRemoveBackground"))],
             s => s.Camera.Cutout,
             (s, v) => s with { Camera = s.Camera with { Cutout = v } });
 
-        var marks = Group("New marks", false);
-        AddNote(marks, "What a new mark starts with when you add it in Studio. A line starts with the arrow color until you pick one. Every new mark but a redaction gets the fades.");
+        AddNote(camera, AppText.Get("SavedStyleCameraHelp"));
+
+        var marks = Group("Newmarks", AppText.Get("SavedStyleMarks"), false);
+        AddNote(marks, AppText.Get("SavedStyleMarksHelp"));
         var defaults = _style.Canvas.MarkDefaults;
         var arrowGradient = defaults?.Arrow?.Fill is null ? defaults?.Arrow?.Style : null;
-        var arrowPicker = AddInk(marks, "Arrow color", arrow?.Fill, arrowGradient, defaults?.Arrow?.StrokeGradient,
+        var arrowPicker = AddInk(marks, "Arrowcolor", AppText.Get("SavedStyleArrowColor"), arrow?.Fill, arrowGradient, defaults?.Arrow?.StrokeGradient,
             (hex, preset, custom) => ChangeMarks(m => m with
             {
                 Arrow = (m.Arrow ?? new StudioArrowMarkDefaults()) with { Fill = hex, Style = preset, StrokeGradient = custom },
             }));
-        var linePicker = AddInk(marks, "Line color", line?.Fill, defaults?.Line?.Fill is null ? defaults?.Line?.Style : null,
+        var linePicker = AddInk(marks, "Linecolor", AppText.Get("SavedStyleLineColor"), line?.Fill, defaults?.Line?.Fill is null ? defaults?.Line?.Style : null,
             defaults?.Line?.StrokeGradient, (hex, preset, custom) => ChangeMarks(m => m with
             {
                 Line = (m.Line ?? new StudioLineMarkDefaults()) with { Fill = hex, Style = preset, StrokeGradient = custom },
@@ -303,11 +300,11 @@ public sealed partial class StudioStyleEditor : UserControl
         arrowPicker.ColorChanged += (_, _) => SyncInheritedLine();
         arrowPicker.GradientChanged += (_, _) => SyncInheritedLine();
         arrowPicker.CustomGradientChanged += (_, _) => SyncInheritedLine();
-        AddColor(marks, "Pointer color", "Pointer color", pointer?.Fill ?? StudioAnnotationGeometry.PointerFill, false,
+        AddColor(marks, "Pointercolor", AppText.Get("SavedStylePointerColor"), pointer?.Fill ?? StudioAnnotationGeometry.PointerFill, false,
             hex => ChangeMarks(m => m with { Pointer = (m.Pointer ?? new StudioPointerMarkDefaults()) with { Fill = hex } }));
-        AddSlider(marks, "Pointer opacity", "Pointer opacity", 0, 1, 0.05, pointer?.FillOpacity ?? 1, Percent,
+        AddSlider(marks, AppText.Get("SavedStylePointerOpacity"), 0, 1, 0.05, pointer?.FillOpacity ?? 1, Percent,
             value => ChangeMarks(m => m with { Pointer = (m.Pointer ?? new StudioPointerMarkDefaults()) with { FillOpacity = value } }));
-        AddInk(marks, "Shape outline", shape?.Fill, defaults?.Shape?.Fill is null ? defaults?.Shape?.Style : null,
+        AddInk(marks, "Shapeoutline", AppText.Get("SavedStyleShapeOutline"), shape?.Fill, defaults?.Shape?.Fill is null ? defaults?.Shape?.Style : null,
             defaults?.Shape?.StrokeGradient, (hex, preset, custom) => ChangeMarks(m => m with
             {
                 Shape = (m.Shape ?? new StudioShapeMarkDefaults()) with { Fill = hex, Style = preset, StrokeGradient = custom },
@@ -330,14 +327,14 @@ public sealed partial class StudioStyleEditor : UserControl
         fillPicker.ColorChanged += (_, color) => SetShapeFill(color.A == 0 ? null : StudioStyleVisuals.ToHex(color), null);
         fillPicker.GradientChanged += (_, preset) => SetShapeFill(null, preset.Expand());
         fillPicker.CustomGradientChanged += (_, gradient) => SetShapeFill(null, gradient);
-        AddPicker(marks, "Shape fill", "Shape fill color", fillPicker);
-        AddSlider(marks, "Shape fill opacity", "Shape fill opacity", 0, 1, 0.05, shape?.ShapeFillOpacity ?? 0.35, Percent,
+        AddPicker(marks, "Shapefillcolor", AppText.Get("SavedStyleShapeFill"), fillPicker);
+        AddSlider(marks, AppText.Get("SavedStyleShapeOpacity"), 0, 1, 0.05, shape?.ShapeFillOpacity ?? 0.35, Percent,
             value => ChangeMarks(m => m with { Shape = (m.Shape ?? new StudioShapeMarkDefaults()) with { ShapeFillOpacity = value } }));
-        AddChoice(marks, "Callout shape", "Callout shape",
+        AddChoice(marks, AppText.Get("SavedStyleCalloutShape"),
             [
-                (StudioCalloutShape.Rectangle, "Rectangle"),
-                (StudioCalloutShape.Oval, "Oval"),
-                (StudioCalloutShape.Thought, "Thought bubble"),
+                (StudioCalloutShape.Rectangle, AppText.Get("EditorRectangle")),
+                (StudioCalloutShape.Oval, AppText.Get("InspectorAnnotationCalloutStyleOval.Content")),
+                (StudioCalloutShape.Thought, AppText.Get("SavedStyleThought")),
             ],
             s => s.Canvas.MarkDefaults?.Callout?.CalloutShape ?? StudioCalloutShape.Rectangle,
             (s, v) => s with
@@ -350,94 +347,92 @@ public sealed partial class StudioStyleEditor : UserControl
                     },
                 },
             });
-        AddColor(marks, "Callout box", "Callout box color", callout?.Fill ?? "#1C1C1E", false,
+        AddColor(marks, "Calloutboxcolor", AppText.Get("SavedStyleCalloutBox"), callout?.Fill ?? "#1C1C1E", false,
             hex => ChangeMarks(m => m with { Callout = (m.Callout ?? new StudioCalloutMarkDefaults()) with { Fill = hex } }));
-        AddColor(marks, "Callout text", "Callout text color", callout?.TextColor ?? "#FFFFFF", false,
+        AddColor(marks, "Callouttextcolor", AppText.Get("SavedStyleCalloutText"), callout?.TextColor ?? "#FFFFFF", false,
             hex => ChangeMarks(m => m with { Callout = (m.Callout ?? new StudioCalloutMarkDefaults()) with { TextColor = hex } }));
-        AddColor(marks, "Text box", "Text box color", text?.Fill ?? "#FFFFFF", false,
+        AddColor(marks, "Textboxcolor", AppText.Get("SavedStyleTextBox"), text?.Fill ?? "#FFFFFF", false,
             hex => ChangeMarks(m => m with { Text = (m.Text ?? new StudioTextMarkDefaults()) with { Fill = hex } }));
-        AddColor(marks, "Text color", "Text color", text?.TextColor ?? "#1C1C1E", false,
+        AddColor(marks, "Textcolor", AppText.Get("EditorControlTextColorText.Text"), text?.TextColor ?? "#1C1C1E", false,
             hex => ChangeMarks(m => m with { Text = (m.Text ?? new StudioTextMarkDefaults()) with { TextColor = hex } }));
-        AddSlider(marks, "Text box opacity", "Text box opacity", 0, 1, 0.05, text?.FillOpacity ?? 1, Percent,
+        AddSlider(marks, AppText.Get("SavedStyleTextOpacity"), 0, 1, 0.05, text?.FillOpacity ?? 1, Percent,
             value => ChangeMarks(m => m with { Text = (m.Text ?? new StudioTextMarkDefaults()) with { FillOpacity = value } }));
-        AddFade(marks, "Fade in", "Ease every new mark but a redaction in from invisible at its start",
+        AddNote(marks, AppText.Get("SavedStyleFadesHelp"));
+        AddFade(marks, fadeIn: true,
             s => s.Canvas.MarkDefaults?.FadeIn, (m, v) => m with { FadeIn = v });
-        AddFade(marks, "Fade out", "Ease every new mark but a redaction out to invisible at its end",
+        AddFade(marks, fadeIn: false,
             s => s.Canvas.MarkDefaults?.FadeOut, (m, v) => m with { FadeOut = v });
 
-        var clicks = Group("Click highlights", false);
-        AddChoice(clicks, "Style", "Click highlight style",
-            [
-                (StudioClickStyle.Ring, "Ring"),
-                (StudioClickStyle.Ripple, "Ripple"),
-                (StudioClickStyle.Pulse, "Pulse"),
-                (StudioClickStyle.Target, "Target"),
-                (StudioClickStyle.Burst, "Burst"),
-                (StudioClickStyle.Confetti, "Confetti"),
-            ],
+        var clicks = Group("Clickhighlights", AppText.Get("InspectorClickRingsCheckBox.Content"), false);
+        AddChoice(clicks, AppText.Get("InspectorStyleLabel.Text"),
+            Enum.GetValues<StudioClickStyle>().Select(style => (style, StudioStyleVisuals.ClickName(style))).ToArray(),
             s => s.Clicks.Style,
             (s, v) => s with { Clicks = s.Clicks with { Style = v } });
-        AddColor(clicks, "Color", "Click highlight color", _style.Clicks.Color, false,
+        AddColor(clicks, "Clickhighlightcolor", AppText.Get("InspectorColorLabel.Text"), _style.Clicks.Color, false,
             hex => Change(s => s with { Clicks = s.Clicks with { Color = hex ?? s.Clicks.Color } }));
-        AddSlider(clicks, "Size", "Click highlight size", StudioStyleDraft.ClickSizeMinimum, StudioStyleDraft.ClickSizeMaximum, 1, _style.Clicks.Size, value => $"{value:0}",
+        AddSlider(clicks, AppText.Get("InspectorSizeLabel.Text"), StudioStyleDraft.ClickSizeMinimum, StudioStyleDraft.ClickSizeMaximum, 1, _style.Clicks.Size, value => $"{value:0}",
             value => Change(s => s with { Clicks = s.Clicks with { Size = value } }));
-        var stroke = AddSlider(clicks, "Stroke", "Click highlight stroke", StudioStyleDraft.ClickStrokeMinimum, StudioStyleDraft.ClickStrokeMaximum, 0.5, _style.Clicks.StrokeWidth, value => $"{value:0.#}",
+        var stroke = AddSlider(clicks, AppText.Get("EditorControlStrokeText.Text"), StudioStyleDraft.ClickStrokeMinimum, StudioStyleDraft.ClickStrokeMaximum, 0.5, _style.Clicks.StrokeWidth, value => $"{value:0.#}",
             value => Change(s => s with { Clicks = s.Clicks with { StrokeWidth = value } }));
         Conditional(stroke, s => StudioClickEffects.UsesStrokeWidth(s.Clicks.Style));
-        AddSlider(clicks, "Opacity", "Click highlight opacity", StudioStyleDraft.ClickOpacityMinimum, 1, 0.05, _style.Clicks.Opacity, Percent,
+        AddSlider(clicks, AppText.Get("PinOpacity"), StudioStyleDraft.ClickOpacityMinimum, 1, 0.05, _style.Clicks.Opacity, Percent,
             value => Change(s => s with { Clicks = s.Clicks with { Opacity = value } }));
-        AddSlider(clicks, "Duration", "Click highlight duration", StudioStyleDraft.ClickDurationMinimum, StudioStyleDraft.ClickDurationMaximum, 0.05, _style.Clicks.Duration, value => $"{value:0.00} s",
+        AddSlider(clicks, AppText.Get("InspectorSceneMoveSlider.Title"), StudioStyleDraft.ClickDurationMinimum, StudioStyleDraft.ClickDurationMaximum, 0.05, _style.Clicks.Duration, value => AppText.Format("SavedStyleDuration", value),
             value => Change(s => s with { Clicks = s.Clicks with { Duration = value } }));
 
-        var pointerLook = Group("Pointer", false);
-        AddNote(pointerLook, "The pointer Studio draws over a recording made without one. Whether it is shown stays with each project. The sample doesn't draw it.");
-        AddSlider(pointerLook, "Size", "Pointer size", 0, StudioPointerSizeScale.LastPosition, 1, StudioPointerSizeScale.ToPosition(_style.Pointer.Size),
+        var pointerLook = Group("Pointer", AppText.Get("InspectorPointerLabel.Text"), false);
+        AddNote(pointerLook, AppText.Get("SavedStylePointerHelp"));
+        AddSlider(pointerLook, AppText.Get("InspectorPointerSizeSlider.Title"), 0, StudioPointerSizeScale.LastPosition, 1, StudioPointerSizeScale.ToPosition(_style.Pointer.Size),
             position => StudioPointerSizeScale.Format(StudioPointerSizeScale.FromPosition(position)),
             position => Change(s => s with { Pointer = s.Pointer with { Size = StudioPointerSizeScale.FromPosition(position) } }));
-        AddSlider(pointerLook, "Smoothing", "Pointer smoothing", 0, 1, 0.05, _style.Pointer.Smoothing, Percent,
+        AddSlider(pointerLook, AppText.Get("InspectorPointerSmoothingComboBox.Header"), 0, 1, 0.05, _style.Pointer.Smoothing, Percent,
             value => Change(s => s with { Pointer = s.Pointer with { Smoothing = value } }));
-        AddToggle(pointerLook, "Hide when idle", "Hide pointer when idle", _style.Pointer.HideWhenIdle,
+        AddToggle(pointerLook, AppText.Get("InspectorPointerHideWhenIdleCheckBox.Content"), _style.Pointer.HideWhenIdle,
             value => Change(s => s with { Pointer = s.Pointer with { HideWhenIdle = value } }));
-        var idleDelay = AddSlider(pointerLook, "Idle delay", "Pointer idle delay", StudioPointer.LeastIdleDelay, StudioPointer.MostIdleDelay, 0.5, _style.Pointer.IdleDelay, value => $"{value:0.0} s",
+        var idleDelay = AddSlider(pointerLook, AppText.Get("InspectorPointerIdleDelayComboBox.Header"), StudioPointer.LeastIdleDelay, StudioPointer.MostIdleDelay, 0.5, _style.Pointer.IdleDelay, value => AppText.Format("SavedStyleSeconds", value),
             value => Change(s => s with { Pointer = s.Pointer with { IdleDelay = value } }));
         Conditional(idleDelay, s => s.Pointer.HideWhenIdle);
-        AddToggle(pointerLook, "Bounce on click", "Bounce pointer on click", _style.Pointer.ClickBounce,
+        AddToggle(pointerLook, AppText.Get("InspectorPointerBounceCheckBox.Content"), _style.Pointer.ClickBounce,
             value => Change(s => s with { Pointer = s.Pointer with { ClickBounce = value } }));
-        var bounceStyle = AddChoice(pointerLook, "Bounce style", "Pointer bounce style",
-            [(StudioClickBounceStyle.Pop, "Pop"), (StudioClickBounceStyle.Press, "Press"), (StudioClickBounceStyle.Spring, "Spring")],
+        var bounceStyle = AddChoice(pointerLook, AppText.Get("InspectorBounceStyleLabel.Text"),
+            [(StudioClickBounceStyle.Pop, AppText.Get("InspectorPointerBounceStylePop.Content")),
+             (StudioClickBounceStyle.Press, AppText.Get("InspectorPointerBounceStylePress.Content")),
+             (StudioClickBounceStyle.Spring, AppText.Get("InspectorPointerBounceStyleSpring.Content"))],
             s => s.Pointer.ClickBounceStyle,
             (s, v) => s with { Pointer = s.Pointer with { ClickBounceStyle = v } });
         Conditional(bounceStyle, s => s.Pointer.ClickBounce);
-        var bounceAmount = AddSlider(pointerLook, "Bounce amount", "Pointer bounce amount", StudioCursorOverlay.MinimumClickBounceAmount, StudioCursorOverlay.MaximumClickBounceAmount, 0.01, _style.Pointer.ClickBounceAmount, Percent,
+        var bounceAmount = AddSlider(pointerLook, AppText.Get("InspectorPointerBounceAmountSlider.Title"), StudioCursorOverlay.MinimumClickBounceAmount, StudioCursorOverlay.MaximumClickBounceAmount, 0.01, _style.Pointer.ClickBounceAmount, Percent,
             value => Change(s => s with { Pointer = s.Pointer with { ClickBounceAmount = value } }));
         Conditional(bounceAmount, s => s.Pointer.ClickBounce);
 
-        var captions = Group("Captions", false);
-        AddChoice(captions, "Size", "Caption size",
-            [(StudioCaptionSize.Small, "Small"), (StudioCaptionSize.Medium, "Medium"), (StudioCaptionSize.Large, "Large")],
+        var captions = Group("Captions", AppText.Get("SavedStyleCaptions"), false);
+        AddChoice(captions, AppText.Get("InspectorSizeLabel.Text"),
+            [(StudioCaptionSize.Small, AppText.Get("InspectorCaptionsSizeSmall.Content")),
+             (StudioCaptionSize.Medium, AppText.Get("InspectorCaptionsSizeMedium.Content")),
+             (StudioCaptionSize.Large, AppText.Get("InspectorCaptionsSizeLarge.Content"))],
             s => s.Captions.Size,
             (s, v) => s with { Captions = s.Captions with { Size = v } });
-        AddChoice(captions, "Position", "Caption position",
-            [(StudioCaptionPosition.Bottom, "Bottom"), (StudioCaptionPosition.Top, "Top")],
+        AddChoice(captions, AppText.Get("InspectorPositionLabel.Text"),
+            [(StudioCaptionPosition.Bottom, AppText.Get("InspectorCaptionsPositionBottom.Content")), (StudioCaptionPosition.Top, AppText.Get("InspectorCaptionsPositionTop.Content"))],
             s => s.Captions.Position,
             (s, v) => s with { Captions = s.Captions with { Position = v } });
-        AddChoice(captions, "Appearance", "Caption appearance",
+        AddChoice(captions, AppText.Get("InspectorAppearanceLabel.Text"),
             [
-                (StudioCaptionAppearance.ClassicOutline, "Classic outline"),
-                (StudioCaptionAppearance.ContrastPanel, "Contrast panel"),
-                (StudioCaptionAppearance.BoldImpact, "Bold impact"),
-                (StudioCaptionAppearance.CleanShadow, "Clean shadow"),
+                (StudioCaptionAppearance.ClassicOutline, AppText.Get("SavedStyleCaptionOutline")),
+                (StudioCaptionAppearance.ContrastPanel, AppText.Get("SavedStyleCaptionPanel")),
+                (StudioCaptionAppearance.BoldImpact, AppText.Get("SavedStyleCaptionBold")),
+                (StudioCaptionAppearance.CleanShadow, AppText.Get("SavedStyleCaptionShadow")),
             ],
             s => s.Captions.Appearance,
             (s, v) => s with { Captions = s.Captions with { Appearance = v } });
     }
 
-    private static string Percent(double value) => $"{value * 100:0}%";
+    private static string Percent(double value) => value.ToString("P0");
 
     private void ChangeMarks(Func<StudioMarkDefaults, StudioMarkDefaults> edit) =>
         Change(s => s with { Canvas = s.Canvas with { MarkDefaults = edit(s.Canvas.MarkDefaults ?? new StudioMarkDefaults()) } });
 
-    private StackPanel Group(string title, bool expanded)
+    private StackPanel Group(string id, string title, bool expanded)
     {
         var panel = new StackPanel { Spacing = 12, Padding = new Thickness(4, 8, 4, 8) };
         var expander = new Expander
@@ -449,7 +444,8 @@ public sealed partial class StudioStyleEditor : UserControl
             Content = panel,
         };
         AutomationProperties.SetName(expander, title);
-        AutomationProperties.SetAutomationId(expander, "StudioStyleGroup" + title.Replace(" ", string.Empty));
+        AutomationProperties.SetAutomationId(expander, "StudioStyleGroup" + id);
+        AutomationProperties.SetName(panel, title);
         _options.Children.Add(expander);
         return panel;
     }
@@ -464,11 +460,14 @@ public sealed partial class StudioStyleEditor : UserControl
         Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"],
     });
 
-    private ComboBox AddChoice<T>(Panel panel, string header, string name, (T Value, string Label)[] choices, Func<StudioStyle, T> read, Func<StudioStyle, T, StudioStyle> write)
+    private static string ControlName(Panel panel, string header) =>
+        AppText.Format("SavedStyleLabelValue", AutomationProperties.GetName(panel), header);
+
+    private ComboBox AddChoice<T>(Panel panel, string header, (T Value, string Label)[] choices, Func<StudioStyle, T> read, Func<StudioStyle, T, StudioStyle> write)
         where T : struct, Enum
     {
         var box = new ComboBox { Header = header, HorizontalAlignment = HorizontalAlignment.Stretch };
-        AutomationProperties.SetName(box, name);
+        AutomationProperties.SetName(box, ControlName(panel, header));
         var current = read(_style);
         foreach (var (value, label) in choices)
         {
@@ -492,9 +491,10 @@ public sealed partial class StudioStyleEditor : UserControl
         return box;
     }
 
-    private StackPanel AddSlider(Panel panel, string header, string name, double minimum, double maximum, double step, double value, Func<double, string> format, Action<double> changed)
+    private StackPanel AddSlider(Panel panel, string header, double minimum, double maximum, double step, double value, Func<double, string> format, Action<double> changed)
     {
-        var title = new TextBlock { Text = $"{header}: {format(value)}" };
+        string Label(double current) => AppText.Format("SavedStyleLabelValue", header, format(current));
+        var title = new TextBlock { Text = Label(value), TextWrapping = TextWrapping.Wrap };
         var slider = new Slider
         {
             Minimum = minimum,
@@ -505,10 +505,12 @@ public sealed partial class StudioStyleEditor : UserControl
             Value = value,
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
-        AutomationProperties.SetName(slider, name);
+        AutomationProperties.SetName(slider, ControlName(panel, header));
+        AutomationProperties.SetHelpText(slider, format(value));
         slider.ValueChanged += (_, e) =>
         {
-            title.Text = $"{header}: {format(e.NewValue)}";
+            title.Text = Label(e.NewValue);
+            AutomationProperties.SetHelpText(slider, format(e.NewValue));
             changed(e.NewValue);
         };
         var row = new StackPanel { Spacing = 2 };
@@ -518,7 +520,7 @@ public sealed partial class StudioStyleEditor : UserControl
         return row;
     }
 
-    private StackPanel AddColor(Panel panel, string header, string name, string hex, bool allowNone, Action<string?> changed)
+    private StackPanel AddColor(Panel panel, string id, string header, string hex, bool allowNone, Action<string?> changed)
     {
         var picker = new SwatchColorPicker
         {
@@ -526,10 +528,10 @@ public sealed partial class StudioStyleEditor : UserControl
             Color = StudioStyleVisuals.ParseColor(hex, Color.FromArgb(255, 0, 0, 0)),
         };
         picker.ColorChanged += (_, color) => changed(allowNone && color.A == 0 ? null : StudioStyleVisuals.ToHex(color));
-        return AddPicker(panel, header, name, picker);
+        return AddPicker(panel, id, header, picker);
     }
 
-    private static SwatchColorPicker AddInk(Panel panel, string header, string? hex, StrokeGradient? gradient,
+    private static SwatchColorPicker AddInk(Panel panel, string id, string header, string? hex, StrokeGradient? gradient,
         AnnotationGradient? custom, Action<string?, StrokeGradient?, AnnotationGradient?> changed)
     {
         var picker = new SwatchColorPicker { Color = StudioStyleVisuals.ParseColor(hex, Color.FromArgb(255, 230, 51, 46)) };
@@ -537,41 +539,42 @@ public sealed partial class StudioStyleEditor : UserControl
         picker.ColorChanged += (_, color) => changed(StudioStyleVisuals.ToHex(color), null, null);
         picker.GradientChanged += (_, preset) => changed(null, preset, null);
         picker.CustomGradientChanged += (_, paint) => changed(null, null, paint);
-        AddPicker(panel, header, header, picker);
+        AddPicker(panel, id, header, picker);
         return picker;
     }
 
-    private static StackPanel AddPicker(Panel panel, string header, string name, SwatchColorPicker picker)
+    private static StackPanel AddPicker(Panel panel, string id, string header, SwatchColorPicker picker)
     {
-        AutomationProperties.SetAutomationId(picker, "StudioStyle" + name.Replace(" ", string.Empty));
-        AutomationProperties.SetName(picker, name);
+        AutomationProperties.SetAutomationId(picker, "StudioStyle" + id);
+        AutomationProperties.SetName(picker, ControlName(panel, header));
         var row = new StackPanel { Spacing = 4 };
-        row.Children.Add(new TextBlock { Text = header });
+        row.Children.Add(new TextBlock { Text = header, TextWrapping = TextWrapping.Wrap });
         row.Children.Add(picker);
         panel.Children.Add(row);
         return row;
     }
 
-    private static void AddToggle(Panel panel, string header, string name, bool isOn, Action<bool> changed)
+    private static void AddToggle(Panel panel, string header, bool isOn, Action<bool> changed)
     {
         var toggle = new ToggleSwitch { Header = header, IsOn = isOn };
-        AutomationProperties.SetName(toggle, name);
+        AutomationProperties.SetName(toggle, ControlName(panel, header));
         toggle.Toggled += (_, _) => changed(toggle.IsOn);
         panel.Children.Add(toggle);
     }
 
     // A fade for new marks: a switch, and its length while it is on. Switched back on, it keeps the length it had.
-    private void AddFade(Panel panel, string header, string tip, Func<StudioStyle, double?> read, Func<StudioMarkDefaults, double?, StudioMarkDefaults> write)
+    private void AddFade(Panel panel, bool fadeIn, Func<StudioStyle, double?> read, Func<StudioMarkDefaults, double?, StudioMarkDefaults> write)
     {
         var current = StudioMarkDefaults.NormalizeFade(read(_style));
         var length = Math.Max(StudioAnnotationFade.MinimumEditorSeconds, current ?? StudioAnnotationFade.DefaultSeconds);
+        var header = fadeIn ? AppText.Get("InspectorAnnotationFadeInToggle.Header") : AppText.Get("InspectorAnnotationFadeOutToggle.Header");
         var toggle = new ToggleSwitch { Header = header, IsOn = current is not null };
-        AutomationProperties.SetName(toggle, $"{header} new marks");
-        AutomationProperties.SetAutomationId(toggle, "StudioStyleMarks" + header.Replace(" ", string.Empty));
-        ToolTipService.SetToolTip(toggle, tip);
+        AutomationProperties.SetName(toggle, ControlName(panel, header));
+        AutomationProperties.SetAutomationId(toggle, fadeIn ? "StudioStyleMarksFadein" : "StudioStyleMarksFadeout");
+        ToolTipService.SetToolTip(toggle, fadeIn ? AppText.Get("SavedStyleFadeInHelp") : AppText.Get("SavedStyleFadeOutHelp"));
         panel.Children.Add(toggle);
-        var row = AddSlider(panel, $"{header} length", $"{header} length for new marks, in seconds",
-            StudioAnnotationFade.MinimumEditorSeconds, StudioAnnotationFade.MaximumSeconds, 0.1, length, StudioAnnotationFade.Text,
+        var row = AddSlider(panel, fadeIn ? AppText.Get("InspectorAnnotationFadeInSlider.Title") : AppText.Get("InspectorAnnotationFadeOutSlider.Title"),
+            StudioAnnotationFade.MinimumEditorSeconds, StudioAnnotationFade.MaximumSeconds, 0.1, length, value => AppText.Format("SavedStyleSeconds", value),
             value =>
             {
                 length = value;

@@ -232,11 +232,11 @@ public sealed partial class StudioPreviewOverlay
         }
 
         var isCorner = grip.Part is StudioAnnotationPart.TopLeft or StudioAnnotationPart.TopRight or StudioAnnotationPart.BottomLeft or StudioAnnotationPart.BottomRight;
-        var tip = grip.Part == StudioAnnotationPart.Rotate ? "Drag to rotate"
-            : grip.Part == StudioAnnotationPart.Bend ? "Drag to curve the arrow"
-            : isCorner && isShape ? "Drag to resize. Hold Shift for a perfect shape."
-            : isCorner || grip.Part == StudioAnnotationPart.LensRim ? "Drag to resize"
-            : "Drag to move";
+        var tip = grip.Part == StudioAnnotationPart.Rotate ? AppText.Get("LaneUIRotate")
+            : grip.Part == StudioAnnotationPart.Bend ? AppText.Get("LaneUICurve")
+            : isCorner && isShape ? AppText.Get("LaneUIResizeShape")
+            : isCorner || grip.Part == StudioAnnotationPart.LensRim ? AppText.Get("LaneUIResize")
+            : AppText.Get("LaneUIMove");
         if (!Equals(ToolTipService.GetToolTip(target), tip))
         {
             ToolTipService.SetToolTip(target, tip);

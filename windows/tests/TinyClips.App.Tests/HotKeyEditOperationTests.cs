@@ -39,11 +39,11 @@ public sealed class HotKeyEditOperationTests
         }, (action, binding) => throw new InvalidOperationException("Invalid input must not be saved."));
 
         Assert.False(operation.TryApply(HotKeyAction.Screenshot, hiddenBinding, out var error));
-        Assert.Contains("Recognize text", error);
+        Assert.Equal(AppText.Format("WelcomeWindowsDuplicate", AppText.Get("WelcomeRecognizeText")), error);
         Assert.False(operation.TryApply(HotKeyAction.Screenshot, hotKeys.GetStopBinding(), out error));
-        Assert.Contains("Stop recording", error);
+        Assert.Equal(AppText.Format("WelcomeWindowsDuplicate", AppText.Get("WelcomeWindowsStop")), error);
         Assert.False(operation.TryApply(HotKeyAction.Screenshot, new(HotKeyModifiers.None, 0x41), out error));
-        Assert.Contains("modifier", error);
+        Assert.Equal(AppText.Get("WelcomeWindowsModifier"), error);
         Assert.Equal(0, calls);
     }
 
@@ -72,8 +72,13 @@ public sealed class HotKeyEditOperationTests
 
         Assert.Equal([candidate, previous], seen);
         Assert.Equal(previous, hotKeys.GetBinding(action));
-        Assert.Contains("could not register", error);
-        Assert.Equal(rollbackFails, error.Contains("could not reactivate", StringComparison.Ordinal));
+        var expected = AppText.Format("WelcomeWindowsRegisterError", HotKeyEditOperation.ActionName(action));
+        if (rollbackFails)
+        {
+            var failureText = AppText.Format("WelcomeWindowsRestoreError", HotKeyEditOperation.ActionName(action));
+            expected += " " + AppText.Format("WelcomeWindowsRollbackError", failureText);
+        }
+        Assert.Equal(expected, error);
     }
 
     private static HotKeyService CreateHotKeys() => new(new CaptureSettings(new MemorySettings()));

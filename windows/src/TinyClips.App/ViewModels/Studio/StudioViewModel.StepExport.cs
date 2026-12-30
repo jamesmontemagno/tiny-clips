@@ -105,7 +105,7 @@ public sealed partial class StudioViewModel
         var step = reviewed;
         if (!IsUnchanged(step))
         {
-            ShowExportError("The step changed. Open Export step again to review it.");
+            ShowExportError(AppText.Get("HandoffStepChanged"));
             return StudioExportOutcome.NotStarted;
         }
         try
@@ -129,7 +129,7 @@ public sealed partial class StudioViewModel
                 var folder = saved is not null ? Path.GetDirectoryName(saved)! : _storage.OutputDirectory(CaptureType.Video);
                 if (saved is not null && !Directory.Exists(folder))
                 {
-                    ShowExportError("The project folder is unavailable. Choose another folder for this export.");
+                    ShowExportError(AppText.Get("HandoffExportFolder"));
                     folder = _storage.OutputDirectory(CaptureType.Video);
                 }
 
@@ -145,13 +145,13 @@ public sealed partial class StudioViewModel
                 // A step must not replace an existing movie, such as the project's own export.
                 if (target.Length.HasValue)
                 {
-                    ShowExportError("Choose a new filename: a step export can't replace an existing file.");
+                    ShowExportError(AppText.Get("HandoffStepExists"));
                     return StudioExportOutcome.NotStarted;
                 }
             }
             catch (Exception ex)
             {
-                ShowExportError($"The export destination could not be chosen: {ex.Message}");
+                ShowExportError(AppText.Format("HandoffExportDestination", ex.Message));
                 return StudioExportOutcome.Failed;
             }
 
@@ -159,7 +159,7 @@ public sealed partial class StudioViewModel
             CommitCaptionText();
             if (!IsUnchanged(step))
             {
-                ShowExportError("The step changed. Open Export step again to review it.");
+                ShowExportError(AppText.Get("HandoffStepChanged"));
                 return StudioExportOutcome.NotStarted;
             }
 
@@ -178,7 +178,7 @@ public sealed partial class StudioViewModel
             var outcome = await export;
             if (outcome == StudioExportOutcome.Cancelled && !_session.IsClosed)
             {
-                Announce("Export cancelled.", "StudioExportCancelled", StudioAnnouncementKind.Stopped);
+                Announce(AppText.Get("HandoffExportStop"), "StudioExportCancelled", StudioAnnouncementKind.Stopped);
             }
 
             return outcome;

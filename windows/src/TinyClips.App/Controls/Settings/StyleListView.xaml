@@ -36,14 +36,14 @@
                 VerticalAlignment="Center"
                 Orientation="Horizontal"
                 Spacing="8">
-                <Button x:Name="ImportButton" Content="Import…" Visibility="Collapsed" />
+                <Button x:Name="ImportButton" x:Uid="SavedStyleImportButton" Visibility="Collapsed" />
                 <Button
                     x:Name="FromScreenshotButton"
-                    Content="New from screenshot style…"
+                    x:Uid="SavedStyleFromButton"
                     Visibility="Collapsed" />
                 <Button
                     x:Name="NewButton"
-                    Content="New style"
+                    x:Uid="SavedStyleNewButton"
                     Style="{StaticResource AccentButtonStyle}" />
             </StackPanel>
         </Grid>
@@ -78,8 +78,8 @@
                             Style="{StaticResource AccentButtonStyle}" />
                         <Button
                             x:Name="PromptCancel"
-                            Click="OnHostCancel"
-                            Content="Cancel" />
+                            x:Uid="EditorControlCancelContent"
+                            Click="OnHostCancel" />
                     </StackPanel>
                 </StackPanel>
                 <StackPanel
@@ -98,13 +98,13 @@
                     <StackPanel Orientation="Horizontal" Spacing="8">
                         <Button
                             x:Name="ConfirmDeleteButton"
+                            x:Uid="SavedStyleDeleteButton"
                             Click="OnConfirmDelete"
-                            Content="Delete style"
                             Style="{StaticResource AccentButtonStyle}" />
                         <Button
                             x:Name="ConfirmCancelButton"
-                            Click="OnHostCancel"
-                            Content="Cancel" />
+                            x:Uid="EditorControlCancelContent"
+                            Click="OnHostCancel" />
                     </StackPanel>
                 </StackPanel>
             </StackPanel>

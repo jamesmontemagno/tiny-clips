@@ -33,8 +33,8 @@ public sealed partial class ProcessingIndicatorWindow : Window
         WindowCaptureVisibility.Register(this);
 
         CaptionText.Text = type == CaptureType.Gif
-            ? title is null ? "Finalizing your GIF" : "Finishing GIF"
-            : "Finalizing your video";
+            ? title is null ? AppText.Get("OverlayUIFinalizingGif") : AppText.Get("OverlayUIFinishingGif")
+            : AppText.Get("OverlayUIFinalizingVideo");
         if (title is not null)
         {
             TitleText.Text = title;

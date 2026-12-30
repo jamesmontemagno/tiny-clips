@@ -1,12 +1,9 @@
-using System.Globalization;
 using TinyClips.Core.Studio;
-using TinyClips.Core.Studio.Editing;
 
 namespace TinyClips.App.ViewModels.Studio;
 
 // The values behind the cut lane, the gaps in the trim bar and the Cut panel of the inspector.
-// A cut is selected in place of a zoom or a speed change, never with one. What an edit does is
-// decided in the session, and what is said about it in StudioEditorText.
+// A cut is selected in place of a zoom or a speed change, never with one.
 public sealed partial class StudioViewModel
 {
     private const string CutActivityId = "StudioCut";
@@ -73,45 +70,41 @@ public sealed partial class StudioViewModel
             var count = Cuts.Count;
             if (SelectedCutIndex is { } index)
             {
-                return StudioEditorText.GetCutPositionText(index, count);
+                return AppText.Format("DetailVMCutPosition", index + 1, count);
             }
 
-            return count switch
-            {
-                0 => "No cuts yet",
-                1 => "1 cut",
-                _ => string.Create(CultureInfo.InvariantCulture, $"{count} cuts"),
-            };
+            return count == 0 ? AppText.Get("DetailVMNoCuts") : AppText.Count("DetailVMCuts", count);
         }
     }
 
     /// <summary>When the selected cut starts and ends. Empty without one.</summary>
-    public string CutSelectionDetail => SelectedCut is { } cut ? StudioEditorText.GetCutRangeText(cut) : string.Empty;
+    public string CutSelectionDetail => SelectedCut is { } cut ? SecondsRangeText(cut.Start, cut.End) : string.Empty;
 
     public bool HasCutSelectionDetail => HasSelectedCut;
 
     /// <summary>True when there are cuts and none is selected: the panel then says how to select one.</summary>
     public bool IsCutHintVisible => Cuts.Count > 0 && !HasSelectedCut;
 
-    public string CutHint => StudioEditorText.SelectCutHint;
+    public string CutHint => AppText.Get("DetailVMCutHint");
 
     /// <summary>True for an open recording without cuts: the panel then says how to add the first one.</summary>
     public bool IsCutEmptyHintVisible => IsReady && Cuts.Count == 0;
 
-    public string CutEmptyHint => "Press X or Add cut to cut a second out of the video at the playhead.";
+    public string CutEmptyHint => AppText.Get("DetailVMCutEmpty");
 
     // The selected cut
 
-    public string CutStartText => StudioEditorModel.GetSecondsText(SelectedCut?.Start ?? 0);
+    public string CutStartText => SecondsText(SelectedCut?.Start ?? 0);
 
-    public string CutStartAccessibleName => $"Start {CutStartText}";
+    public string CutStartAccessibleName => AppText.Format("DetailVMStart", CutStartText);
 
-    public string CutEndText => StudioEditorModel.GetSecondsText(SelectedCut?.End ?? 0);
+    public string CutEndText => SecondsText(SelectedCut?.End ?? 0);
 
-    public string CutEndAccessibleName => $"End {CutEndText}";
+    public string CutEndAccessibleName => AppText.Format("DetailVMEnd", CutEndText);
 
     /// <summary>How long the selected cut is, such as "1.0 seconds long". Empty without one.</summary>
-    public string CutLengthText => SelectedCut is { } cut ? StudioEditorText.GetCutLengthText(cut) : string.Empty;
+    public string CutLengthText => SelectedCut is { } cut
+        ? AppText.Format("DetailVMCutLength", RangeLength(cut.Start, cut.End)) : string.Empty;
 
     // Commands
 
@@ -161,12 +154,12 @@ public sealed partial class StudioViewModel
         var result = _session.AddCutAtPlayhead();
         if (result.Changed)
         {
-            Announce(StudioEditorText.CutAddedMessage, CutActivityId, StudioAnnouncementKind.Completed);
+            Announce(AppText.Get("DetailVMCutAdded"), CutActivityId, StudioAnnouncementKind.Completed);
         }
         else
         {
             Announce(
-                result.Index is null ? StudioEditorText.NoRoomForCutMessage : StudioEditorText.CutAlreadyThereMessage,
+                result.Index is null ? AppText.Get("DetailVMCutNoRoom") : AppText.Get("DetailVMCutExists"),
                 CutActivityId,
                 StudioAnnouncementKind.Information);
         }
@@ -177,7 +170,7 @@ public sealed partial class StudioViewModel
     {
         if (_session.RemoveSelectedCut().Changed)
         {
-            Announce(StudioEditorText.CutDeletedMessage, CutActivityId, StudioAnnouncementKind.Completed);
+            Announce(AppText.Get("DetailVMCutDeleted"), CutActivityId, StudioAnnouncementKind.Completed);
         }
     }
 
@@ -242,9 +235,9 @@ public sealed partial class StudioViewModel
     // when it changes.
     private void AnnounceSelectedCut()
     {
-        if (SelectedCutIndex is { } index && SelectedCut is { } cut)
+        if (HasSelectedCut && SelectedCut is not null)
         {
-            Announce(StudioEditorText.GetCutStepText(index, Cuts.Count, cut), "StudioCutSelection", StudioAnnouncementKind.Information);
+            Announce(AppText.Format("PickerAccessibleDetails", CutSelectionTitle, CutSelectionDetail), "StudioCutSelection", StudioAnnouncementKind.Information);
         }
     }
 

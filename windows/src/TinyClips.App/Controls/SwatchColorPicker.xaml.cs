@@ -25,7 +25,34 @@ namespace TinyClips.App;
 /// </remarks>
 public sealed partial class SwatchColorPicker : UserControl
 {
-    public sealed record ColorSwatchPreset(string Name, Color Color);
+    public sealed record ColorSwatchPreset(string Name, Color Color)
+    {
+        // Name is also part of the automation ID and must stay invariant.
+        internal string DisplayName => Name switch
+        {
+            "Black" => AppText.Get("ShotToolsColorBlack"),
+            "White" => AppText.Get("ShotToolsColorWhite"),
+            "Gray" => AppText.Get("ShotToolsColorGray"),
+            "Red" => AppText.Get("ShotToolsColorRed"),
+            "Orange" => AppText.Get("ShotToolsColorOrange"),
+            "Yellow" => AppText.Get("ShotToolsColorYellow"),
+            "Green" => AppText.Get("ShotToolsColorGreen"),
+            "Teal" => AppText.Get("ShotToolsColorTeal"),
+            "Blue" => AppText.Get("ShotToolsColorBlue"),
+            "Purple" => AppText.Get("ShotToolsColorPurple"),
+            "Pink" => AppText.Get("ShotToolsColorPink"),
+            "Brown" => AppText.Get("ShotToolsColorBrown"),
+            _ => Name,
+        };
+    }
+
+    private static string GradientName(StrokeGradient preset) => preset switch
+    {
+        StrokeGradient.Lagoon => AppText.Get("ShotToolsColorLagoon"),
+        StrokeGradient.Berry => AppText.Get("ShotToolsColorBerry"),
+        StrokeGradient.Sunrise => AppText.Get("ShotToolsColorSunrise"),
+        _ => AppText.Get("EditorCustom"),
+    };
 
     private static readonly ColorSwatchPreset[] Presets =
     {
@@ -126,14 +153,16 @@ public sealed partial class SwatchColorPicker : UserControl
             {
                 var content = new StackPanel { Spacing = 4 };
                 content.Children.Add(new Border { Background = GradientBrush(preset.Expand()), Height = 20, CornerRadius = new CornerRadius(4) });
-                content.Children.Add(new TextBlock { Text = preset.ToString(), TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center });
+                var name = GradientName(preset);
+                content.Children.Add(new TextBlock { Text = name, TextTrimming = TextTrimming.CharacterEllipsis, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center });
                 var button = new Button
                 {
                     Content = content, Tag = preset, Width = 72, Padding = new Thickness(4),
                     HorizontalContentAlignment = HorizontalAlignment.Stretch,
                 };
-                AutomationProperties.SetName(button, preset + " gradient");
-                ToolTipService.SetToolTip(button, preset + " gradient");
+                var description = AppText.Format("ShotToolsGradientName", name);
+                AutomationProperties.SetName(button, description);
+                ToolTipService.SetToolTip(button, description);
                 button.Click += (_, _) =>
                 {
                     ShowGradients(true, preset);
@@ -194,8 +223,8 @@ public sealed partial class SwatchColorPicker : UserControl
         var panel = new StackPanel { Width = 224, Spacing = 8 };
         var ramp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         var swap = new Button { Content = new SymbolIcon(Symbol.Switch), Width = 36, Height = 32, Padding = new Thickness(0) };
-        Identify(swap, "Swap", "Swap gradient colors");
-        ToolTipService.SetToolTip(swap, "Swap gradient colors");
+        Identify(swap, "Swap", AppText.Get("ShotToolsSwap"));
+        ToolTipService.SetToolTip(swap, AppText.Get("ShotToolsSwap"));
         var preview = new Border { Width = panel.Width - swap.Width - ramp.Spacing, Height = 32, CornerRadius = new CornerRadius(4),
             BorderThickness = new Thickness(1), BorderBrush = PART_CurrentSwatch.BorderBrush };
         ramp.Children.Add(preview);
@@ -208,38 +237,38 @@ public sealed partial class SwatchColorPicker : UserControl
             AutomationProperties.SetName(element, name);
         }
 
-        SwatchColorPicker AddStop(string name, Color color)
+        SwatchColorPicker AddStop(string id, string name, string accessibleName, Color color)
         {
             var picker = new SwatchColorPicker { ColorNamer = c => StudioArgb.From(c).ToRgbHex(), Color = color };
             picker.SyncFromColor(color);
-            Identify(picker, name, name + " gradient color");
+            Identify(picker, id, accessibleName);
             panel.Children.Add(new TextBlock { Text = name });
             panel.Children.Add(picker);
             return picker;
         }
-        var start = AddStop("Start", stops.Start);
-        var end = AddStop("End", stops.End);
-        var auto = new CheckBox { Content = "Auto direction", IsChecked = initial.Angle is null };
-        Identify(auto, "Auto", "Automatic gradient direction");
-        const string direction = "Top left to bottom right on shapes, tail to tip on arrows and lines.";
+        var start = AddStop("Start", AppText.Get("EditorControlStartText.Text"), AppText.Get("ShotToolsGradientStart"), stops.Start);
+        var end = AddStop("End", AppText.Get("EditorControlEndText.Text"), AppText.Get("ShotToolsGradientEnd"), stops.End);
+        var auto = new CheckBox { Content = AppText.Get("ShotToolsAutoDirection"), IsChecked = initial.Angle is null };
+        Identify(auto, "Auto", AppText.Get("ShotToolsGradientAuto"));
+        var direction = AppText.Get("ShotToolsGradientAutoHelp");
         ToolTipService.SetToolTip(auto, direction);
         AutomationProperties.SetHelpText(auto, direction);
         panel.Children.Add(auto);
         var angle = new NumberBox
         {
-            Header = "Angle (0–360°)", Minimum = 0, Maximum = 360,
+            Header = AppText.Get("ShotToolsAngleRange"), Minimum = 0, Maximum = 360,
             SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Inline,
             Value = initial.Angle ?? 0, SmallChange = 1, LargeChange = 15,
         };
-        Identify(angle, "Angle", "Gradient angle in degrees clockwise");
-        const string clockwise = "Clockwise: 0° goes right, 90° goes down.";
+        Identify(angle, "Angle", AppText.Get("ShotToolsClockwiseAngle"));
+        var clockwise = AppText.Get("ShotToolsClockwiseHelp");
         ToolTipService.SetToolTip(angle, clockwise);
         AutomationProperties.SetHelpText(angle, clockwise);
         panel.Children.Add(angle);
-        var apply = new Button { Content = "Apply", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
-        Identify(apply, "Apply", "Apply gradient");
-        var cancel = new Button { Content = "Cancel" };
-        Identify(cancel, "Cancel", "Cancel gradient edit");
+        var apply = new Button { Content = AppText.Get("ShotToolsApply"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+        Identify(apply, "Apply", AppText.Get("ShotToolsApplyGradient"));
+        var cancel = new Button { Content = AppText.Get("EditorCancel") };
+        Identify(cancel, "Cancel", AppText.Get("ShotToolsCancelGradient"));
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
         actions.Children.Add(cancel);
         actions.Children.Add(apply);
@@ -306,7 +335,7 @@ public sealed partial class SwatchColorPicker : UserControl
     private void SyncAutomationName()
     {
         var name = AutomationProperties.GetName(this);
-        AutomationProperties.SetName(PART_DropButton, string.IsNullOrWhiteSpace(name) ? "Choose color" : name);
+        AutomationProperties.SetName(PART_DropButton, string.IsNullOrWhiteSpace(name) ? AppText.Get("ShotToolsChooseColor") : name);
     }
 
     private static void OnColorPropertyChanged(DependencyObject d, DependencyPropertyChangedEventArgs e)
@@ -351,8 +380,8 @@ public sealed partial class SwatchColorPicker : UserControl
                     Glyph = "\uE711",
                 },
             };
-            ToolTipService.SetToolTip(noneButton, "None (transparent)");
-            AutomationProperties.SetName(noneButton, "None");
+            ToolTipService.SetToolTip(noneButton, AppText.Get("ShotToolsTransparent"));
+            AutomationProperties.SetName(noneButton, AppText.Get("EditorControlNoneContent.Content"));
             noneButton.Click += OnTransparentClick;
             _transparentButton = noneButton;
             PART_Swatches.Children.Add(noneButton);
@@ -372,8 +401,8 @@ public sealed partial class SwatchColorPicker : UserControl
                 BorderBrush = new SolidColorBrush(Windows.UI.Color.FromArgb(48, 0, 0, 0)),
                 Tag = preset,
             };
-            ToolTipService.SetToolTip(button, preset.Name);
-            AutomationProperties.SetName(button, preset.Name);
+            ToolTipService.SetToolTip(button, preset.DisplayName);
+            AutomationProperties.SetName(button, preset.DisplayName);
             button.Click += OnSwatchClick;
             _swatchButtons.Add(button);
             PART_Swatches.Children.Add(button);
@@ -436,11 +465,12 @@ public sealed partial class SwatchColorPicker : UserControl
             : new SolidColorBrush(transparent ? Colors.Transparent : color);
         PART_CustomSwatch.Background = new SolidColorBrush(transparent ? Colors.Transparent : color);
         PART_TransparentGlyph.Visibility = transparent ? Visibility.Visible : Visibility.Collapsed;
-        PART_EditGradient.Content = gradient is null ? "Custom gradient…" : "Edit gradient…";
-        PART_ColorLabel.Text = Gradient?.ToString() ?? (gradient is not null ? "Gradient" : DescribeColor(color, transparent));
+        PART_EditGradient.Content = gradient is null ? AppText.Get("ShotToolsCustomGradient.Content") : AppText.Get("ShotToolsEditGradient");
+        PART_ColorLabel.Text = Gradient is { } preset ? GradientName(preset)
+            : gradient is not null ? AppText.Get("EditorControlGradientContent.Content") : DescribeColor(color, transparent);
         var description = gradient is null ? PART_ColorLabel.Text
-            : $"{Gradient?.ToString() ?? "Custom"} gradient, {gradient.Start} to {gradient.End}, "
-                + (gradient.Angle is { } angle ? $"{angle}°" : "Auto");
+            : AppText.Format("ShotToolsGradientDescription", Gradient is null ? AppText.Get("EditorCustom") : PART_ColorLabel.Text,
+                gradient.Start, gradient.End, gradient.Angle is { } angle ? $"{angle}°" : AppText.Get("StudioAspectAuto.Text"));
         AutomationProperties.SetItemStatus(PART_DropButton, description);
         ToolTipService.SetToolTip(PART_DropButton, description);
 
@@ -461,18 +491,18 @@ public sealed partial class SwatchColorPicker : UserControl
 
         if (transparent && AllowTransparent)
         {
-            return "None";
+            return AppText.Get("EditorControlNoneContent.Content");
         }
 
         foreach (var preset in Presets)
         {
             if (ColorsEqual(preset.Color, color))
             {
-                return preset.Name;
+                return preset.DisplayName;
             }
         }
 
-        return "Custom";
+        return AppText.Get("EditorCustom");
     }
 
     private void UpdateSelectionVisuals(Color color, bool transparent)
@@ -492,7 +522,7 @@ public sealed partial class SwatchColorPicker : UserControl
             var selected = Gradient == (StrokeGradient)button.Tag;
             button.BorderBrush = selected ? accent : Idle();
             button.BorderThickness = new Thickness(selected ? 2 : 1);
-            AutomationProperties.SetItemStatus(button, selected ? "Selected" : "Not selected");
+            AutomationProperties.SetItemStatus(button, selected ? AppText.Get("EditorSelected") : AppText.Get("ShotToolsNotSelected"));
         }
 
         foreach (var button in _swatchButtons)

@@ -46,7 +46,6 @@ public sealed class GlobalHotKeyRegistrationResultTests
         var message = GlobalHotKeyFailureFormatter.FormatApply([failure]);
 
         Assert.Equal("The UI dispatcher is not available.", message);
-        Assert.DoesNotContain("Another app", message);
     }
 
     [Fact]
@@ -60,8 +59,8 @@ public sealed class GlobalHotKeyRegistrationResultTests
 
         var message = GlobalHotKeyFailureFormatter.FormatRollback([failure]);
 
-        Assert.Contains("Timed out while starting the Windows hotkey service.", message);
-        Assert.DoesNotContain("Close the competing app", message);
+        Assert.Contains(failure.Message, message);
+        Assert.Equal(" " + AppText.Format("WelcomeWindowsRollbackError", failure.Message), message);
     }
 
     [Fact]
@@ -71,8 +70,8 @@ public sealed class GlobalHotKeyRegistrationResultTests
 
         var message = GlobalHotKeyFailureFormatter.FormatApply([failure]);
 
-        Assert.Contains("Another app may already use this shortcut.", message);
-        Assert.Contains("Choose a different combination.", message);
+        Assert.Contains(failure.Name, message);
+        Assert.Equal(AppText.Format("WelcomeWindowsRegisterError", failure.Name), message);
     }
 
     private static GlobalHotKeyRegistrationFailure Failure(HotKeyAction? action, string name)

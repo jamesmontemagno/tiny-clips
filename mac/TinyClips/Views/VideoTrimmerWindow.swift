@@ -108,13 +108,6 @@ enum TrimmerEscapePrompt: Equatable {
     enum Media {
         case video
         case gif
-
-        fileprivate var name: String {
-            switch self {
-            case .video: "recording"
-            case .gif: "GIF"
-            }
-        }
     }
 
     static func resolve(
@@ -129,20 +122,20 @@ enum TrimmerEscapePrompt: Equatable {
 
     func title(for media: Media) -> String {
         switch self {
-        case .discardUnsavedCapture: "Discard \(media.name)?"
-        case .discardChanges: "Discard changes?"
-        case .closeTrimmer: "Close the trimmer?"
+        case .discardUnsavedCapture: media == .video ? L10n.text("TrimDiscardRecordingTitle") : L10n.text("TrimDiscardGifTitle")
+        case .discardChanges: L10n.text("TrimDiscardChangesTitle")
+        case .closeTrimmer: L10n.text("TrimCloseTitle")
         }
     }
 
     func message(for media: Media) -> String {
         switch self {
         case .discardUnsavedCapture:
-            "This \(media.name) has not been saved. Closing the trimmer discards it."
+            media == .video ? L10n.text("TrimDiscardRecordingMessage") : L10n.text("TrimDiscardGifMessage")
         case .discardChanges:
-            "Your changes in the trimmer have not been saved. Closing discards them and keeps the original \(media.name)."
+            media == .video ? L10n.text("TrimDiscardRecordingChanges") : L10n.text("TrimDiscardGifChanges")
         case .closeTrimmer:
-            "This \(media.name) is saved and has no unsaved changes. You can turn off this confirmation in General settings."
+            media == .video ? L10n.text("TrimCloseRecording") : L10n.text("TrimCloseGif")
         }
     }
 
@@ -150,11 +143,11 @@ enum TrimmerEscapePrompt: Equatable {
         switch self {
         case .discardUnsavedCapture:
             switch media {
-            case .video: "Discard Recording"
-            case .gif: "Discard GIF"
+            case .video: L10n.text("TrimDiscardRecording")
+            case .gif: L10n.text("TrimDiscardGif")
             }
-        case .discardChanges: "Discard Changes"
-        case .closeTrimmer: "Close Trimmer"
+        case .discardChanges: L10n.text("TrimDiscardChanges")
+        case .closeTrimmer: L10n.text("TrimCloseTrimmer")
         }
     }
 
@@ -177,7 +170,7 @@ extension View {
                 Button(prompt.confirmTitle(for: media), action: onConfirm)
                     .keyboardShortcut(.defaultAction)
             }
-            Button("Cancel", role: .cancel) {}
+            Button(L10n.text("TrimCancel"), role: .cancel) {}
                 .keyboardShortcut(prompt.isDestructive ? .defaultAction : .cancelAction)
         } message: {
             Text(prompt.message(for: media))
@@ -212,31 +205,31 @@ enum TrimmerMenuCommands {
             return
         }
 
-        let trimMenu = NSMenu(title: "Trim")
+        let trimMenu = NSMenu(title: L10n.text("TrimMenu"))
         trimMenu.delegate = visibility
-        trimMenu.addItem(menuItem("Annotate This Frame", action: "trimmerAnnotateFrame:"))
-        trimMenu.addItem(menuItem("Save Frame", action: "trimmerSaveFrame:"))
-        trimMenu.addItem(menuItem("Copy Frame", action: "trimmerCopyFrame:"))
+        trimMenu.addItem(menuItem(L10n.text("TrimAnnotate"), action: "trimmerAnnotateFrame:"))
+        trimMenu.addItem(menuItem(L10n.text("TrimSaveFrame"), action: "trimmerSaveFrame:"))
+        trimMenu.addItem(menuItem(L10n.text("TrimCopyFrame"), action: "trimmerCopyFrame:"))
         trimMenu.addItem(.separator())
-        trimMenu.addItem(menuItem("Make GIF from Selection", action: "trimmerMakeGif:", tag: videoOnlyTag))
-        trimMenu.addItem(menuItem("Save Video", action: "trimmerSaveVideo:", tag: videoOnlyTag))
-        trimMenu.addItem(menuItem("Save GIF", action: "trimmerSaveTrimmed:", tag: gifOnlyTag))
-        trimMenu.addItem(menuItem("Save All Source Frames", action: "trimmerSaveAllFrames:", tag: gifOnlyTag))
+        trimMenu.addItem(menuItem(L10n.text("TrimMakeGif"), action: "trimmerMakeGif:", tag: videoOnlyTag))
+        trimMenu.addItem(menuItem(L10n.text("TrimSaveVideo"), action: "trimmerSaveVideo:", tag: videoOnlyTag))
+        trimMenu.addItem(menuItem(L10n.text("TrimSaveGif"), action: "trimmerSaveTrimmed:", tag: gifOnlyTag))
+        trimMenu.addItem(menuItem(L10n.text("TrimSaveAllFrames"), action: "trimmerSaveAllFrames:", tag: gifOnlyTag))
 
-        let playbackMenu = NSMenu(title: "Playback")
+        let playbackMenu = NSMenu(title: L10n.text("TrimPlayback"))
         playbackMenu.delegate = visibility
-        playbackMenu.addItem(menuItem("Play/Pause Preview", action: "trimmerTogglePlayback:"))
-        playbackMenu.addItem(menuItem("Previous Frame", action: "trimmerPreviousFrame:"))
-        playbackMenu.addItem(menuItem("Next Frame", action: "trimmerNextFrame:"))
-        playbackMenu.addItem(menuItem("Previous Marked Moment", action: "trimmerPreviousMoment:", tag: videoOnlyTag))
-        playbackMenu.addItem(menuItem("Next Marked Moment", action: "trimmerNextMoment:", tag: videoOnlyTag))
+        playbackMenu.addItem(menuItem(L10n.text("TrimTogglePlayback"), action: "trimmerTogglePlayback:"))
+        playbackMenu.addItem(menuItem(L10n.text("TrimPreviousFrameMenu"), action: "trimmerPreviousFrame:"))
+        playbackMenu.addItem(menuItem(L10n.text("TrimNextFrameMenu"), action: "trimmerNextFrame:"))
+        playbackMenu.addItem(menuItem(L10n.text("TrimPreviousMomentMenu"), action: "trimmerPreviousMoment:", tag: videoOnlyTag))
+        playbackMenu.addItem(menuItem(L10n.text("TrimNextMomentMenu"), action: "trimmerNextMoment:", tag: videoOnlyTag))
 
-        let playbackItem = NSMenuItem(title: "Playback", action: nil, keyEquivalent: "")
+        let playbackItem = NSMenuItem(title: playbackMenu.title, action: nil, keyEquivalent: "")
         playbackItem.submenu = playbackMenu
         trimMenu.addItem(.separator())
         trimMenu.addItem(playbackItem)
 
-        let trimItem = NSMenuItem(title: "Trim", action: nil, keyEquivalent: "")
+        let trimItem = NSMenuItem(title: trimMenu.title, action: nil, keyEquivalent: "")
         trimItem.submenu = trimMenu
         mainMenu.addItem(trimItem)
         isInstalled = true
@@ -277,7 +270,7 @@ final class VideoTrimmerWindow: NSWindow, NSWindowDelegate {
             defer: false
         )
         self.onComplete = onComplete
-        self.title = "Trim Video"
+        self.title = L10n.text("TrimVideo")
         self.isReleasedWhenClosed = false
         self.delegate = self
         self.minSize = NSSize(width: 720, height: 620)
@@ -322,13 +315,13 @@ final class VideoTrimmerWindow: NSWindow, NSWindowDelegate {
         }
 
         let alert = NSAlert()
-        alert.messageText = unsaved ? "Keep take in Studio?" : "Continue in Studio?"
+        alert.messageText = unsaved ? L10n.text("TrimKeepQuestion") : L10n.text("TrimContinueQuestion")
         var details: [String] = []
         if let match {
-            details.append("Open “\(match.name)” with its own edits and layers, leaving this trimmer open, or create a new draft from this video.")
+            details.append(L10n.format("TrimExistingDraft", match.name))
         }
         if unsaved || match != nil {
-            details.append("A new draft keeps the full original, including trimmed-out footage and any recorded audio, inside Studio. No separate movie is saved.")
+            details.append(L10n.text("TrimDraftContents"))
         }
         var choices: [StudioTrimmerChoice] = []
         func add(_ title: String, _ choice: StudioTrimmerChoice) {
@@ -337,17 +330,17 @@ final class VideoTrimmerWindow: NSWindow, NSWindowDelegate {
         }
         let speed = VideoTrimPlan.speedLabel(handoff.plan.speed)
         if !handoff.canKeepSpeed {
-            details.append("At \(speed) the selection is too short for Studio. Continue at 1x or go back to adjust it.")
-            add("New draft at 1x", .newDraft(useSelectedSpeed: false))
+            details.append(L10n.format("TrimDraftTooShort", speed))
+            add(L10n.text("TrimDraftNormal"), .newDraft(useSelectedSpeed: false))
         } else if handoff.needsSoundChoice {
-            details.append("Studio silences original audio at \(speed). Choose how to start the new draft, or save from the trimmer for retimed sound.")
-            add("Keep sound at 1x", .newDraft(useSelectedSpeed: false))
-            add("Use \(speed) without sound", .newDraft(useSelectedSpeed: true))
+            details.append(L10n.format("TrimDraftSound", speed))
+            add(L10n.text("TrimDraftKeepSound"), .newDraft(useSelectedSpeed: false))
+            add(L10n.format("TrimDraftMuted", speed), .newDraft(useSelectedSpeed: true))
         } else {
-            add(unsaved ? "Keep take in Studio" : "New draft from this video", .newDraft(useSelectedSpeed: true))
+            add(unsaved ? L10n.text("TrimKeepTake") : L10n.text("TrimDraftNew"), .newDraft(useSelectedSpeed: true))
         }
-        if match != nil { add("Open existing project unchanged", .openExisting) }
-        add(unsaved || handoff.needsSoundChoice || !handoff.canKeepSpeed ? "Back to trimmer" : "Cancel", .back)
+        if match != nil { add(L10n.text("TrimDraftOpen"), .openExisting) }
+        add(unsaved || handoff.needsSoundChoice || !handoff.canKeepSpeed ? L10n.text("TrimDraftBack") : L10n.text("GeneralCancel"), .back)
         alert.buttons.last?.keyEquivalent = "\u{1b}"
         alert.informativeText = details.joined(separator: "\n\n")
         let response = await alert.beginSheetModal(for: self)
@@ -429,8 +422,8 @@ final class VideoEditorHandoff: ObservableObject {
 
         var announcement: String {
             switch self {
-            case .returned: "Back to the video. Your selection is unchanged."
-            case .cancelled: "Preparation cancelled. Your selection is unchanged."
+            case .returned: L10n.text("TrimReturnSelection")
+            case .cancelled: L10n.text("TrimPreparationCanceled")
             case .failed(let message): message
             }
         }
@@ -509,7 +502,7 @@ final class VideoEditorHandoff: ObservableObject {
                     guard let manager = CaptureManager.current,
                           manager.openGifSelection(source, onOpen: { self.gifWindow = $0 }) else {
                         source.close()
-                        self.finish(id, error: "Could not open the GIF editor. Check the GIF save folder and try again.")
+                        self.finish(id, error: L10n.text("TrimDraftGifError"))
                         return
                     }
                     self.phase = .presented
@@ -517,8 +510,7 @@ final class VideoEditorHandoff: ObservableObject {
             } catch let error as StudioEditorInputError {
                 self.finish(id, error: error.localizedDescription)
             } catch {
-                let name = selection == nil ? "frame" : "selection"
-                self.finish(id, error: "Could not open the \(name). Check the recording and try again.")
+                self.finish(id, error: selection == nil ? L10n.text("TrimDraftFrameError") : L10n.text("TrimDraftSelectionError"))
             }
         }
     }
@@ -531,7 +523,7 @@ final class VideoEditorHandoff: ObservableObject {
                 self?.phase = .presented
             },
             onFailure: { [weak self] in
-                self?.finish(id, error: "Could not open the screenshot editor. Try Annotate This Frame again.")
+                self?.finish(id, error: L10n.text("TrimDraftEditorError"))
             },
             onClose: { [weak self] in self?.finish(id) }
         )
@@ -640,12 +632,12 @@ private struct VideoTrimmerView: View {
         .padding(16)
         .frame(minWidth: 700, minHeight: 580)
         .disabled(isOpeningStudio || handoff.phase == .presented || handoff.phase == .terminating)
-        .confirmationDialog("Discard unsaved recording?", isPresented: $showDiscardConfirmation, titleVisibility: .visible) {
-            Button("Discard Recording", role: .destructive) { finish() }
-            Button("Keep Editing", role: .cancel) {}
+        .confirmationDialog(L10n.text("TrimDiscardUnsavedTitle"), isPresented: $showDiscardConfirmation, titleVisibility: .visible) {
+            Button(L10n.text("TrimDiscardRecording"), role: .destructive) { finish() }
+            Button(L10n.text("TrimKeepEditing"), role: .cancel) {}
                 .keyboardShortcut(.defaultAction)
         } message: {
-            Text("This recording has not been saved. Discarding it cannot be undone.")
+            Text(L10n.text("TrimDiscardUnsavedMessage"))
         }
         .trimmerEscapeConfirmation(
             escapePrompt,
@@ -654,20 +646,20 @@ private struct VideoTrimmerView: View {
             onConfirm: finish
         )
         .confirmationDialog(
-            "Delete \(viewModel.sourceURL.lastPathComponent)?",
+            L10n.format("TrimDeleteFile", viewModel.sourceURL.lastPathComponent),
             isPresented: $showDeleteConfirmation,
             titleVisibility: .visible
         ) {
-            Button("Delete Recording", role: .destructive) {
+            Button(L10n.text("TrimDeleteRecording"), role: .destructive) {
                 deleteSource()
             }
-            Button("Cancel", role: .cancel) {}
+            Button(L10n.text("TrimCancel"), role: .cancel) {}
                 .keyboardShortcut(.defaultAction)
         } message: {
-            Text("This permanently deletes \(viewModel.sourceURL.lastPathComponent) and closes the trimmer. This cannot be undone.")
+            Text(L10n.format("TrimDeleteRecordingMessage", viewModel.sourceURL.lastPathComponent))
         }
         .onChange(of: viewModel.sourceLabel, initial: true) { _, source in
-            window?.title = "Trim Video — \(source)"
+            window?.title = "\(L10n.text("TrimVideo")) — \(source)"
         }
         .onChange(of: plan.previewNote) { _, note in
             if let note { viewModel.announce(note) }
@@ -692,28 +684,28 @@ private struct VideoTrimmerView: View {
             selectionMenu
             Divider().frame(height: 20)
             if plan.hasNoAudio {
-                Label("No audio", systemImage: "speaker.slash")
+                Label(L10n.text("TrimNoAudio"), systemImage: "speaker.slash")
                     .foregroundStyle(.secondary)
             } else {
-                Toggle("Remove audio", isOn: $viewModel.removeAudio)
+                Toggle(L10n.text("TrimRemoveAudio"), isOn: $viewModel.removeAudio)
                     .toggleStyle(.checkbox)
-                    .help("Mute the preview and save the movie without recorded sound.")
-                    .accessibilityHint("Mutes the preview and removes audio from the saved movie.")
+                    .help(L10n.text("TrimRemoveAudioHelp"))
+                    .accessibilityHint(L10n.text("TrimRemoveAudioHint"))
             }
 
             Spacer(minLength: 0)
-            Button("Reset Edits", systemImage: "arrow.counterclockwise") { viewModel.resetEdits() }
+            Button(L10n.text("TrimResetEdits"), systemImage: "arrow.counterclockwise") { viewModel.resetEdits() }
                 .disabled(!plan.isEdited)
-                .help("Restore the full range, original sound, and normal speed.")
+                .help(L10n.text("TrimResetEditsHelp"))
             if viewModel.openedSaved {
                 Divider().frame(height: 20)
-                Button("Delete Original…", systemImage: "trash", role: .destructive) {
+                Button(L10n.text("TrimDeleteOriginalMenu"), systemImage: "trash", role: .destructive) {
                     viewModel.stopPlayback()
                     showDeleteConfirmation = true
                 }
                 .buttonStyle(.borderless)
                 .disabled(viewModel.isBusy)
-                .help("Ask before permanently deleting the original recording.")
+                .help(L10n.text("TrimDeleteOriginalHelp"))
             }
         }
         .labelStyle(.titleAndIcon)
@@ -724,43 +716,43 @@ private struct VideoTrimmerView: View {
 
     private var frameMenu: some View {
         Menu {
-            Button("Annotate This Frame", systemImage: "pencil.tip") { openEditor(.frame) }
-                .help("Open the picture at the playhead in the screenshot editor.")
+            Button(L10n.text("TrimAnnotate"), systemImage: "pencil.tip") { openEditor(.frame) }
+                .help(L10n.text("TrimAnnotateHelp"))
             Divider()
-            Button("Copy Frame", systemImage: "doc.on.doc") { viewModel.copyCurrentFrame() }
-                .help("Copy the frame at the playhead to the clipboard.")
-            Button("Save Frame as Image", systemImage: "square.and.arrow.down") { viewModel.exportCurrentFrame() }
-                .help("Save the frame at the playhead as an image. The video is not saved.")
+            Button(L10n.text("TrimCopyFrame"), systemImage: "doc.on.doc") { viewModel.copyCurrentFrame() }
+                .help(L10n.text("TrimCopyFrameHelp"))
+            Button(L10n.text("TrimSaveImage"), systemImage: "square.and.arrow.down") { viewModel.exportCurrentFrame() }
+                .help(L10n.text("TrimSaveImageHelp"))
         } label: {
-            Label("Frame", systemImage: "camera")
+            Label(L10n.text("TrimFrame"), systemImage: "camera")
         }
         .focused($editorFocus, equals: .frame)
         .fixedSize()
-        .help("Annotate, copy or save the frame at the playhead.")
+        .help(L10n.text("TrimFrameHelp"))
         .disabled(!viewModel.canReadFrame)
     }
 
     private var selectionMenu: some View {
         Menu {
-            Button("Make GIF from Selection", systemImage: "film") { openEditor(.gif) }
+            Button(L10n.text("TrimMakeGif"), systemImage: "film") { openEditor(.gif) }
                 .disabled(!viewModel.canReadFrame || viewModel.gifProblem != nil)
             if let problem = viewModel.gifProblem { Text(problem) }
             Divider()
-            Button("Play from In", systemImage: "play.fill") { viewModel.playSelection() }
-            Button("Go to In") { viewModel.seek(to: viewModel.trimStart) }
-            Button("Go to Out") { viewModel.seek(to: viewModel.trimEnd) }
+            Button(L10n.text("TrimPlayFromIn"), systemImage: "play.fill") { viewModel.playSelection() }
+            Button(L10n.text("TrimGoIn")) { viewModel.seek(to: viewModel.trimStart) }
+            Button(L10n.text("TrimGoOut")) { viewModel.seek(to: viewModel.trimEnd) }
             Divider()
-            Button("Move In to Start") { viewModel.adjustStart(to: 0) }
+            Button(L10n.text("TrimMoveIn")) { viewModel.adjustStart(to: 0) }
                 .disabled(viewModel.trimStart <= VideoTrimRange.tolerance)
-            Button("Move Out to End") { viewModel.adjustEnd(to: viewModel.duration) }
+            Button(L10n.text("TrimMoveOut")) { viewModel.adjustEnd(to: viewModel.duration) }
                 .disabled(viewModel.trimEnd >= viewModel.duration - VideoTrimRange.tolerance)
         } label: {
-            Label("Selection", systemImage: "scissors")
+            Label(L10n.text("TrimSelection"), systemImage: "scissors")
         }
         .focused($editorFocus, equals: .gif)
         .fixedSize()
-        .help("Make a GIF, play from In, or adjust the selection.")
-        .accessibilityHint(viewModel.gifProblem ?? "Open the silent selection at 1x in the GIF editor, play from In, or adjust the marks.")
+        .help(L10n.text("TrimSelectionHelp"))
+        .accessibilityHint(viewModel.gifProblem ?? L10n.text("TrimSelectionHint"))
     }
 
     private var preview: some View {
@@ -770,7 +762,7 @@ private struct VideoTrimmerView: View {
                 .allowsHitTesting(!handoff.isBusy)
                 .disabled(handoff.isBusy)
                 .task { await viewModel.load() }
-                .accessibilityLabel("Video preview")
+                .accessibilityLabel(L10n.text("TrimVideoPreview"))
                 .accessibilityValue(viewModel.sourceLabel)
                 .copyToast(viewModel.copyFeedback)
             Divider()
@@ -785,10 +777,10 @@ private struct VideoTrimmerView: View {
                 if let loadError = viewModel.loadError {
                     Text(loadError).font(.callout)
                 } else if !viewModel.isLoaded {
-                    Text("Reading video…").font(.caption).foregroundStyle(.secondary)
+                    Text(L10n.text("TrimReadingVideo")).font(.caption).foregroundStyle(.secondary)
                 }
                 if !viewModel.statusMessage.isEmpty {
-                    Text(handoff.phase == .presented ? "Close the editor to return to the video." : viewModel.statusMessage)
+                    Text(handoff.phase == .presented ? L10n.text("TrimDraftReturn") : viewModel.statusMessage)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -805,21 +797,21 @@ private struct VideoTrimmerView: View {
             Button { viewModel.stepFrame(by: -1) } label: {
                 Image(systemName: "chevron.left")
             }
-            .accessibilityLabel("Previous frame")
-            .help("Move to the previous frame (Left Arrow).")
+            .accessibilityLabel(L10n.text("TrimPreviousFrame"))
+            .help(L10n.text("TrimPreviousFrameHelp"))
 
             Button { viewModel.togglePlayback() } label: {
                 Image(systemName: viewModel.isPlaying ? "pause.fill" : "play.fill")
                     .frame(width: 16)
             }
-            .accessibilityLabel(viewModel.isPlaying ? "Pause" : "Play selection")
-            .help(viewModel.isPlaying ? "Pause (Space)." : "Play the selection from the playhead, or from In (Space).")
+            .accessibilityLabel(viewModel.isPlaying ? L10n.text("TrimPause") : L10n.text("TrimPlaySelection"))
+            .help(viewModel.isPlaying ? L10n.text("TrimPauseHelp") : L10n.text("TrimPlaySelectionHelp"))
 
             Button { viewModel.stepFrame(by: 1) } label: {
                 Image(systemName: "chevron.right")
             }
-            .accessibilityLabel("Next frame")
-            .help("Move to the next frame (Right Arrow).")
+            .accessibilityLabel(L10n.text("TrimNextFrame"))
+            .help(L10n.text("TrimNextFrameHelp"))
 
             if !viewModel.moments.isEmpty {
                 momentButtons
@@ -828,14 +820,14 @@ private struct VideoTrimmerView: View {
             Text("\(VideoTrimRange.formatTime(viewModel.currentTime)) / \(VideoTrimRange.formatTime(viewModel.duration))")
                 .font(.system(.callout, design: .monospaced))
                 .foregroundStyle(.secondary)
-                .accessibilityLabel("Playhead \(VideoTrimRange.formatTime(viewModel.currentTime)) of \(VideoTrimRange.formatTime(viewModel.duration))")
+                .accessibilityLabel(L10n.format("TrimPlayheadTime", VideoTrimRange.formatTime(viewModel.currentTime), VideoTrimRange.formatTime(viewModel.duration)))
                 .padding(.leading, 4)
 
             Spacer()
 
-            Text("Output speed")
+            Text(L10n.text("TrimOutputSpeed"))
                 .foregroundStyle(.secondary)
-            Picker("Output speed", selection: $viewModel.speed) {
+            Picker(L10n.text("TrimOutputSpeed"), selection: $viewModel.speed) {
                 ForEach(VideoTrimPlan.speedOptions, id: \.self) { speed in
                     Text(VideoTrimPlan.speedLabel(speed)).tag(speed)
                 }
@@ -843,8 +835,8 @@ private struct VideoTrimmerView: View {
             .labelsHidden()
             .pickerStyle(.menu)
             .fixedSize()
-            .accessibilityLabel("Output speed")
-            .help("Changes playback and the saved movie. Sound is muted here at other speeds but retimed when saved.")
+            .accessibilityLabel(L10n.text("TrimOutputSpeed"))
+            .help(L10n.text("TrimSpeedHelp"))
         }
         .disabled(!isReady || viewModel.isSaving)
     }
@@ -856,22 +848,22 @@ private struct VideoTrimmerView: View {
             Button { viewModel.jumpToMoment(forward: false) } label: {
                 Image(systemName: "backward.end")
             }
-            .accessibilityLabel("Previous moment")
-            .help("Move the playhead to the previous marked moment (Up Arrow).")
+            .accessibilityLabel(L10n.text("TrimPreviousMoment"))
+            .help(L10n.text("TrimPreviousMarkHelp"))
 
             Image(systemName: "flag.fill")
                 .foregroundStyle(.purple)
-                .help(viewModel.moments.count == 1 ? "1 moment marked while recording." : "\(viewModel.moments.count) moments marked while recording.")
+                .help(L10n.count("TrimMarks", viewModel.moments.count))
                 .accessibilityHidden(true)
 
             Button { viewModel.jumpToMoment(forward: true) } label: {
                 Image(systemName: "forward.end")
             }
-            .accessibilityLabel("Next moment")
-            .help("Move the playhead to the next marked moment (Down Arrow).")
+            .accessibilityLabel(L10n.text("TrimNextMoment"))
+            .help(L10n.text("TrimNextMarkHelp"))
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(viewModel.moments.count == 1 ? "1 marked moment" : "\(viewModel.moments.count) marked moments")
+        .accessibilityLabel(L10n.count("TrimMoments", viewModel.moments.count))
     }
 
     private var timeline: some View {
@@ -894,10 +886,10 @@ private struct VideoTrimmerView: View {
 
     private var marksRow: some View {
         HStack(spacing: 10) {
-            Button("Set In (I)") { viewModel.setIn() }
-                .accessibilityLabel("Set In")
-                .help("Start the selection at the playhead (I).")
-                .accessibilityHint("Shortcut: I")
+            Button(L10n.text("TrimSetInLabel")) { viewModel.setIn() }
+                .accessibilityLabel(L10n.text("TrimSetIn"))
+                .help(L10n.text("TrimSetInHelp"))
+                .accessibilityHint(L10n.format("TrimShortcut", "I"))
 
             Stepper(
                 value: Binding(get: { viewModel.trimStart }, set: { viewModel.adjustStart(to: $0) }),
@@ -908,13 +900,13 @@ private struct VideoTrimmerView: View {
                     .font(.system(.callout, design: .monospaced))
             }
             .fixedSize()
-            .accessibilityLabel("In")
+            .accessibilityLabel(L10n.text("TrimIn"))
             .accessibilityValue(VideoTrimRange.formatTime(viewModel.trimStart))
-            .help("Fine-tune In by 0.1 second.")
+            .help(L10n.text("TrimAdjustIn"))
 
             VStack(spacing: 2) {
                 if viewModel.isReady {
-                    Text("\(VideoTrimRange.formatLength(plan.selectionLength)) selected")
+                    Text(L10n.format("TrimSelected", VideoTrimRange.formatLength(plan.selectionLength)))
                         .font(.callout.weight(.semibold))
                 }
                 if let status = viewModel.waveformStatus {
@@ -932,14 +924,14 @@ private struct VideoTrimmerView: View {
                     .font(.system(.callout, design: .monospaced))
             }
             .fixedSize()
-            .accessibilityLabel("Out")
+            .accessibilityLabel(L10n.text("TrimOut"))
             .accessibilityValue(VideoTrimRange.formatTime(viewModel.trimEnd))
-            .help("Fine-tune Out by 0.1 second. Out is not included in the saved video.")
+            .help(L10n.text("TrimAdjustOut"))
 
-            Button("Set Out (O)") { viewModel.setOut() }
-                .accessibilityLabel("Set Out")
-                .help("End the selection at the playhead (O). The frame at Out is not included.")
-                .accessibilityHint("Shortcut: O")
+            Button(L10n.text("TrimSetOutLabel")) { viewModel.setOut() }
+                .accessibilityLabel(L10n.text("TrimSetOut"))
+                .help(L10n.text("TrimSetOutHelp"))
+                .accessibilityHint(L10n.format("TrimShortcut", "O"))
         }
         .disabled(!isReady || viewModel.isSaving)
     }
@@ -953,13 +945,13 @@ private struct VideoTrimmerView: View {
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer()
-            Button("Retry") { save() }
+            Button(L10n.text("TrimRetry")) { save() }
                 .disabled(viewModel.isSaving || handoff.isBusy)
         }
         .padding(10)
         .background(.yellow.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Save failed")
+        .accessibilityLabel(L10n.text("TrimSaveFailed"))
     }
 
     private var footer: some View {
@@ -996,26 +988,26 @@ private struct VideoTrimmerView: View {
             }
             .accessibilityElement(children: .combine)
             if plan.offersKeepFullRecording {
-                Toggle("Also keep full recording", isOn: $viewModel.keepFullRecording)
+                Toggle(L10n.text("TrimKeepFull"), isOn: $viewModel.keepFullRecording)
                     .toggleStyle(.checkbox)
-                    .help("Save the whole take, including excluded footage and any recorded sound, next to the edited video.")
+                    .help(L10n.text("TrimKeepFullHelp"))
                     .disabled(viewModel.isSaving || handoff.isBusy)
             }
         }
     }
 
     private var studioAction: some View {
-        let note = "Saves an editable draft, not an MP4."
-        let detail = "\(note) Keeps the full video in one layer with editable trim and audio settings."
+        let note = L10n.text("TrimStudioNote")
+        let detail = "\(note) \(L10n.text("TrimStudioHelp"))"
         return VStack(spacing: 4) {
             Button(action: continueInStudio) {
                 if isOpeningStudio {
                     HStack {
                         ProgressView().controlSize(.small)
-                        Text("Opening Studio…")
+                        Text(L10n.text("TrimOpeningStudio"))
                     }
                 } else {
-                    Label("Continue in Studio", systemImage: "wand.and.stars")
+                    Label(L10n.text("TrimStudio"), systemImage: "wand.and.stars")
                         .labelStyle(.titleAndIcon)
                 }
             }
@@ -1033,15 +1025,15 @@ private struct VideoTrimmerView: View {
             if viewModel.isSaving || handoff.phase == .preparing {
                 ProgressView()
                     .controlSize(.small)
-                    .accessibilityLabel(viewModel.isSaving ? "Saving" : "Preparing editor")
+                    .accessibilityLabel(viewModel.isSaving ? L10n.text("TrimSaving") : L10n.text("TrimPreparing"))
             }
             if handoff.phase == .preparing {
-                Button("Cancel") { handoff.cancelOrFocus() }
-                    .help("Cancel preparation and return to the video (Esc).")
+                Button(L10n.text("TrimCancel")) { handoff.cancelOrFocus() }
+                    .help(L10n.text("TrimCancelHelp"))
             } else {
                 if !viewModel.isSaving, let title = plan.closeTitle {
                     Button(title) { _ = requestClose(fromEscape: false, fromButton: true) }
-                        .help(plan.sourceIsSaved ? "Close without saving edits. The original is kept." : "Ask before discarding this unsaved recording.")
+                        .help(plan.sourceIsSaved ? L10n.text("TrimCloseHelp") : L10n.text("TrimDiscardHelp"))
                 }
                 Button(plan.primaryTitle) { save() }
                     .buttonStyle(.borderedProminent)
@@ -1070,8 +1062,8 @@ private struct VideoTrimmerView: View {
             editorFocus = nil
             viewModel.holdingForEditor = true
             viewModel.statusMessage = action == .gif
-                ? "Preparing silent GIF at 1x… Esc to cancel."
-                : "Preparing frame… Esc to cancel."
+                ? L10n.text("TrimSilentGif")
+                : L10n.text("TrimPrepareEsc")
             viewModel.announce(viewModel.statusMessage)
             handoff.start(input: input, position: position, selection: selection, maxWidth: settings.gifMaxWidth) { [weak window] outcome in
                 guard let window else { return }
@@ -1110,7 +1102,7 @@ private struct VideoTrimmerView: View {
             return false
         }
         if viewModel.isSaving {
-            viewModel.announce("Saving. The trimmer closes when the video is saved.")
+            viewModel.announce(L10n.text("TrimSavingHint"))
             return false
         }
         viewModel.stopPlayback()
@@ -1143,7 +1135,7 @@ private struct VideoTrimmerView: View {
         } catch let error as CocoaError where error.code == .fileNoSuchFile {
             // Already gone; fall through and close.
         } catch {
-            viewModel.statusMessage = "Could not delete \(url.lastPathComponent): \(error.localizedDescription)"
+            viewModel.statusMessage = L10n.format("EditorDeleteFailed", url.lastPathComponent, error.localizedDescription)
             viewModel.announce(viewModel.statusMessage)
             return
         }
@@ -1185,11 +1177,11 @@ private struct VideoTrimmerView: View {
                 guard window.isContinuing else { return }
                 let retry: String
                 if let draft = window.committedDraft, draft.matches(handoff) {
-                    retry = "Draft “\(draft.project.name)” was kept. Continue in Studio retries that draft."
+                    retry = L10n.format("TrimDraftRetained", draft.project.name)
                 } else {
-                    retry = "Your selection and recording are still here."
+                    retry = L10n.text("TrimDraftSafe")
                 }
-                viewModel.statusMessage = "Could not continue in Studio: \(error.localizedDescription) \(retry)"
+                viewModel.statusMessage = L10n.format("TrimDraftFailed", error.studioDisplayMessage, retry)
                 viewModel.announce(viewModel.statusMessage)
                 WindowPresenter.shared.present(window)
             }
@@ -1427,15 +1419,13 @@ private struct TrimRangeSlider: View {
             )
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Playhead")
-        .accessibilityValue("\(VideoTrimRange.formatTime(currentTime)) of \(VideoTrimRange.formatTime(duration))")
-        .accessibilityHint(moments.isEmpty
-            ? "Adjust to move by one frame. Use Set In and Set Out to mark the selection."
-            : "Adjust to move by one frame. Use the Previous and Next moment actions to jump between marked moments.")
+        .accessibilityLabel(L10n.text("TrimPlayhead"))
+        .accessibilityValue(L10n.format("TrimTime", VideoTrimRange.formatTime(currentTime), VideoTrimRange.formatTime(duration)))
+        .accessibilityHint(moments.isEmpty ? L10n.text("TrimSeekHint") : L10n.text("TrimMarkedSeekHint"))
         .accessibilityActions {
             if !moments.isEmpty {
-                Button("Previous moment") { onJumpToMoment(false) }
-                Button("Next moment") { onJumpToMoment(true) }
+                Button(L10n.text("TrimPreviousMoment")) { onJumpToMoment(false) }
+                Button(L10n.text("TrimNextMoment")) { onJumpToMoment(true) }
             }
         }
         .accessibilityAdjustableAction { direction in
@@ -1603,7 +1593,7 @@ private final class TrimmerViewModel: ObservableObject {
     var sourceURL: URL { result.savedTakeURL ?? assetURL }
 
     var sourceLabel: String {
-        sourceIsSaved ? "\(sourceURL.lastPathComponent) · Saved" : "Unsaved recording"
+        sourceIsSaved ? "\(sourceURL.lastPathComponent) · \(L10n.text("TrimSaved"))" : L10n.text("TrimUnsaved")
     }
 
     var plan: VideoTrimPlan {
@@ -1653,8 +1643,8 @@ private final class TrimmerViewModel: ObservableObject {
             }
         } catch {
             loadError = sourceIsSaved
-                ? "Could not read this video: \(error.localizedDescription) It has not been changed."
-                : "Could not read this recording: \(error.localizedDescription) You can still save it as captured, or discard it."
+                ? L10n.format("TrimReadVideo", error.localizedDescription)
+                : L10n.format("TrimReadRecording", error.localizedDescription)
         }
         // Saving is offered only once every value the result describes is known.
         isLoaded = true
@@ -1666,13 +1656,13 @@ private final class TrimmerViewModel: ObservableObject {
         if audioKnown {
             await loadWaveform()
         } else {
-            waveformStatus = "Waveform unavailable"
+            waveformStatus = L10n.text("TrimWaveformUnavailable")
         }
     }
 
     private func loadWaveform() async {
         guard hasAudioTrack, duration > 0 else { return }
-        waveformStatus = "Reading audio…"
+        waveformStatus = L10n.text("TrimReadingAudio")
         let url = assetURL
         let duration = duration
         let task = Task.detached(priority: .utility) {
@@ -1686,7 +1676,7 @@ private final class TrimmerViewModel: ObservableObject {
             waveformStatus = nil
         } catch {
             // Playback, marks, and saving do not depend on the outline.
-            waveformStatus = "Waveform unavailable"
+            waveformStatus = L10n.text("TrimWaveformUnavailable")
         }
     }
 
@@ -1729,7 +1719,7 @@ private final class TrimmerViewModel: ObservableObject {
 
     func editorInput() throws -> VideoEditorInput {
         guard case .success(let identity) = studioSource else {
-            throw StudioEditorInputError("Could not verify the recording. Reopen it and try again.")
+            throw StudioEditorInputError(L10n.text("TrimVerifyFailure"))
         }
         return VideoEditorInput(url: sourceURL, identity: identity)
     }
@@ -1786,7 +1776,7 @@ private final class TrimmerViewModel: ObservableObject {
             ? RecordingMoments.next(after: currentTime, in: moments)
             : RecordingMoments.previous(before: currentTime, in: moments)
         guard let index else {
-            announce(forward ? "No later moment." : "No earlier moment.")
+            announce(forward ? L10n.text("TrimNoLater") : L10n.text("TrimNoEarlier"))
             return
         }
         seek(to: moments[index])
@@ -1838,7 +1828,7 @@ private final class TrimmerViewModel: ObservableObject {
         if let limit = clamped.limit {
             announce(limit.announcement)
         } else if announceSuccess {
-            announce("In set to \(VideoTrimRange.formatTime(clamped.value)). \(VideoTrimRange.formatLength(plan.selectionLength)) selected.")
+            announce(L10n.format("TrimInSet", VideoTrimRange.formatTime(clamped.value), VideoTrimRange.formatLength(plan.selectionLength)))
         }
         if currentTime < trimStart { seek(to: trimStart) }
         statusMessage = ""
@@ -1850,7 +1840,7 @@ private final class TrimmerViewModel: ObservableObject {
         if let limit = clamped.limit {
             announce(limit.announcement)
         } else if announceSuccess {
-            announce("Out set to \(VideoTrimRange.formatTime(clamped.value)). \(VideoTrimRange.formatLength(plan.selectionLength)) selected.")
+            announce(L10n.format("TrimOutSet", VideoTrimRange.formatTime(clamped.value), VideoTrimRange.formatLength(plan.selectionLength)))
         }
         if currentTime > trimEnd { seek(to: trimEnd) }
         statusMessage = ""
@@ -1863,7 +1853,7 @@ private final class TrimmerViewModel: ObservableObject {
         speed = 1
         removeAudio = false
         keepFullRecording = false
-        announce("Edits reset. Full recording selected.")
+        announce(L10n.text("TrimResetAnnouncement"))
     }
 
     // MARK: Saving
@@ -1875,7 +1865,7 @@ private final class TrimmerViewModel: ObservableObject {
         stopPlayback()
         saveError = nil
         isSaving = true
-        announce("Saving…")
+        announce(L10n.text("TrimSavingProgress"))
 
         Task { @MainActor in
             var tookSaved = false
@@ -1893,7 +1883,7 @@ private final class TrimmerViewModel: ObservableObject {
                     studioSource = Result {
                         let store = StudioProjectStore.shared
                         guard try store.videoSourceIdentity(at: assetURL) == studioSource.get() else {
-                            throw StudioEditorInputError("The recording changed. Reopen the saved video before continuing.")
+                            throw StudioEditorInputError(L10n.text("TrimSavedChanged"))
                         }
                         return try store.videoSourceIdentity(at: saved)
                     }
@@ -1909,11 +1899,11 @@ private final class TrimmerViewModel: ObservableObject {
                 isSaving = false
                 let details = error.localizedDescription
                 if tookSaved {
-                    saveError = "The full recording was saved, but the edited video could not be saved: \(details) Retry saves only the edit."
+                    saveError = L10n.format("TrimPartialSaveError", details)
                 } else if plan.action == .saveRecording {
-                    saveError = "Could not save the recording: \(details) It is still open here."
+                    saveError = L10n.format("TrimRecordingError", details)
                 } else {
-                    saveError = "Could not save the video: \(details) Your selection and the original recording are unchanged."
+                    saveError = L10n.format("TrimVideoError", details)
                 }
                 if let saveError { announce(saveError) }
             }
@@ -2021,7 +2011,7 @@ private final class TrimmerViewModel: ObservableObject {
                 SaveService.shared.handleSavedFile(url: outputURL, type: .screenshot)
             } catch {
                 isBusy = false
-                statusMessage = "Could not save the frame: \(error.localizedDescription)"
+                statusMessage = L10n.format("TrimFrameSaveError", error.localizedDescription)
                 announce(statusMessage)
             }
         }
@@ -2038,12 +2028,12 @@ private final class TrimmerViewModel: ObservableObject {
                 seek(to: frameCapture.actualTime.seconds)
                 let copied = SaveService.shared.copyImageToClipboard(NSImage(cgImage: frameCapture.image, size: .zero))
                 isBusy = false
-                statusMessage = copied ? "Frame copied to clipboard." : "Could not copy the frame to the clipboard."
+                statusMessage = copied ? L10n.text("TrimFrameCopied") : L10n.text("TrimCopyFailed")
                 announce(statusMessage)
-                if copied { copyFeedback.showToast(String(localized: "Copied frame"), announce: false) }
+                if copied { copyFeedback.showToast(L10n.text("TrimCopiedFrame"), announce: false) }
             } catch {
                 isBusy = false
-                statusMessage = "Could not copy the frame: \(error.localizedDescription)"
+                statusMessage = L10n.format("TrimFrameCopyError", error.localizedDescription)
                 announce(statusMessage)
             }
         }

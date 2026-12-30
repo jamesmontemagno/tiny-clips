@@ -53,13 +53,12 @@
                 x:Name="StartThumb"
                 Width="12"
                 AutomationProperties.AutomationId="StudioTrimStart"
-                AutomationProperties.Name="Start"
+                x:Uid="LaneUITrimStart"
                 PointerCanceled="OnThumbPointerEnded"
                 PointerCaptureLost="OnThumbPointerEnded"
                 PointerMoved="OnThumbPointerMoved"
                 PointerPressed="OnThumbPointerPressed"
                 PointerReleased="OnThumbPointerEnded"
-                ToolTipService.ToolTip="Drag to change where the video starts"
                 ValueRequested="OnStartValueRequested">
                 <Border Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="{ThemeResource ControlCornerRadius}">
                     <Rectangle
@@ -75,13 +74,12 @@
                 x:Name="EndThumb"
                 Width="12"
                 AutomationProperties.AutomationId="StudioTrimEnd"
-                AutomationProperties.Name="End"
+                x:Uid="LaneUITrimEnd"
                 PointerCanceled="OnThumbPointerEnded"
                 PointerCaptureLost="OnThumbPointerEnded"
                 PointerMoved="OnThumbPointerMoved"
                 PointerPressed="OnThumbPointerPressed"
                 PointerReleased="OnThumbPointerEnded"
-                ToolTipService.ToolTip="Drag to change where the video ends"
                 ValueRequested="OnEndValueRequested">
                 <Border Background="{ThemeResource AccentFillColorDefaultBrush}" CornerRadius="{ThemeResource ControlCornerRadius}">
                     <Rectangle
@@ -101,8 +99,7 @@
                 x:Name="PlayheadThumb"
                 Width="12"
                 AutomationProperties.AutomationId="StudioPlayhead"
-                AutomationProperties.Name="Playhead"
-                ToolTipService.ToolTip="Drag to scrub. Hold at either edge to scroll."
+                x:Uid="LaneUIPlayhead"
                 ValueRequested="OnPlayheadValueRequested">
                 <Grid Background="Transparent">
                     <Rectangle

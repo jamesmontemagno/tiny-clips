@@ -48,25 +48,25 @@ public sealed partial class LibraryEmptyStateView : UserControl, INotifyProperty
 
     public string Title => State switch
     {
-        LibraryEmptyState.Loading       => "Scanning your clips…",
-        LibraryEmptyState.NoMatch       => "No clips match your filters",
-        LibraryEmptyState.FolderMissing => "Your clips folder is missing",
-        _                               => "No clips yet",
+        LibraryEmptyState.Loading       => AppText.Get("LibraryScanning"),
+        LibraryEmptyState.NoMatch       => AppText.Get("LibraryNoMatches"),
+        LibraryEmptyState.FolderMissing => AppText.Get("LibraryFolderMissing"),
+        _                               => AppText.Get("LibraryEmpty"),
     };
 
     public string Message => State switch
     {
-        LibraryEmptyState.Loading       => "This only takes a moment.",
-        LibraryEmptyState.NoMatch       => "Try a different search, or clear the filters to see everything.",
-        LibraryEmptyState.FolderMissing => "Pick a save location in Settings and new captures will show up here.",
-        _                               => "Screenshots, recordings and GIFs you capture with Tiny Clips will appear here.",
+        LibraryEmptyState.Loading       => AppText.Get("LibraryWait"),
+        LibraryEmptyState.NoMatch       => AppText.Get("LibraryNoMatchesHint"),
+        LibraryEmptyState.FolderMissing => AppText.Get("LibraryFolderHint"),
+        _                               => AppText.Get("LibraryEmptyHint"),
     };
 
     public string ActionText => State switch
     {
-        LibraryEmptyState.NoMatch       => "Clear filters",
-        LibraryEmptyState.FolderMissing => "Open Settings",
-        LibraryEmptyState.NoClips       => "Open save folder",
+        LibraryEmptyState.NoMatch       => AppText.Get("LibraryClearMenu.Text"),
+        LibraryEmptyState.FolderMissing => AppText.Get("LibraryOpenSettings"),
+        LibraryEmptyState.NoClips       => AppText.Get("LibraryOpenFolder"),
         _                               => string.Empty,
     };
 

@@ -53,19 +53,22 @@ public sealed partial class StudioViewModel
     }
 
     /// <summary>The Styles button's second word: the style the look stands for, or Custom.</summary>
-    public string StylesButtonName => StyleStatus.Style?.Name ?? "Custom";
+    public string StylesButtonName => StyleStatus.Style?.Name ?? AppText.Get("StudioStyleCustom");
 
     /// <summary>Whether the look has moved away from the style named on the Styles button.</summary>
     public bool StylesModified => StyleStatus.IsModified;
 
-    public string StylesAutomationName =>
-        CanUseStyles ? $"Styles, {StylesButtonName}{(StylesModified ? ", modified" : string.Empty)}" : "Styles";
+    public string StylesAutomationName => !CanUseStyles
+        ? AppText.Get("StudioStyles.Text")
+        : StylesModified
+            ? AppText.Format("StudioStylesChangedName", StylesButtonName)
+            : AppText.Format("StudioStylesName", StylesButtonName);
 
     public string StylesToolTip => CanUseStyles
-        ? "Apply a saved style to this project, or save its look as a style"
+        ? AppText.Get("StudioStyleHelp")
         : StyleCatalog is null
-            ? "Saved styles aren't available."
-            : "Styles aren't available while the project is opening, saving or exporting.";
+            ? AppText.Get("StudioStylesUnavailable")
+            : AppText.Get("StudioStylesBusy");
 
     /// <summary>Refreshes the Styles button after the saved styles changed.</summary>
     internal void RaiseStylesChanged()
@@ -92,15 +95,43 @@ public sealed partial class StudioViewModel
         if (result is null)
         {
             _activeStyleId = previous;
-            return "The style couldn't be applied.";
+            return AppText.Get("DetailVMStyleFailed");
         }
 
         // An edit refreshes the window on its own. A style the look already matched changes nothing,
         // and the choice still moves the button.
         RaiseStylesChanged();
-        var text = result.Changed ? StudioStyleChanges.DescribeResult(result) : $"“{chosen.Name}” already matches this project.";
+        var text = result.Changed ? StyleResultText(result) : AppText.Format("DetailVMStyleMatches", chosen.Name);
         Announce(text, "StudioStyleApplied", StudioAnnouncementKind.Completed);
         return text;
+    }
+
+    internal static string StyleSectionName(StudioStyleSection section) => section switch
+    {
+        StudioStyleSection.Background => AppText.Get("EditorBackground"),
+        StudioStyleSection.Frame => AppText.Get("InspectorAnnotationAttachFrame.Content"),
+        StudioStyleSection.Screen => AppText.Get("SavedStyleScreenCard"),
+        StudioStyleSection.Camera => AppText.Get("DeviceSetupCamera.Text"),
+        StudioStyleSection.Marks => AppText.Get("SavedStyleMarks"),
+        StudioStyleSection.Clicks => AppText.Get("InspectorClickRingsCheckBox.Content"),
+        StudioStyleSection.Pointer => AppText.Get("InspectorPointerLabel.Text"),
+        StudioStyleSection.Captions => AppText.Get("SavedStyleCaptions"),
+        _ => StudioStyleChanges.Title(section),
+    };
+
+    private static string StyleResultText(StudioStyleApplyResult result)
+    {
+        var applied = result.Applied.Count == 0
+            ? AppText.Get("DetailVMNothingApplied")
+            : AppText.Format("DetailVMStyleApplied", string.Join(", ", result.Applied.Select(StyleSectionName)));
+        if (result.Skipped.Count == 0) return applied;
+        var skipped = result.Skipped.Select(skip => skip.Reason switch
+        {
+            StudioStyleSkipReasons.Image => AppText.Format("DetailVMStyleImage", StyleSectionName(skip.Section)),
+            StudioStyleSkipReasons.MultiClip => AppText.Format("DetailVMStyleWholeProject", StyleSectionName(skip.Section)),
+            _ => $"{StyleSectionName(skip.Section)} ({skip.Reason})",
+        });
+        return AppText.Format("DetailVMStyleSkipped", applied, string.Join(", ", skipped));
     }
 
     /// <summary>Saves the look of this project as a new style.</summary>

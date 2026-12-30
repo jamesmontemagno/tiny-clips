@@ -32,7 +32,7 @@ internal sealed class SavedClipDialogs(ICaptureSettings settings, SavedClipNotif
     {
         var hwnd = WindowNative.GetWindowHandle(GetOwner());
         if (!ShareService.Share(hwnd, new[] { path }, Path.GetFileName(path)))
-            throw new InvalidOperationException("Windows Share could not open.");
+            throw new InvalidOperationException(AppText.Get("NoticeWindowsShareFailed"));
     }
 
     public Task SaveAsAsync(string path)
@@ -50,7 +50,7 @@ internal sealed class SavedClipDialogs(ICaptureSettings settings, SavedClipNotif
                 DefaultFileExtension = extension,
                 ShowOverwritePrompt = true,
             };
-            picker.FileTypeChoices.Add($"{extension[1..].ToUpperInvariant()} file", [extension]);
+            picker.FileTypeChoices.Add(AppText.Format("NoticeFileType", extension[1..].ToUpperInvariant()), [extension]);
             return (await picker.PickSaveFileAsync())?.Path;
         }
 

@@ -44,13 +44,13 @@ public sealed class WhatsNewTests
         var elements = SettingsMarkup.Elements(markup).ToList();
         var headings = elements
             .Where(element => element.Attr("AutomationProperties.HeadingLevel") is "Level1" or "Level2")
-            .Select(element => element.Attr("Text"));
+            .Select(element => element.LocalizedAttr("Text"));
         Assert.Equal(new[] { "What's new in 3.0", "One recording, three ways to edit", "More in 3.0" }, headings);
 
-        var featured = elements.TakeWhile(element => element.Attr("Text") != "More in 3.0");
+        var featured = elements.TakeWhile(element => element.Attr("Uid") != "WelcomeNewsMore");
         var featuredRows = featured
             .Where(element => element.Attr("AutomationProperties.HeadingLevel") == "Level3")
-            .Select(element => element.Attr("Text"));
+            .Select(element => element.LocalizedAttr("Text"));
         Assert.Equal(new[] { "Annotate this frame", "Make GIF from selection", "Continue in Studio" }, featuredRows);
         var illustrations = featured.Where(element => element.Name.LocalName == "Image").ToList();
         Assert.Equal(3, illustrations.Select(image => image.Attr("Source")).Distinct().Count());

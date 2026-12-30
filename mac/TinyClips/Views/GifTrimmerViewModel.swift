@@ -80,8 +80,8 @@ final class GifTrimmerViewModel: ObservableObject {
         !closed && !isSaving && !isCropping && (preset == 0 || (winner != nil && previewedWinner))
     }
     var saveTitle: String {
-        if preset != 0 { return "Save Fitted Copy" }
-        return sourceURL == nil ? "Save GIF" : "Save a Copy"
+        if preset != 0 { return L10n.text("TrimSaveFitted") }
+        return sourceURL == nil ? L10n.text("TrimSaveGif") : L10n.text("TrimSaveCopy")
     }
     var limit: GifFitLimit? {
         if preset == 0 { return nil }
@@ -89,20 +89,20 @@ final class GifTrimmerViewModel: ObservableObject {
         return GifFitLimit(bytes: bytes, priority: priority)
     }
     var limitLabel: String {
-        if preset == 0 { return "Off" }
-        if preset > 0 { return "Under \(preset) MB" }
-        if limit?.bytes == 0 { return "Custom Limit" }
-        return "Under \(customAmount) \(megabytes ? "MB" : "KB")"
+        if preset == 0 { return L10n.text("TrimOff") }
+        if preset > 0 { return L10n.format("TrimUnderMB", preset) }
+        if limit?.bytes == 0 { return L10n.text("TrimCustomLimit") }
+        return L10n.format("TrimUnderAmount", customAmount, megabytes ? "MB" : "KB")
     }
     var selectionSummary: String {
-        totalFrames == 1 ? "1 source frame selected" : "\(edit.samples.count) of \(totalFrames) source frames selected"
+        totalFrames == 1 ? L10n.text("TrimOneSourceFrame") : L10n.format("TrimSourceFrames", edit.samples.count, totalFrames)
     }
     var outputSummary: String {
         if let winner {
-            let frames = winner.samples.count == 1 ? "1 frame" : "\(winner.samples.count) frames"
-            return "Fitted · \(winner.file.width) × \(winner.file.height) · \(frames) · \(durationLabel)"
+            let frames = L10n.count("TrimFrames", winner.samples.count)
+            return "\(L10n.text("TrimFitted")) · \(winner.file.width) × \(winner.file.height) · \(frames) · \(durationLabel)"
         }
-        return "\(preset == 0 ? "GIF" : "Edited") · \(Int(edit.size.width)) × \(Int(edit.size.height)) · \(durationLabel)"
+        return "\(preset == 0 ? "GIF" : L10n.text("TrimEdited")) · \(Int(edit.size.width)) × \(Int(edit.size.height)) · \(durationLabel)"
     }
     var status: String { statusMessage(includingBytes: false) }
     var statusDetail: String { statusMessage(includingBytes: true) }
@@ -111,18 +111,19 @@ final class GifTrimmerViewModel: ObservableObject {
         if let bytes = winner?.byteCount ?? smallest, let limit {
             let size = Self.fileSizeStatus(bytes, limit: limit.bytes, includingBytes: includingBytes)
             if let error = saveError ?? previewError { return "\(size)\n\(error)" }
-            if winner != nil, !previewedWinner, !showingFitted { return "\(size) · Preview Fitted to save." }
+            if winner != nil, !previewedWinner, !showingFitted { return "\(size) · \(L10n.text("TrimCheckFitted"))" }
             return size
         }
         if let error = saveError ?? previewError ?? fitError { return error }
-        if isMeasuring { return "Measuring…" }
-        if preset != 0 { return "Measurement canceled." }
-        return source.isVideo ? "Saves a GIF and returns to \(source.returnDestination)." : ""
+        if isMeasuring { return L10n.text("TrimMeasuring") }
+        if preset != 0 { return L10n.text("TrimCanceled") }
+        guard source.isVideo else { return "" }
+        return source.origin == .studio ? L10n.text("TrimSaveReturnStudio") : L10n.text("TrimSaveReturnVideo")
     }
 
     static func fileSizeStatus(_ bytes: Int, limit: Int, includingBytes: Bool = false) -> String {
         func size(_ count: Int, cap: Int? = nil) -> String {
-            if count < 1_000 { return count == 1 ? "1 byte" : "\(count.formatted()) bytes" }
+            if count < 1_000 { return L10n.count("TrimBytes", count) }
             let mb = count >= 1_000_000
             let amount = Decimal(count) / Decimal(mb ? 1_000_000 : 1_000)
             // Within half a rounding step, keep enough digits to show which side of the limit we're on.
@@ -130,13 +131,14 @@ final class GifTrimmerViewModel: ObservableObject {
             let digits = nearLimit ? 6 : (mb ? 2 : 1)
             let value = amount.formatted(.number.precision(.fractionLength(0...digits)))
             let label = "\(value) \(mb ? "MB" : "KB")"
-            return includingBytes ? "\(label) (\(count.formatted()) bytes)" : label
+            return includingBytes ? L10n.format("TrimByteDetails", label, count.formatted()) : label
         }
 
         let label = size(bytes, cap: limit)
-        if bytes < limit { return "File size: \(label)" }
-        let reason = bytes == limit ? "At the limit; needs 1 byte less" : "\(size(bytes - limit)) over limit"
-        return "Smallest tried: \(label). \(reason)."
+        if bytes < limit { return L10n.format("TrimSize", label) }
+        return bytes == limit
+            ? L10n.format("TrimAtLimit", label)
+            : L10n.format("TrimOverLimit", label, size(bytes - limit))
     }
 
     var durationLabel: String { String(format: "%.2f s", trimmedDurationSeconds) }
@@ -354,7 +356,7 @@ final class GifTrimmerViewModel: ObservableObject {
         isMeasuring = false
         switch result {
         case .failure(let error):
-            fitError = "Could not measure the GIF: \(error.localizedDescription)"
+            fitError = L10n.format("TrimMeasureError", error.localizedDescription)
         case .success(.missed(let smallest)):
             self.smallest = smallest
         case .success(.winner(let output)):

@@ -31,12 +31,12 @@
                         x:Name="TitleText"
                         AutomationProperties.LiveSetting="Polite"
                         Style="{StaticResource BodyStrongTextBlockStyle}"
-                        Text="Processing…" />
+                        x:Uid="OverlayUIProcessing" />
                     <TextBlock
                         x:Name="CaptionText"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Style="{StaticResource CaptionTextBlockStyle}"
-                        Text="Finalizing your clip"
+                        x:Uid="OverlayUIFinalizing"
                         TextTrimming="CharacterEllipsis" />
                 </StackPanel>
             </StackPanel>

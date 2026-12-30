@@ -242,7 +242,7 @@ public sealed class OnboardingViewModelTests
 
         Assert.False(fixture.ViewModel.LaunchAtLogin);
         Assert.False(fixture.Settings.LaunchAtLogin);
-        Assert.Contains("Couldn't", fixture.ViewModel.LaunchAtLoginNote);
+        Assert.Equal(AppText.Get("WelcomeLoginUnconfirmed"), fixture.ViewModel.LaunchAtLoginNote);
         Assert.True(fixture.ViewModel.CanChangeLaunchAtLogin);
 
         fixture.ViewModel.LaunchAtLogin = true;
@@ -261,7 +261,7 @@ public sealed class OnboardingViewModelTests
         await fixture.ViewModel.RefreshAsync();
 
         Assert.False(fixture.ViewModel.CanChangeLaunchAtLogin);
-        Assert.Contains("Couldn't", fixture.ViewModel.LaunchAtLoginNote);
+        Assert.Equal(AppText.Get("WelcomeLoginUnconfirmed"), fixture.ViewModel.LaunchAtLoginNote);
     }
 
     [Fact]
@@ -276,13 +276,14 @@ public sealed class OnboardingViewModelTests
 
         var toggle = Assert.Single(elements, element => element.Attr("AutomationProperties.AutomationId") == "OnboardingLaunchAtLoginToggle");
         Assert.Equal("OnboardingLaunchAtLoginToggle", toggle.Attr("AutomationProperties.AutomationId"));
-        Assert.Equal("Launch at login", toggle.Attr("AutomationProperties.Name"));
+        Assert.Equal("Launch at login", toggle.LocalizedAttr("AutomationProperties.Name"));
         Assert.Equal("{x:Bind ViewModel.CanChangeLaunchAtLogin, Mode=OneWay}", toggle.Attr("IsEnabled"));
         Assert.Equal(
             ["LaunchAtLogin", "RecordingCountdown", "ShowSaveNotifications"],
             SettingsMarkup.TwoWayViewModelProperties(markup).Order());
         var countdown = Assert.Single(elements, element =>
-            element.Attr("AutomationProperties.Name") == "Countdown before video and GIF recording");
+            element.Name.LocalName == "ToggleSwitch" &&
+            element.LocalizedAttr("AutomationProperties.Name") == "Countdown before video and GIF recording");
         Assert.Equal("ToggleSwitch", countdown.Name.LocalName);
         Assert.Equal("{x:Bind ViewModel.RecordingCountdown, Mode=TwoWay}", countdown.Attr("IsOn"));
     }
@@ -300,8 +301,8 @@ public sealed class OnboardingViewModelTests
         {
             var toggle = Assert.Single(elements, element => element.Attr("AutomationProperties.AutomationId") == id);
             Assert.Equal("ToggleSwitch", toggle.Name.LocalName);
-            Assert.False(string.IsNullOrWhiteSpace(toggle.Attr("AutomationProperties.Name")));
-            Assert.Contains("must stay on", toggle.Attr("AutomationProperties.HelpText"));
+            Assert.False(string.IsNullOrWhiteSpace(toggle.LocalizedAttr("AutomationProperties.Name")));
+            Assert.Contains("must stay on", toggle.LocalizedAttr("AutomationProperties.HelpText"));
             Assert.Equal($"{{x:Bind ViewModel.{property}, Mode=OneWay}}", toggle.Attr("IsOn"));
             Assert.Equal("OnScreenshotOutputToggled", toggle.Attr("Toggled"));
         }
@@ -317,15 +318,20 @@ public sealed class OnboardingViewModelTests
     public void CompletionPage_ShowsTrayGuidanceBeforeAlternativeKeyBindings()
     {
         var elements = SettingsMarkup.Elements("OnboardingWindow.xaml").ToList();
-        var title = elements.FindIndex(element => element.Attr("Text") == "You're all set");
+        var title = elements.FindIndex(element => element.Attr("Uid") == "WelcomeReady");
+        Assert.True(title >= 0);
+        Assert.Equal("You're all set", elements[title].LocalizedAttr("Text"));
         var illustration = elements.FindIndex(element =>
-            element.Attr("AutomationProperties.Name") == "Windows taskbar illustration. Tiny Clips is in the system tray near the clock.");
-        var alternative = elements.FindIndex(element => element.Attr("Text") == "Or use a key binding");
+            element.Attr("Uid") == "WelcomeTrayIllustration");
+        var alternative = elements.FindIndex(element => element.Attr("Uid") == "WelcomeAlternative");
         var bindings = elements.FindIndex(element =>
             element.Attribute(XName.Get("Name", "http://schemas.microsoft.com/winfx/2006/xaml"))?.Value == "ScreenshotShortcut");
 
-        Assert.True(title >= 0 && title < illustration);
+        Assert.True(title < illustration);
         Assert.True(illustration < alternative && alternative < bindings);
+        Assert.Equal("Windows taskbar illustration. Tiny Clips is in the system tray near the clock.",
+            elements[illustration].LocalizedAttr("AutomationProperties.Name"));
+        Assert.Equal("Or use a key binding", elements[alternative].LocalizedAttr("Text"));
     }
 
     [Fact]
@@ -340,7 +346,7 @@ public sealed class OnboardingViewModelTests
         var model = new OnboardingViewModel(new FakeLaunchAtLogin(), settings);
 
         Assert.False(model.RecordingCountdown);
-        Assert.Equal("Custom", model.RecordingCountdownOffContent);
+        Assert.Equal(AppText.Get("WelcomeCustom"), model.RecordingCountdownOffContent);
         Assert.False(model.CopyScreenshotToClipboard);
         Assert.True(model.SaveScreenshotToDisk);
         model.SaveScreenshotToDisk = model.SaveScreenshotToDisk;
@@ -351,7 +357,7 @@ public sealed class OnboardingViewModelTests
         Assert.Equal(writesBefore, storage.Writes);
         Assert.True(settings.VideoCountdownEnabled);
         Assert.False(settings.GifCountdownEnabled);
-        Assert.Equal("Custom", model.RecordingCountdownOffContent);
+        Assert.Equal(AppText.Get("WelcomeCustom"), model.RecordingCountdownOffContent);
     }
 
     [Theory]
@@ -376,7 +382,7 @@ public sealed class OnboardingViewModelTests
         Assert.Equal(5, fixture.Settings.GifCountdownDuration);
         Assert.True(fixture.Settings.ScreenshotCountdownEnabled);
         Assert.Equal(enabled, fixture.ViewModel.RecordingCountdown);
-        Assert.Equal("Off", fixture.ViewModel.RecordingCountdownOffContent);
+        Assert.Equal(AppText.Get("WelcomeOff"), fixture.ViewModel.RecordingCountdownOffContent);
     }
 
     [Fact]

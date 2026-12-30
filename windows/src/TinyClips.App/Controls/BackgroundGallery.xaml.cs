@@ -22,7 +22,7 @@ public sealed partial class BackgroundGallery : UserControl
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or InvalidOperationException or KeyNotFoundException)
         {
-            ShowError($"Couldn't load the background gallery. {ex.Message}");
+            ShowError(AppText.Format("BackdropFailure", ex.Message));
         }
     }
 
@@ -57,7 +57,7 @@ public sealed partial class BackgroundGallery : UserControl
         CustomImageRequested?.Invoke(this, EventArgs.Empty);
 
     private void OnThumbnailFailed(object sender, ExceptionRoutedEventArgs e) =>
-        ShowError($"Couldn't load a background thumbnail. {e.ErrorMessage}");
+        ShowError(AppText.Format("BackdropPreviewFailure", e.ErrorMessage));
 
     private void ShowError(string message)
     {

@@ -30,14 +30,38 @@ internal static class EditorEscapeConfirmation
     public static async Task<bool> ConfirmAsync(
         FrameworkElement owner, EditorEscapePrompt prompt, EditorEscapeSurface surface)
     {
+        var discard = EditorEscape.IsDestructive(prompt);
         var dialog = new ContentDialog
         {
-            Title = EditorEscape.Title(prompt, surface),
-            Content = EditorEscape.Message(prompt, surface),
-            PrimaryButtonText = EditorEscape.ConfirmButtonText(prompt, surface),
-            CloseButtonText = "Cancel",
+            Title = surface switch
+            {
+                EditorEscapeSurface.ScreenshotEditor => discard ? AppText.Get("EditorDiscardTitle") : AppText.Get("EditorCloseTitle"),
+                EditorEscapeSurface.VideoTrimmer or EditorEscapeSurface.GifTrimmer =>
+                    discard ? AppText.Get("TrimDiscardChangesTitle") : AppText.Get("TrimCloseTitle"),
+                _ => EditorEscape.Title(prompt, surface),
+            },
+            Content = surface switch
+            {
+                EditorEscapeSurface.ScreenshotEditor => discard ? AppText.Get("EditorDiscardAnnotations") : AppText.Get("EditorCloseSaved"),
+                EditorEscapeSurface.VideoTrimmer => discard ? AppText.Get("TrimDiscardRecordingChanges") : AppText.Get("TrimCloseRecording"),
+                EditorEscapeSurface.GifTrimmer => discard ? AppText.Get("TrimDiscardGifChanges") : AppText.Get("TrimCloseGif"),
+                _ => EditorEscape.Message(prompt, surface),
+            },
+            PrimaryButtonText = surface switch
+            {
+                EditorEscapeSurface.ScreenshotEditor => discard ? AppText.Get("EditorDiscard") : AppText.Get("EditorCloseButton"),
+                EditorEscapeSurface.VideoTrimmer or EditorEscapeSurface.GifTrimmer =>
+                    discard ? AppText.Get("TrimDiscardChanges") : AppText.Get("TrimCloseTrimmer"),
+                _ => EditorEscape.ConfirmButtonText(prompt, surface),
+            },
+            CloseButtonText = surface switch
+            {
+                EditorEscapeSurface.ScreenshotEditor => AppText.Get("EditorCancel"),
+                EditorEscapeSurface.VideoTrimmer or EditorEscapeSurface.GifTrimmer => AppText.Get("TrimCancel"),
+                _ => "Cancel",
+            },
             // Losing work takes a deliberate choice; a close that loses nothing is one Enter away.
-            DefaultButton = EditorEscape.IsDestructive(prompt)
+            DefaultButton = discard
                 ? ContentDialogButton.Close
                 : ContentDialogButton.Primary,
             XamlRoot = owner.XamlRoot,

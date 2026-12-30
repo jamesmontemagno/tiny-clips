@@ -44,7 +44,7 @@ public sealed partial class StudioWindow
         }
         catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or IOException or UnauthorizedAccessException)
         {
-            ViewModel.ShowError($"Could not open the image: {ex.Message}");
+            ViewModel.ShowError(AppText.Format("HandoffImage", ex.Message));
         }
         finally
         {
@@ -70,7 +70,7 @@ public sealed partial class StudioWindow
         }
         catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or IOException or UnauthorizedAccessException)
         {
-            ViewModel.ShowError($"Could not open the video: {ex.Message}");
+            ViewModel.ShowError(AppText.Format("HandoffVideo", ex.Message));
         }
         finally
         {
@@ -95,7 +95,7 @@ public sealed partial class StudioWindow
         }
         catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or IOException or UnauthorizedAccessException)
         {
-            ViewModel.ShowError($"Could not open the spoken recording: {ex.Message}");
+            ViewModel.ShowError(AppText.Format("HandoffSpeech", ex.Message));
         }
         finally
         {
@@ -118,7 +118,7 @@ public sealed partial class StudioWindow
         }
         catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or IOException or UnauthorizedAccessException)
         {
-            ViewModel.ShowError($"Could not open the music file: {ex.Message}");
+            ViewModel.ShowError(AppText.Format("HandoffMusic", ex.Message));
         }
     }
 

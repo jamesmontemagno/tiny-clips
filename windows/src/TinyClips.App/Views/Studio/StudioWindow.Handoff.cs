@@ -49,7 +49,7 @@ public sealed partial class StudioWindow
         var cameBack = false;
         try
         {
-            Announce("Drawing the frame.", "StudioFramePreparing", AutomationNotificationKind.Other, AutomationNotificationProcessing.MostRecent);
+            Announce(AppText.Get("HandoffDraw"), "StudioFramePreparing", AutomationNotificationKind.Other, AutomationNotificationProcessing.MostRecent);
             if (await ViewModel.RenderFrameAtPlayheadAsync(request.Token) is not { } png || _isClosed) return;
             switch (action)
             {
@@ -72,7 +72,7 @@ public sealed partial class StudioWindow
             {
                 Activate();
                 FocusFrameMenu(collapsed);
-                Announce("Back to Studio.", "StudioHandoffReturned", AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.MostRecent);
+                Announce(AppText.Get("HandoffBack"), "StudioHandoffReturned", AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.MostRecent);
             }
         }
     }
@@ -85,14 +85,14 @@ public sealed partial class StudioWindow
             await stream.WriteAsync(png.AsBuffer()).AsTask(token);
             stream.Seek(0);
             await ClipboardService.SetBitmapContentAsync(stream, token, request: copy);
-            if (!_isClosed) FrameCopiedToast.Show("Frame copied");
+            if (!_isClosed) FrameCopiedToast.Show(AppText.Get("TrimCopiedFrame"));
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         catch (Exception ex)
         {
             ViewModel.ShowError(ex.HResult == ClipboardPublisher.ClipboardBusy
-                ? "The clipboard is busy. Try Copy frame again."
-                : "The frame couldn't be copied to the clipboard. Try Copy frame again.");
+                ? AppText.Get("HandoffClipBusy")
+                : AppText.Get("HandoffClipError"));
         }
     }
 
@@ -106,7 +106,7 @@ public sealed partial class StudioWindow
             var saved = await ScreenshotExportFile.WriteNewAsync(path,
                 (stage, cancel) => File.WriteAllBytesAsync(stage, png, cancel), token);
             App.ShowSaveNotification(saved);
-            Announce($"Frame saved as {Path.GetFileName(saved)}.", "StudioFrameSaved",
+            Announce(AppText.Format("HandoffSaved", Path.GetFileName(saved)), "StudioFrameSaved",
                 AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.MostRecent);
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
@@ -114,7 +114,7 @@ public sealed partial class StudioWindow
         {
             CrashDiagnostics.Log("StudioFrameSave", ex, handled: true);
             App.ShowSaveFailureNotification(Path.GetFileName(path ?? "Studio frame.png"));
-            if (!_isClosed) ViewModel.ShowError($"The frame couldn't be saved: {ex.Message}");
+            if (!_isClosed) ViewModel.ShowError(AppText.Format("HandoffSaveError", ex.Message));
         }
     }
 
@@ -132,7 +132,7 @@ public sealed partial class StudioWindow
             {
                 if (ReferenceEquals(_handoff, request)) _handoff = null;
             });
-            if (!shown && !_isClosed) ViewModel.ShowError("The frame couldn't be loaded. Try Annotate this frame again.");
+            if (!shown && !_isClosed) ViewModel.ShowError(AppText.Get("HandoffLoadError"));
             return true;
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested)
@@ -142,7 +142,7 @@ public sealed partial class StudioWindow
         catch (Exception ex)
         {
             CrashDiagnostics.Log("StudioFrameAnnotation", ex, handled: true);
-            if (!_isClosed) ViewModel.ShowError("The frame couldn't be opened in the screenshot editor. Try again.");
+            if (!_isClosed) ViewModel.ShowError(AppText.Get("HandoffOpenError"));
             return false;
         }
     }
@@ -191,7 +191,7 @@ public sealed partial class StudioWindow
         {
             var text = highlight.Range is { } range
                 ? $"{highlight.Tag}  {highlight.Name}  ({StudioEditorModel.FormatTime(range.Start)}–{StudioEditorModel.FormatTime(range.End)})"
-                : $"{highlight.Tag}  {highlight.Name}  (needs review)";
+                : AppText.Format("LaneUIHighlightNeedsReview", highlight.Tag, highlight.Name);
             var item = new ToggleMenuFlyoutItem
             {
                 Text = text,
@@ -203,13 +203,13 @@ public sealed partial class StudioWindow
         }
 
         if (menu.Items.Count > 0) menu.Items.Add(new MenuFlyoutSeparator());
-        menu.Items.Add(CollapsedItem("Highlight at playhead", "StudioCollapsedAddHighlightItem", StudioGlyphs.Highlight,
+        menu.Items.Add(CollapsedItem(AppText.Get("LaneUIHighlightAtPlayhead"), "StudioCollapsedAddHighlightItem", StudioGlyphs.Highlight,
             ViewModel.CanAddHighlight, () => _ = ViewModel.AddHighlightAtPlayheadAsync(), "Shift+I"));
-        menu.Items.Add(CollapsedItem("Play highlight", "StudioCollapsedPlayHighlightItem", "\uE768",
+        menu.Items.Add(CollapsedItem(AppText.Get("LaneUIPlay"), "StudioCollapsedPlayHighlightItem", "\uE768",
             ViewModel.IsSelectedHighlightResolved, ViewModel.PlaySelectedHighlight));
-        menu.Items.Add(CollapsedItem("Loop highlight", "StudioCollapsedLoopHighlightItem", "\uE8EE",
+        menu.Items.Add(CollapsedItem(AppText.Get("LaneUILoop"), "StudioCollapsedLoopHighlightItem", "\uE8EE",
             ViewModel.IsSelectedHighlightResolved, ViewModel.LoopSelectedHighlight, "L"));
-        menu.Items.Add(CollapsedItem("Make GIF…", "StudioCollapsedMakeGifItem", "\uE91B", ViewModel.CanMakeHighlightGif,
+        menu.Items.Add(CollapsedItem(AppText.Get("StudioMakeGif.Text"), "StudioCollapsedMakeGifItem", "\uE91B", ViewModel.CanMakeHighlightGif,
             () => _ = MakeHighlightGifAsync(() => CollapsedHighlightsButton.Focus(FocusState.Programmatic))));
 
         static MenuFlyoutItem CollapsedItem(string text, string id, string glyph, bool isEnabled, Action click, string? keys = null)
@@ -235,12 +235,12 @@ public sealed partial class StudioWindow
         GifTrimmerWindow? gif = null;
         try
         {
-            Announce("Preparing the GIF.", "StudioGifPreparing", AutomationNotificationKind.Other, AutomationNotificationProcessing.MostRecent);
+            Announce(AppText.Get("HandoffGif"), "StudioGifPreparing", AutomationNotificationKind.Other, AutomationNotificationProcessing.MostRecent);
             source = await ViewModel.PrepareGifAsync(range, request.Token);
             if (source is null || _isClosed) return;
             if (!App.OpenGifSelection(source, out gif))
             {
-                ViewModel.ShowError("The GIF editor couldn't open.");
+                ViewModel.ShowError(AppText.Get("HandoffGifOpen"));
                 return;
             }
             source = null;
@@ -252,7 +252,7 @@ public sealed partial class StudioWindow
         catch (Exception ex)
         {
             CrashDiagnostics.Log("StudioMakeGif", ex, handled: true);
-            if (!_isClosed) ViewModel.ShowError($"The GIF editor couldn't open: {ex.Message}");
+            if (!_isClosed) ViewModel.ShowError(AppText.Format("HandoffGifFailure", ex.Message));
         }
         finally
         {
@@ -265,7 +265,7 @@ public sealed partial class StudioWindow
                 {
                     Activate();
                     if (!focusBack()) ExportButton.Focus(FocusState.Programmatic);
-                    Announce("Back to Studio.", "StudioHandoffReturned", AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.MostRecent);
+                    Announce(AppText.Get("HandoffBack"), "StudioHandoffReturned", AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.MostRecent);
                 }
             }
         }
@@ -279,7 +279,7 @@ public sealed partial class StudioWindow
         _handoff?.Cancel();
         if (_gifChildren.LastOrDefault(child => !child.IsClosed) is not { } gif) return false;
         gif.Activate();
-        ViewModel.ShowError("Close the GIF editor first. It is still using this project's recordings.");
+        ViewModel.ShowError(AppText.Get("HandoffCloseGif"));
         return true;
     }
 }

@@ -755,7 +755,7 @@ public sealed class StudioWindowService : IStudioProjectHost
             var copy = Task.Run(() => _store.OpenProjectFolder(path));
             if (await Task.WhenAny(copy, Task.Delay(OpeningNoticeDelay)) != copy)
             {
-                Notify(StudioProjectFolderText.GetOpeningMessage(key));
+                Notify(AppText.Format("FolderOpening", Path.GetFileName(Path.TrimEndingDirectorySeparator(key))));
             }
 
             var project = await copy;
@@ -765,7 +765,7 @@ public sealed class StudioWindowService : IStudioProjectHost
         }
         catch (Exception ex)
         {
-            return new StudioProjectOpenResult(null, StudioProjectFolderText.GetOpenFailure(ex));
+            return new StudioProjectOpenResult(null, StudioProjectDisplay.OpenFailure(ex));
         }
         finally
         {

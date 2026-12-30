@@ -74,7 +74,7 @@ public sealed partial class SettingsWindow : Window
         using (_openTrace?.Measure(WindowOpenPhase.Xaml))
         {
             InitializeComponent();
-            Title = $"{BuildFlavor.DisplayName} Settings";
+            Title = AppText.Format("SettingsWindowTitle", BuildFlavor.DisplayName);
             WindowCaptureVisibility.Register(this);
         }
 
@@ -423,7 +423,7 @@ public sealed partial class SettingsWindow : Window
 
             if (properties.Size > MaximumTranscriptSizeInBytes)
             {
-                await ShowTranscriptLoadErrorAsync("The selected transcript is larger than 1 MB.");
+                await ShowTranscriptLoadErrorAsync(AppText.Get("PromptTooLarge"));
                 return;
             }
 
@@ -435,8 +435,7 @@ public sealed partial class SettingsWindow : Window
         }
         catch (Exception)
         {
-            await ShowTranscriptLoadErrorAsync(
-                "The selected file could not be loaded. Choose a plain-text file that is 1 MB or smaller.");
+            await ShowTranscriptLoadErrorAsync(AppText.Get("PromptFileError"));
         }
     }
 
@@ -449,10 +448,10 @@ public sealed partial class SettingsWindow : Window
 
         var dialog = new ContentDialog
         {
-            CloseButtonText = "Close",
+            CloseButtonText = AppText.Get("PromptClose"),
             Content = message,
             DefaultButton = ContentDialogButton.Close,
-            Title = "Unable to load transcript",
+            Title = AppText.Get("PromptReadTitle"),
         };
 
         // Shown after a file picker and a file read, so another dialog may have opened in the
@@ -460,7 +459,7 @@ public sealed partial class SettingsWindow : Window
         // must not throw.
         if (await SettingsDialog.TryShowAsync(dialog, RootGrid.XamlRoot) is null)
         {
-            App.ShowMessageNotification($"The transcript was not loaded. {message}");
+            App.ShowMessageNotification(AppText.Format("PromptReadNotification", message));
         }
     }
 }

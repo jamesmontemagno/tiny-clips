@@ -155,9 +155,9 @@ struct RecordingVideoCodec {
         requested != actual
     }
 
-    func fallbackMessage(context: String = "this recording") -> String? {
+    func fallbackMessage(context: String = L10n.text("RecoveryUIRecordingContext")) -> String? {
         guard didFallback else { return nil }
-        return "\(requested.label) is not available for \(context). TinyClips is recording with \(actual.label) instead."
+        return L10n.format("RecoveryUICodecFallback", requested.label, context, actual.label)
     }
 }
 
@@ -399,12 +399,14 @@ struct RecoveredWebcam: Equatable {
     }
 
     func note(includingPath: Bool) -> String {
-        if isInSaveFolder {
-            return "The webcam recording was saved \(includingPath ? "at \(url.path)" : "in the video save folder")."
+        guard includingPath else {
+            return isInSaveFolder
+                ? "The webcam recording was saved in the video save folder."
+                : "The webcam recording was kept in temporary storage."
         }
-        return includingPath
-            ? "The webcam recording is temporarily available at \(url.path). Copy it now to keep it."
-            : "The webcam recording was kept in temporary storage."
+        return isInSaveFolder
+            ? L10n.format("RecoveryUIWebcamSaved", url.path)
+            : L10n.format("RecoveryUIWebcamTemporary", url.path)
     }
 }
 
@@ -429,12 +431,12 @@ struct KeptUnfinishedRecording: Equatable {
     /// Says where the file is. It has no index, so it is not described as a saved video. An
     /// agent is told only the kind of place, never the path.
     func note(includingPath: Bool) -> String {
-        let place: String
         if includingPath {
-            place = isInSaveFolder ? "at \(url.path)" : "for a day at \(url.path)"
-        } else {
-            place = isInSaveFolder ? "in the video save folder" : "in temporary storage for a day"
+            return isInSaveFolder
+                ? L10n.format("RecoveryUIUnfinishedSaved", url.path)
+                : L10n.format("RecoveryUIUnfinishedTemporary", url.path)
         }
+        let place = isInSaveFolder ? "in the video save folder" : "in temporary storage for a day"
         return "The unfinished file was kept \(place). It is incomplete, so it may need a video repair tool to open."
     }
 
@@ -442,7 +444,8 @@ struct KeptUnfinishedRecording: Equatable {
     func appendingNote(to text: String, includingPath: Bool) -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let last = trimmed.last else { return note(includingPath: includingPath) }
-        let sentence = ".!?".contains(last) ? trimmed : trimmed + "."
+        let punctuation = includingPath ? ".!?。！？…" : ".!?"
+        let sentence = punctuation.contains(last) ? trimmed : trimmed + "."
         return "\(sentence) \(note(includingPath: includingPath))"
     }
 
@@ -454,13 +457,17 @@ struct KeptUnfinishedRecording: Equatable {
         kept: KeptUnfinishedRecording?,
         webcam: RecoveredWebcam? = nil
     ) -> String {
-        guard stoppedByFailure || kept != nil || webcam != nil else { return "Video save failed: \(details)" }
-        let summary = stoppedByFailure
-            ? "Recording stopped because the video file could not be written."
-            : (webcam == nil ? "Video save failed." : "The screen recording could not be saved.")
+        guard stoppedByFailure || kept != nil || webcam != nil else {
+            return L10n.format("RecoveryUIVideoSaveFailed", details)
+        }
         let notes = [kept?.note(includingPath: true), webcam?.note(includingPath: true)].compactMap { $0 }
-        let outcome = notes.isEmpty ? "No recording could be saved." : notes.joined(separator: " ")
-        return "\(summary) \(outcome) Details: \(details)"
+        let outcome = notes.isEmpty ? L10n.text("RecoveryUINothingSaved") : notes.joined(separator: " ")
+        if stoppedByFailure {
+            return L10n.format("RecoveryUIRecordingStopped", outcome, details)
+        }
+        return webcam == nil
+            ? L10n.format("RecoveryUIVideoSaveOutcome", outcome, details)
+            : L10n.format("RecoveryUIScreenSaveOutcome", outcome, details)
     }
 }
 
@@ -611,7 +618,7 @@ final class WebcamRecorder: NSObject, @unchecked Sendable {
                 width: width,
                 height: height
             )
-            if let fallbackMessage = resolvedVideoCodec.fallbackMessage(context: "the webcam overlay") {
+            if let fallbackMessage = resolvedVideoCodec.fallbackMessage(context: L10n.text("RecoveryUIWebcamContext")) {
                 onVideoCodecFallback?(fallbackMessage)
             }
             let videoInputResult = RecordingVideoCodecResolver.makeVideoInput(
@@ -621,7 +628,7 @@ final class WebcamRecorder: NSObject, @unchecked Sendable {
                 writer: writer
             )
             let input = videoInputResult.input
-            if let fallbackMessage = videoInputResult.fallback?.fallbackMessage(context: "the webcam overlay") {
+            if let fallbackMessage = videoInputResult.fallback?.fallbackMessage(context: L10n.text("RecoveryUIWebcamContext")) {
                 onVideoCodecFallback?(fallbackMessage)
             }
             input.expectsMediaDataInRealTime = true
@@ -903,6 +910,7 @@ class VideoRecorder: NSObject, @unchecked Sendable {
     private var systemAudioMuted = false
     private var microphoneMuted = false
     private var selectedMicrophoneID = ""
+    private var reportsMicrophoneErrorsToAutomation = false
     private var resolvedVideoCodec: VideoCodec = .h264
     private var outputURL: URL?
     private var recordingStartedAtUptime: TimeInterval?
@@ -1018,6 +1026,9 @@ class VideoRecorder: NSObject, @unchecked Sendable {
 
         self.recordSystemAudio = recordSystemAudio
         self.recordMicrophone = recordMicrophone
+        // Only preauthorized Agent Control takes skip the permission prompt. Their error
+        // callbacks and post-stop warnings are also returned to the agent verbatim.
+        self.reportsMicrophoneErrorsToAutomation = !requestMicrophonePermission
         self.microphoneLimiterEnabled = settings.microphoneLimiterEnabled
         self.windNoiseRemovalEnabled = settings.windNoiseRemovalEnabled
         self.audioOffsetTime = RecordingTimelineMath.audioOffsetTime(
@@ -1127,7 +1138,7 @@ class VideoRecorder: NSObject, @unchecked Sendable {
                 } else {
                     self.recordMicrophone = false
                     self.micAudioInput = nil
-                    onMicrophoneError?("Microphone permission was denied.")
+                    onMicrophoneError?(L10n.text("NoticeMicrophonePermissionDenied"))
                 }
             }
         } catch {
@@ -1191,13 +1202,15 @@ class VideoRecorder: NSObject, @unchecked Sendable {
             lastMicSignalAt = now
             onMicrophoneWarning?(nil)
         } else if matchesFormat, now - lastMicSignalAt > microphoneSignalTimeoutSeconds {
-            onMicrophoneWarning?("No microphone input detected or microphone may be muted.")
+            onMicrophoneWarning?(L10n.text("RecoveryUINoMicrophoneInput"))
         }
 
         writingQueue.async { [weak self] in
             guard let self, !self.isPaused, !self.microphoneMuted, self.hasStartedWriting, let micAudioInput = self.micAudioInput, micAudioInput.isReadyForMoreMediaData else { return }
             if self.microphoneFormatWatch.shouldReport(sampleIsUsable: matchesFormat, now: now) {
-                self.onMicrophoneError?("The microphone is sending an unexpected audio format. Recording continues without microphone audio until the expected format returns.")
+                self.onMicrophoneError?(self.reportsMicrophoneErrorsToAutomation
+                    ? "The microphone is sending an unexpected audio format. Recording continues without microphone audio until the expected format returns."
+                    : L10n.text("RecoveryUIMicrophoneFormat"))
             }
             guard matchesFormat else { return }
 
@@ -1206,7 +1219,9 @@ class VideoRecorder: NSObject, @unchecked Sendable {
             // its audio over what is already there, so it is dropped instead.
             let hasUsableTiming = CMSampleBufferGetPresentationTimeStamp(sampleBuffer).isNumeric
             if self.microphoneTimingWatch.shouldReport(sampleIsUsable: hasUsableTiming, now: CACurrentMediaTime()) {
-                self.onMicrophoneError?("The microphone's audio has no usable timing, so it is not being recorded. The recording continues without it until the timing returns.")
+                self.onMicrophoneError?(self.reportsMicrophoneErrorsToAutomation
+                    ? "The microphone's audio has no usable timing, so it is not being recorded. The recording continues without it until the timing returns."
+                    : L10n.text("RecoveryUIMicrophoneTiming"))
             }
             guard hasUsableTiming else {
                 self.debugLifecycle("dropped microphone sample without a usable timestamp")
@@ -1417,9 +1432,12 @@ class VideoRecorder: NSObject, @unchecked Sendable {
             object: session,
             queue: .main
         ) { [weak self] notification in
+            guard let self else { return }
             let error = (notification.userInfo?[AVCaptureSessionErrorKey] as? NSError)?.localizedDescription
-                ?? "Microphone became unavailable."
-            self?.onMicrophoneError?(error)
+                ?? (self.reportsMicrophoneErrorsToAutomation
+                    ? "Microphone became unavailable."
+                    : L10n.text("RecoveryUIMicrophoneLost"))
+            self.onMicrophoneError?(error)
         }
         microphoneObservers.append(runtimeObserver)
 
@@ -1428,7 +1446,10 @@ class VideoRecorder: NSObject, @unchecked Sendable {
             object: session,
             queue: .main
         ) { [weak self] _ in
-            self?.onMicrophoneError?("Microphone input was interrupted.")
+            guard let self else { return }
+            self.onMicrophoneError?(self.reportsMicrophoneErrorsToAutomation
+                ? "Microphone input was interrupted."
+                : L10n.text("RecoveryUIMicrophoneInterrupted"))
         }
         microphoneObservers.append(interruptedObserver)
 
@@ -1515,7 +1536,9 @@ class VideoRecorder: NSObject, @unchecked Sendable {
     func microphoneWarningAfterStop(at url: URL, recordingDuration: TimeInterval, showedAlert: Bool) async -> String? {
         let wroteAudio = lastMicrophonePresentationTime != nil
         if microphoneFormatWatch.needsStopWarning(wroteAudio: wroteAudio, showedAlert: showedAlert) {
-            return "Some or all microphone audio is missing because the microphone sent an unexpected audio format."
+            return reportsMicrophoneErrorsToAutomation
+                ? "Some or all microphone audio is missing because the microphone sent an unexpected audio format."
+                : L10n.text("RecoveryUIMicrophoneMissingAudio")
         }
         // The microphone is added last. An empty system input may be omitted from the file.
         guard wroteAudio, audioTrackKinds.last == .microphone else { return nil }
@@ -1526,7 +1549,9 @@ class VideoRecorder: NSObject, @unchecked Sendable {
               let range = try? await microphone.load(.timeRange),
               RecordingTimelineMath.microphoneTrackIsOverlong(range.duration.seconds, recordingDuration: recordingDuration)
         else { return nil }
-        return "The microphone track is much longer than the recording and may sound distorted. Check the audio before sharing."
+        return reportsMicrophoneErrorsToAutomation
+            ? "The microphone track is much longer than the recording and may sound distorted. Check the audio before sharing."
+            : L10n.text("RecoveryUIMicrophoneLongTrack")
     }
 
     private func finishWriting() async throws -> URL {

@@ -127,6 +127,7 @@ public sealed partial class ScreenshotEditorWindow : Window
         using (_openTrace?.Measure(WindowOpenPhase.Xaml))
         {
             InitializeComponent();
+            Title = AppText.Get("EditorWindowTitle");
             WindowCaptureVisibility.Register(this);
         }
         DeleteScreenshotButton.IsEnabled = !isTemporarySource;
@@ -144,7 +145,7 @@ public sealed partial class ScreenshotEditorWindow : Window
             }
             catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
             {
-                ShowOutputWarning($"Could not load default annotation settings. {ex.Message}");
+                ShowOutputWarning(AppText.Format("ShotToolsDefaultSettingsError", ex.Message));
             }
             _controller = new EditorController(
                 DispatcherQueue, settings.ScreenshotEditorDefaultTool, settings.ScreenshotEditorShapeDefaults, defaults);
@@ -158,7 +159,7 @@ public sealed partial class ScreenshotEditorWindow : Window
                 }
                 catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
                 {
-                    ShowOutputWarning($"Could not remember default annotation settings. {ex.Message}");
+                    ShowOutputWarning(AppText.Format("ShotRememberDefaultsFailed", ex.Message));
                 }
             };
             Toolbar.Attach(_controller);
@@ -300,7 +301,7 @@ public sealed partial class ScreenshotEditorWindow : Window
         if (_controller.Bitmap is null)
         {
             ImageSizeText.Text = string.Empty;
-            AutomationProperties.SetName(OutputScaleButton, "Output resolution");
+            AutomationProperties.SetName(OutputScaleButton, AppText.Get("EditorResolution"));
             return;
         }
 
@@ -309,7 +310,7 @@ public sealed partial class ScreenshotEditorWindow : Window
         var outputWidth = size.Width;
         var outputHeight = size.Height;
         ImageSizeText.Text = $"{outputWidth} × {outputHeight} px";
-        AutomationProperties.SetName(OutputScaleButton, $"Output resolution, {outputWidth} by {outputHeight} pixels");
+        AutomationProperties.SetName(OutputScaleButton, AppText.Format("EditorResolutionPixels", outputWidth, outputHeight));
     }
 
     private void OnOutputScaleChanged(object sender, RangeBaseValueChangedEventArgs e)
@@ -420,10 +421,10 @@ public sealed partial class ScreenshotEditorWindow : Window
             {
                 var dialog = new ContentDialog
                 {
-                    Title = "Discard this screenshot?",
-                    Content = "This screenshot hasn't been saved yet. Closing may discard the image and any edits.",
-                    PrimaryButtonText = "Discard screenshot",
-                    CloseButtonText = "Keep editing",
+                    Title = AppText.Get("EditorUnsavedTitle"),
+                    Content = AppText.Get("EditorUnsavedMessage"),
+                    PrimaryButtonText = AppText.Get("EditorDiscardUnsaved"),
+                    CloseButtonText = AppText.Get("EditorKeepEditing"),
                     DefaultButton = ContentDialogButton.Close,
                     XamlRoot = RootGrid.XamlRoot,
                     RequestedTheme = RootGrid.RequestedTheme,
@@ -536,7 +537,7 @@ public sealed partial class ScreenshotEditorWindow : Window
         {
             System.Diagnostics.Debug.WriteLine($"Background image selection failed: {ex}");
             if (!_isClosed && !token.IsCancellationRequested)
-                App.ShowMessageNotification($"Couldn't load background image. {ex.Message}");
+                App.ShowMessageNotification(AppText.Format("ShotLoadBackground", ex.Message));
         }
         finally
         {
@@ -619,7 +620,7 @@ public sealed partial class ScreenshotEditorWindow : Window
         {
             System.Diagnostics.Debug.WriteLine($"Background screenshot save failed: {ex}");
             if (!_isClosed && !_controller.HasReplacement)
-                ShowOutputWarning("Couldn't prepare the screenshot file. Use Save as to keep the image.");
+                ShowOutputWarning(AppText.Get("EditorPrepareFailed"));
         }
     }
 
@@ -865,7 +866,7 @@ public sealed partial class ScreenshotEditorWindow : Window
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"Undo failed: {ex}");
-            ShowOutputWarning("Could not restore the image. Try Undo again.");
+            ShowOutputWarning(AppText.Get("EditorUndoFailed"));
         }
         finally
         {
@@ -893,7 +894,7 @@ public sealed partial class ScreenshotEditorWindow : Window
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"Redo failed: {ex}");
-            ShowOutputWarning("Could not restore the image. Try Redo again.");
+            ShowOutputWarning(AppText.Get("EditorRedoFailed"));
         }
         finally
         {
@@ -955,7 +956,7 @@ public sealed partial class ScreenshotEditorWindow : Window
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"Save failed: {ex}");
-            if (!_isClosed) ShowOutputWarning("Couldn't save the screenshot. Choose Save as to use another folder.");
+            if (!_isClosed) ShowOutputWarning(AppText.Get("EditorSaveAsHint"));
         }
         finally
         {
@@ -977,9 +978,9 @@ public sealed partial class ScreenshotEditorWindow : Window
             if (!_isTemporarySource) await EnsureFileBackingAsync();
             if (_isClosed) return;
             var picker = new FileSavePicker { SuggestedStartLocation = PickerLocationId.PicturesLibrary };
-            picker.FileTypeChoices.Add("PNG image", new[] { ".png" });
-            picker.FileTypeChoices.Add("JPEG image", new[] { ".jpg" });
-            picker.FileTypeChoices.Add("WebP image", new[] { ".webp" });
+            picker.FileTypeChoices.Add(AppText.Format("EditorImageType", "PNG"), new[] { ".png" });
+            picker.FileTypeChoices.Add(AppText.Format("EditorImageType", "JPEG"), new[] { ".jpg" });
+            picker.FileTypeChoices.Add(AppText.Format("EditorImageType", "WebP"), new[] { ".webp" });
             var extensionSource = string.IsNullOrEmpty(_activeSavePath) ? _filePath : _activeSavePath;
             if (string.IsNullOrEmpty(extensionSource))
                 extensionSource = "." + App.Services.GetRequiredService<IClipStorageService>().FileExtensionFor(CaptureType.Screenshot);
@@ -1005,7 +1006,7 @@ public sealed partial class ScreenshotEditorWindow : Window
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"Save picker failed: {ex}");
-            if (!_isClosed) ShowOutputWarning("Couldn't save the screenshot. Choose a different folder and try Save as again.");
+            if (!_isClosed) ShowOutputWarning(AppText.Get("EditorSaveAsFailed"));
         }
         finally
         {
@@ -1136,21 +1137,21 @@ public sealed partial class ScreenshotEditorWindow : Window
     {
         var filename = System.IO.Path.GetFileName(_filePath);
         var hasSavedCopy = !string.Equals(_activeSavePath, _filePath, StringComparison.OrdinalIgnoreCase);
-        var content = HasUnsavedChanges
-            ? $"This permanently deletes {filename} and discards your unsaved edits."
-            : $"This permanently deletes {filename}.";
-
-        if (hasSavedCopy)
+        var copyName = System.IO.Path.GetFileName(_activeSavePath);
+        var content = (HasUnsavedChanges, hasSavedCopy) switch
         {
-            content += $" Your saved copy, {System.IO.Path.GetFileName(_activeSavePath)}, will remain.";
-        }
+            (true, true) => AppText.Format("EditorDeleteFileEditsKeepCopy", filename, copyName),
+            (false, true) => AppText.Format("EditorDeleteFileKeepCopy", filename, copyName),
+            (true, false) => AppText.Format("EditorDeleteFileEdits", filename),
+            _ => AppText.Format("EditorDeleteFile", filename),
+        };
 
         var dialog = new ContentDialog
         {
-            Title = "Delete original screenshot?",
-            Content = $"{content} This cannot be undone.",
-            PrimaryButtonText = "Delete screenshot",
-            CloseButtonText = "Cancel",
+            Title = AppText.Get("EditorDeleteFileTitle"),
+            Content = content,
+            PrimaryButtonText = AppText.Get("EditorDeleteFileButton"),
+            CloseButtonText = AppText.Get("EditorCancel"),
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = RootGrid.XamlRoot,
             RequestedTheme = RootGrid.RequestedTheme,
@@ -1165,9 +1166,9 @@ public sealed partial class ScreenshotEditorWindow : Window
     {
         var dialog = new ContentDialog
         {
-            Title = "Couldn't delete screenshot",
-            Content = $"Tiny Clips couldn't delete {System.IO.Path.GetFileName(_filePath)}. Check that the file is not in use and that you have permission, then try again. Details: {error.Message}",
-            CloseButtonText = "OK",
+            Title = AppText.Get("EditorDeleteErrorTitle"),
+            Content = AppText.Format("EditorDeleteError", System.IO.Path.GetFileName(_filePath), error.Message),
+            CloseButtonText = AppText.Get("EditorOK"),
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = RootGrid.XamlRoot,
             RequestedTheme = RootGrid.RequestedTheme,
@@ -1204,7 +1205,7 @@ public sealed partial class ScreenshotEditorWindow : Window
         catch (Exception ex)
         {
             System.Diagnostics.Debug.WriteLine($"Copy failed: {ex}");
-            if (!_isClosed) ShowOutputWarning("Couldn't copy the screenshot. Try Copy again, or use Save as to keep it.");
+            if (!_isClosed) ShowOutputWarning(AppText.Get("EditorCopyRetry"));
         }
         finally
         {
@@ -1226,10 +1227,10 @@ public sealed partial class ScreenshotEditorWindow : Window
                 && _controller.IsCurrent(snapshot.Revision, token);
 
             var published = CanPublishPin() && await ((App)Application.Current).PinScreenshotAsync(
-                rendered, "Edited screenshot", CanPublishPin, token);
+                rendered, AppText.Get("EditorEditedScreenshot"), CanPublishPin, token);
             if (!published && !_isClosed && !token.IsCancellationRequested)
             {
-                ShowOutputWarning("Couldn't pin the current screenshot. Try again.");
+                ShowOutputWarning(AppText.Get("EditorPinRetry"));
             }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -1239,7 +1240,7 @@ public sealed partial class ScreenshotEditorWindow : Window
         catch (Exception ex) when (ex is COMException or IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
         {
             CrashDiagnostics.Log("Pin edited screenshot", ex, handled: true);
-            if (!_isClosed) ShowOutputWarning("Couldn't pin the edited screenshot.");
+            if (!_isClosed) ShowOutputWarning(AppText.Get("EditorPinError"));
         }
         finally
         {
@@ -1279,8 +1280,8 @@ public sealed partial class ScreenshotEditorWindow : Window
         {
             System.Diagnostics.Debug.WriteLine($"Save failed: {ex}");
             if (!_isClosed) ShowOutputWarning(_controller.HasReplacement
-                ? $"Could not save this copy. {ex.Message}"
-                : "Could not save the screenshot. Choose a different folder and try Save as again.");
+                ? AppText.Format("EditorSaveCopyError", ex.Message)
+                : AppText.Get("EditorSaveRetry"));
             return null;
         }
     }

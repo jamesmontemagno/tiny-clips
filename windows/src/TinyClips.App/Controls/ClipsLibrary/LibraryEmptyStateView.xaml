@@ -31,7 +31,8 @@
             AutomationProperties.LiveSetting="Polite"
             Style="{StaticResource SubtitleTextBlockStyle}"
             Text="{x:Bind Title, Mode=OneWay}"
-            TextAlignment="Center" />
+            TextAlignment="Center"
+            TextWrapping="Wrap" />
         <TextBlock
             HorizontalAlignment="Center"
             Foreground="{ThemeResource TextFillColorSecondaryBrush}"

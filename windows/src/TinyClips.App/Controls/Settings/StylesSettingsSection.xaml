@@ -13,10 +13,10 @@
             HorizontalAlignment="Stretch"
             Spacing="4">
             <TextBlock
+                x:Uid="ShotPrefStyles"
                 Margin="4,8,0,4"
                 AutomationProperties.HeadingLevel="Level1"
-                Style="{StaticResource SubtitleTextBlockStyle}"
-                Text="Styles" />
+                Style="{StaticResource SubtitleTextBlockStyle}" />
 
             <Border x:Name="ScreenshotStylesHost" />
 

@@ -1,4 +1,5 @@
 using System.Xml.Linq;
+using TinyClips.App;
 using TinyClips.Core.Services.SettingsSearch;
 
 namespace TinyClips.Core.Tests;
@@ -8,12 +9,34 @@ public sealed class SettingsSearchTests
     private static readonly (string Key, string Title)[] Sections = XDocument.Parse(ReadMarkup("SettingsWindow"))
         .Descendants()
         .Where(element => element.Name.LocalName == "NavigationViewItem")
-        .Select(item => (item.Attribute("Tag")!.Value, item.Attribute("Content")!.Value))
+        .Select(item => (item.Attribute("Tag")!.Value, item.Attribute("Content")?.Value ??
+            AppText.Get(item.Attribute("{http://schemas.microsoft.com/winfx/2006/xaml}Uid")!.Value + ".Content")))
         .ToArray();
 
     private static readonly Lazy<SettingsSearchIndex> RealIndex = new(() =>
         new SettingsSearchIndex(Sections.SelectMany(section =>
-            SettingsXamlIndexer.Index(ReadMarkup($"{section.Key}SettingsSection"), section.Key, section.Title))));
+            SettingsXamlIndexer.Index(ReadMarkup($"{section.Key}SettingsSection"), section.Key, section.Title, AppText.FindProperty))));
+
+    [Theory]
+    [InlineData("Sprache", "sprache")]
+    [InlineData("表示言語", "言語")]
+    [InlineData("Préférences", "preferences")]
+    public void LocalizedRowsKeepDistinctNavigationTargets(string title, string query)
+    {
+        const string markup = """
+            <Grid xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+              <SettingsExpander x:Name="Group" x:Uid="Group">
+                <SettingsCard x:Name="First" x:Uid="First" />
+                <SettingsCard x:Name="Second" x:Uid="Second" />
+              </SettingsExpander>
+            </Grid>
+            """;
+        var index = new SettingsSearchIndex(SettingsXamlIndexer.Index(markup, "General", "General",
+            (uid, property) => property != "Header" ? null : uid == "Group" ? "Options" : title));
+        var results = index.Search(query);
+        Assert.Equal(["First", "Second"], results.Select(result => result.Entry.TargetName));
+        Assert.All(results, result => Assert.Equal("Group", result.Entry.ParentName));
+    }
 
     [Theory]
     [InlineData("confirm")]

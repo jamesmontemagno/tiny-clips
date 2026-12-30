@@ -1,5 +1,4 @@
 using CommunityToolkit.Mvvm.ComponentModel;
-using TinyClips.Core.Studio.Editing;
 
 namespace TinyClips.App.ViewModels.Studio;
 
@@ -11,31 +10,31 @@ namespace TinyClips.App.ViewModels.Studio;
 public sealed partial class StudioDraftItem : ObservableObject
 {
     /// <summary>Why Delete is unavailable while the draft is open in an editor.</summary>
-    public const string OpenInStudioNote = "Close this draft in Studio before deleting it.";
+    public static string OpenInStudioNote => AppText.Get("ExtraPrefCloseDraft.Text");
 
     /// <summary>
     /// Said of a project whose exported videos are all gone. A file of another size under a
     /// video's name counts as gone too: it is another video, or the same one changed since.
     /// </summary>
-    public const string ExportMissingNote = "Its exported video is no longer where it was saved, or has been changed since.";
+    public static string ExportMissingNote => AppText.Get("ExtraPrefMissing");
 
     /// <summary>Said of a project whose file cannot be read.</summary>
-    public const string UnreadableNote = "Studio cannot read this project. It may be damaged, or made by a newer version of Tiny Clips.";
+    public static string UnreadableNote => AppText.Get("ExtraPrefUnreadableDetail");
 
     /// <summary>What a project that cannot be read is called. Its name is in the file that cannot be read.</summary>
-    public const string UnreadableName = "Unreadable project";
+    public static string UnreadableName => AppText.Get("DraftUnreadable");
 
     /// <summary>What the Save recording button shows while nothing is being saved.</summary>
-    public const string SaveRecordingText = "Save recording";
+    public static string SaveRecordingText => AppText.Get("ExtraPrefSaveRecording.Text");
 
     /// <summary>What the Save recording button shows while the recording is being copied.</summary>
-    public const string SavingRecordingText = "Saving\u2026";
+    public static string SavingRecordingText => AppText.Get("ExtraPrefSaving");
 
     /// <summary>What Save recording does. A screen reader reads it after the button's name.</summary>
-    public const string SaveRecordingHelp = "Saves the screen recording to your videos folder as an ordinary video. The project is kept as it is.";
+    public static string SaveRecordingHelp => AppText.Get("DraftHelp");
 
     /// <summary>What a screen reader reads after the button's name while the recording is being copied.</summary>
-    public const string SavingRecordingHelp = "The screen recording is being saved.";
+    public static string SavingRecordingHelp => AppText.Get("DetailVMSavingRecordingHelp");
 
     private string _details;
     private bool _isOpen;
@@ -60,7 +59,7 @@ public sealed partial class StudioDraftItem : ObservableObject
         string? deleteNote = null)
     {
         Id = id;
-        Name = StudioEditorText.GetClipName(name);
+        Name = string.IsNullOrWhiteSpace(name) ? AppText.Get("DraftUntitled") : name.Trim();
         _details = details;
         _isOpen = isOpen;
         Note = note;
@@ -86,11 +85,11 @@ public sealed partial class StudioDraftItem : ObservableObject
     /// <summary>Whether the row offers to save the screen recording.</summary>
     public bool CanSaveRecording { get; }
 
-    public string OpenButtonName => $"Open {Name} in Studio";
+    public string OpenButtonName => AppText.Format("ExtraPrefOpenDraftLabel", Name);
 
-    public string DeleteButtonName => $"Delete {Name}";
+    public string DeleteButtonName => AppText.Format("ExtraPrefDeleteDraftLabel", Name);
 
-    public string SaveRecordingButtonName => $"Save the screen recording of {Name}";
+    public string SaveRecordingButtonName => AppText.Format("ExtraPrefSaveDraftLabel", Name);
 
     /// <summary>The automation id of the row's Open button. Ids are unique per project.</summary>
     public string OpenButtonId => $"StudioDraftOpen_{Id}";
@@ -125,7 +124,7 @@ public sealed partial class StudioDraftItem : ObservableObject
     public bool CanDelete => !IsOpen;
 
     /// <summary>What Delete does, or why it cannot be used right now.</summary>
-    public string DeleteHelpText => IsOpen ? OpenInStudioNote : "Delete this draft and its recordings.";
+    public string DeleteHelpText => IsOpen ? OpenInStudioNote : AppText.Get("ExtraPrefDeleteDraftHelp");
 
     /// <summary>
     /// True while the screen recording is being copied. The button stays enabled then, so that

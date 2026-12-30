@@ -46,16 +46,14 @@ public sealed partial class StyleListRow : UserControl
 
         AutomationProperties.SetAutomationId(this, $"{idPrefix}Style{model.Key}");
         AutomationProperties.SetName(this, model.IsDefault
-            ? $"{model.Name}. {model.Detail}. Default style"
-            : $"{model.Name}. {model.Detail}");
+            ? AppText.Format("SavedStyleDefaultRow", model.Name, model.Detail)
+            : AppText.Format("SavedStyleRow", model.Name, model.Detail));
 
         AutomationProperties.SetAutomationId(EditButton, $"{idPrefix}StyleEdit{model.Key}");
-        AutomationProperties.SetName(EditButton, $"Edit {model.Name}");
-        ToolTipService.SetToolTip(EditButton, "Edit style");
+        AutomationProperties.SetName(EditButton, AppText.Format("SavedStyleEditName", model.Name));
 
         AutomationProperties.SetAutomationId(MoreButton, $"{idPrefix}StyleMore{model.Key}");
-        AutomationProperties.SetName(MoreButton, $"More actions for {model.Name}");
-        ToolTipService.SetToolTip(MoreButton, "More actions");
+        AutomationProperties.SetName(MoreButton, AppText.Format("SavedStyleMoreName", model.Name));
         MoreButton.Flyout = BuildMenu(StyleFocusPart.More);
         ContextFlyout = BuildMenu(StyleFocusPart.Row);
     }

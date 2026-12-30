@@ -5,7 +5,7 @@ import AppKit
 /// the screenshot folder, records the save, and removes its temporary PNG the same way for each.
 @MainActor
 final class FrameAnnotationHandoff: ObservableObject {
-    static let failureMessage = "Could not open the frame. Try Annotate This Frame again."
+    static let failureMessage = L10n.text("TrimHandoffOpen")
 
     /// Whether a frame from this owner is open in the screenshot editor, or on its way there.
     @Published private(set) var isOpen = false

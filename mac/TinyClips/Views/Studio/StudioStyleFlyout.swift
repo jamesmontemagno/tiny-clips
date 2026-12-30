@@ -29,7 +29,7 @@ struct StudioStylesButton: View {
 
     var body: some View {
         let status = self.status
-        let styleName = status?.style?.name ?? "Custom"
+        let styleName = status?.style?.name ?? L10n.text("StudioStyleCustom")
         let modified = status?.isModified ?? false
         return Button {
             isPresented = true
@@ -37,11 +37,11 @@ struct StudioStylesButton: View {
             EditorStylesLabel(modified: modified)
         }
         .disabled(!isUsable)
-        .accessibilityLabel("Styles")
-        .accessibilityValue("\(styleName)\(modified ? ", modified" : "")")
+        .accessibilityLabel(L10n.text("StudioStyles"))
+        .accessibilityValue(modified ? L10n.format("StudioStyleModified", styleName) : styleName)
         .help(isUsable
-              ? "Style: \(styleName)\(modified ? " (modified)" : ""). Apply a saved style or save this project's look."
-              : "Styles aren't available while the project is opening, saving or exporting.")
+              ? (modified ? L10n.format("StudioStyleChangedHelp", styleName) : L10n.format("StudioStyleHelp", styleName))
+              : L10n.text("StudioStylesBusy"))
         .onChange(of: isUsable) { _, usable in
             if !usable { isPresented = false }
         }
@@ -99,12 +99,10 @@ private struct StudioStylesPopover: View {
     }
 
     private var hint: String {
-        var text = "Choose a style to apply it to this project. Undo brings back the old look."
-        if viewModel.usesImageBackground { text += " Your background image stays in place." }
-        if isMultiClip {
-            text += " The canvas applies to the whole project. Screen, camera, click highlights, pointer, and captions apply to the selected clip."
-        }
-        return text
+        var messages = [L10n.text("MarkUIStyleHint")]
+        if viewModel.usesImageBackground { messages.append(L10n.text("MarkUIKeepImage")) }
+        if isMultiClip { messages.append(L10n.text("MarkUIClipHint")) }
+        return messages.joined(separator: " ")
     }
 
     var body: some View {
@@ -120,10 +118,10 @@ private struct StudioStylesPopover: View {
 
     private var styleList: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Styles").font(.headline).accessibilityAddTraits(.isHeader)
+            Text(L10n.text("StudioStyles")).font(.headline).accessibilityAddTraits(.isHeader)
             Text(hint).settingsDescription()
             if catalog.styles.isEmpty {
-                Text("No saved styles yet. Save this project's look as a style.").settingsDescription()
+                Text(L10n.text("MarkUIEmptyStyles")).settingsDescription()
             } else {
                 ScrollView {
                     LazyVStack(spacing: 4) {
@@ -135,16 +133,16 @@ private struct StudioStylesPopover: View {
                 chooser
             }
             if let result {
-                Text(result).settingsDescription().accessibilityLabel("Result: \(result)")
+                Text(result).settingsDescription().accessibilityLabel(L10n.format("MarkUIResult", result))
             }
             if let loadError {
                 Text(loadError).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
-            Button("Save current look as style…", action: beginSaving)
+            Button(L10n.text("MarkUISaveLookButton"), action: beginSaving)
                 .disabled(loadError != nil)
             Divider()
-            Button("Manage styles…", action: manage)
-                .help("Create, rename and delete styles in Settings → Styles.")
+            Button(L10n.text("StudioLabelManageStyles"), action: manage)
+                .help(L10n.text("MarkUIManageHelp"))
         }
     }
 
@@ -152,6 +150,7 @@ private struct StudioStylesPopover: View {
         let selected = status?.style?.id == saved.id
         let changed = selected && (status?.isModified ?? false)
         let isDefault = catalog.defaultStyleID == saved.id
+        let name = changed ? L10n.format("StudioStyleModified", saved.name) : saved.name
         return Button {
             apply(saved, sections: nil)
         } label: {
@@ -159,8 +158,8 @@ private struct StudioStylesPopover: View {
                 StudioStyleThumbnail(style: saved.style)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(saved.name).lineLimit(1)
-                    if changed { Text("Modified").font(.caption).foregroundStyle(.secondary) }
-                    if isDefault { Text("Default for new projects").font(.caption).foregroundStyle(.secondary) }
+                    if changed { Text(L10n.text("StudioLabelModified")).font(.caption).foregroundStyle(.secondary) }
+                    if isDefault { Text(L10n.text("MarkUIDefaultStyle")).font(.caption).foregroundStyle(.secondary) }
                 }
                 Spacer()
                 if selected { Image(systemName: "checkmark").foregroundStyle(.tint) }
@@ -170,17 +169,17 @@ private struct StudioStylesPopover: View {
         }
         .buttonStyle(.plain)
         .background(selected ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 6))
-        .accessibilityLabel("\(saved.name)\(changed ? ", modified" : "")\(isDefault ? ", default for new projects" : "")")
+        .accessibilityLabel(isDefault ? L10n.format("MarkUIDefaultName", name) : name)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .help(saved.description.map { "\(saved.name): \($0)" } ?? saved.name)
+        .help(saved.description.map { L10n.format("AgentPrefScopeName", saved.name, $0) } ?? saved.name)
     }
 
     // MARK: Choose what to apply
 
     private var chooser: some View {
-        DisclosureGroup("Choose what to apply", isExpanded: $chooserOpen) {
+        DisclosureGroup(L10n.text("MarkUIChooseSections"), isExpanded: $chooserOpen) {
             VStack(alignment: .leading, spacing: 8) {
-                Picker("Style", selection: Binding(
+                Picker(L10n.text("StudioLabelStyle"), selection: Binding(
                     get: { chooserStyle?.id },
                     set: { id in
                         chooserStyleID = id
@@ -189,16 +188,16 @@ private struct StudioStylesPopover: View {
                 )) {
                     ForEach(catalog.styles) { saved in Text(saved.name).tag(saved.id as UUID?) }
                 }
-                .accessibilityLabel("Style to choose sections from")
+                .accessibilityLabel(L10n.text("MarkUIChooseStyle"))
                 ForEach(chooserRows) { sectionToggle($0) }
                 HStack {
                     Spacer()
-                    Button("Apply") {
+                    Button(L10n.text("StudioCanvasApply")) {
                         if let chooserStyle { apply(chooserStyle, sections: chosenSections) }
                     }
                     .buttonStyle(.borderedProminent)
                     .disabled(chosenSections.isEmpty)
-                    .accessibilityLabel("Apply chosen sections of \(chooserStyle?.name ?? "the style")")
+                    .accessibilityLabel(chooserStyle.map { L10n.format("MarkUIApplyStyle", $0.name) } ?? L10n.text("MarkUIApplySections"))
                 }
             }
             .padding(.top, 6)
@@ -209,14 +208,20 @@ private struct StudioStylesPopover: View {
     }
 
     private func sectionToggle(_ row: StudioStyleChanges.Row) -> some View {
-        Toggle(isOn: Binding(
+        let title = sectionTitle(row.section)
+        let state = switch row.state {
+        case .willChange: L10n.text("MarkUIWillChange")
+        case .alreadyMatches: L10n.text("MarkUIMatches")
+        case .skippedImage: L10n.text("MarkUISkipped")
+        }
+        return Toggle(isOn: Binding(
             get: { sections.contains(row.section) },
             set: { if $0 { sections.insert(row.section) } else { sections.remove(row.section) } }
         )) {
             HStack(alignment: .firstTextBaseline) {
-                Text(StudioStyleChanges.title(row.section))
+                Text(title)
                 Spacer(minLength: 8)
-                Text(StudioStyleChanges.stateText(row.state))
+                Text(state)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.trailing)
@@ -224,33 +229,59 @@ private struct StudioStylesPopover: View {
             }
         }
         .disabled(!row.isSelectable)
-        .help(StudioStyleChanges.detail(row.section))
-        .accessibilityLabel(StudioStyleChanges.title(row.section))
-        .accessibilityValue(StudioStyleChanges.stateText(row.state))
+        .help(sectionHelp(row.section))
+        .accessibilityLabel(title)
+        .accessibilityValue(state)
+    }
+
+    private func sectionTitle(_ section: StudioStyleSection) -> String {
+        switch section {
+        case .background: L10n.text("StudioLabelBackground")
+        case .frame: L10n.text("StudioLabelFrame")
+        case .screen: L10n.text("SavedStyleScreenCard")
+        case .camera: L10n.text("VidPrefCamera")
+        case .marks: L10n.text("SavedStyleMarks")
+        case .clicks: L10n.text("StudioLabelClickHighlights")
+        case .pointer: L10n.text("StudioLabelPointer")
+        case .captions: L10n.text("StudioLabelCaptions")
+        }
+    }
+
+    private func sectionHelp(_ section: StudioStyleSection) -> String {
+        switch section {
+        case .background: L10n.text("MarkUIBackgroundDetail")
+        case .frame: L10n.text("MarkUIFrameDetail")
+        case .screen: L10n.text("MarkUIScreenDetail")
+        case .camera: L10n.text("MarkUICameraDetail")
+        case .marks: L10n.text("MarkUIMarksDetail")
+        case .clicks: L10n.text("MarkUIClicksDetail")
+        case .pointer: L10n.text("MarkUIPointerDetail")
+        case .captions: L10n.text("MarkUICaptionsDetail")
+        }
     }
 
     // MARK: Save
 
     private var saveForm: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Save current look as style").font(.headline).accessibilityAddTraits(.isHeader)
-            Text("Saves this project's background, frame, screen card, camera, new marks, click highlights, pointer and captions.")
+            Text(L10n.text("MarkUISaveLook")).font(.headline).accessibilityAddTraits(.isHeader)
+            Text(L10n.text("MarkUISaveLookHint"))
                 .settingsDescription()
-            TextField("Style name", text: $newName)
+            TextField(L10n.text("StudioLabelStyleName"), text: $newName)
                 .textFieldStyle(.roundedBorder)
                 .focused($nameFocused)
-                .accessibilityLabel("Style name")
+                .accessibilityLabel(L10n.text("StudioLabelStyleName"))
                 .onSubmit(save)
             if let saveError {
                 Text(saveError).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 Spacer()
-                Button("Cancel") {
+                Button(L10n.text("StudioCancel")) {
                     isSaving = false
                     saveError = nil
                 }
-                Button("Save style", action: save)
+                Button(L10n.text("StudioLabelSaveStyle"), action: save)
                     .keyboardShortcut(.defaultAction)
                     .disabled(newName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
@@ -259,7 +290,7 @@ private struct StudioStylesPopover: View {
     }
 
     private func beginSaving() {
-        newName = StudioStyleNaming.suggestion(from: "My style", in: catalog)
+        newName = StudioStyleNaming.suggestion(from: L10n.text("MarkUIMyStyle"), in: catalog)
         saveError = nil
         result = nil
         isSaving = true
@@ -271,14 +302,15 @@ private struct StudioStylesPopover: View {
         do {
             let created = try catalog.create(name: trimmed, style: style)
             activeStyleID = created.id
-            let text = "Saved “\(created.name)”."
+            let text = L10n.format("MarkUISaved", created.name)
             result = text
             saveError = nil
             isSaving = false
             AccessibilityAnnouncementService.shared.announce(text, priority: .medium)
         } catch {
-            saveError = error.localizedDescription
-            AccessibilityAnnouncementService.shared.announce(error.localizedDescription, priority: .medium)
+            let message = catalogMessage(error)
+            saveError = message
+            AccessibilityAnnouncementService.shared.announce(message, priority: .medium)
         }
     }
 
@@ -296,12 +328,20 @@ private struct StudioStylesPopover: View {
         let text: String
         if chosen.isEmpty {
             activeStyleID = saved.id
-            text = "“\(saved.name)” already matches this project."
+            text = L10n.format("MarkUIStyleMatches", saved.name)
         } else if let report = viewModel.applyStyle(saved.style, sections: chosen) {
             activeStyleID = saved.id
-            text = StudioStyleChanges.summary(of: report)
+            var messages: [String] = []
+            if !report.applied.isEmpty {
+                let titles = report.applied.map(sectionTitle).formatted(.list(type: .and).locale(L10n.locale))
+                messages.append(L10n.format("MarkUIApplied", titles))
+            }
+            for skipped in report.skipped where skipped.reason == .image {
+                messages.append(L10n.text("MarkUISkippedBackground"))
+            }
+            text = messages.isEmpty ? L10n.text("MarkUINothingToApply") : messages.joined(separator: " ")
         } else {
-            text = "The style couldn't be applied."
+            text = L10n.text("MarkUIApplyFailed")
         }
         AccessibilityAnnouncementService.shared.announce(text, priority: .medium)
     }
@@ -311,8 +351,20 @@ private struct StudioStylesPopover: View {
             try catalog.reload()
             loadError = nil
         } catch {
-            loadError = error.localizedDescription
-            AccessibilityAnnouncementService.shared.announce(error.localizedDescription, priority: .medium)
+            let message = catalogMessage(error)
+            loadError = message
+            AccessibilityAnnouncementService.shared.announce(message, priority: .medium)
+        }
+    }
+
+    private func catalogMessage(_ error: Error) -> String {
+        guard let error = error as? StudioStyleCatalogError else { return error.localizedDescription }
+        switch error {
+        case .invalid: return L10n.text("MarkUIInvalidStyles")
+        case .changed: return L10n.text("MarkUIStylesChanged")
+        case .name: return L10n.text("SavedStyleStudioName")
+        case .duplicate: return L10n.text("SavedStyleDuplicate")
+        case .description: return L10n.text("MarkUIDescriptionLimit")
         }
     }
 }

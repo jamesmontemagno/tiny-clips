@@ -45,7 +45,9 @@ public sealed partial class StudioViewModel
     public bool HasSelectedSound => InspectorPanel == StudioInspectorPanel.Audio && (SelectedAudioClip != null || SelectedSilenceIndex.HasValue);
     internal StudioNarrationSource SourceOf(StudioAudioClip clip) => _session.Model!.Manifest.Timeline!.AudioSources!.First(s => s.Id == clip.SourceId);
     internal static string NarrationTitle(StudioAudioClip clip) =>
-        string.IsNullOrEmpty(clip.Name) ? clip.Music is null ? "Narration" : "Music" : clip.Name;
+        string.IsNullOrEmpty(clip.Name)
+            ? clip.Music is null ? AppText.Get("InspectorAudioClipHeading.Text") : AppText.Get("StudioSpeechMusic")
+            : clip.Name;
 
     internal void SelectSound(string? voiceId = null, int? silence = null)
     {
@@ -96,7 +98,7 @@ public sealed partial class StudioViewModel
 
     internal async Task AddMusicAsync(Func<Task<string?>> chooseFile, string? replaceId, CancellationToken token)
     {
-        if (!CanAddMusic) { ShowError("Add a video before adding music."); return; }
+        if (!CanAddMusic) { ShowError(AppText.Get("SoundVMVideoRequired")); return; }
         Pause();
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
         try
@@ -104,21 +106,23 @@ public sealed partial class StudioViewModel
             var path = await chooseFile();
             if (path is null || _session.IsClosed) return;
             cancel.Token.ThrowIfCancellationRequested();
-            if (!CanAddMusic) { ShowError("The editor is busy. Try again when it has finished."); return; }
+            if (!CanAddMusic) { ShowError(AppText.Get("SoundVMEditorBusy")); return; }
             CommitCaptionText();
             _audioCancel = cancel;
-            ShowAudioImportStatus(replaceId is null ? "Adding music\u2026" : "Replacing music\u2026");
+            ShowAudioImportStatus(replaceId is null ? AppText.Get("SoundVMAddingMusic") : AppText.Get("SoundVMReplacingMusic"));
             var before = AudioClips.Select(clip => clip.Id).ToHashSet(StringComparer.Ordinal);
             await _session.ImportMusicAsync(path, replaceId, cancel.Token);
             if (_session.IsClosed) return;
             var clip = replaceId is null ? AudioClips.LastOrDefault(item => !before.Contains(item.Id)) : AudioClips.FirstOrDefault(item => item.Id == replaceId);
             if (clip is null) return;
             SelectSound(voiceId: clip.Id);
-            Announce(replaceId is null ? $"Music added at {StudioEditorModel.FormatTime(clip.ProjectStart)}." : "Music replaced.",
+            Announce(replaceId is null
+                ? AppText.Format("SoundVMMusicAdded", StudioEditorModel.FormatTime(clip.ProjectStart))
+                : AppText.Get("SoundVMMusicReplaced"),
                 "StudioAudio", StudioAnnouncementKind.Information);
         }
         catch (OperationCanceledException ex) when (cancel.IsCancellationRequested || ex.CancellationToken.IsCancellationRequested || _session.IsClosed) { }
-        catch (Exception ex) when (IsAudioError(ex)) { ShowError($"Could not add music: {ex.Message}"); }
+        catch (Exception ex) when (IsAudioError(ex)) { ShowError(AppText.Format("SoundVMMusicFailed", ex.Message)); }
         finally
         {
             if (_audioCancel == cancel)
@@ -152,7 +156,7 @@ public sealed partial class StudioViewModel
         if (!IsEditable) return;
         if (fadeIn is { } a && !double.IsFinite(a) || fadeOut is { } b && !double.IsFinite(b))
         {
-            ShowError("Enter a fade length in seconds.");
+            ShowError(AppText.Get("SoundVMFadeSeconds"));
             OnPropertyChanged(string.Empty);
             return;
         }
@@ -173,12 +177,12 @@ public sealed partial class StudioViewModel
     public bool ShowVoiceCleanup => SelectedMusic is null && (SelectedNarration is not null || CleanupTracks?.Contains("microphone") == true);
     public bool ShowComputerCleanup => SelectedAudioClip is null && (CleanupTracks?.Any(track => track != "microphone") ?? true);
     public bool IsCleanupEnabled => IsEditable && !(SelectedNarration?.Muted ?? IsMuted);
-    public string VoiceCleanupLabel => SelectedNarration is null ? "Microphone" : "Narration";
-    public string ComputerCleanupLabel => CleanupTracks?.Contains("system") == true ? "Also clean computer audio" : "Clean recording audio";
+    public string VoiceCleanupLabel => SelectedNarration is null ? AppText.Get("DeviceSetupMicrophone.Text") : AppText.Get("InspectorAudioClipHeading.Text");
+    public string ComputerCleanupLabel => CleanupTracks?.Contains("system") == true ? AppText.Get("SoundVMCleanComputer") : AppText.Get("SoundVMCleanRecording");
     public bool ShowMixedCleanupNote => CleanupTracks?.Any(track => track is not ("microphone" or "system")) ?? true;
     public bool ShowCleanup => ShowVoiceCleanup || ShowComputerCleanup;
-    public string VoiceNoiseName => $"{VoiceCleanupLabel} noise reduction strength";
-    public string VoiceLevelName => $"{VoiceCleanupLabel} leveling strength";
+    public string VoiceNoiseName => SelectedNarration is null ? AppText.Get("SoundVMMicNoise") : AppText.Get("SoundVMNarrationNoise");
+    public string VoiceLevelName => SelectedNarration is null ? AppText.Get("SoundVMMicLevel") : AppText.Get("SoundVMNarrationLevel");
 
     private StudioVoiceCleanup VoiceCleanup(bool system) =>
         (system ? Project?.Audio.Cleanup?.System
@@ -230,7 +234,7 @@ public sealed partial class StudioViewModel
             if (remove)
             {
                 SelectSound();
-                Announce(music ? "Music removed from the video." : "Narration removed from the video.", "StudioAudio", StudioAnnouncementKind.Information);
+                Announce(music ? AppText.Get("SoundVMMusicRemoved") : AppText.Get("SoundVMNarrationRemoved"), "StudioAudio", StudioAnnouncementKind.Information);
             }
         }
         catch (StudioProjectInvalidException ex) { ShowError(ex.Message); OnPropertyChanged(string.Empty); }
@@ -248,7 +252,7 @@ public sealed partial class StudioViewModel
         if (!IsEditable || index < 0 || index >= Silences.Length) return;
         if (!double.IsFinite(time))
         {
-            ShowError("Enter a silence time in seconds.");
+            ShowError(AppText.Get("SoundVMSilenceSeconds"));
             return;
         }
         var old = Silences[index];
@@ -285,18 +289,18 @@ public sealed partial class StudioViewModel
 
     internal async Task AddNarrationAsync(Func<Task<string?>>? chooseFile, AudioInputDevice? device, CancellationToken token)
     {
-        if (!CanAddNarration) { ShowError("Move the playhead before the end of the video."); return; }
+        if (!CanAddNarration) { ShowError(AppText.Get("SoundVMMovePlayhead")); return; }
         CommitCaptionText();
         using var cancel = CancellationTokenSource.CreateLinkedTokenSource(token);
         _audioCancel = cancel;
-        NarrationStatus = device is null ? string.Empty : "Preparing microphone\u2026";
+        NarrationStatus = device is null ? string.Empty : AppText.Get("SoundVMPreparingMic");
         OnPropertyChanged(string.Empty);
         try
         {
             if (device is null)
             {
                 if (!await _session.PickAndImportNarrationAsync(
-                    () => PickAudioWithStatusAsync(chooseFile!, "Importing narration\u2026", cancel.Token), cancel.Token)) return;
+                    () => PickAudioWithStatusAsync(chooseFile!, AppText.Get("SoundVMImportingNarration"), cancel.Token), cancel.Token)) return;
             }
             else if (RecordNarration is { } record)
             {
@@ -320,18 +324,18 @@ public sealed partial class StudioViewModel
                 }
                 finally { _session.NarrationCountingDown -= ShowCountdown; }
             }
-            else throw new InvalidOperationException("Microphone recording is not available.");
+            else throw new InvalidOperationException(AppText.Get("SoundVMMicUnavailable"));
             if (!_session.IsClosed)
             {
                 SelectSound(voiceId: Narrations[^1].Id);
-                Announce("Narration added at the playhead.", "StudioAudio", StudioAnnouncementKind.Information);
+                Announce(AppText.Get("SoundVMNarrationAdded"), "StudioAudio", StudioAnnouncementKind.Information);
             }
         }
         catch (OperationCanceledException ex) when (cancel.IsCancellationRequested || ex.CancellationToken.IsCancellationRequested || _session.IsClosed)
         {
-            if (!_session.IsClosed) Announce("Narration canceled.", "StudioAudio", StudioAnnouncementKind.Information);
+            if (!_session.IsClosed) Announce(AppText.Get("SoundVMNarrationCanceled"), "StudioAudio", StudioAnnouncementKind.Information);
         }
-        catch (Exception ex) when (IsAudioError(ex)) { ShowError($"Could not add narration: {ex.Message}"); }
+        catch (Exception ex) when (IsAudioError(ex)) { ShowError(AppText.Format("SoundVMNarrationFailed", ex.Message)); }
         finally
         {
             _audioCancel = _audioStop = _audioTakeCancel = null;
@@ -345,7 +349,7 @@ public sealed partial class StudioViewModel
     private void ShowCountdown(int seconds)
     {
         IsRecordingNarration = false;
-        NarrationStatus = $"Recording starts in {seconds}";
+        NarrationStatus = AppText.Format("SoundVMRecordingStarts", seconds);
         OnPropertyChanged(nameof(IsRecordingNarration));
         OnPropertyChanged(nameof(NarrationLevel));
         OnPropertyChanged(nameof(NarrationElapsed));
@@ -367,10 +371,10 @@ public sealed partial class StudioViewModel
         if (!IsRecordingNarration)
         {
             IsRecordingNarration = true;
-            NarrationStatus = $"Recording narration: {input.Name}";
+            NarrationStatus = AppText.Format("SoundVMRecordingNarration", input.Name);
             OnPropertyChanged(nameof(NarrationStatus));
             OnPropertyChanged(nameof(IsRecordingNarration));
-            Announce("Recording narration. Stop to keep it, retry to start over, or cancel to discard it.", "StudioAudio", StudioAnnouncementKind.Information);
+            Announce(AppText.Get("SoundVMRecordingHelp"), "StudioAudio", StudioAnnouncementKind.Information);
         }
     }
 
@@ -379,7 +383,7 @@ public sealed partial class StudioViewModel
         if (!IsRecordingNarration) return;
         _audioStop?.Cancel();
         IsRecordingNarration = false;
-        NarrationStatus = "Saving narration\u2026";
+        NarrationStatus = AppText.Get("SoundVMSavingNarration");
         OnPropertyChanged(nameof(NarrationStatus));
         OnPropertyChanged(nameof(IsRecordingNarration));
     }
@@ -391,7 +395,7 @@ public sealed partial class StudioViewModel
         if (!IsRecordingNarration || _audioTakeCancel is null) return;
         _retryNarration = true;
         IsRecordingNarration = false;
-        NarrationStatus = "Restarting narration\u2026";
+        NarrationStatus = AppText.Get("SoundVMRestartingNarration");
         OnPropertyChanged(nameof(IsRecordingNarration));
         OnPropertyChanged(nameof(NarrationStatus));
         _audioTakeCancel.Cancel();
@@ -488,7 +492,7 @@ public sealed partial class StudioViewModel
         catch (Exception ex) when (IsAudioError(ex))
         {
             if (!cancel.IsCancellationRequested && !_session.IsClosed && _originalAudioKey == key)
-                ShowError($"Could not read the original audio waveform: {ex.Message}");
+                ShowError(AppText.Format("SoundVMWaveformFailed", ex.Message));
         }
         finally
         {
@@ -521,7 +525,7 @@ public sealed partial class StudioViewModel
             }
         }
         catch (OperationCanceledException) when (_session.IsClosed) { }
-        catch (Exception ex) when (IsAudioError(ex)) { ShowError($"Could not read narration: {ex.Message}"); }
+        catch (Exception ex) when (IsAudioError(ex)) { ShowError(AppText.Format("SoundVMNarrationReadFailed", ex.Message)); }
         finally { _loadingPeaks = false; }
     }
 }

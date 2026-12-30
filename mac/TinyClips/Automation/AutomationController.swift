@@ -199,8 +199,9 @@ final class AutomationController: ObservableObject {
             auditLog.record(client: client?.name, command: command, outcome: error.code.rawValue, detail: Self.auditDetail(params))
             return AutomationResponse.failure(id: id, error: error)
         } catch {
-            auditLog.record(client: client?.name, command: command, outcome: "internal", detail: error.localizedDescription)
-            return AutomationResponse.failure(id: id, error: AutomationError(.internal, error.localizedDescription))
+            let message = CaptureError.automationMessage(error)
+            auditLog.record(client: client?.name, command: command, outcome: "internal", detail: message)
+            return AutomationResponse.failure(id: id, error: AutomationError(.internal, message))
         }
     }
 
@@ -271,12 +272,29 @@ final class AutomationController: ObservableObject {
         client: AutomationClient?,
         contract: AutomationContract
     ) -> AutomationApprovalCenter.Request {
-        let name = client?.name ?? "An agent"
-        let description = contract.command(named: command)?.description ?? command
-        var details = ["Command: \(command)"]
+        let name = client?.name ?? L10n.text("ApprovalAgent")
+        let description = switch command {
+        case "library.delete": L10n.text("ApprovalRemoveCapture")
+        case "studio.project.delete": L10n.text("ApprovalRemoveProject")
+        case "studio.plan.take.delete": L10n.text("ApprovalRemoveTake")
+        case "studio.plan.template.delete": L10n.text("ApprovalRemoveTemplate")
+        case "studio.style.delete": L10n.text("ApprovalRemoveStudioStyle")
+        case "screenshot.style.delete": L10n.text("ApprovalRemoveShotStyle")
+        case "recording.discard": L10n.text("ApprovalRecordingDiscard")
+        case "recording.restart": L10n.text("ApprovalRecordingRestart")
+        case "capture.scrolling.cancel": L10n.text("ApprovalCancelScroll")
+        default: contract.command(named: command)?.description ?? command
+        }
+        var details = [L10n.format("ApprovalCommand", command)]
         if let path = params["path"] as? String { details.append(path) }
         if command == "studio.project.delete", let id = params["projectId"] as? String {
-            details.append("Studio project: \(id)")
+            details.append(L10n.format("ApprovalProject", id))
+        }
+        if command == "studio.plan.take.delete", let id = params["takeId"] as? String {
+            details.append(id)
+        }
+        if command == "studio.plan.template.delete", let id = params["templateId"] as? String {
+            details.append(id)
         }
         if command.hasSuffix(".style.delete"), let id = params["styleId"] as? String {
             let styleName: String?
@@ -289,21 +307,22 @@ final class AutomationController: ObservableObject {
             } else {
                 styleName = nil
             }
-            details.append("Style: \(styleName.map { "“\($0)” (\(id))" } ?? id)")
+            details.append(L10n.format("ApprovalStyle", styleName.map { "“\($0)” (\(id))" } ?? id))
         }
         let allowTitle: String
         switch contract.command(named: command)?.scope {
         case "delete":
             switch command {
-            case "studio.project.delete": allowTitle = "Delete Project"
-            case "studio.style.delete", "screenshot.style.delete": allowTitle = "Delete Style"
-            default: allowTitle = "Move to Trash"
+            case "studio.project.delete": allowTitle = L10n.text("ApprovalDeleteProject")
+            case "studio.style.delete", "screenshot.style.delete": allowTitle = L10n.text("ApprovalDeleteStyle")
+            case "library.delete": allowTitle = L10n.text("ApprovalTrash")
+            default: allowTitle = L10n.text("ApprovalDelete")
             }
-        case "discard": allowTitle = "Discard"
-        default: allowTitle = "Allow"
+        case "discard": allowTitle = command == "recording.restart" ? L10n.text("ApprovalRestart") : L10n.text("ApprovalDiscard")
+        default: allowTitle = L10n.text("ApprovalAllow")
         }
         return .init(
-            title: "Allow “\(name)” to run \(command)?",
+            title: L10n.format("ApprovalRun", name, command),
             message: description,
             details: details,
             allowTitle: allowTitle
@@ -335,10 +354,10 @@ final class AutomationController: ObservableObject {
         let pairing = try pairings.begin(clientName: name, scopes: scopes)
         let selection = AutomationScopeSelection(contract: contract, requested: pairing.scopes)
         let request = AutomationApprovalCenter.Request(
-            title: "Allow “\(name)” to control Tiny Clips?",
-            message: "An agent on this Mac asks to pair with Tiny Clips. Its requested permissions are checked; change them if you like. Delete and discard still ask you each time. You can change permissions or revoke access in Settings → Agent Control.",
+            title: L10n.format("ApprovalPairTitle", name),
+            message: L10n.text("ApprovalPairMessage"),
             details: [],
-            allowTitle: "Pair",
+            allowTitle: L10n.text("ApprovalPair"),
             scopeSelection: selection
         )
         let pairingID = pairing.id

@@ -48,15 +48,15 @@ enum BrandingOverlayProcessor {
         var errorDescription: String? {
             switch self {
             case .sourceVideoTrackMissing:
-                return "Could not load the source video track for export composition."
+                return L10n.text("RecoveryUISourceTrackMissing")
             case .videoCompositionTrackCreationFailed:
-                return "Could not create a mutable video track for export composition."
+                return L10n.text("RecoveryUIVideoTrackCreationFailed")
             case .webcamCompositionTrackCreationFailed:
-                return "Could not create a mutable webcam track for export composition."
+                return L10n.text("RecoveryUIWebcamTrackCreationFailed")
             case let .webcamVideoTrackMissing(url):
-                return "Webcam overlay video is missing or invalid: \(url.lastPathComponent)."
+                return L10n.format("RecoveryUIWebcamTrackMissing", url.lastPathComponent)
             case .exportSessionCreationFailed:
-                return "Could not create the video export session."
+                return L10n.text("RecoveryUIExportSessionFailed")
             }
         }
     }

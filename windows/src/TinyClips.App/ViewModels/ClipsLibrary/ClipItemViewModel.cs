@@ -86,8 +86,8 @@ public sealed partial class ClipItemViewModel : ObservableObject
 
     public string TypeLabel => Type switch
     {
-        CaptureType.Screenshot => "Screenshot",
-        CaptureType.Video      => "Video",
+        CaptureType.Screenshot => AppText.Get("LibraryScreenshot"),
+        CaptureType.Video      => AppText.Get("LibraryVideo"),
         CaptureType.Gif        => "GIF",
         _                      => Type.ToString(),
     };
@@ -100,7 +100,7 @@ public sealed partial class ClipItemViewModel : ObservableObject
         _                      => "\uEB9F",
     };
 
-    public string EditVerb => IsScreenshot ? "Edit" : "Trim";
+    public string EditVerb => IsScreenshot ? AppText.Get("LibraryEdit") : AppText.Get("LibraryTrim");
 
     public string EditGlyph => IsScreenshot ? "\uE70F" : "\uE8E4";
 
@@ -112,7 +112,9 @@ public sealed partial class ClipItemViewModel : ObservableObject
 
     public string MetaLine => $"{TypeLabel} · {RelativeDate} · {FileSizeDisplay}";
 
-    public string AutomationName => $"{DisplayName}, {TypeLabel}, {DisplayDate}{(IsFavorite ? ", favorite" : string.Empty)}";
+    public string AutomationName => IsFavorite
+        ? $"{DisplayName}, {TypeLabel}, {DisplayDate}, {AppText.Get("LibraryFavoriteLabel.Text")}"
+        : $"{DisplayName}, {TypeLabel}, {DisplayDate}";
 
     // ------------------------------------------------------------------ transient UI state
 
@@ -216,22 +218,22 @@ public sealed partial class ClipItemViewModel : ObservableObject
         var age = now - captured;
         if (age < TimeSpan.FromMinutes(1))
         {
-            return "Just now";
+            return AppText.Get("LibraryJustNow");
         }
 
         if (age < TimeSpan.FromHours(1))
         {
-            return $"{(int)age.TotalMinutes} min ago";
+            return AppText.Format("LibraryMinutesAgo", (int)age.TotalMinutes);
         }
 
         if (local.Date == now.ToLocalTime().Date)
         {
-            return $"Today {local:t}";
+            return AppText.Format("LibraryTodayAt", local.ToString("t"));
         }
 
         if (local.Date == now.ToLocalTime().Date.AddDays(-1))
         {
-            return $"Yesterday {local:t}";
+            return AppText.Format("LibraryYesterdayAt", local.ToString("t"));
         }
 
         return age < TimeSpan.FromDays(7) ? local.ToString("ddd t") : local.ToString("d");

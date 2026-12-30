@@ -8,10 +8,10 @@ enum CloudFolderWarning {
         case export
         case save
 
-        fileprivate var noun: String {
+        fileprivate func warning(provider: String) -> String {
             switch self {
-            case .export: return "export"
-            case .save: return "save"
+            case .export: return L10n.format("SyncFolderExport", provider)
+            case .save: return L10n.format("SyncFolderSave", provider)
             }
         }
     }
@@ -38,12 +38,12 @@ enum CloudFolderWarning {
 
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Save to a cloud-synced folder?"
-        alert.informativeText = "This folder is synced by \(provider.displayName). Saving here isn’t recommended — syncing can lock files while TinyClips is writing and cause the \(action.noun) to fail. Choose a local folder instead."
-        alert.addButton(withTitle: "Choose Another Location")
-        alert.addButton(withTitle: "Save Anyway")
+        alert.messageText = L10n.text("SyncFolderQuestion")
+        alert.informativeText = action.warning(provider: provider.displayName)
+        alert.addButton(withTitle: L10n.text("SyncFolderChoose"))
+        alert.addButton(withTitle: L10n.text("SyncFolderProceed"))
         alert.showsSuppressionButton = true
-        alert.suppressionButton?.title = "Don’t warn me again"
+        alert.suppressionButton?.title = L10n.text("SyncFolderSuppress")
 
         let response = alert.runModal()
         if alert.suppressionButton?.state == .on {

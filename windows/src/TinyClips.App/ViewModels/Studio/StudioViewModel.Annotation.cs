@@ -7,8 +7,7 @@ using Windows.UI;
 namespace TinyClips.App.ViewModels.Studio;
 
 // The values behind the annotation lane, the Annotate panel of the inspector and the annotations on
-// the preview. An annotation is selected in place of a zoom, a cut or a speed change, never with one. What
-// an edit does is decided in the session, and what is said about it in StudioEditorText.
+// the preview. An annotation is selected in place of a zoom, a cut or a speed change, never with one.
 public sealed partial class StudioViewModel
 {
     private const string AnnotationActivityId = "StudioAnnotation";
@@ -172,7 +171,7 @@ public sealed partial class StudioViewModel
     private async Task AddMediaOverlayAsync(string kind, Func<string, StudioOverlaySource> import, CancellationToken cancellationToken)
     {
         if (!IsEditable || !CanAddAnnotation) return;
-        var what = kind == StudioAnnotationKinds.Video ? "video" : "image";
+        var isVideo = kind == StudioAnnotationKinds.Video;
         try
         {
             var directory = _store.GetPaths(ProjectId).ProjectDirectory;
@@ -180,18 +179,18 @@ public sealed partial class StudioViewModel
             cancellationToken.ThrowIfCancellationRequested();
             if (!IsEditable)
             {
-                ShowError($"Couldn't add the {what} overlay because the project is no longer editable.");
+                ShowError(isVideo ? AppText.Get("HandoffVideoLocked") : AppText.Get("HandoffImageLocked"));
                 return;
             }
 
             var result = await _session.AddMediaAnnotationAtPlayheadAsync(source, cancellationToken);
             if (result.Changed)
             {
-                Announce(StudioEditorText.GetAnnotationAddedMessage(kind), AnnotationActivityId, StudioAnnouncementKind.Completed);
+                Announce(AppText.Format("DetailVMAnnotationAdded", AnnotationKindName(kind)), AnnotationActivityId, StudioAnnouncementKind.Completed);
             }
             else
             {
-                ShowError(StudioEditorText.NoRoomForAnnotationMessage);
+                ShowError(AppText.Get("DetailVMAnnotationNoRoom"));
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -202,7 +201,7 @@ public sealed partial class StudioViewModel
             or ArgumentException or System.Security.SecurityException or StudioProjectInvalidException
             or InvalidOperationException)
         {
-            ShowError($"Couldn't add the {what} overlay: {ex.Message}");
+            ShowError(isVideo ? AppText.Format("HandoffVideoAdd", ex.Message) : AppText.Format("HandoffImageAdd", ex.Message));
         }
     }
 
@@ -231,31 +230,71 @@ public sealed partial class StudioViewModel
             var count = Annotations.Count;
             if (SelectedAnnotationIndex is { } index)
             {
-                return StudioEditorText.GetAnnotationPositionText(index, count);
+                return AppText.Format("DetailVMAnnotationPosition", index + 1, count);
             }
 
-            return count switch
-            {
-                0 => "No annotations yet",
-                1 => "1 annotation",
-                _ => string.Create(CultureInfo.InvariantCulture, $"{count} annotations"),
-            };
+            return count == 0 ? AppText.Get("DetailVMNoAnnotations") : AppText.Count("DetailVMAnnotations", count);
         }
     }
 
     /// <summary>What the selected annotation is and when it shows. Empty without one.</summary>
-    public string AnnotationSelectionDetail =>
-        SelectedAnnotation is { } annotation ? StudioEditorText.GetAnnotationDescription(annotation) : string.Empty;
+    internal static string AnnotationKindName(string kind) => kind switch
+    {
+        StudioAnnotationKinds.Arrow => AppText.Get("EditorArrow"),
+        StudioAnnotationKinds.Line => AppText.Get("EditorLine"),
+        StudioAnnotationKinds.Pointer => AppText.Get("DetailVMMousePointer"),
+        StudioAnnotationKinds.Callout => AppText.Get("ShotToolsCalloutLabel.Text"),
+        StudioAnnotationKinds.Text => AppText.Get("EditorText"),
+        StudioAnnotationKinds.Rectangle => AppText.Get("EditorRectangle"),
+        StudioAnnotationKinds.Ellipse => AppText.Get("EditorEllipse"),
+        StudioAnnotationKinds.Star => AppText.Get("EditorStar"),
+        StudioAnnotationKinds.Triangle => AppText.Get("EditorTriangle"),
+        StudioAnnotationKinds.Diamond => AppText.Get("EditorDiamond"),
+        StudioAnnotationKinds.Polygon => AppText.Get("EditorPolygon"),
+        StudioAnnotationKinds.Heart => AppText.Get("EditorHeart"),
+        StudioAnnotationKinds.Checkmark => AppText.Get("EditorCheckmark"),
+        StudioAnnotationKinds.XMark => AppText.Get("EditorXMark"),
+        StudioAnnotationKinds.Redact => AppText.Get("OverlayUIRedaction"),
+        StudioAnnotationKinds.Emoji => AppText.Get("EditorEmoji"),
+        StudioAnnotationKinds.Magnify => AppText.Get("EditorMagnify"),
+        StudioAnnotationKinds.Image => AppText.Get("InspectorImageLabel.Text"),
+        StudioAnnotationKinds.Video => AppText.Get("InspectorVideoLabel.Text"),
+        _ => AppText.Get("DetailVMAnnotation"),
+    };
+
+    internal static string AnnotationLayerLabel(StudioAnnotation annotation)
+    {
+        var name = AnnotationKindName(annotation.Kind);
+        if (annotation.Kind == StudioAnnotationKinds.Magnify)
+        {
+            return AppText.Format("DetailVMLensLabel", name, ZoomFactorText(annotation.Lens.Zoom));
+        }
+        if (annotation.Kind is StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Line or StudioAnnotationKinds.Pointer
+            || StudioAnnotationKinds.IsArea(annotation.Kind))
+        {
+            return name;
+        }
+
+        var words = string.Join(' ', annotation.Text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        if (words.Length == 0) return name;
+        var letters = new StringInfo(words);
+        var snippet = letters.LengthInTextElements > 24 ? letters.SubstringByTextElements(0, 24).TrimEnd() + "…" : words;
+        return AppText.Format("AgentPrefScopeName", name, snippet);
+    }
+
+    public string AnnotationSelectionDetail => SelectedAnnotation is { } annotation
+        ? AppText.Format("PickerAccessibleDetails", AnnotationLayerLabel(annotation), SecondsRangeText(annotation.Start, annotation.End))
+        : string.Empty;
 
     public bool IsAnnotationHintVisible => Annotations.Count > 0 && !HasSelectedAnnotation;
 
-    public string AnnotationHint => StudioEditorText.SelectAnnotationHint;
+    public string AnnotationHint => AppText.Get("DetailVMAnnotationHint");
 
     public bool IsAnnotationEmptyHintVisible => IsReady && Annotations.Count == 0;
 
-    public string AnnotationEmptyHint => StudioEditorText.AnnotationEmptyHint;
+    public string AnnotationEmptyHint => AppText.Get("DetailVMAnnotationEmpty");
 
-    public string AnnotationNotDrawnNote => StudioEditorText.AnnotationNotDrawnNote;
+    public string AnnotationNotDrawnNote => AppText.Get("DetailVMAnnotationNotDrawn");
 
     // Which controls the selected annotation has
 
@@ -343,7 +382,7 @@ public sealed partial class StudioViewModel
         }
     }
 
-    public string AnnotationMediaStartText => StudioEditorModel.GetSecondsText(AnnotationMediaStartSeconds);
+    public string AnnotationMediaStartText => SecondsText(AnnotationMediaStartSeconds);
 
     private double AnnotationMediaStartSeconds =>
         HasAnnotationVideo ? Math.Clamp(SelectedAnnotation!.ResolvedMediaStart, 0, AnnotationMediaStartMaximum) : 0;
@@ -441,7 +480,7 @@ public sealed partial class StudioViewModel
     private static double FadeSliderValue(double? seconds) =>
         Math.Max(StudioAnnotationFade.MinimumEditorSeconds, StudioAnnotationFade.Clamp(seconds ?? 0));
 
-    private static string FadeText(double? seconds) => StudioAnnotationFade.Text(seconds ?? 0);
+    private static string FadeText(double? seconds) => AppText.Format("SavedStyleSeconds", StudioAnnotationFade.Clamp(seconds ?? 0));
 
     /// <summary>A blurred or pixelated redaction has a strength. A solid one hides all of its area.</summary>
     public bool HasAnnotationRedactLevel => HasAnnotationRedaction && SelectedAnnotation!.RedactStyle != StudioRedactStyle.Solid;
@@ -457,12 +496,12 @@ public sealed partial class StudioViewModel
 
     public string AnnotationScaleTitle => SelectedAnnotation?.Kind switch
     {
-        StudioAnnotationKinds.Line => "Thickness",
-        _ when HasAnnotationShape => "Outline width",
-        _ => "Size",
+        StudioAnnotationKinds.Line => AppText.Get("DetailVMThickness"),
+        _ when HasAnnotationShape => AppText.Get("EditorControlOutlineWidthHeader.Header"),
+        _ => AppText.Get("InspectorSizeLabel.Text"),
     };
 
-    public string AnnotationRedactNote => StudioEditorText.AnnotationRedactNote;
+    public string AnnotationRedactNote => AppText.Get("DetailVMRedactNote");
 
     /// <summary>What a style chip shows for the selected kind: its tool's glyph, or null for the letters of a box.</summary>
     public string? AnnotationChipGlyph => SelectedAnnotation?.Kind switch
@@ -476,9 +515,11 @@ public sealed partial class StudioViewModel
         _ => null,
     };
 
-    public string AnnotationOffsetXTitle => SelectedAnnotation?.Kind == StudioAnnotationKinds.Callout ? "Box horizontal" : "Tail horizontal";
+    public string AnnotationOffsetXTitle => SelectedAnnotation?.Kind == StudioAnnotationKinds.Callout
+        ? AppText.Get("DetailVMBoxHorizontal") : AppText.Get("DetailVMTailHorizontal");
 
-    public string AnnotationOffsetYTitle => SelectedAnnotation?.Kind == StudioAnnotationKinds.Callout ? "Box vertical" : "Tail vertical";
+    public string AnnotationOffsetYTitle => SelectedAnnotation?.Kind == StudioAnnotationKinds.Callout
+        ? AppText.Get("DetailVMBoxVertical") : AppText.Get("DetailVMTailVertical");
 
     // The selected annotation
 
@@ -501,9 +542,39 @@ public sealed partial class StudioViewModel
     public void EndAnnotationTyping() => _session.EndAnnotationTyping();
 
     /// <summary>The emoji the panel offers, with the names a screen reader says for them.</summary>
-    public IReadOnlyList<(string Emoji, string Name)> EmojiChoices => StudioEditorText.EmojiChoices;
+    private IReadOnlyList<(string Emoji, string Name)>? _emojiChoices;
 
-    public string MoreEmojiHint => StudioEditorText.MoreEmojiHint;
+    public IReadOnlyList<(string Emoji, string Name)> EmojiChoices => _emojiChoices ??=
+        StudioEditorText.EmojiChoices.Select(choice => (choice.Emoji, choice.Emoji switch
+        {
+            "👍" => AppText.Get("DetailVMThumbsUp"),
+            "👎" => AppText.Get("DetailVMThumbsDown"),
+            "👏" => AppText.Get("DetailVMClap"),
+            "🙌" => AppText.Get("DetailVMHands"),
+            "🎉" => AppText.Get("DetailVMParty"),
+            "🔥" => AppText.Get("DetailVMFire"),
+            "✅" => AppText.Get("DetailVMCheck"),
+            "❌" => AppText.Get("DetailVMCross"),
+            "⚠️" => AppText.Get("DetailVMWarning"),
+            "❗" => AppText.Get("DetailVMExclamation"),
+            "❓" => AppText.Get("DetailVMQuestion"),
+            "💡" => AppText.Get("DetailVMBulb"),
+            "⭐" => AppText.Get("DetailVMStar"),
+            "❤️" => AppText.Get("DetailVMHeart"),
+            "😂" => AppText.Get("DetailVMJoy"),
+            "😮" => AppText.Get("DetailVMMouth"),
+            "🤔" => AppText.Get("DetailVMThinking"),
+            "😎" => AppText.Get("DetailVMSunglasses"),
+            "👀" => AppText.Get("DetailVMEyes"),
+            "👉" => AppText.Get("DetailVMPointRight"),
+            "👈" => AppText.Get("DetailVMPointLeft"),
+            "👆" => AppText.Get("DetailVMPointUp"),
+            "👇" => AppText.Get("DetailVMPointDown"),
+            "🚀" => AppText.Get("DetailVMRocket"),
+            _ => choice.Name,
+        })).ToArray();
+
+    public string MoreEmojiHint => AppText.Get("DetailVMMoreEmoji");
 
     /// <summary>
     /// The selected emoji's emoji, for the box it can be typed or pasted in. What is typed with no
@@ -541,7 +612,7 @@ public sealed partial class StudioViewModel
         }
     }
 
-    public string AnnotationLensZoomText => StudioEditorText.GetZoomScaleText(AnnotationLensZoom);
+    public string AnnotationLensZoomText => ZoomFactorText(AnnotationLensZoom);
 
     public double AnnotationLensDiameter
     {
@@ -703,21 +774,23 @@ public sealed partial class StudioViewModel
 
     public string AnnotationFillTitle => SelectedAnnotation?.Kind switch
     {
-        StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Line or StudioAnnotationKinds.Redact => "Color",
-        { } kind when StudioAnnotationKinds.IsShape(kind) => "Outline",
-        _ => "Fill",
+        StudioAnnotationKinds.Arrow or StudioAnnotationKinds.Line or StudioAnnotationKinds.Redact => AppText.Get("InspectorColorLabel.Text"),
+        { } kind when StudioAnnotationKinds.IsShape(kind) => AppText.Get("DetailVMOutline"),
+        _ => AppText.Get("EditorControlFillText.Text"),
     };
 
     /// <summary>A text box has text in its color. A mouse pointer has an outline.</summary>
     public bool HasAnnotationTextColor => SelectedAnnotation?.Kind is StudioAnnotationKinds.Callout or StudioAnnotationKinds.Text or StudioAnnotationKinds.Pointer;
 
-    public string AnnotationTextColorTitle => HasAnnotationPointer ? "Outline" : "Text color";
+    public string AnnotationTextColorTitle => HasAnnotationPointer
+        ? AppText.Get("DetailVMOutline") : AppText.Get("EditorControlTextColorText.Text");
 
     /// <summary>A text box's fill can be see-through, and a mouse pointer or a line can fade as a whole.</summary>
     public bool HasAnnotationFillOpacity => SelectedAnnotation?.Kind is StudioAnnotationKinds.Text or StudioAnnotationKinds.Pointer or StudioAnnotationKinds.Line;
 
     /// <summary>What the opacity is of: a text box's fill, with its text kept opaque, or the whole of a pointer or a line.</summary>
-    public string AnnotationFillOpacityTitle => SelectedAnnotation?.Kind == StudioAnnotationKinds.Text ? "Fill opacity" : "Opacity";
+    public string AnnotationFillOpacityTitle => SelectedAnnotation?.Kind == StudioAnnotationKinds.Text
+        ? AppText.Get("InspectorAnnotationShapeFillOpacitySlider.Title") : AppText.Get("InspectorAnnotationMediaOpacitySlider.Title");
 
     /// <summary>How opaque the selected text box's fill, or the whole of the selected pointer or line, is: 0 to 1.</summary>
     public double AnnotationFillOpacity
@@ -1078,13 +1151,13 @@ public sealed partial class StudioViewModel
 
     public string AnnotationOffsetYText => PercentText(AnnotationOffsetY);
 
-    public string AnnotationStartText => StudioEditorModel.GetSecondsText(SelectedAnnotation?.Start ?? 0);
+    public string AnnotationStartText => SecondsText(SelectedAnnotation?.Start ?? 0);
 
-    public string AnnotationStartAccessibleName => $"Start {AnnotationStartText}";
+    public string AnnotationStartAccessibleName => AppText.Format("DetailVMStart", AnnotationStartText);
 
-    public string AnnotationEndText => StudioEditorModel.GetSecondsText(SelectedAnnotation?.End ?? 0);
+    public string AnnotationEndText => SecondsText(SelectedAnnotation?.End ?? 0);
 
-    public string AnnotationEndAccessibleName => $"End {AnnotationEndText}";
+    public string AnnotationEndAccessibleName => AppText.Format("DetailVMEnd", AnnotationEndText);
 
     public bool CanBringAnnotationForward => SelectedAnnotationIndex is { } index
         && StudioAnnotationGeometry.LayerNeighbor(Annotations, index, 1).HasValue;
@@ -1195,7 +1268,7 @@ public sealed partial class StudioViewModel
 
         if (_session.DuplicateSelectedAnnotation().Changed)
         {
-            Announce(StudioEditorText.GetAnnotationDuplicatedMessage(annotation.Kind), AnnotationActivityId, StudioAnnouncementKind.Completed);
+            Announce(AppText.Format("DetailVMAnnotationDuplicated", AnnotationKindName(annotation.Kind)), AnnotationActivityId, StudioAnnouncementKind.Completed);
         }
     }
 
@@ -1203,7 +1276,7 @@ public sealed partial class StudioViewModel
     {
         if (_session.RemoveSelectedAnnotation().Changed)
         {
-            Announce(StudioEditorText.AnnotationDeletedMessage, AnnotationActivityId, StudioAnnouncementKind.Completed);
+            Announce(AppText.Get("DetailVMAnnotationDeleted"), AnnotationActivityId, StudioAnnouncementKind.Completed);
         }
     }
 
@@ -1265,8 +1338,8 @@ public sealed partial class StudioViewModel
 
         Announce(
             _session.AddAnnotationAtPlayhead(kind, pointerStyle).Changed
-                ? StudioEditorText.GetAnnotationAddedMessage(kind)
-                : StudioEditorText.NoRoomForAnnotationMessage,
+                ? AppText.Format("DetailVMAnnotationAdded", AnnotationKindName(kind))
+                : AppText.Get("DetailVMAnnotationNoRoom"),
             AnnotationActivityId,
             StudioAnnouncementKind.Completed);
     }
@@ -1291,10 +1364,10 @@ public sealed partial class StudioViewModel
 
     private void AnnounceSelectedAnnotation()
     {
-        if (SelectedAnnotationIndex is { } index && SelectedAnnotation is { } annotation)
+        if (HasSelectedAnnotation && SelectedAnnotation is not null)
         {
             Announce(
-                StudioEditorText.GetAnnotationStepText(index, Annotations.Count, annotation),
+                AppText.Format("PickerAccessibleDetails", AnnotationSelectionTitle, AnnotationSelectionDetail),
                 "StudioAnnotationSelection",
                 StudioAnnouncementKind.Information);
         }

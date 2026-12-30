@@ -15,16 +15,16 @@ enum ProPlan: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .monthly: return "Monthly Supporter"
-        case .yearly: return "Yearly Supporter"
-        case .lifetime: return "One-Time Supporter"
+        case .monthly: return L10n.text("StoreMonthlyPlan")
+        case .yearly: return L10n.text("StoreYearlyPlan")
+        case .lifetime: return L10n.text("StoreOneTimePlan")
         }
     }
 
     var badge: String? {
         switch self {
-        case .yearly: return "Amazing"
-        case .lifetime: return "Most Generous"
+        case .yearly: return L10n.text("StoreAmazing")
+        case .lifetime: return L10n.text("StoreMostGenerous")
         default: return nil
         }
     }
@@ -136,7 +136,7 @@ class StoreService: ObservableObject {
         purchaseError = nil
         guard let url = URL(string: "https://apps.apple.com/account/subscriptions"),
               NSWorkspace.shared.open(url) else {
-            purchaseError = "Could not open subscription management."
+            purchaseError = L10n.text("StoreManageError")
             return
         }
     }
@@ -167,10 +167,10 @@ class StoreService: ObservableObject {
 
     private func showNoPurchasesRestoredAlert() {
         let alert = NSAlert()
-        alert.messageText = "No Purchases Found"
-        alert.informativeText = "We couldn't find a Tiny Clips supporter purchase to restore for this App Store account. If you purchased with a different Apple Account, sign in with that account and try again."
+        alert.messageText = L10n.text("StoreNoPurchases")
+        alert.informativeText = L10n.text("StoreNoApplePurchases")
         alert.alertStyle = .informational
-        alert.addButton(withTitle: "OK")
+        alert.addButton(withTitle: L10n.text("StoreOK"))
         alert.runModal()
     }
 
@@ -210,7 +210,7 @@ enum StoreServiceError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .failedVerification:
-            return "The App Store could not verify this purchase. Please try again."
+            return L10n.text("StoreVerificationError")
         }
     }
 }

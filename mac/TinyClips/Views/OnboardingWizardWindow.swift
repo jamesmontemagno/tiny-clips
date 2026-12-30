@@ -21,7 +21,7 @@ class OnboardingWizardWindow: NSWindow, NSWindowDelegate {
         self.delegate = self
         self.isReleasedWhenClosed = false
         self.contentMinSize = NSSize(width: 460, height: 390)
-        self.title = "Welcome to \(AppChannel.current.displayName)"
+        self.title = L10n.format("WelcomeMacTitle", AppChannel.current.displayName)
         self.center()
 
         let hostingView = NSHostingView(rootView: OnboardingWizardView(
@@ -68,21 +68,21 @@ private enum OnboardingStep: Int, CaseIterable {
     var title: String {
         switch self {
         case .welcome:
-            return "Get started quickly"
+            return L10n.text("WelcomeQuickStart")
         case .screen:
-            return "Allow Screen Recording"
+            return L10n.text("WelcomeAllowScreen")
         case .optional:
-            return "Optional Permissions"
+            return L10n.text("WelcomePermissions")
         case .settings:
-            return "Common Capture Settings"
+            return L10n.text("WelcomeSettings")
         case .shortcuts:
-            return "Your capture shortcuts"
+            return L10n.text("WelcomeShortcuts")
 #if !APPSTORE
         case .updates:
-            return "Automatic Updates"
+            return L10n.text("WelcomeUpdates")
 #endif
         case .complete:
-            return "You're all set"
+            return L10n.text("WelcomeReady")
         }
     }
 }
@@ -127,30 +127,30 @@ private struct OnboardingWizardView: View {
             Divider()
 
             HStack {
-                Text("Step \(step.rawValue + 1) of \(OnboardingStep.allCases.count)")
+                Text(L10n.format("WelcomeStep", step.rawValue + 1, OnboardingStep.allCases.count))
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
                 Spacer()
 
                 if step != .welcome {
-                    Button("Back") {
+                    Button(L10n.text("WelcomeBack")) {
                         previousStep()
                     }
-                    .help("Go to the previous step.")
+                    .help(L10n.text("WelcomeBackHelp"))
                 }
 
-                Button("Skip") {
+                Button(L10n.text("WelcomeSkip")) {
                     showSkipConfirmation = true
                 }
                 .keyboardShortcut(.cancelAction)
-                .help("Skip setup for now.")
+                .help(L10n.text("WelcomeSkipHelp"))
 
                 Button(primaryButtonTitle) {
                     handlePrimaryAction()
                 }
                 .keyboardShortcut(.defaultAction)
-                .help(isLastStep ? "Finish setup." : "Continue to the next step.")
+                .help(isLastStep ? L10n.text("WelcomeFinishHelp") : L10n.text("WelcomeNextHelp"))
             }
         }
         .padding(20)
@@ -161,16 +161,16 @@ private struct OnboardingWizardView: View {
             refreshStatus()
             shortcutRevision += 1
         }
-        .alert("Skip setup?", isPresented: $showSkipConfirmation) {
-            Button("Cancel", role: .cancel) {}
+        .alert(L10n.text("WelcomeConfirmSkip"), isPresented: $showSkipConfirmation) {
+            Button(L10n.text("WelcomeCancel"), role: .cancel) {}
                 .keyboardShortcut(.defaultAction)
-                .help("Stay in setup.")
-            Button("Skip Setup") {
+                .help(L10n.text("WelcomeStayHelp"))
+            Button(L10n.text("WelcomeSkipSetup")) {
                 onSkip()
             }
-            .help("Close setup and use TinyClips with current settings.")
+            .help(L10n.text("WelcomeSkipSetupHelp"))
         } message: {
-            Text("Changes already made will be kept. You can run setup later from Settings.")
+            Text(L10n.text("WelcomeSkipMessage"))
         }
     }
 
@@ -207,34 +207,34 @@ private struct OnboardingWizardView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("TinyClips")
+                    Text(verbatim: "TinyClips")
                         .font(.title3.weight(.semibold))
-                    Text("Fast captures from your menu bar")
+                    Text(L10n.text("WelcomeMenuCaptures"))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
             }
 
             VStack(alignment: .leading, spacing: 10) {
-                Label("Screen Recording is required to capture your screen.", systemImage: "display")
-                Label("Microphone and Notifications are optional.", systemImage: "slider.horizontal.3")
-                Label("Choose Studio Recording... from the menu bar to record now or plan a video segment by segment, record your screen and optional camera separately, edit the project, and export an MP4.", systemImage: "square.stack.3d.up")
-                Label("This setup only takes a moment.", systemImage: "sparkles")
+                Label(L10n.text("WelcomeScreenRequired"), systemImage: "display")
+                Label(L10n.text("WelcomeOptional"), systemImage: "slider.horizontal.3")
+                Label(L10n.text("WelcomeStudioIntro"), systemImage: "square.stack.3d.up")
+                Label(L10n.text("WelcomeMoment"), systemImage: "sparkles")
             }
             .font(.callout)
             .padding(12)
             .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("Capture shortcuts")
+                Text(L10n.text("WelcomeCaptureShortcuts"))
                     .font(.subheadline.weight(.semibold))
 
-                shortcutRow("Screenshot", action: .screenshot)
-                shortcutRow("Record Video", action: .recordVideo)
-                shortcutRow("Studio Recording", action: .studioRecording)
-                shortcutRow("Record GIF", action: .recordGif)
+                shortcutRow(.screenshot)
+                shortcutRow(.recordVideo)
+                shortcutRow(.studioRecording)
+                shortcutRow(.recordGif)
 
-                Text("Change these anytime in Settings → Keyboard Shortcuts.")
+                Text(L10n.text("WelcomeShortcutSettings"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -243,9 +243,9 @@ private struct OnboardingWizardView: View {
         }
     }
 
-    private func shortcutRow(_ title: String, action: HotKeyAction) -> some View {
+    private func shortcutRow(_ action: HotKeyAction) -> some View {
         HStack {
-            Text(title)
+            Text(action.displayName)
             Spacer()
             Text(settings.hotKeyBinding(for: action).displayString)
                 .font(.system(.callout, design: .monospaced))
@@ -256,35 +256,30 @@ private struct OnboardingWizardView: View {
 
     private var screenPermissionContent: some View {
         VStack(alignment: .leading, spacing: 12) {
-            permissionRow(
-                title: "Screen Recording",
-                isGranted: screenGranted,
-                grantedText: "Allowed",
-                deniedText: "Not allowed"
-            )
+            permissionRow(title: L10n.text("WelcomeScreen"), isGranted: screenGranted)
 
-            HStack(spacing: 10) {
-                Button("Allow Screen Recording") {
+            permissionActions {
+                Button(L10n.text("WelcomeAllowScreen")) {
                     requestScreenPermission()
                 }
-                .help("Request Screen Recording access.")
+                .help(L10n.text("WelcomeAllowScreenHelp"))
 
-                Button("Re-check") {
+                Button(L10n.text("WelcomeRecheck")) {
                     recheckScreenPermission()
                 }
-                .help("Check Screen Recording access again.")
+                .help(L10n.text("WelcomeRecheckScreenHelp"))
 
-                Button("Open System Settings") {
+                Button(L10n.text("WelcomeOpenSystem")) {
                     PermissionManager.shared.openScreenRecordingSettings()
                 }
-                .help("Open Screen Recording settings.")
+                .help(L10n.text("WelcomeOpenScreenHelp"))
             }
 
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "info.circle")
                     .foregroundStyle(.secondary)
 
-                Text("After enabling Screen Recording in System Settings, you must restart TinyClips for the change to apply.")
+                Text(L10n.text("WelcomeRestart"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -295,119 +290,109 @@ private struct OnboardingWizardView: View {
 
     private var optionalPermissionsContent: some View {
         VStack(alignment: .leading, spacing: 12) {
-            permissionRow(
-                title: "Microphone",
-                isGranted: microphoneGranted,
-                grantedText: "Allowed",
-                deniedText: "Not allowed"
-            )
+            permissionRow(title: L10n.text("WelcomeMicrophone"), isGranted: microphoneGranted)
 
-            HStack(spacing: 10) {
-                Button(microphoneGranted ? "Re-check" : "Continue") {
+            permissionActions {
+                Button(microphoneGranted ? L10n.text("WelcomeRecheck") : L10n.text("WelcomeContinue")) {
                     requestMicrophonePermission()
                 }
-                .help(microphoneGranted ? "Check microphone access again." : "Continue without microphone access.")
+                .help(microphoneGranted ? L10n.text("WelcomeRecheckMicHelp") : L10n.text("WelcomeContinueHelp"))
 
-                Button("Open Microphone Settings") {
+                Button(L10n.text("WelcomeOpenMic")) {
                     PermissionManager.shared.openMicrophoneSettings()
                 }
-                .help("Open microphone settings.")
+                .help(L10n.text("WelcomeOpenMicHelp"))
             }
 
             Divider()
 
-            permissionRow(
-                title: "Notifications",
-                isGranted: notificationsGranted,
-                grantedText: "Allowed",
-                deniedText: "Not allowed"
-            )
+            permissionRow(title: L10n.text("WelcomeNotifications"), isGranted: notificationsGranted)
 
-            HStack(spacing: 10) {
-                Button(notificationsGranted ? "Re-check" : "Allow Notifications") {
+            permissionActions {
+                Button(notificationsGranted ? L10n.text("WelcomeRecheck") : L10n.text("WelcomeAllowNotifications")) {
                     requestNotificationPermission()
                 }
-                .help(notificationsGranted ? "Check notification access again." : "Request notification access.")
+                .help(notificationsGranted ? L10n.text("WelcomeRecheckNotificationsHelp") : L10n.text("WelcomeAllowNotificationsHelp"))
 
-                Button("Open Notifications Settings") {
+                Button(L10n.text("WelcomeOpenNotifications")) {
                     guard PermissionManager.shared.openNotificationSettings() else {
-                        SaveService.shared.showError("Could not open macOS Notification Settings.")
+                        SaveService.shared.showError(L10n.text("WelcomeMacNotificationsOpenError"))
                         return
                     }
                 }
-                .help("Open notification settings.")
+                .help(L10n.text("WelcomeOpenNotificationsHelp"))
             }
         }
     }
 
     private var commonSettingsContent: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Changes apply as you make them. You can change these later in Settings.")
+            Text(L10n.text("WelcomeChanges"))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
             preferenceToggleRow(
-                title: "Launch at login",
-                description: "Keep menu bar capture shortcuts ready when you sign in.",
+                title: L10n.text("WelcomeLogin"),
+                description: L10n.text("WelcomeLoginDetail"),
                 binding: Binding(get: { launchAtLogin.isEnabled }, set: { launchAtLogin.setEnabled($0) })
             )
 
             capturePreferenceCard(
-                title: "Screenshots",
-                subtitle: "Control what happens after each screenshot finishes.",
+                title: L10n.text("WelcomeScreenshots"),
+                subtitle: L10n.text("WelcomeScreenshotDetail"),
                 symbolName: "camera.viewfinder",
                 accentColor: .blue,
-                openLabel: "Open editor after capture",
+                openLabel: L10n.text("WelcomeOpenEditor"),
                 openBinding: screenshotOutputBinding(.openEditor),
                 saveBinding: screenshotOutputBinding(.saveToDisk),
                 copyBinding: screenshotOutputBinding(.copyToClipboard),
-                openHelp: "Open the screenshot editor after capture so you can annotate or crop before finishing.",
-                saveHelp: "Save screenshots to the selected folder after capture.",
-                copyHelp: "Copy screenshots to the clipboard as an image, whether or not they are saved.",
-                saveLabel: "Save file to disk",
+                openHelp: L10n.text("WelcomeOpenEditorHelp"),
+                saveHelp: L10n.text("WelcomeSaveScreenshotHelp"),
+                copyHelp: L10n.text("WelcomeCopyScreenshotHelp"),
+                saveLabel: L10n.text("WelcomeSaveFile"),
                 requiresSaveWithoutEditor: false
             )
 
             capturePreferenceCard(
-                title: "Videos",
-                subtitle: "Decide whether recordings open in the trimmer or save immediately.",
+                title: L10n.text("WelcomeVideos"),
+                subtitle: L10n.text("WelcomeVideosDetail"),
                 symbolName: "video",
                 accentColor: .red,
-                openLabel: "Open trimmer after recording",
+                openLabel: L10n.text("WelcomeOpenTrimmer"),
                 openBinding: $showTrimmer,
                 saveBinding: $saveImmediatelyVideo,
                 copyBinding: $copyVideoToClipboard,
-                openHelp: "Open the video trimmer after recording so you can trim before finishing.",
-                saveHelp: "When enabled, videos save right away instead of waiting for trimmer actions.",
-                copyHelp: "Copy saved videos to the clipboard as a file URL."
+                openHelp: L10n.text("WelcomeOpenVideoHelp"),
+                saveHelp: L10n.text("WelcomeSaveVideoHelp"),
+                copyHelp: L10n.text("WelcomeCopyVideoHelp")
             )
 
             capturePreferenceCard(
-                title: "GIFs",
-                subtitle: "Set the default post-capture flow for GIF recordings.",
+                title: L10n.text("WelcomeGifs"),
+                subtitle: L10n.text("WelcomeGifsDetail"),
                 symbolName: "sparkles.rectangle.stack",
                 accentColor: .orange,
-                openLabel: "Open trimmer after recording",
+                openLabel: L10n.text("WelcomeOpenTrimmer"),
                 openBinding: $showGifTrimmer,
                 saveBinding: $saveImmediatelyGif,
                 copyBinding: $copyGifToClipboard,
-                openHelp: "Open the GIF trimmer after recording so you can trim before finishing.",
-                saveHelp: "When enabled, GIFs save right away instead of waiting for trimmer actions.",
-                copyHelp: "Copy saved GIFs to the clipboard as a file URL."
+                openHelp: L10n.text("WelcomeOpenGifHelp"),
+                saveHelp: L10n.text("WelcomeSaveGifHelp"),
+                copyHelp: L10n.text("WelcomeCopyGifHelp")
             )
         }
     }
 
     private var shortcutsContent: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Only Screenshot has a shortcut by default. Add optional Video, Studio, and GIF shortcuts here. Record Video makes an ordinary recording; Studio Recording keeps editable layers and opens Studio.")
+            Text(L10n.text("WelcomeShortcutIntro"))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
             if let shortcutError {
                 Label(shortcutError, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.red)
-                    .accessibilityLabel("Shortcut error: \(shortcutError)")
+                    .accessibilityLabel(L10n.format("WelcomeShortcutError", shortcutError))
             }
 
             ForEach([HotKeyAction.screenshot, .recordVideo, .studioRecording, .recordGif], id: \.self) { action in
@@ -423,7 +408,7 @@ private struct OnboardingWizardView: View {
                 )
             }
 
-            Text("Stop with the floating Stop button. More shortcuts, including an optional Stop Recording shortcut, are in Settings → Keyboard Shortcuts. Changes already made remain if you skip setup.")
+            Text(L10n.text("WelcomeStopHint"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -433,21 +418,21 @@ private struct OnboardingWizardView: View {
 #if !APPSTORE
     private var updatesContent: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("TinyClips can automatically check for new versions so you always have the latest features and fixes.")
+            Text(L10n.text("WelcomeUpdatesDetail"))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
 
-            Toggle("Automatically check for updates", isOn: Binding(
+            Toggle(L10n.text("WelcomeAutoUpdate"), isOn: Binding(
                 get: { sparkleController.automaticallyChecksForUpdates },
                 set: { sparkleController.automaticallyChecksForUpdates = $0 }
             ))
-            .help("When enabled, TinyClips periodically checks for updates and shows a notification when one is available.")
+            .help(L10n.text("WelcomeAutoUpdateHelp"))
 
             HStack(alignment: .top, spacing: 8) {
                 Image(systemName: "info.circle")
                     .foregroundStyle(.secondary)
 
-                Text("When an update is found, you'll see what's new and choose when to install. You can change this later in Settings → About.")
+                Text(L10n.text("WelcomeAutoUpdateHint"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -469,25 +454,25 @@ private struct OnboardingWizardView: View {
                     .background(Color.accentColor.opacity(0.2), in: RoundedRectangle(cornerRadius: 6))
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.accentColor, lineWidth: 2))
                 Image(systemName: "wifi")
-                Text("12:00")
+                Text(verbatim: "12:00")
             }
             .padding(12)
             .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("macOS menu bar illustration. Find \(AppChannel.current.displayName) near the clock.")
+            .accessibilityLabel(L10n.format("WelcomeMenuIllustration", AppChannel.current.displayName))
 
-            Label("Find \(AppChannel.current.displayName) in your menu bar", systemImage: "arrow.up")
+            Label(L10n.format("WelcomeMenuLocation", AppChannel.current.displayName), systemImage: "arrow.up")
                 .font(.headline)
-            Text("Click the icon at the top of your screen to start a capture or open Settings.")
+            Text(L10n.text("WelcomeMenuHint"))
                 .foregroundStyle(.secondary)
 
-            Text("Or use a key binding")
+            Text(L10n.text("WelcomeAlternative"))
                 .font(.subheadline.weight(.semibold))
-            shortcutRow("Screenshot", action: .screenshot)
-            shortcutRow("Record Video", action: .recordVideo)
-            shortcutRow("Studio Recording", action: .studioRecording)
-            shortcutRow("Record GIF", action: .recordGif)
-            Text("You can change your preferences and shortcuts anytime in Settings.")
+            shortcutRow(.screenshot)
+            shortcutRow(.recordVideo)
+            shortcutRow(.studioRecording)
+            shortcutRow(.recordGif)
+            Text(L10n.text("WelcomeChangeLater"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -500,9 +485,9 @@ private struct OnboardingWizardView: View {
     private var primaryButtonTitle: String {
         switch step {
         case .welcome:
-            return "Get Started"
+            return L10n.text("WelcomeGetStarted")
         default:
-            return isLastStep ? "Finish" : "Next"
+            return isLastStep ? L10n.text("WelcomeFinish") : L10n.text("WelcomeNext")
         }
     }
 
@@ -551,13 +536,21 @@ private struct OnboardingWizardView: View {
             notificationsGranted = await PermissionManager.shared.requestNotificationPermission()
             let notificationPermission = await PermissionManager.shared.notificationPermissionState()
             if notificationPermission.canRequest {
-                SaveService.shared.showError("Could not request notification permission. Try again or enable notifications in macOS System Settings.")
+                SaveService.shared.showError(L10n.text("WelcomeNotificationsRequestError"))
             }
         }
     }
 
-    private func permissionRow(title: String, isGranted: Bool, grantedText: String, deniedText: String) -> some View {
-        HStack(spacing: 8) {
+    private func permissionActions<Actions: View>(@ViewBuilder actions: () -> Actions) -> some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10, content: actions)
+            VStack(alignment: .leading, spacing: 10, content: actions)
+        }
+    }
+
+    private func permissionRow(title: String, isGranted: Bool) -> some View {
+        let status = isGranted ? L10n.text("WelcomeAllowed") : L10n.text("WelcomeDenied")
+        return HStack(spacing: 8) {
             Image(systemName: isGranted ? "checkmark.circle.fill" : "xmark.circle")
                 .foregroundStyle(isGranted ? .green : .secondary)
 
@@ -566,12 +559,12 @@ private struct OnboardingWizardView: View {
 
             Spacer()
 
-            Text(isGranted ? grantedText : deniedText)
+            Text(status)
                 .foregroundStyle(.secondary)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityValue(isGranted ? grantedText : deniedText)
+        .accessibilityValue(status)
     }
 
     private func capturePreferenceCard(
@@ -586,7 +579,7 @@ private struct OnboardingWizardView: View {
         openHelp: String,
         saveHelp: String,
         copyHelp: String,
-        saveLabel: String = "Save immediately",
+        saveLabel: String = L10n.text("WelcomeSaveImmediately"),
         requiresSaveWithoutEditor: Bool = true
     ) -> some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -626,20 +619,20 @@ private struct OnboardingWizardView: View {
                 .disabled(requiresSaveWithoutEditor && !openBinding.wrappedValue)
 
             if requiresSaveWithoutEditor && !openBinding.wrappedValue {
-                Text("Save immediately stays enabled while the editor or trimmer is turned off.")
+                Text(L10n.text("WelcomeSaveRequired"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.top, -4)
             }
 
             preferenceToggleRow(
-                title: "Copy to clipboard",
+                title: L10n.text("WelcomeCopyClipboard"),
                 description: copyHelp,
                 binding: copyBinding
             )
 
             if !requiresSaveWithoutEditor && screenshotOutputRejectionCount > 0 {
-                Text(CaptureSettings.screenshotOutputRequiredMessage)
+                Text(L10n.text("WelcomeOutputRequired"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -655,7 +648,7 @@ private struct OnboardingWizardView: View {
             onRejected: {
                 screenshotOutputRejectionCount += 1
                 AccessibilityAnnouncementService.shared.announce(
-                    CaptureSettings.screenshotOutputRequiredMessage,
+                    L10n.text("WelcomeOutputRequired"),
                     priority: .high
                 )
             },

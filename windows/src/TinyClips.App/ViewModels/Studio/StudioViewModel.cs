@@ -195,13 +195,32 @@ public sealed partial class StudioViewModel : ObservableObject
 
     public bool IsUnavailable => _session.State == StudioEditorLoadState.Unavailable;
 
-    public string UnavailableHeading => "This project can't be opened";
+    public string UnavailableHeading => AppText.Get("DetailVMUnavailableHeading");
 
-    public string UnavailableMessage => _session.UnavailableMessage;
+    public string UnavailableMessage
+    {
+        get
+        {
+            // Core supplies a single message, sometimes with a recovery warning after the reason.
+            const string warning = " Saving the screen recording recovers the unedited original, including muted sound, without narration.";
+            var message = _session.UnavailableMessage;
+            var showWarning = message.EndsWith(warning, StringComparison.Ordinal);
+            var reason = showWarning ? message[..^warning.Length] : message;
+            var detail = reason switch
+            {
+                StudioEditorSession.MissingRecordingMessage => AppText.Get("DetailVMMissingRecording"),
+                StudioEditorSession.MissingProjectMessage => AppText.Get("DetailVMMissingProject"),
+                "The project could not be opened." => AppText.Get("DetailVMOpenFailed"),
+                "This preview can't confirm the selected frame." => AppText.Get("DetailVMFrameUnavailable"),
+                _ => reason,
+            };
+            return showWarning ? AppText.Format("DetailVMRecoveryWarning", detail) : detail;
+        }
+    }
 
     /// <summary>The heading and the reason as one sentence pair, for a screen reader.</summary>
     public string UnavailableDescription =>
-        IsUnavailable ? $"{UnavailableHeading}. {UnavailableMessage}" : string.Empty;
+        IsUnavailable ? AppText.Format("DetailVMUnavailableDescription", UnavailableHeading, UnavailableMessage) : string.Empty;
 
     // The way out for a project that cannot be shown
 
@@ -219,24 +238,41 @@ public sealed partial class StudioViewModel : ObservableObject
     public bool IsSavingScreenRecording => _session.IsSavingScreenRecording;
 
     /// <summary>What the button is called: its name for a screen reader at all times, and what it shows while nothing is being saved.</summary>
-    public string SaveScreenRecordingName => "Save the screen recording";
+    public string SaveScreenRecordingName => AppText.Get("DetailVMSaveRecording");
 
     /// <summary>What the button shows: what it does, or that it is doing it.</summary>
-    public string SaveScreenRecordingLabel => IsSavingScreenRecording ? "Saving\u2026" : SaveScreenRecordingName;
+    public string SaveScreenRecordingLabel => IsSavingScreenRecording ? AppText.Get("ExtraPrefSaving") : SaveScreenRecordingName;
 
     /// <summary>
     /// What a screen reader reads after the button's name: what the button does, or, while the
     /// recording is being copied, that it is being saved.
     /// </summary>
     public string SaveScreenRecordingHelpText => IsSavingScreenRecording
-        ? "The screen recording is being saved."
-        : "Saves this project's screen recording to your videos folder as an ordinary video. The project is kept as it is.";
+        ? AppText.Get("DetailVMSavingRecordingHelp")
+        : AppText.Get("DetailVMSaveRecordingHelp");
 
     /// <summary>
     /// What came of saving the screen recording: that it is being saved, the name it got, or why
     /// it was not saved. Empty before.
     /// </summary>
-    public string ScreenRecordingStatus => _session.ScreenRecordingStatus;
+    public string ScreenRecordingStatus => RecordingStatusText(_session.ScreenRecordingStatus);
+
+    private static string RecordingStatusText(string status)
+    {
+        // Only the wrappers belong to Studio. Keep the filename and external errors verbatim.
+        if (status == StudioScreenRecording.SavingMessage) return AppText.Get("ExtraPrefSavingRecording");
+        const string saved = "Saved as ";
+        if (status.StartsWith(saved, StringComparison.Ordinal) && status.EndsWith('.'))
+        {
+            return AppText.Format("DetailVMRecordingSaved", status[saved.Length..^1]);
+        }
+
+        var failed = StudioScreenRecording.GetNotSavedMessage(string.Empty);
+        if (!status.StartsWith(failed, StringComparison.Ordinal)) return status;
+        var reason = status[failed.Length..];
+        return AppText.Format("DetailVMRecordingFailed", reason == StudioScreenRecording.NothingToSaveMessage
+            ? AppText.Get("DetailVMNoRecording") : reason);
+    }
 
     public bool HasScreenRecordingStatus => ScreenRecordingStatus.Length > 0;
 
@@ -323,9 +359,18 @@ public sealed partial class StudioViewModel : ObservableObject
     public string ClipName => _session.ClipName;
 
     /// <summary>The size the next export comes to with the resolution Export offers first.</summary>
-    public string ExportSizeText => _session.Model?.Manifest is { } project
-        ? StudioEditorText.GetExportSizeText(StudioExportPresets.GetSize(StudioCanvasMath.NaturalSize(project), _settings.StudioExportResolution))
-        : StudioEditorText.GetExportSizeText(_session.CanvasSize);
+    public string ExportSizeText
+    {
+        get
+        {
+            var size = _session.Model?.Manifest is { } project
+                ? StudioExportPresets.GetSize(StudioCanvasMath.NaturalSize(project), _settings.StudioExportResolution)
+                : _session.CanvasSize;
+            return AppText.Format("StudioExportsAt",
+                double.IsFinite(size.Width) ? (long)size.Width : 0,
+                double.IsFinite(size.Height) ? (long)size.Height : 0);
+        }
+    }
 
     public bool CanUndo => _session.CanUndo;
 
@@ -354,12 +399,14 @@ public sealed partial class StudioViewModel : ObservableObject
     /// <summary>What the Canvas button says: "Canvas", and its aspect ratio once it has one.</summary>
     public string CanvasButtonText =>
         Project?.Canvas.Aspect is { } aspect and not StudioCanvasAspect.Auto
-            ? $"Canvas · {StudioEditorModel.GetAspectName(aspect)}"
-            : "Canvas";
+            ? AppText.Format("StudioCanvasAspect", StudioEditorModel.GetAspectName(aspect))
+            : AppText.Get("StudioCanvas");
 
     /// <summary>The Canvas button's name for a screen reader, which would not say the dot.</summary>
     public string CanvasButtonAccessibleName =>
-        $"Canvas, aspect ratio {StudioEditorModel.GetAspectName(Project?.Canvas.Aspect ?? StudioCanvasAspect.Auto)}";
+        AppText.Format("StudioCanvasName", Project?.Canvas.Aspect is { } aspect and not StudioCanvasAspect.Auto
+            ? StudioEditorModel.GetAspectName(aspect)
+            : AppText.Get("StudioAspectAuto.Text"));
 
     // Preview
 
@@ -375,8 +422,22 @@ public sealed partial class StudioViewModel : ObservableObject
     public double CanvasAspectRatio =>
         CanvasWidth > 0 && CanvasHeight > 0 ? CanvasWidth / CanvasHeight : 16.0 / 9;
 
-    public string PreviewDescription =>
-        _session.Model is { } model && IsReady ? StudioEditorText.GetPreviewDescription(model) : string.Empty;
+    public string PreviewDescription
+    {
+        get
+        {
+            if (!IsReady || _session.Model is not { } model) return string.Empty;
+            var layout = LayoutName(model.EffectiveLayout);
+            if (model.EffectiveLayout != StudioLayout.Bubble) return layout;
+            return model.CurrentScene.Bubble.Anchor switch
+            {
+                StudioAnchor.TopLeft => AppText.Format("DetailVMPreviewTopLeft", layout),
+                StudioAnchor.TopRight => AppText.Format("DetailVMPreviewTopRight", layout),
+                StudioAnchor.BottomLeft => AppText.Format("DetailVMPreviewBottomLeft", layout),
+                _ => AppText.Format("DetailVMPreviewBottomRight", layout),
+            };
+        }
+    }
 
     /// <summary>The camera bubble in canvas pixels, or null when the layout has none.</summary>
     public StudioFrameRect? BubbleRect =>
@@ -391,11 +452,11 @@ public sealed partial class StudioViewModel : ObservableObject
 
     public string PlayPauseGlyph => IsPlaying ? PauseGlyph : PlayGlyph;
 
-    public string PlayPauseLabel => IsPlaying ? "Pause" : "Play";
+    public string PlayPauseLabel => IsPlaying ? AppText.Get("TrimPause") : AppText.Get("LaneUIPlayVideo");
 
     public string TimeText => _session.TimeText;
 
-    public string TimeAccessibleName => $"Time {TimeText}";
+    public string TimeAccessibleName => AppText.Format("LaneUITimeName", TimeText);
 
     public double SourceDuration => _session.Model?.SourceDuration ?? 0;
 
@@ -410,11 +471,22 @@ public sealed partial class StudioViewModel : ObservableObject
     /// <summary>How far one key press or screen reader step moves a trim handle.</summary>
     public double TrimStep => StudioEditorText.GetTrimStep(FrameDuration, SourceDuration);
 
-    public string TrimStartText => StudioEditorModel.GetSecondsText(TrimStart);
+    private static string SecondsText(double seconds) =>
+        AppText.Format("DetailVMSeconds", double.IsFinite(seconds) ? seconds : 0);
 
-    public string TrimEndText => StudioEditorModel.GetSecondsText(TrimEnd);
+    private static string SecondsRangeText(double start, double end) =>
+        AppText.Format("SoundVMRange", double.IsFinite(start) ? start : 0, double.IsFinite(end) ? end : 0);
 
-    public string PlayheadText => _session.Model?.GetPlayheadText(Playhead) ?? string.Empty;
+    private static double RangeLength(double start, double end) =>
+        double.IsFinite(end - start) ? Math.Max(0, end - start) : 0;
+
+    public string TrimStartText => SecondsText(TrimStart);
+
+    public string TrimEndText => SecondsText(TrimEnd);
+
+    public string PlayheadText => _session.Model is { } model
+        ? AppText.Format("LaneUITimeOf", StudioEditorModel.FormatTime(model.GetOutputTime(Playhead)), StudioEditorModel.FormatTime(model.OutputDuration))
+        : string.Empty;
 
     private StudioScene Scene => _session.Model?.CurrentScene ?? new StudioScene();
 
@@ -657,7 +729,7 @@ public sealed partial class StudioViewModel : ObservableObject
         var omitCaptions = IsCaptionReviewRequired;
         if (omitCaptions && ChooseExportWithoutCaptionsOptions is null)
         {
-            ShowExportError(StudioFinishedCaptionTrack.ReviewMessage);
+            ShowExportError(AppText.Get("DetailVMReviewCaptions"));
             return StudioExportOutcome.NotStarted;
         }
 
@@ -675,13 +747,13 @@ public sealed partial class StudioViewModel : ObservableObject
                 var folder = saved is not null ? Path.GetDirectoryName(saved)! : _storage.OutputDirectory(CaptureType.Video);
                 if (saved is not null && !Directory.Exists(folder))
                 {
-                    ShowExportError("The project folder is unavailable. Choose another folder for this export.");
+                    ShowExportError(AppText.Get("HandoffExportFolder"));
                     folder = _storage.OutputDirectory(CaptureType.Video);
                 }
 
                 if (ChooseExportFile is null)
                 {
-                    throw new InvalidOperationException("The Studio export file picker is not available.");
+                    throw new InvalidOperationException(AppText.Get("PlanningVMNoExportPicker"));
                 }
 
                 var path = await ChooseExportFile(folder, StudioProjectFolder.FolderName(ClipName) + ".mp4");
@@ -690,7 +762,7 @@ public sealed partial class StudioViewModel : ObservableObject
                 CommitCaptionText();
                 if (finished != UsesFinishedCaptions || omitCaptions != IsCaptionReviewRequired)
                 {
-                    ShowExportError("The caption output changed. Choose the export options again.");
+                    ShowExportError(AppText.Get("HandoffExportCaptions"));
                     return StudioExportOutcome.NotStarted;
                 }
 
@@ -698,7 +770,7 @@ public sealed partial class StudioViewModel : ObservableObject
             }
             catch (Exception ex)
             {
-                ShowExportError($"The export destination could not be chosen: {ex.Message}");
+                ShowExportError(AppText.Format("HandoffExportDestination", ex.Message));
                 return StudioExportOutcome.Failed;
             }
 
@@ -707,7 +779,7 @@ public sealed partial class StudioViewModel : ObservableObject
             var export = _session.ExportAsync(() => target.Path, _settings.VideoCodec, target, choice, omitCaptions);
             if (!wasExporting && _session.IsExporting)
             {
-                Announce("Export started.", "StudioExportStarted", StudioAnnouncementKind.Information);
+                Announce(AppText.Get("HandoffExportStart"), "StudioExportStarted", StudioAnnouncementKind.Information);
             }
 
             // Finishing is announced when the session reports the video, and a failure by the message
@@ -715,7 +787,7 @@ public sealed partial class StudioViewModel : ObservableObject
             var outcome = await export;
             if (outcome == StudioExportOutcome.Cancelled && !_session.IsClosed)
             {
-                Announce("Export cancelled.", "StudioExportCancelled", StudioAnnouncementKind.Stopped);
+                Announce(AppText.Get("HandoffExportStop"), "StudioExportCancelled", StudioAnnouncementKind.Stopped);
             }
 
             return outcome;
@@ -976,7 +1048,7 @@ public sealed partial class StudioViewModel : ObservableObject
     private void OnSessionExported(object? sender, StudioExportedEventArgs e)
     {
         ClearExportError();
-        Announce("Export finished.", "StudioExportFinished", StudioAnnouncementKind.Completed);
+        Announce(AppText.Get("HandoffExportFinish"), "StudioExportFinished", StudioAnnouncementKind.Completed);
         Exported?.Invoke(this, e);
     }
 
@@ -984,8 +1056,49 @@ public sealed partial class StudioViewModel : ObservableObject
 
     private void OnSessionErrorReported(object? sender, StudioEditorErrorEventArgs e)
     {
-        ShowError(e.Message, e.Kind);
-        ErrorReported?.Invoke(this, e);
+        var message = SessionErrorText(e);
+        ShowError(message, e.Kind);
+        ErrorReported?.Invoke(this, new StudioEditorErrorEventArgs(e.Kind, message));
+    }
+
+    // The session exposes the error kind but embeds the underlying diagnostic in a sentence.
+    private static string SessionErrorText(StudioEditorErrorEventArgs error)
+    {
+        const string save = "Studio could not save this project: ";
+        const string keep = "Studio could not change whether this project is kept: ";
+        const string delete = "The project could not be deleted: ";
+        const string export = "Studio export failed: ";
+        const string audio = "Audio export failed: ";
+        const string highlight = "Studio could not add this highlight: ";
+        var message = error.Message;
+        return error.Kind switch
+        {
+            StudioEditorErrorKind.ScreenRecording => RecordingStatusText(message),
+            StudioEditorErrorKind.Save when message.StartsWith(save, StringComparison.Ordinal) =>
+                AppText.Format("DetailVMSaveFailed", message[save.Length..]),
+            StudioEditorErrorKind.Keep when message.StartsWith(keep, StringComparison.Ordinal) =>
+                AppText.Format("DetailVMKeepFailed", message[keep.Length..]),
+            StudioEditorErrorKind.Delete when message.StartsWith(delete, StringComparison.Ordinal) =>
+                AppText.Format("DetailVMDeleteFailed", message[delete.Length..]),
+            StudioEditorErrorKind.Export when message.StartsWith(export, StringComparison.Ordinal) =>
+                AppText.Format("DetailVMExportFailed", message[export.Length..]),
+            StudioEditorErrorKind.Export when message.StartsWith(audio, StringComparison.Ordinal) =>
+                AppText.Format("DetailVMAudioFailed", message[audio.Length..]),
+            StudioEditorErrorKind.Highlight when message.StartsWith(highlight, StringComparison.Ordinal) =>
+                AppText.Format("DetailVMHighlightFailed", message[highlight.Length..]),
+            _ => message switch
+            {
+                StudioFinishedCaptionTrack.ReviewMessage => AppText.Get("DetailVMReviewCaptions"),
+                "The caption output changed. Choose the export options again." => AppText.Get("HandoffExportCaptions"),
+                "The project was changed outside the editor. Close the editor and open the project again." => AppText.Get("DetailVMChangedOutside"),
+                "This highlight needs review. Fix its In and Out first." => AppText.Get("DetailVMReviewHighlight"),
+                "This highlight needs review. Mark new bounds on the current take." => AppText.Get("DetailVMReviewBounds"),
+                "Review the captions for this step, or export it without captions." => AppText.Get("DetailVMReviewStep"),
+                "Choose an .m4a, .mp3 or .wav file for the audio." => AppText.Get("DetailVMAudioType"),
+                "Choose a new filename: an audio export never replaces a file." => AppText.Get("DetailVMAudioName"),
+                _ => message,
+            },
+        };
     }
 
     /// <summary>Shows a sentence in the window's message bar, which also reads it out.</summary>

@@ -35,9 +35,7 @@ public sealed partial class CameraTakeMonitor : UserControl
     public void ShowCountdown(int remainingSeconds)
     {
         CountdownText.Text = remainingSeconds.ToString();
-        AutomationProperties.SetName(
-            CountdownText,
-            remainingSeconds == 1 ? "Recording in 1 second" : $"Recording in {remainingSeconds} seconds");
+        AutomationProperties.SetName(CountdownText, AppText.Count("DeviceSetupRecordingIn", remainingSeconds));
         CountdownOverlay.Visibility = Visibility.Visible;
         var peer = FrameworkElementAutomationPeer.FromElement(CountdownText)
             ?? FrameworkElementAutomationPeer.CreatePeerForElement(CountdownText);

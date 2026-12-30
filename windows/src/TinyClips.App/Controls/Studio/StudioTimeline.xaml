@@ -38,25 +38,23 @@
                 x:Name="PlayPauseButton"
                 Grid.Column="0"
                 AutomationProperties.AutomationId="StudioPlayPauseButton"
-                AutomationProperties.Name="{x:Bind ViewModel.PlayPauseLabel, Mode=OneWay}"
+                AutomationProperties.Name="{x:Bind local:StudioTimeline.PlaybackName(ViewModel.IsPlaying), Mode=OneWay}"
                 Click="{x:Bind ViewModel.TogglePlayback}"
-                ToolTipService.ToolTip="Play or pause (Space)">
+                x:Uid="StudioControlPlayOrPauseSpaceToolTip">
                 <FontIcon FontSize="14" Glyph="{x:Bind ViewModel.PlayPauseGlyph, Mode=OneWay}" />
             </Button>
             <Button
                 Grid.Column="1"
                 AutomationProperties.AutomationId="StudioPreviousFrameButton"
-                AutomationProperties.Name="Previous frame"
-                Click="{x:Bind ViewModel.StepPreviousFrame}"
-                ToolTipService.ToolTip="Previous frame (Left arrow)">
+                x:Uid="StudioControlPreviousFrameName"
+                Click="{x:Bind ViewModel.StepPreviousFrame}">
                 <FontIcon FontSize="14" Glyph="&#xE76B;" />
             </Button>
             <Button
                 Grid.Column="2"
                 AutomationProperties.AutomationId="StudioNextFrameButton"
-                AutomationProperties.Name="Next frame"
-                Click="{x:Bind ViewModel.StepNextFrame}"
-                ToolTipService.ToolTip="Next frame (Right arrow)">
+                x:Uid="StudioControlNextFrameName"
+                Click="{x:Bind ViewModel.StepNextFrame}">
                 <FontIcon FontSize="14" Glyph="&#xE76C;" />
             </Button>
             <!--
@@ -68,30 +66,29 @@
                 Grid.Column="3"
                 VerticalAlignment="Stretch"
                 AutomationProperties.AutomationId="StudioFrameMenuButton"
-                AutomationProperties.HelpText="{x:Bind ViewModel.FrameActionsToolTip, Mode=OneWay}"
-                AutomationProperties.Name="Frame actions"
+                AutomationProperties.HelpText="{x:Bind local:StudioTimeline.FrameHelp(ViewModel.IsPlanOnly), Mode=OneWay}"
+                x:Uid="StudioControlFrameActionsName"
                 IsEnabled="{x:Bind ViewModel.CanUseFinishedFrames, Mode=OneWay}"
-                ToolTipService.ToolTip="{x:Bind ViewModel.FrameActionsToolTip, Mode=OneWay}">
+                ToolTipService.ToolTip="{x:Bind local:StudioTimeline.FrameHelp(ViewModel.IsPlanOnly), Mode=OneWay}">
                 <FontIcon AutomationProperties.AccessibilityView="Raw" FontSize="14" Glyph="&#xE722;" />
                 <DropDownButton.Flyout>
                     <MenuFlyout Placement="BottomEdgeAlignedLeft">
                         <MenuFlyoutItem
                             AutomationProperties.AutomationId="StudioAnnotateFrameItem"
-                            AutomationProperties.HelpText="Open the finished frame at the playhead in the screenshot editor"
                             Click="OnAnnotateFrameClick"
                             Icon="Edit"
-                            Text="Annotate this frame" />
+                            x:Uid="LaneUIAnnotateFrame" />
                         <MenuFlyoutSeparator />
                         <MenuFlyoutItem
                             AutomationProperties.AutomationId="StudioCopyFrameItem"
                             Click="OnCopyFrameClick"
                             Icon="Copy"
-                            Text="Copy frame" />
+                            x:Uid="StudioControlCopyFrameText" />
                         <MenuFlyoutItem
                             AutomationProperties.AutomationId="StudioSaveFrameItem"
                             Click="OnSaveFrameClick"
                             Icon="Save"
-                            Text="Save frame as PNG" />
+                            x:Uid="StudioControlSaveFrameAsPngText" />
                     </MenuFlyout>
                 </DropDownButton.Flyout>
             </DropDownButton>
@@ -105,9 +102,8 @@
                 <Button
                     x:Name="MomentsButton"
                     AutomationProperties.AutomationId="StudioMarkedMomentsButton"
-                    AutomationProperties.Name="Jump to marked moment"
+                    x:Uid="LaneUIMoments"
                     Click="OnMomentsClick"
-                    ToolTipService.ToolTip="Jump to a moment marked while recording"
                     Visibility="Collapsed">
                     <StackPanel Orientation="Horizontal" Spacing="4">
                         <FontIcon AutomationProperties.AccessibilityView="Raw" FontSize="14" Glyph="&#xE7C1;" />
@@ -118,7 +114,7 @@
                     Margin="4,0,0,0"
                     VerticalAlignment="Center"
                     AutomationProperties.AutomationId="StudioTimeText"
-                    AutomationProperties.Name="{x:Bind ViewModel.TimeAccessibleName, Mode=OneWay}"
+                    AutomationProperties.Name="{x:Bind local:StudioTimeline.TimeName(ViewModel.TimeText), Mode=OneWay}"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Text="{x:Bind ViewModel.TimeText, Mode=OneWay}"
                     Typography.NumeralAlignment="Tabular" />
@@ -135,58 +131,52 @@
                 Grid.Column="5"
                 AutomationProperties.AutomationId="StudioSplitSceneButton"
                 AutomationProperties.HelpText="{x:Bind ViewModel.SplitSceneHelpText, Mode=OneWay}"
-                AutomationProperties.Name="Split scene"
+                x:Uid="LaneUISplitScene"
                 Click="OnSplitSceneClick"
                 IsEnabled="{x:Bind ViewModel.CanSplitSceneAtPlayhead, Mode=OneWay}"
-                ToolTipService.ToolTip="Change camera layout from the playhead without splitting the clip (S)"
                 Visibility="{x:Bind ViewModel.HasCamera, Mode=OneWay}">
-                <local:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.SplitScene}" Text="Split scene" />
+                <local:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.SplitScene}" x:Uid="StudioControlSplitSceneText" />
             </Button>
             <Button
                 x:Name="AddZoomButton"
                 Grid.Column="6"
                 AutomationProperties.AutomationId="StudioAddZoomButton"
-                AutomationProperties.Name="Add zoom effect"
+                x:Uid="LaneUIAddZoom"
                 Click="{x:Bind ViewModel.AddZoomAtPlayhead}"
-                IsEnabled="{x:Bind ViewModel.CanAddZoomAtPlayhead, Mode=OneWay}"
-                ToolTipService.ToolTip="Add a zoom effect to the video at the playhead (Z)">
-                <local:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.AddZoom}" Text="Zoom" />
+                IsEnabled="{x:Bind ViewModel.CanAddZoomAtPlayhead, Mode=OneWay}">
+                <local:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.AddZoom}" x:Uid="StudioControlZoomText" />
             </Button>
             <Button
                 x:Name="AddCutButton"
                 Grid.Column="7"
                 AutomationProperties.AutomationId="StudioAddCutButton"
-                AutomationProperties.Name="Add cut"
+                x:Uid="StudioControlAddCutName"
                 Click="{x:Bind ViewModel.AddCutAtPlayhead}"
-                IsEnabled="{x:Bind ViewModel.CanAddCutAtPlayhead, Mode=OneWay}"
-                ToolTipService.ToolTip="Start a cut at the playhead (X)">
-                <local:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.AddCut}" Text="Cut" />
+                IsEnabled="{x:Bind ViewModel.CanAddCutAtPlayhead, Mode=OneWay}">
+                <local:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.AddCut}" x:Uid="LaneUICutLabel" />
             </Button>
             <Button
                 x:Name="AddSpeedButton"
                 Grid.Column="8"
                 AutomationProperties.AutomationId="StudioAddSpeedButton"
-                AutomationProperties.Name="Add speed change"
+                x:Uid="StudioControlAddSpeedChangeName"
                 Click="{x:Bind ViewModel.AddSpeedAtPlayhead}"
-                IsEnabled="{x:Bind ViewModel.CanAddSpeedAtPlayhead, Mode=OneWay}"
-                ToolTipService.ToolTip="Play two seconds of the video twice as fast from the playhead (R)">
-                <local:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.AddSpeed}" Text="Speed" />
+                IsEnabled="{x:Bind ViewModel.CanAddSpeedAtPlayhead, Mode=OneWay}">
+                <local:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.AddSpeed}" x:Uid="StudioControlSpeedText" />
             </Button>
             <Button
                 Grid.Column="9"
                 AutomationProperties.AutomationId="StudioStartHereButton"
-                AutomationProperties.Name="Start here"
-                Click="{x:Bind ViewModel.SetTrimStartAtPlayhead}"
-                ToolTipService.ToolTip="Start the video at the playhead (I)">
-                <local:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.TrimStart}" Text="Start here" />
+                x:Uid="LaneUIStartHere"
+                Click="{x:Bind ViewModel.SetTrimStartAtPlayhead}">
+                <local:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.TrimStart}" x:Uid="LaneUIStartLabel" />
             </Button>
             <Button
                 Grid.Column="10"
                 AutomationProperties.AutomationId="StudioEndHereButton"
-                AutomationProperties.Name="End here"
-                Click="{x:Bind ViewModel.SetTrimEndAtPlayhead}"
-                ToolTipService.ToolTip="End the video at the playhead (O)">
-                <local:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.TrimEnd}" Text="End here" />
+                x:Uid="LaneUIEndHere"
+                Click="{x:Bind ViewModel.SetTrimEndAtPlayhead}">
+                <local:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.TrimEnd}" x:Uid="LaneUIEndLabel" />
             </Button>
 
             <!--  Puts the timeline away, to leave the room to the preview and the plan. The window shows a bar in its place.  -->
@@ -194,9 +184,9 @@
                 x:Name="HideTimelineButton"
                 Grid.Column="11"
                 AutomationProperties.AutomationId="StudioHideTimelineButton"
-                AutomationProperties.Name="{x:Bind ViewModel.TimelineToggleLabel, Mode=OneWay}"
+                AutomationProperties.Name="{x:Bind local:StudioTimeline.ToggleName(ViewModel.IsTimelineExpanded), Mode=OneWay}"
                 Click="{x:Bind ViewModel.ToggleTimeline}"
-                ToolTipService.ToolTip="{x:Bind ViewModel.TimelineToggleLabel, Mode=OneWay}">
+                ToolTipService.ToolTip="{x:Bind local:StudioTimeline.ToggleName(ViewModel.IsTimelineExpanded), Mode=OneWay}">
                 <FontIcon FontSize="14" Glyph="{x:Bind ViewModel.TimelineToggleGlyph, Mode=OneWay}" />
             </Button>
         </Grid>
@@ -210,7 +200,7 @@
             Padding="8,4"
             AutomationProperties.AutomationId="StudioHighlightBar"
             AutomationProperties.LandmarkType="Custom"
-            AutomationProperties.LocalizedLandmarkType="Highlight"
+            x:Uid="LaneUIHighlightBar"
             AutomationProperties.Name="{x:Bind ViewModel.SelectedHighlightAccessibleName, Mode=OneWay}"
             Background="{ThemeResource LayerFillColorDefaultBrush}"
             BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
@@ -250,10 +240,9 @@
                     Width="180"
                     VerticalAlignment="Center"
                     AutomationProperties.AutomationId="StudioHighlightNameBox"
-                    AutomationProperties.Name="Highlight name"
+                    x:Uid="StudioControlHighlightNameName"
                     KeyDown="OnHighlightNameKeyDown"
                     MaxLength="200"
-                    PlaceholderText="Highlight name"
                     Text="{x:Bind ViewModel.SelectedHighlightName, Mode=TwoWay}" />
                 <StackPanel
                     Orientation="Horizontal"
@@ -263,43 +252,41 @@
                         VerticalAlignment="Center"
                         AutomationProperties.AccessibilityView="Raw"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Text="In" />
+                        x:Uid="StudioControlInText" />
                     <NumberBox
                         x:Name="HighlightInBox"
                         Width="104"
                         VerticalAlignment="Center"
                         AutomationProperties.AutomationId="StudioHighlightInBox"
-                        AutomationProperties.Name="Highlight In, seconds of the finished video"
+                        x:Uid="LaneUIHighlightIn"
                         LargeChange="1"
                         Maximum="{x:Bind ViewModel.HighlightTimeMaximum, Mode=OneWay}"
                         Minimum="0"
                         SmallChange="0.1"
                         SpinButtonPlacementMode="Compact"
-                        ToolTipService.ToolTip="Where the highlight starts (Shift+I sets it at the playhead)"
                         Value="{x:Bind ViewModel.SelectedHighlightIn, Mode=TwoWay}" />
                     <TextBlock
                         VerticalAlignment="Center"
                         AutomationProperties.AccessibilityView="Raw"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                        Text="Out" />
+                        x:Uid="StudioControlOutText" />
                     <NumberBox
                         x:Name="HighlightOutBox"
                         Width="104"
                         VerticalAlignment="Center"
                         AutomationProperties.AutomationId="StudioHighlightOutBox"
-                        AutomationProperties.Name="Highlight Out, seconds of the finished video"
+                        x:Uid="LaneUIHighlightOut"
                         LargeChange="1"
                         Maximum="{x:Bind ViewModel.HighlightTimeMaximum, Mode=OneWay}"
                         Minimum="0"
                         SmallChange="0.1"
                         SpinButtonPlacementMode="Compact"
-                        ToolTipService.ToolTip="Where the highlight ends (Shift+O sets it at the playhead)"
                         Value="{x:Bind ViewModel.SelectedHighlightOut, Mode=TwoWay}" />
                     <TextBlock
                         MinWidth="44"
                         VerticalAlignment="Center"
                         AutomationProperties.AutomationId="StudioHighlightLengthText"
-                        AutomationProperties.Name="Length"
+                        x:Uid="LaneUIHighlightLength"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Text="{x:Bind ViewModel.SelectedHighlightLengthText, Mode=OneWay}"
                         Typography.NumeralAlignment="Tabular" />
@@ -307,20 +294,18 @@
                         x:Name="PlayHighlightButton"
                         VerticalAlignment="Stretch"
                         AutomationProperties.AutomationId="StudioPlayHighlightButton"
-                        AutomationProperties.Name="Play highlight"
+                        x:Uid="LaneUIPlayHighlight"
                         Click="OnPlayHighlightClick"
-                        IsChecked="{x:Bind ViewModel.IsPlayingHighlight, Mode=OneWay}"
-                        ToolTipService.ToolTip="Play from In to Out">
+                        IsChecked="{x:Bind ViewModel.IsPlayingHighlight, Mode=OneWay}">
                         <FontIcon FontSize="14" Glyph="&#xE768;" />
                     </ToggleButton>
                     <ToggleButton
                         x:Name="LoopHighlightButton"
                         VerticalAlignment="Stretch"
                         AutomationProperties.AutomationId="StudioLoopHighlightButton"
-                        AutomationProperties.Name="Loop highlight"
+                        x:Uid="LaneUILoopHighlight"
                         Click="OnLoopHighlightClick"
-                        IsChecked="{x:Bind ViewModel.IsLoopingHighlight, Mode=OneWay}"
-                        ToolTipService.ToolTip="Play from In to Out over and over (L)">
+                        IsChecked="{x:Bind ViewModel.IsLoopingHighlight, Mode=OneWay}">
                         <FontIcon FontSize="14" Glyph="&#xE8EE;" />
                     </ToggleButton>
                     <Button
@@ -329,7 +314,7 @@
                         AutomationProperties.AutomationId="StudioMakeHighlightGifButton"
                         AutomationProperties.HelpText="{x:Bind ViewModel.MakeGifToolTip, Mode=OneWay}"
                         Click="OnMakeHighlightGifClick"
-                        Content="Make GIF…"
+                        x:Uid="StudioControlMakeGifContent"
                         IsEnabled="{x:Bind ViewModel.CanMakeHighlightGif, Mode=OneWay}"
                         ToolTipService.ToolTip="{x:Bind ViewModel.MakeGifToolTip, Mode=OneWay}" />
                 </StackPanel>
@@ -347,16 +332,15 @@
                     <TextBlock
                         VerticalAlignment="Center"
                         AutomationProperties.AutomationId="StudioHighlightReviewText"
-                        Text="Needs review: the video changed where this highlight was."
+                        x:Uid="LaneUIHighlightReview"
                         TextWrapping="NoWrap" />
                     <Button
                         x:Name="FixHighlightButton"
                         VerticalAlignment="Stretch"
                         AutomationProperties.AutomationId="StudioFixHighlightButton"
                         Click="OnFixHighlightClick"
-                        Content="Fix"
-                        Style="{StaticResource AccentButtonStyle}"
-                        ToolTipService.ToolTip="Put it back on the video, keeping whatever end still lands" />
+                        x:Uid="LaneUIFixHighlight"
+                        Style="{StaticResource AccentButtonStyle}" />
                 </StackPanel>
             </StackPanel>
             <StackPanel
@@ -367,8 +351,7 @@
                     x:Name="HighlightMoreButton"
                     VerticalAlignment="Stretch"
                     AutomationProperties.AutomationId="StudioHighlightMoreButton"
-                    AutomationProperties.Name="More highlight actions"
-                    ToolTipService.ToolTip="More">
+                    x:Uid="LaneUIMoreHighlights">
                     <FontIcon
                         AutomationProperties.AccessibilityView="Raw"
                         FontSize="14"
@@ -379,7 +362,7 @@
                                 AutomationProperties.AutomationId="StudioExportHighlightItem"
                                 Click="OnExportHighlightClick"
                                 IsEnabled="{x:Bind ViewModel.IsSelectedHighlightResolved, Mode=OneWay}"
-                                Text="Export highlight video…">
+                                x:Uid="StudioControlExportHighlightVideoText">
                                 <MenuFlyoutItem.Icon>
                                     <FontIcon Glyph="&#xE898;" />
                                 </MenuFlyoutItem.Icon>
@@ -388,12 +371,12 @@
                                 AutomationProperties.AutomationId="StudioDuplicateHighlightItem"
                                 Click="OnDuplicateHighlightClick"
                                 Icon="Copy"
-                                Text="Duplicate" />
+                                x:Uid="StudioControlDuplicateText" />
                             <MenuFlyoutSeparator />
                             <MenuFlyoutItem
                                 AutomationProperties.AutomationId="StudioRemoveHighlightItem"
                                 Click="OnRemoveHighlightClick"
-                                Text="Remove highlight">
+                                x:Uid="LaneUIRemoveHighlight">
                                 <MenuFlyoutItem.Icon>
                                     <FontIcon Glyph="{x:Bind editing:StudioGlyphs.Delete}" />
                                 </MenuFlyoutItem.Icon>
@@ -405,10 +388,9 @@
                     x:Name="CloseHighlightButton"
                     VerticalAlignment="Stretch"
                     AutomationProperties.AutomationId="StudioCloseHighlightButton"
-                    AutomationProperties.Name="Done with highlight"
                     Click="OnCloseHighlightClick"
                     Style="{StaticResource SubtleButtonStyle}"
-                    ToolTipService.ToolTip="Done">
+                    x:Uid="LaneUICloseHighlight">
                     <FontIcon FontSize="12" Glyph="&#xE711;" />
                 </Button>
             </StackPanel>
@@ -420,8 +402,7 @@
                 x:Name="LaneViewport"
                 Height="0"
                 AutomationProperties.AutomationId="StudioLaneViewport"
-                AutomationProperties.Name="Timeline lanes"
-                AutomationProperties.HelpText="Scroll vertically for more lanes. Narration uses project time; other lanes use the selected clip's source time."
+                x:Uid="LaneUIViewport"
                 HorizontalScrollMode="Disabled"
                 IsTabStop="False"
                 VerticalScrollBarVisibility="Auto"
@@ -433,7 +414,7 @@
                             Grid.Column="1"
                             Padding="8,0"
                             Click="OnPastEndNarrationClick"
-                            Content="Narration starts past the end of the video. Edit in Audio" />
+                            x:Uid="LaneUIPastEnd" />
                     </Grid>
                     <Grid x:Name="SceneLaneHost" Visibility="{x:Bind ViewModel.IsSceneLaneShown, Mode=OneWay}" />
                     <Grid x:Name="ZoomLaneHost" Visibility="{x:Bind ViewModel.IsZoomLaneShown, Mode=OneWay}" />
@@ -460,9 +441,8 @@
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
                     AutomationProperties.AutomationId="StudioHighlightMenuButton"
-                    AutomationProperties.Name="Highlights menu"
-                    Style="{StaticResource SubtleButtonStyle}"
-                    ToolTipService.ToolTip="Highlights: add one, or go to one">
+                    x:Uid="LaneUIHighlightsMenu"
+                    Style="{StaticResource SubtleButtonStyle}">
                     <FontIcon
                         AutomationProperties.AccessibilityView="Raw"
                         FontSize="13"
@@ -493,10 +473,9 @@
                         VerticalAlignment="Center"
                         AutomationProperties.AutomationId="StudioHighlightSetInButton"
                         Click="OnSetHighlightInClick"
-                        Content="Set In at playhead"
+                        x:Uid="LaneUISetIn"
                         FontSize="12"
                         IsEnabled="{x:Bind ViewModel.CanAddHighlight, Mode=OneWay}"
-                        ToolTipService.ToolTip="Start a highlight at the playhead (Shift+I)"
                         Visibility="{x:Bind ViewModel.IsHighlightLaneEmpty, Mode=OneWay}" />
                 </Grid>
             </Grid>
@@ -505,7 +484,7 @@
                     x:Name="TrimBar"
                     Grid.Column="1"
                     AutomationProperties.AutomationId="StudioTrimBar"
-                    AutomationProperties.Name="Trim bar"
+                    x:Uid="LaneUITrimBar"
                     GestureCompleted="OnTrimGestureCompleted"
                     GestureStarted="OnTrimGestureStarted"
                     ScrubRequested="OnScrubRequested"

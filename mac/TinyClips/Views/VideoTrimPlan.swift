@@ -9,9 +9,9 @@ enum VideoTrimLimit: Equatable {
 
     var announcement: String {
         switch self {
-        case .sourceStart: "In is at the start of the recording."
-        case .sourceEnd: "Out is at the end of the recording."
-        case .minimumLength: "The selection is at its minimum length."
+        case .sourceStart: L10n.text("TrimSourceStart")
+        case .sourceEnd: L10n.text("TrimSourceEnd")
+        case .minimumLength: L10n.text("TrimMinimumLength")
         }
     }
 }
@@ -224,35 +224,35 @@ struct VideoTrimPlan: Equatable, Sendable {
 
     var primaryTitle: String {
         switch action {
-        case .done: "Done"
-        case .saveCopy: "Save a Copy"
-        case .saveRecording: "Save Recording"
-        case .saveSelectionOnly: "Save Selection Only"
-        case .saveEditedOnly: "Save Edited Video Only"
-        case .saveBoth: "Save Both"
+        case .done: L10n.text("TrimDone")
+        case .saveCopy: L10n.text("TrimSaveCopy")
+        case .saveRecording: L10n.text("TrimSaveRecording")
+        case .saveSelectionOnly: L10n.text("TrimSaveSelection")
+        case .saveEditedOnly: L10n.text("TrimSaveEdited")
+        case .saveBoth: L10n.text("TrimSaveBoth")
         }
     }
 
     /// Close can confirm abandoning edits; Done and the native close both keep an unchanged file.
     var closeTitle: String? {
-        if !sourceIsSaved { return "Discard…" }
-        return isEdited ? "Close" : nil
+        if !sourceIsSaved { return L10n.text("TrimDiscard") }
+        return isEdited ? L10n.text("TrimClose") : nil
     }
 
     private var audioText: String {
-        if hasNoAudio { return "No audio" }
-        if removesAudio { return "Audio removed" }
-        return audioKnown ? "Audio included" : "Audio as recorded"
+        if hasNoAudio { return L10n.text("TrimNoAudio") }
+        if removesAudio { return L10n.text("TrimAudioRemoved") }
+        return audioKnown ? L10n.text("TrimAudioIncluded") : L10n.text("TrimRecordedAudio")
     }
 
     var resultSummary: String {
         // Without readable metadata only the take itself can be saved, exactly as captured.
         guard duration > 0 else {
-            return action == .done ? "MP4 · Already saved" : "MP4 · Saved as captured"
+            return "MP4 · " + (action == .done ? L10n.text("TrimAlreadySaved") : L10n.text("TrimSavedAsCaptured"))
         }
         switch action {
         case .done:
-            return "MP4 · \(VideoTrimRange.formatLength(duration)) · Already saved"
+            return "MP4 · \(VideoTrimRange.formatLength(duration)) · \(L10n.text("TrimAlreadySaved"))"
         case .saveRecording:
             return "MP4 · \(VideoTrimRange.formatLength(duration)) · \(audioText)"
         default:
@@ -262,12 +262,12 @@ struct VideoTrimPlan: Equatable, Sendable {
 
     var originalPolicy: String {
         switch action {
-        case .done: "No duplicate or re-encode."
-        case .saveCopy: "Original kept. New file in \(folderName)."
-        case .saveRecording: "Saved once to \(folderName), without re-encoding."
+        case .done: L10n.text("TrimNoDuplicate")
+        case .saveCopy: L10n.format("TrimNewFile", folderName)
+        case .saveRecording: L10n.format("TrimNewRecording", folderName)
         case .saveSelectionOnly, .saveEditedOnly:
-            "Only the edited video is kept. The full take is discarded after it saves."
-        case .saveBoth: "Full recording kept with any original audio. Two files in \(folderName)."
+            L10n.text("TrimOnlyEdited")
+        case .saveBoth: L10n.format("TrimBothPolicy", folderName)
         }
     }
 
@@ -283,8 +283,8 @@ struct VideoTrimPlan: Equatable, Sendable {
     var previewNote: String? {
         guard duration > 0, !hasNoAudio, !removesAudio, abs(speed - 1) > 0.0001 else { return nil }
         return audioKnown
-            ? "Preview muted. Saved audio plays at \(Self.speedLabel(speed))."
-            : "Preview muted. Any recorded audio is saved at \(Self.speedLabel(speed))."
+            ? L10n.format("TrimMutedAudio", Self.speedLabel(speed))
+            : L10n.format("TrimMutedMaybe", Self.speedLabel(speed))
     }
 }
 

@@ -93,7 +93,7 @@ public sealed partial class VideoTrimmerWindow : Window
 
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
-        AppTitleBar.Subtitle = $"{Path.GetFileName(filePath)} · Saved";
+        AppTitleBar.Subtitle = $"{Path.GetFileName(filePath)} · {AppText.Get("TrimSaved")}";
         AutomationProperties.SetHelpText(AppTitleBar, AppTitleBar.Subtitle);
         AppWindowPlacement.CenterInCurrentWorkAreaAtDipSize(
             AppWindow, WinRT.Interop.WindowNative.GetWindowHandle(this), 1040, 820);
@@ -221,7 +221,7 @@ public sealed partial class VideoTrimmerWindow : Window
             System.Diagnostics.Debug.WriteLine($"Video trimmer load failed: {ex}");
             if (!_isClosed)
             {
-                SetStatus("This recording could not be opened for trimming.");
+                SetStatus(AppText.Get("TrimReadFailure"));
             }
         }
     }
@@ -241,7 +241,7 @@ public sealed partial class VideoTrimmerWindow : Window
     {
         if (!_hasAudioTrack) return;
 
-        ShowWaveformStatus("Reading audio…");
+        ShowWaveformStatus(AppText.Get("TrimReadingAudio"));
         _peaksCancellation?.Cancel();
         var cancellation = new CancellationTokenSource();
         _peaksCancellation = cancellation;
@@ -269,7 +269,7 @@ public sealed partial class VideoTrimmerWindow : Window
             System.Diagnostics.Debug.WriteLine($"Video trimmer waveform failed: {ex.Message}");
             if (!_isClosed && ReferenceEquals(_peaksCancellation, cancellation))
             {
-                ShowWaveformStatus("Waveform unavailable");
+                ShowWaveformStatus(AppText.Get("TrimWaveformUnavailable"));
             }
         }
     }
@@ -295,16 +295,25 @@ public sealed partial class VideoTrimmerWindow : Window
         var minimum = VideoTrimRange.MinimumLength(_duration);
         InValue.Update(0, Math.Max(0, _end - minimum), _start, _frameDuration, 1, VideoTrimRange.FormatTime(_start));
         OutValue.Update(Math.Min(_duration, _start + minimum), _duration, _end, _frameDuration, 1, VideoTrimRange.FormatTime(_end));
-        SelectionLabel.Text = $"{VideoTrimRange.FormatLength(snapshot.SelectionLength)} selected";
+        SelectionLabel.Text = AppText.Format("TrimSelected", VideoTrimRange.FormatLength(snapshot.SelectionLength));
 
-        ResultSummary.Text = snapshot.ResultSummary;
-        OriginalPolicy.Text = snapshot.OriginalPolicy(_destinationFolder);
+        var done = snapshot.Action == VideoTrimAction.Done;
+        var audio = snapshot.Audio switch
+        {
+            VideoTrimAudio.Included => AppText.Get("TrimAudioIncluded"),
+            VideoTrimAudio.Removed => AppText.Get("TrimAudioRemoved"),
+            _ => AppText.Get("TrimNoAudio"),
+        };
+        ResultSummary.Text = done
+            ? $"MP4 · {VideoTrimRange.FormatLength(snapshot.Duration)} · {AppText.Get("TrimAlreadySaved")}"
+            : $"MP4 · {VideoTrimRange.FormatLength(snapshot.OutputDuration)} · 1x · {audio}";
+        OriginalPolicy.Text = done ? AppText.Get("TrimNoDuplicate") : AppText.Format("TrimNewFile", _destinationFolder);
         ToolTipService.SetToolTip(OriginalPolicy, OriginalPolicy.Text);
-        PrimaryLabel.Text = _isSaving ? "Saving…" : snapshot.PrimaryLabel;
-        PrimaryLabel.Glyph = snapshot.Action == VideoTrimAction.Done ? "\uE73E" : StudioGlyphs.SaveRecording;
+        PrimaryLabel.Text = _isSaving ? AppText.Get("TrimSavingProgress") : done ? AppText.Get("TrimDone") : AppText.Get("TrimSaveCopy");
+        PrimaryLabel.Glyph = done ? "\uE73E" : StudioGlyphs.SaveRecording;
         AutomationProperties.SetName(PrimaryButton, PrimaryLabel.Text);
-        ToolTipService.SetToolTip(PrimaryButton, snapshot.PrimaryHelp);
-        AutomationProperties.SetHelpText(PrimaryButton, $"{snapshot.ResultSummary}. {OriginalPolicy.Text}");
+        ToolTipService.SetToolTip(PrimaryButton, done ? AppText.Get("TrimDoneHelp") : AppText.Get("TrimSaveCopyHelp"));
+        AutomationProperties.SetHelpText(PrimaryButton, $"{ResultSummary.Text}. {OriginalPolicy.Text}");
 
         var idle = _ready && !IsBusy;
         PrimaryButton.IsEnabled = idle;
@@ -326,18 +335,18 @@ public sealed partial class VideoTrimmerWindow : Window
         SelectionMenuButton.IsEnabled = idle;
         DeleteVideoButton.IsEnabled = idle;
         OpenInStudioButton.IsEnabled = idle && !_frameCopy.IsBusy;
-        var studioHelp = $"{StudioDraftNote.Text} Keep the full video as one layer with editable trim and audio settings."
-            + (_previewSpeed == 1 ? "" : " Preview speed only. Studio opens at 1×.");
+        var studioHelp = $"{StudioDraftNote.Text} {AppText.Get("TrimStudioHelp")}"
+            + (_previewSpeed == 1 ? "" : $" {AppText.Get("TrimStudioSpeed")}");
         ToolTipService.SetToolTip(OpenInStudioButton, studioHelp);
         AutomationProperties.SetHelpText(OpenInStudioButton, studioHelp);
         UpdateFrameActions();
         var problem = _ready ? VideoEditorInput.SelectionProblem(_start, _end, _duration) : null;
         GifLimitReason.Text = problem ?? string.Empty;
         GifLimitReason.Visibility = problem is null ? Visibility.Collapsed : Visibility.Visible;
-        AutomationProperties.SetHelpText(MakeGifButton, problem ?? "Open the silent selection at 1x in the GIF editor.");
-        AutomationProperties.SetHelpText(SelectionMenuButton, problem ?? "Make a GIF or go to and adjust the In and Out marks.");
+        AutomationProperties.SetHelpText(MakeGifButton, problem ?? AppText.Get("TrimMakeGifHelp"));
+        AutomationProperties.SetHelpText(SelectionMenuButton, problem ?? AppText.Get("TrimSelectHelp"));
         SavingRing.IsActive = _isSaving || _preparing is not null;
-        AutomationProperties.SetName(SavingRing, _preparing is null ? "Saving" : "Preparing editor");
+        AutomationProperties.SetName(SavingRing, _preparing is null ? AppText.Get("TrimSaving") : AppText.Get("TrimPreparing"));
         SavingRing.Visibility = SavingRing.IsActive ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -360,7 +369,7 @@ public sealed partial class VideoTrimmerWindow : Window
         var mark = VideoTrimRange.ClampStart(seconds, _end, _duration);
         _start = mark.Seconds;
         UpdateEditState();
-        Report(mark.Limit, announce ? $"In set to {VideoTrimRange.FormatTime(_start)}." : null);
+        Report(mark.Limit, announce ? AppText.Format("TrimInSet", VideoTrimRange.FormatTime(_start)) : null);
     }
 
     private void SetOut(double seconds, bool announce)
@@ -373,7 +382,7 @@ public sealed partial class VideoTrimmerWindow : Window
         var mark = VideoTrimRange.ClampEnd(seconds, _start, _duration);
         _end = mark.Seconds;
         UpdateEditState();
-        Report(mark.Limit, announce ? $"Out set to {VideoTrimRange.FormatTime(_end)}." : null);
+        Report(mark.Limit, announce ? AppText.Format("TrimOutSet", VideoTrimRange.FormatTime(_end)) : null);
     }
 
     /// <summary>Announces a committed mark, and a limit once each time it is first reached.</summary>
@@ -381,10 +390,10 @@ public sealed partial class VideoTrimmerWindow : Window
     {
         var limitText = limit switch
         {
-            VideoTrimLimit.SourceStart => "In is at the start of the recording.",
-            VideoTrimLimit.SourceEnd => "Out is at the end of the recording.",
+            VideoTrimLimit.SourceStart => AppText.Get("TrimSourceStart"),
+            VideoTrimLimit.SourceEnd => AppText.Get("TrimSourceEnd"),
             VideoTrimLimit.MinimumLength =>
-                $"The selection can't be shorter than {VideoTrimRange.FormatLength(VideoTrimRange.MinimumLength(_duration))}.",
+                AppText.Format("TrimMinimumLength", VideoTrimRange.FormatLength(VideoTrimRange.MinimumLength(_duration))),
             _ => null,
         };
 
@@ -439,8 +448,8 @@ public sealed partial class VideoTrimmerWindow : Window
         UpdateEditState();
         ClearStatus();
         Announce(_hasAudioTrack
-            ? "Edits reset. The full recording is selected with its original sound."
-            : "Edits reset. The full recording is selected.");
+            ? AppText.Get("TrimResetWithAudio")
+            : AppText.Get("TrimResetAnnouncement"));
     }
 
     private void OnRemoveAudioChanged(object sender, RoutedEventArgs e)
@@ -454,7 +463,7 @@ public sealed partial class VideoTrimmerWindow : Window
         UpdateEditState();
         if (_ready)
         {
-            Announce(remove ? "Audio will be removed from the saved MP4. Preview muted." : "Audio will be included.");
+            Announce(remove ? AppText.Get("TrimWillMute") : AppText.Get("TrimWithAudio"));
         }
     }
 
@@ -579,9 +588,9 @@ public sealed partial class VideoTrimmerWindow : Window
         _moments = RecordingMoments.Playable(_recordingMoments, _duration, _frameDuration);
         TrimBar.SetMoments(_moments.Select(moment => moment / _duration).ToArray());
         MomentControls.Visibility = _moments.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        var count = _moments.Count == 1 ? "1 moment" : $"{_moments.Count} moments";
-        ToolTipService.SetToolTip(MomentFlag, $"{count} marked while recording");
-        AutomationProperties.SetName(MomentControls, $"{count} marked while recording");
+        var count = AppText.Count("TrimMarks", _moments.Count);
+        ToolTipService.SetToolTip(MomentFlag, count);
+        AutomationProperties.SetName(MomentControls, count);
     }
 
     private void OnPreviousMoment(object sender, RoutedEventArgs e) => JumpToMoment(forward: false);
@@ -611,7 +620,7 @@ public sealed partial class VideoTrimmerWindow : Window
         var index = forward ? RecordingMoments.Next(_moments, _position) : RecordingMoments.Previous(_moments, _position);
         if (index is not { } found)
         {
-            Announce(forward ? "No later moment." : "No earlier moment.");
+            Announce(forward ? AppText.Get("TrimNoLater") : AppText.Get("TrimNoEarlier"));
             return;
         }
 
@@ -737,9 +746,9 @@ public sealed partial class VideoTrimmerWindow : Window
         _suppressToggle = true;
         PlayToggle.IsChecked = playing;
         PlayIcon.Glyph = playing ? "\uE769" : "\uE768"; // Pause : Play
-        var name = playing ? "Pause" : "Play selection";
+        var name = playing ? AppText.Get("TrimPause") : AppText.Get("TrimPlaySelection");
         AutomationProperties.SetName(PlayToggle, name);
-        ToolTipService.SetToolTip(PlayToggle, $"{name} (Space)");
+        ToolTipService.SetToolTip(PlayToggle, AppText.Format("TrimSpace", name));
         _suppressToggle = false;
     }
 
@@ -777,7 +786,7 @@ public sealed partial class VideoTrimmerWindow : Window
         }
 
         SpeedButton.Content = FormatSpeed(speed);
-        AutomationProperties.SetName(SpeedButton, $"Preview speed, {FormatSpeed(speed)}");
+        AutomationProperties.SetName(SpeedButton, AppText.Format("TrimPreviewSpeed", FormatSpeed(speed)));
         if (Player.MediaPlayer is { } player)
         {
             player.PlaybackRate = speed;
@@ -933,7 +942,7 @@ public sealed partial class VideoTrimmerWindow : Window
         _isSaving = true;
         UpdateEditState();
         ClearStatus();
-        Announce("Saving a copy…");
+        Announce(AppText.Get("TrimSavingCopy"));
 
         VideoTrimSaveResult result;
         try
@@ -958,7 +967,7 @@ public sealed partial class VideoTrimmerWindow : Window
         }
 
         UpdateEditState();
-        SaveErrorBar.Message = $"{result.Error} Your selection and the original recording are unchanged.";
+        SaveErrorBar.Message = AppText.Format("TrimVideoError", result.Error ?? string.Empty);
         SaveErrorBar.IsOpen = true;
     }
 
@@ -980,7 +989,7 @@ public sealed partial class VideoTrimmerWindow : Window
             }
             catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
             {
-                return new(null, "The original recording could not be found.");
+                return new(null, AppText.Get("TrimSourceMissing"));
             }
 
             var clip = await MediaClip.CreateFromFileAsync(file);
@@ -1007,9 +1016,9 @@ public sealed partial class VideoTrimmerWindow : Window
                 await DeletePartialAsync(outFile);
                 return new(null, failure switch
                 {
-                    TranscodeFailureReason.CodecNotFound => "Windows doesn't have an encoder for this video.",
-                    TranscodeFailureReason.InvalidProfile => "Windows couldn't encode this video in its current format.",
-                    _ => "Windows couldn't encode the video.",
+                    TranscodeFailureReason.CodecNotFound => AppText.Get("TrimNoCodec"),
+                    TranscodeFailureReason.InvalidProfile => AppText.Get("TrimFormatError"),
+                    _ => AppText.Get("TrimEncodingError"),
                 });
             }
 
@@ -1017,7 +1026,7 @@ public sealed partial class VideoTrimmerWindow : Window
             if (properties.Size == 0 || !File.Exists(outFile.Path))
             {
                 await DeletePartialAsync(outFile);
-                return new(null, "The new file was empty after encoding.");
+                return new(null, AppText.Get("TrimEmptyFile"));
             }
 
             return new(outFile.Path, null);
@@ -1032,10 +1041,10 @@ public sealed partial class VideoTrimmerWindow : Window
 
             return new(null, ex switch
             {
-                UnauthorizedAccessException => $"Tiny Clips can't write to {_destinationFolder}.",
-                IOException io when (io.HResult & 0xFFFF) is 0x70 or 0x27 => "There isn't enough disk space for the new file.",
-                IOException io => $"The new file couldn't be written: {io.Message}",
-                _ => $"Windows couldn't encode the video: {ex.Message}",
+                UnauthorizedAccessException => AppText.Format("TrimAccessDenied", _destinationFolder),
+                IOException io when (io.HResult & 0xFFFF) is 0x70 or 0x27 => AppText.Get("TrimNoSpace"),
+                IOException io => AppText.Format("TrimWriteError", io.Message),
+                _ => AppText.Format("TrimEncodingDetail", ex.Message),
             });
         }
     }
@@ -1064,7 +1073,7 @@ public sealed partial class VideoTrimmerWindow : Window
         var position = PauseAtFrame();
         _exportsInFlight++;
         UpdateEditState();
-        SetStatus("Copying frame…");
+        SetStatus(AppText.Get("TrimCopying"));
         try
         {
             var request = ClipboardService.BeginCopy();
@@ -1075,9 +1084,9 @@ public sealed partial class VideoTrimmerWindow : Window
                 (stream, token) => ClipboardService.SetBitmapContentAsync(stream, token, request: request));
             if (!_isClosed)
             {
-                SetStatus(copied ? "Frame copied to clipboard." : "Frame copy canceled.");
+                SetStatus(copied ? AppText.Get("TrimFrameCopied") : AppText.Get("TrimCopyCanceled"));
                 // The status line is announced already.
-                if (copied) CopyToast.Show("Frame copied", announce: false);
+                if (copied) CopyToast.Show(AppText.Get("TrimCopiedFrame"), announce: false);
             }
         }
         catch (Exception ex)
@@ -1085,7 +1094,7 @@ public sealed partial class VideoTrimmerWindow : Window
             System.Diagnostics.Debug.WriteLine($"Video frame copy failed: {ex}");
             if (!_isClosed)
             {
-                SetStatus("Could not copy the frame to the clipboard.");
+                SetStatus(AppText.Get("TrimCopyFailed"));
                 App.ShowClipboardFailureNotification(Path.GetFileName(_filePath));
             }
         }
@@ -1146,7 +1155,7 @@ public sealed partial class VideoTrimmerWindow : Window
             App.ShowSaveNotification(outFile.Path);
             if (!_isClosed)
             {
-                SetStatus($"Frame saved as {outFile.Name}.");
+                SetStatus(AppText.Format("TrimFrameSaved", outFile.Name));
             }
         }
         catch (Exception ex)
@@ -1155,7 +1164,7 @@ public sealed partial class VideoTrimmerWindow : Window
             App.ShowSaveFailureNotification(Path.GetFileName(outputPath ?? "video frame export"));
             if (!_isClosed)
             {
-                SetStatus("Could not save the frame.");
+                SetStatus(AppText.Get("TrimFrameSaveFailed"));
             }
         }
         finally
@@ -1204,7 +1213,7 @@ public sealed partial class VideoTrimmerWindow : Window
         if (!CanReadFrame || Application.Current is not App app) return;
         if (_loadedSource is not { } identity)
         {
-            SetStatus("Couldn't verify this file. Reopen the recording and try again.");
+            SetStatus(AppText.Get("TrimVerifyFailure"));
             return;
         }
         if (makeGif && VideoEditorInput.SelectionProblem(_start, _end, _duration) is { } problem)
@@ -1227,7 +1236,7 @@ public sealed partial class VideoTrimmerWindow : Window
             var settings = App.Services.GetRequiredService<ICaptureSettings>();
             var (rate, width) = (settings.GifFrameRate, settings.GifMaxWidth);
             UpdateEditState();
-            SetStatus(makeGif ? "Preparing silent GIF at 1x… Esc to cancel." : "Preparing frame… Esc to cancel.");
+            SetStatus(makeGif ? AppText.Get("TrimSilentGif") : AppText.Get("TrimPrepareEsc"));
             CancelButton.Focus(FocusState.Programmatic);
 
             Task closed;
@@ -1262,13 +1271,13 @@ public sealed partial class VideoTrimmerWindow : Window
 
             _preparing = null;
             UpdateEditState();
-            SetStatus(makeGif ? "Close the GIF editor to return." : "Close the screenshot editor to return.");
+            SetStatus(makeGif ? AppText.Get("TrimCloseGifEditor") : AppText.Get("TrimCloseFrame"));
             await closed;
             if (_child is ScreenshotEditorWindow editor)
             {
                 await editor.DrainFrameReadsAsync();
                 if (editor.HasImageLoadFailure)
-                    error = "Couldn't load the frame. Try Annotate this frame again.";
+                    error = AppText.Get("TrimHandoffLoad");
             }
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested)
@@ -1278,8 +1287,8 @@ public sealed partial class VideoTrimmerWindow : Window
         catch (Exception ex)
         {
             CrashDiagnostics.Log("VideoEditorInput", ex, handled: true);
-            error = makeGif ? "Couldn't open the selection. Check the video and try again."
-                            : "Couldn't open the frame. Check the video and try again.";
+            error = makeGif ? AppText.Get("TrimOpenSelection")
+                            : AppText.Get("TrimOpenFrame");
         }
         finally
         {
@@ -1293,8 +1302,8 @@ public sealed partial class VideoTrimmerWindow : Window
                 (makeGif ? SelectionMenuButton : FrameMenuButton).Focus(FocusState.Keyboard);
                 if (error is not null) SetStatus(error);
                 else Announce(request.IsCancellationRequested
-                    ? "Preparation canceled. Your selection is unchanged."
-                    : "Back to the video. Your selection is unchanged.");
+                    ? AppText.Get("TrimPreparationCanceled")
+                    : AppText.Get("TrimReturnSelection"));
             }
         }
     }
@@ -1324,7 +1333,7 @@ public sealed partial class VideoTrimmerWindow : Window
 
         if (_loadedSource is null)
         {
-            SetStatus("Studio can't verify this file. Reopen the recording and try again.");
+            SetStatus(AppText.Get("TrimStudioVerify"));
             return;
         }
 
@@ -1343,14 +1352,14 @@ public sealed partial class VideoTrimmerWindow : Window
             };
             if (_committedDraft?.HasSelection(handoff) == false) _committedDraft = null;
             UpdateEditState();
-            SetStatus(_previewSpeed == 1 ? "Opening Studio…" : "Preview speed only. Studio opens at 1×.");
+            SetStatus(_previewSpeed == 1 ? AppText.Get("TrimOpeningStudio") : AppText.Get("TrimStudioSpeed"));
             var editor = await app.StudioWindows().ContinueTrimmerAsync(
                 handoff, _committedDraft, ChooseStudioDraftAsync, draft => _committedDraft = draft, _lifetime.Token);
             if (_isClosed) return;
             if (editor is null)
             {
                 ClearStatus();
-                Announce("Your selection is still here.");
+                Announce(AppText.Get("TrimSelectionKept"));
                 return;
             }
 
@@ -1367,10 +1376,9 @@ public sealed partial class VideoTrimmerWindow : Window
             System.Diagnostics.Debug.WriteLine($"Studio handoff failed: {ex}");
             if (!_isClosed)
             {
-                var retry = _committedDraft is { } draft
-                    ? $"Draft “{draft.Project.Name}” saved. Continue again to retry. "
-                    : "Couldn't continue in Studio. ";
-                SetStatus(retry + ex.Message);
+                SetStatus(_committedDraft is { } draft
+                    ? AppText.Format("TrimDraftRetry", draft.Project.Name, ex.Message)
+                    : AppText.Format("TrimContinueFailure", ex.Message));
             }
         }
         finally
@@ -1390,7 +1398,7 @@ public sealed partial class VideoTrimmerWindow : Window
         var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var panel = new StackPanel { Spacing = 8, MaxWidth = 340, RequestedTheme = RootGrid.RequestedTheme };
         var flyout = new Flyout { Content = panel, Placement = FlyoutPlacementMode.TopEdgeAlignedLeft };
-        var detail = $"“{name}” already uses this video. A new draft copies the full video, including audio and trimmed-out footage, as one layer. Opening the existing project keeps its own edits and leaves the trimmer open.";
+        var detail = AppText.Format("TrimDraftChoice", name);
         panel.Children.Add(new TextBlock { Text = detail, TextWrapping = TextWrapping.Wrap });
         Button AddChoice(string label, StudioTrimmerChoice result)
         {
@@ -1402,10 +1410,10 @@ public sealed partial class VideoTrimmerWindow : Window
             return button;
         }
 
-        var create = AddChoice("New draft from this video", StudioTrimmerChoice.NewDraft);
+        var create = AddChoice(AppText.Get("TrimDraftNew"), StudioTrimmerChoice.NewDraft);
         AutomationProperties.SetHelpText(create, detail);
-        AddChoice("Open existing project unchanged", StudioTrimmerChoice.OpenExisting);
-        AddChoice("Cancel", StudioTrimmerChoice.Cancel);
+        AddChoice(AppText.Get("TrimDraftOpen"), StudioTrimmerChoice.OpenExisting);
+        AddChoice(AppText.Get("TrimCancel"), StudioTrimmerChoice.Cancel);
         flyout.Opened += (_, _) => create.Focus(FocusState.Keyboard);
         flyout.Closed += (_, _) => closed.TrySetResult();
         flyout.ShowAt(OpenInStudioButton);

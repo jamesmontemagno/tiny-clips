@@ -57,7 +57,7 @@ public sealed partial class SupportSettingsViewModel : ObservableObject
     public bool IsSupporter => ActivePlan is not null;
 
     public string ActivePlanText => ActivePlan is { } plan
-        ? $"{SupporterOfferItem.TitleFor(plan)}. Thank you for supporting independent development!"
+        ? AppText.Format("StoreActivePlanThanks", SupporterOfferItem.TitleFor(plan))
         : string.Empty;
 
     public bool ShowsManageSubscription => ActivePlan is { } plan && SupporterPlans.IsSubscription(plan);
@@ -134,7 +134,7 @@ public sealed partial class SupportSettingsViewModel : ObservableObject
             Debug.WriteLine($"The supporter purchase failed: {ex}");
             if (!_detached)
             {
-                ShowMessage(InfoBarSeverity.Error, "The Microsoft Store could not finish the purchase. Try again later.");
+                ShowMessage(InfoBarSeverity.Error, AppText.Get("StorePurchaseError"));
             }
         }
         finally
@@ -158,20 +158,18 @@ public sealed partial class SupportSettingsViewModel : ObservableObject
 
             if (!plan.Succeeded)
             {
-                ShowMessage(InfoBarSeverity.Error, "The Microsoft Store could not be reached. Check your connection and try again.");
+                ShowMessage(InfoBarSeverity.Error, AppText.Get("StoreConnectionError"));
                 return;
             }
 
             ActivePlan = plan.Plan ?? _confirmedPlan;
             if (IsSupporter)
             {
-                ShowMessage(InfoBarSeverity.Success, "Your supporter status is active. Thank you!");
+                ShowMessage(InfoBarSeverity.Success, AppText.Get("StoreSupporterActive"));
             }
             else
             {
-                ShowMessage(
-                    InfoBarSeverity.Informational,
-                    "We couldn't find a Tiny Clips supporter purchase on this Microsoft account. If you purchased with a different account, sign in to the Microsoft Store with that account and try again.");
+                ShowMessage(InfoBarSeverity.Informational, AppText.Get("StoreNoMicrosoftPurchases"));
             }
         }
         finally
@@ -244,19 +242,19 @@ public sealed partial class SupportSettingsViewModel : ObservableObject
         switch (outcome)
         {
             case SupporterPurchaseOutcome.Purchased:
-                ShowMessage(InfoBarSeverity.Success, "Thank you for supporting Tiny Clips!");
+                ShowMessage(InfoBarSeverity.Success, AppText.Get("StorePurchaseThanks"));
                 break;
             case SupporterPurchaseOutcome.AlreadyOwned:
-                ShowMessage(InfoBarSeverity.Success, "You're already a supporter. Thank you!");
+                ShowMessage(InfoBarSeverity.Success, AppText.Get("StoreAlreadySupporter"));
                 break;
             case SupporterPurchaseOutcome.NetworkError:
-                ShowMessage(InfoBarSeverity.Error, "The Microsoft Store could not be reached. Check your connection and try again.");
+                ShowMessage(InfoBarSeverity.Error, AppText.Get("StoreConnectionError"));
                 break;
             case SupporterPurchaseOutcome.ServerError:
-                ShowMessage(InfoBarSeverity.Error, "The Microsoft Store could not finish the purchase. Try again later.");
+                ShowMessage(InfoBarSeverity.Error, AppText.Get("StorePurchaseError"));
                 break;
             case SupporterPurchaseOutcome.Unavailable:
-                ShowMessage(InfoBarSeverity.Error, "This plan isn't available right now. Try again later.");
+                ShowMessage(InfoBarSeverity.Error, AppText.Get("StorePlanUnavailable"));
                 break;
         }
     }

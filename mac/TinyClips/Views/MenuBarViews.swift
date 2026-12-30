@@ -49,48 +49,48 @@ struct MenuBarContentView: View {
             Button {
                 captureManager.takeScreenshot()
             } label: {
-                Label("Screenshot…", systemImage: "camera")
+                Label(L10n.text("MenuTakeScreenshot"), systemImage: "camera")
             }
             .keyboardShortcut(settings.hotKeyBinding(for: .screenshot).swiftUIShortcut)
-            .accessibilityHint("Starts screenshot capture.")
+            .accessibilityHint(L10n.text("MenuScreenshotHint"))
             .disabled(captureManager.isCaptureActionBlocked(for: .screenshot))
 
             Button {
                 captureManager.copyTextFromRegion()
             } label: {
-                Label("Copy Text from Region…", systemImage: "text.viewfinder")
+                Label(L10n.text("MenuCopyText"), systemImage: "text.viewfinder")
             }
             .keyboardShortcut(settings.hotKeyBinding(for: .copyTextFromRegion).swiftUIShortcut)
-            .accessibilityHint("Selects a screen region and copies recognized text to the clipboard.")
+            .accessibilityHint(L10n.text("MenuCopyTextHint"))
             .disabled(captureManager.isCaptureActionBlocked(for: nil))
 
             Button {
                 captureManager.startVideoRecording()
             } label: {
-                Label("Record Video...", systemImage: "video")
+                Label(L10n.text("MenuStartVideo"), systemImage: "video")
             }
             .keyboardShortcut(settings.hotKeyBinding(for: .recordVideo).swiftUIShortcut)
-            .accessibilityHint("Starts video recording.")
+            .accessibilityHint(L10n.text("MenuVideoHint"))
             .disabled(captureManager.isCaptureActionBlocked(for: .video))
 
             Button {
                 captureManager.startStudio()
             } label: {
-                Label("Studio Recording...", systemImage: "square.stack.3d.up")
+                Label(L10n.text("MenuStartStudio"), systemImage: "square.stack.3d.up")
             }
             .keyboardShortcut(settings.hotKeyBinding(for: .studioRecording).swiftUIShortcut)
             .accessibilityHint(settings.studioAskHowToStart
-                ? "Asks whether to record now, plan a video, start from a template, or continue a planned project in Tiny Clips Studio."
-                : "Starts a video recording that opens in Tiny Clips Studio, with the screen and camera kept as separate layers.")
+                ? L10n.text("MenuStudioOptionsHint")
+                : L10n.text("MenuStudioHint"))
             .disabled(captureManager.isCaptureActionBlocked(for: .studio))
 
             Button {
                 captureManager.startGifRecording()
             } label: {
-                Label("Record GIF...", systemImage: "photo.on.rectangle")
+                Label(L10n.text("MenuStartGif"), systemImage: "photo.on.rectangle")
             }
             .keyboardShortcut(settings.hotKeyBinding(for: .recordGif).swiftUIShortcut)
-            .accessibilityHint("Starts GIF recording.")
+            .accessibilityHint(L10n.text("MenuGifHint"))
             .disabled(captureManager.isCaptureActionBlocked(for: .gif))
 
             Divider()
@@ -98,10 +98,10 @@ struct MenuBarContentView: View {
             Button {
                 captureManager.stopRecording()
             } label: {
-                Label("Stop Recording", systemImage: "stop.circle")
+                Label(L10n.text("MenuStopRecording"), systemImage: "stop.circle")
             }
             .keyboardShortcut(settings.hotKeyBinding(for: .stopRecording).swiftUIShortcut)
-            .accessibilityHint("Stops the current recording.")
+            .accessibilityHint(L10n.text("MenuStopHint"))
 
             Divider()
         }
@@ -110,18 +110,18 @@ struct MenuBarContentView: View {
             openWindow(id: "clips-manager")
             bringClipsManagerWindowToFront()
         } label: {
-            Label("Clips Library…", systemImage: "film.stack")
+            Label(L10n.text("MenuLibrary"), systemImage: "film.stack")
         }
 
         folderActions
 
         if settings.screenshotPreviewMode != .never, !screenshotPreviews.previewIDs.isEmpty {
-            Menu("Focus Screenshot Preview", systemImage: "photo") {
+            Menu(L10n.text("MenuFocusPreview"), systemImage: "photo") {
                 ForEach(Array(screenshotPreviews.previewIDs.enumerated()), id: \.element) { index, id in
                     Button {
                         DispatchQueue.main.async { screenshotPreviews.focus(id) }
                     } label: {
-                        if index == 0 { Text("Newest Preview") } else { Text("Preview \(index + 1)") }
+                        Text(index == 0 ? L10n.text("MenuNewestPreview") : L10n.format("MenuPreviewNumber", index + 1))
                     }
                 }
             }
@@ -138,17 +138,17 @@ struct MenuBarContentView: View {
                     RecentCapturesPopoverController.shared.show(captureManager: captureManager)
                 }
             } label: {
-                Label("Recent Captures", systemImage: "clock.arrow.circlepath")
+                Label(L10n.text("MenuRecent"), systemImage: "clock.arrow.circlepath")
             }
-            .accessibilityHint("Opens recent captures as a horizontally scrolling thumbnail popover.")
+            .accessibilityHint(L10n.text("MenuRecentHint"))
         }
 
         if !screenshotPins.panels.isEmpty {
-            Menu("Pinned Screenshots", systemImage: "pin") {
+            Menu(L10n.text("MenuPinned"), systemImage: "pin") {
                 ForEach(screenshotPins.panels, id: \.windowNumber) { panel in
                     Menu(panel.title) {
-                        Button("Focus and Enable Interaction") { panel.restoreInteraction() }
-                        Button("Close Pin") { panel.close() }
+                        Button(L10n.text("MenuFocusPin")) { panel.restoreInteraction() }
+                        Button(L10n.text("MenuClosePin")) { panel.close() }
                     }
                 }
             }
@@ -165,15 +165,15 @@ struct MenuBarContentView: View {
             bringSettingsWindowToFront()
             checkForUpdatesAfterSettingsWindowAppears()
         } label: {
-            Label("Check for Updates\u{2026}", systemImage: "arrow.trianglehead.clockwise")
+            Label(L10n.text("MenuUpdates"), systemImage: "arrow.trianglehead.clockwise")
         }
 #endif
         if !captureManager.isRecording {
-            Menu("Precision Tools", systemImage: "eyedropper") {
-                Button("Pick Color…", systemImage: "eyedropper") { captureManager.runPrecisionTool(.color) }
+            Menu(L10n.text("MenuPrecision"), systemImage: "eyedropper") {
+                Button(L10n.text("MenuColor"), systemImage: "eyedropper") { captureManager.runPrecisionTool(.color) }
                     .keyboardShortcut(settings.hotKeyBinding(for: .pickScreenColor).swiftUIShortcut)
-                Button("Measure Area…", systemImage: "ruler") { captureManager.runPrecisionTool(.measure) }
-                Button("Read QR or Barcode…", systemImage: "qrcode.viewfinder") { captureManager.runPrecisionTool(.barcode) }
+                Button(L10n.text("MenuMeasure"), systemImage: "ruler") { captureManager.runPrecisionTool(.measure) }
+                Button(L10n.text("MenuBarcode"), systemImage: "qrcode.viewfinder") { captureManager.runPrecisionTool(.barcode) }
             }
             .disabled(captureManager.isCaptureActionBlocked(for: nil))
         }
@@ -181,15 +181,15 @@ struct MenuBarContentView: View {
         Button {
             screenshotEditors.closeAllInteractively()
         } label: {
-            Label("Close All Screenshot Editors", systemImage: "xmark.rectangle")
+            Label(L10n.text("MenuCloseEditors"), systemImage: "xmark.rectangle")
         }
         .disabled(!screenshotEditors.hasOpenSessions || screenshotEditors.isClosingAll)
-        .accessibilityHint("Closes screenshot editors, asking before discarding unsaved work. Cancel stops closing the remaining editors.")
+        .accessibilityHint(L10n.text("MenuCloseEditorsHint"))
 
         Button {
             captureManager.showGuide()
         } label: {
-            Label("Guide…", systemImage: "book")
+            Label(L10n.text("MenuGuide"), systemImage: "book")
         }
 
         Button {
@@ -198,17 +198,17 @@ struct MenuBarContentView: View {
             openWindow(id: "settings-window")
             bringSettingsWindowToFront()
         } label: {
-            Label("Send Feedback…", systemImage: "bubble.left.and.bubble.right")
+            Label(L10n.text("MenuFeedback"), systemImage: "bubble.left.and.bubble.right")
         }
 
 #if APPSTORE
         if !reviewLinkOpened {
             Button {
                 if !StoreReviewPromptState.shared.openReviewPage(using: NSWorkspace.shared.open) {
-                    SaveService.shared.showError("Could not open the App Store review page.")
+                    SaveService.shared.showError(L10n.text("MenuReviewError"))
                 }
             } label: {
-                Label("Rate Tiny Clips", systemImage: "star")
+                Label(L10n.text("MenuRate"), systemImage: "star")
             }
         }
 
@@ -217,9 +217,9 @@ struct MenuBarContentView: View {
             openWindow(id: "settings-window")
             bringSettingsWindowToFront()
         } label: {
-            Label("Support…", systemImage: "heart")
+            Label(L10n.text("MenuSupport"), systemImage: "heart")
         }
-        .accessibilityHint("Opens support and tip options.")
+        .accessibilityHint(L10n.text("MenuSupportHint"))
 #endif
 
         Button {
@@ -227,24 +227,24 @@ struct MenuBarContentView: View {
             openWindow(id: "settings-window")
             bringSettingsWindowToFront()
         } label: {
-            Label("Settings…", systemImage: "gearshape")
+            Label(L10n.text("MenuSettings"), systemImage: "gearshape")
         }
         .keyboardShortcut(",", modifiers: .command)
-        .accessibilityHint("Opens TinyClips settings.")
+        .accessibilityHint(L10n.text("MenuSettingsHint"))
 
         Divider()
 
         if automation.isEnabled {
-            Label("Agent Control On", systemImage: "terminal")
+            Label(L10n.text("MenuAgentOn"), systemImage: "terminal")
                 .disabled(true)
-                .accessibilityLabel("Agent control is on")
+                .accessibilityLabel(L10n.text("MenuAgentOnLabel"))
 
             Button {
                 automation.setEnabled(false)
             } label: {
-                Label("Turn Off Agent Control", systemImage: "xmark.circle")
+                Label(L10n.text("MenuAgentDisable"), systemImage: "xmark.circle")
             }
-            .accessibilityHint("Stops AI agents from controlling TinyClips.")
+            .accessibilityHint(L10n.text("MenuAgentDisableHint"))
         } else {
             Button {
                 if automation.setEnabled(true) {
@@ -253,9 +253,9 @@ struct MenuBarContentView: View {
                     bringSettingsWindowToFront()
                 }
             } label: {
-                Label("Turn On Agent Control", systemImage: "terminal")
+                Label(L10n.text("MenuAgentEnable"), systemImage: "terminal")
             }
-            .accessibilityHint("Lets paired AI agents control TinyClips and opens settings the first time.")
+            .accessibilityHint(L10n.text("MenuAgentEnableHint"))
         }
 
         Divider()
@@ -263,7 +263,7 @@ struct MenuBarContentView: View {
         Button {
             TinyClipsAppDelegate.requestFullTermination()
         } label: {
-            Label("Quit", systemImage: "power")
+            Label(L10n.text("MenuQuit"), systemImage: "power")
         }
         .keyboardShortcut("q", modifiers: .command)
         .onAppear {
@@ -283,15 +283,20 @@ struct MenuBarContentView: View {
         Menu {
             if Set(directories.map { $0.standardizedFileURL.path }).count == 1,
                let directory = directories.first {
-                Button("Open Save Folder") { openDirectory(directory) }
+                Button(L10n.text("MenuSaveFolder")) { openDirectory(directory) }
             } else {
                 ForEach(types, id: \.rawValue) { type in
-                    Button("Open \(type.label) Folder") {
+                    let title = switch type {
+                    case .screenshot: L10n.text("MenuScreenshotFolder")
+                    case .video: L10n.text("MenuVideoFolder")
+                    case .gif: L10n.text("MenuGifFolder")
+                    }
+                    Button(title) {
                         openDirectory(SaveService.shared.outputDirectoryURL(for: type))
                     }
                 }
             }
-            Button("Open Studio Folder") {
+            Button(L10n.text("MenuStudioFolder")) {
                 #if APPSTORE
                 let trustChosenFolder = true
                 #else
@@ -306,7 +311,7 @@ struct MenuBarContentView: View {
                 revealDirectory(folder)
             }
         } label: {
-            Label("Open Capture Folder", systemImage: "folder")
+            Label(L10n.text("MenuCaptureFolder"), systemImage: "folder")
         }
     }
 
@@ -314,7 +319,7 @@ struct MenuBarContentView: View {
         do {
             try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         } catch {
-            SaveService.shared.showError("Could not prepare \(directory.lastPathComponent). Check your save folder in Settings.")
+            SaveService.shared.showError(L10n.format("MenuPrepareFolderError", directory.lastPathComponent))
             return
         }
         revealDirectory(directory)
@@ -322,7 +327,7 @@ struct MenuBarContentView: View {
 
     private func revealDirectory(_ directory: URL) {
         if !NSWorkspace.shared.open(directory) {
-            SaveService.shared.showError("Could not open \(directory.lastPathComponent). Check your save folder in Settings.")
+            SaveService.shared.showError(L10n.format("MenuOpenFolderError", directory.lastPathComponent))
         }
     }
 
@@ -371,7 +376,7 @@ struct MenuBarContentView: View {
     private func bringClipsManagerWindowToFront() {
         DispatchQueue.main.async {
             NSRunningApplication.current.activate(options: [.activateAllWindows])
-            if let clipsWindow = NSApp.windows.first(where: { $0.identifier?.rawValue == "clips-manager" || $0.title == "Clips Library" }) {
+            if let clipsWindow = NSApp.windows.first(where: { $0.identifier?.rawValue == "clips-manager" || $0.title == L10n.text("LibraryTitle") }) {
                 clipsWindow.makeKeyAndOrderFront(nil)
                 clipsWindow.orderFrontRegardless()
             }
@@ -379,7 +384,7 @@ struct MenuBarContentView: View {
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
             NSRunningApplication.current.activate(options: [.activateAllWindows])
-            if let clipsWindow = NSApp.windows.first(where: { $0.identifier?.rawValue == "clips-manager" || $0.title == "Clips Library" }) {
+            if let clipsWindow = NSApp.windows.first(where: { $0.identifier?.rawValue == "clips-manager" || $0.title == L10n.text("LibraryTitle") }) {
                 clipsWindow.makeKeyAndOrderFront(nil)
                 clipsWindow.orderFrontRegardless()
             }
@@ -405,7 +410,11 @@ struct RecentCapturePresentation: Equatable {
         switch entry {
         case .capture(let item):
             title = item.url.lastPathComponent
-            kind = item.type.label
+            kind = switch item.type {
+            case .screenshot: L10n.text("MenuScreenshot")
+            case .video: L10n.text("MenuVideo")
+            case .gif: L10n.text("MenuGif")
+            }
             symbol = switch item.type {
             case .screenshot: "photo"
             case .video: "video"
@@ -413,11 +422,11 @@ struct RecentCapturePresentation: Equatable {
             }
         case .studioDraft(let project):
             let projectName = project.name.trimmingCharacters(in: .whitespacesAndNewlines)
-            title = projectName.isEmpty ? "Untitled Recording" : projectName
-            kind = "Studio project"
+            title = projectName.isEmpty ? L10n.text("MenuUntitledRecording") : projectName
+            kind = L10n.text("MenuStudioProject")
             symbol = "square.stack.3d.up"
         }
-        accessibilityText = "\(title), \(kind), \(shownDate)"
+        accessibilityText = L10n.format("MenuRecentDescription", title, kind, shownDate)
     }
 }
 
@@ -587,21 +596,21 @@ private struct RecentCapturesPopoverView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label("Recent Captures", systemImage: "clock.arrow.circlepath")
+                Label(L10n.text("MenuRecent"), systemImage: "clock.arrow.circlepath")
                     .font(.headline)
                 Spacer()
                 Text("\(entries.count)")
                     .monospacedDigit()
                     .foregroundStyle(.secondary)
-                    .accessibilityLabel("\(entries.count) recent items")
+                    .accessibilityLabel(L10n.count("MenuRecentItems", entries.count))
                 Button(action: dismiss) {
-                    Label("Close recent captures", systemImage: "xmark")
+                    Label(L10n.text("MenuCloseRecent"), systemImage: "xmark")
                         .labelStyle(.iconOnly)
                         .frame(width: 24, height: 24)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.borderless)
-                .help("Close recent captures (Esc)")
+                .help(L10n.text("MenuCloseRecentHelp"))
             }
             .padding(.horizontal, 2)
 
@@ -622,11 +631,11 @@ private struct RecentCapturesPopoverView: View {
             RoundedRectangle(cornerRadius: 16, style: .continuous)
                 .stroke(.white.opacity(0.16))
         }
-        .alert("Move capture to Trash?", isPresented: captureDeleteAlertBinding) {
-            Button("Cancel", role: .cancel) {
+        .alert(L10n.text("MenuTrashQuestion"), isPresented: captureDeleteAlertBinding) {
+            Button(L10n.text("MenuCancel"), role: .cancel) {
                 pendingDeleteEntry = nil
             }
-            Button("Move to Trash", role: .destructive) {
+            Button(L10n.text("MenuTrash"), role: .destructive) {
                 deletePromptConfirmed = true
                 applyDeletePromptAnswer()
                 if let pendingDeleteEntry {
@@ -637,13 +646,13 @@ private struct RecentCapturesPopoverView: View {
         } message: {
             Text(deleteMessage)
         }
-        .dialogSuppressionToggle(Text("Don’t ask again"), isSuppressed: deletePromptSuppression)
+        .dialogSuppressionToggle(Text(L10n.text("MenuDontAsk")), isSuppressed: deletePromptSuppression)
         // Applied outside the suppression toggle: deleting a Studio project always asks.
-        .alert("Delete Studio project?", isPresented: studioDeleteAlertBinding) {
-            Button("Cancel", role: .cancel) {
+        .alert(L10n.text("MenuDeleteStudioQuestion"), isPresented: studioDeleteAlertBinding) {
+            Button(L10n.text("MenuCancel"), role: .cancel) {
                 pendingDeleteEntry = nil
             }
-            Button("Delete Project", role: .destructive) {
+            Button(L10n.text("MenuDeleteProject"), role: .destructive) {
                 if let pendingDeleteEntry {
                     performDelete(pendingDeleteEntry)
                 }
@@ -757,37 +766,38 @@ private struct RecentCapturesPopoverView: View {
         let presentation = RecentCapturePresentation(entry)
         switch entry {
         case .capture(let item):
-            quickAction(copyFeedback(entry) ? "checkmark" : "doc.on.doc", "Copy \(item.url.lastPathComponent)", copyFeedback(entry) ? "Copied" : "Copy", entryID: entry.id) {
+            quickAction(copyFeedback(entry) ? "checkmark" : "doc.on.doc", L10n.format("MenuCopyItem", presentation.title),
+                        copyFeedback(entry) ? L10n.text("MenuCopied") : L10n.text("MenuCopy"), entryID: entry.id) {
                 copy(item, entryID: entry.id)
             }
-            quickAction("pencil", "Edit \(item.url.lastPathComponent)", "Edit", entryID: entry.id) {
+            quickAction("pencil", L10n.format("MenuEditItem", presentation.title), L10n.text("MenuEdit"), entryID: entry.id) {
                 dismiss()
                 open(entry)
             }
             if item.type == .screenshot {
-                quickAction("pin", "Pin \(item.url.lastPathComponent) to Screen", "Pin to Screen", entryID: entry.id) {
+                quickAction("pin", L10n.format("MenuPinItem", presentation.title), L10n.text("MenuPin"), entryID: entry.id) {
                     dismiss()
                     ScreenshotPins.shared.pin(url: item.url)
                 }
             }
-            quickAction("folder", "Show \(item.url.lastPathComponent) in Finder", "Reveal", entryID: entry.id) {
+            quickAction("folder", L10n.format("MenuRevealItem", presentation.title), L10n.text("MenuReveal"), entryID: entry.id) {
                 dismiss()
                 NSWorkspace.shared.activateFileViewerSelecting([item.url])
             }
-            quickAction("trash", "Delete \(item.url.lastPathComponent)", "Delete", entryID: entry.id) {
+            quickAction("trash", L10n.format("MenuDeleteItem", presentation.title), L10n.text("MenuDelete"), entryID: entry.id) {
                 requestDelete(entry)
             }
             .tint(.red)
         case .studioDraft(let project):
-            quickAction("pencil", "Open \(presentation.title) in Studio", "Edit", entryID: entry.id) {
+            quickAction("pencil", L10n.format("MenuOpenInStudio", presentation.title), L10n.text("MenuEdit"), entryID: entry.id) {
                 dismiss()
                 open(entry)
             }
-            quickAction("folder", "Show \(presentation.title) in Finder", "Reveal", entryID: entry.id) {
+            quickAction("folder", L10n.format("MenuRevealItem", presentation.title), L10n.text("MenuReveal"), entryID: entry.id) {
                 dismiss()
                 reveal(project)
             }
-            quickAction("trash", "Delete Studio project \(presentation.title)", "Delete", entryID: entry.id) {
+            quickAction("trash", L10n.format("MenuDeleteStudioItem", presentation.title), L10n.text("MenuDelete"), entryID: entry.id) {
                 requestDelete(entry)
             }
             .tint(.red)
@@ -819,8 +829,13 @@ private struct RecentCapturesPopoverView: View {
 
     private func openHint(_ entry: RecentMenuEntry) -> String {
         switch entry {
-        case .capture(let item): "Opens this \(item.type.label.lowercased()) in its editor."
-        case .studioDraft: "Opens this project in Tiny Clips Studio."
+        case .capture(let item):
+            switch item.type {
+            case .screenshot: L10n.text("MenuOpenScreenshotHint")
+            case .video: L10n.text("MenuOpenVideoHint")
+            case .gif: L10n.text("MenuOpenGifHint")
+            }
+        case .studioDraft: L10n.text("MenuOpenStudioHint")
         }
     }
 
@@ -838,7 +853,7 @@ private struct RecentCapturesPopoverView: View {
         switch item.type {
         case .screenshot:
             guard let image = ImagePixelDensity.loadImage(contentsOf: item.url) else {
-                SaveService.shared.showError("Could not prepare the screenshot for the clipboard.")
+                SaveService.shared.showError(L10n.text("MenuPrepareCopyError"))
                 return
             }
             copied = SaveService.shared.copyImageToClipboard(image)
@@ -848,7 +863,7 @@ private struct RecentCapturesPopoverView: View {
             copied = pasteboard.writeObjects([item.url as NSURL])
         }
         guard copied else {
-            SaveService.shared.showError("Could not copy the capture to the clipboard.")
+            SaveService.shared.showError(L10n.text("MenuCopyError"))
             return
         }
         copiedEntryID = entryID
@@ -857,7 +872,7 @@ private struct RecentCapturesPopoverView: View {
                 copiedEntryID = nil
             }
         }
-        AccessibilityAnnouncementService.shared.announce("\(item.url.lastPathComponent) copied.", priority: .medium)
+        AccessibilityAnnouncementService.shared.announce(L10n.format("MenuItemCopied", item.url.lastPathComponent), priority: .medium)
     }
 
     private func copyFeedback(_ entry: RecentMenuEntry) -> Bool {
@@ -869,7 +884,7 @@ private struct RecentCapturesPopoverView: View {
             let directory = try StudioProjectStore.shared.paths(forID: project.id).projectDirectory
             NSWorkspace.shared.activateFileViewerSelecting([directory])
         } catch {
-            SaveService.shared.showError("Could not show the Studio project: \(error.localizedDescription)")
+            SaveService.shared.showError(L10n.format("MenuRevealStudioError", error.localizedDescription))
         }
     }
 
@@ -911,19 +926,19 @@ private struct RecentCapturesPopoverView: View {
                 try FileManager.default.trashItem(at: item.url, resultingItemURL: &trashedURL)
                 recentCaptures.remove(item)
             } catch {
-                SaveService.shared.showError("Could not move the capture to Trash: \(error.localizedDescription)")
+                SaveService.shared.showError(L10n.format("MenuTrashError", error.localizedDescription))
                 return
             }
         case .studioDraft(let project):
             if StudioWindowRegistry.shared.openProjectIDs.contains(project.id) {
-                SaveService.shared.showError("\"\(RecentCapturePresentation(entry).title)\" is open in Studio. Close it before deleting the project.")
+                SaveService.shared.showError(L10n.format("MenuStudioOpenError", RecentCapturePresentation(entry).title))
                 return
             }
             do {
                 try StudioProjectStore.shared.delete(id: project.id)
                 studioDrafts.reload()
             } catch {
-                SaveService.shared.showError("Could not delete the Studio project: \(error.localizedDescription)")
+                SaveService.shared.showError(L10n.format("MenuDeleteStudioError", error.localizedDescription))
                 return
             }
         }
@@ -965,8 +980,8 @@ private struct RecentCapturesPopoverView: View {
         guard let pendingDeleteEntry else { return "" }
         let title = RecentCapturePresentation(pendingDeleteEntry).title
         return switch pendingDeleteEntry {
-        case .capture: "\"\(title)\" will be moved to Trash."
-        case .studioDraft: "\"\(title)\" and its managed recordings and edits will be removed. Exported videos and external originals are kept."
+        case .capture: L10n.format("MenuTrashMessage", title)
+        case .studioDraft: L10n.format("MenuDeleteStudioMessage", title)
         }
     }
 }
@@ -983,6 +998,7 @@ struct IdleMenuBarIcon: View {
                 .accessibilityLabel(Text(AppChannel.current.displayName))
         } else {
             Image(systemName: "camera.viewfinder")
+                .accessibilityLabel(Text(AppChannel.current.displayName))
         }
     }
 }
@@ -996,6 +1012,7 @@ struct MenuBarLabelView: View {
             if captureManager.isRecording {
                 Image(systemName: "record.circle.fill")
                     .foregroundStyle(.red)
+                    .accessibilityLabel(L10n.format("MenuRecordingLabel", AppChannel.current.displayName))
             } else {
                 IdleMenuBarIcon()
             }

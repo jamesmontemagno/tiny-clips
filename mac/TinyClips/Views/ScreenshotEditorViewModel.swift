@@ -440,13 +440,15 @@ class ScreenshotEditorViewModel: ObservableObject {
         guard canFindSensitiveText, !searchesPhrase || canSubmitRedactionPhrase else { return }
         clearSensitiveTextResults()
         guard let image = renderFinalImage(includesExportDecorations: false, includesLenses: !searchesPhrase)?.cgImage else {
-            sensitiveTextStatus = "Could not read this image. Try again."
+            sensitiveTextStatus = L10n.text("ShotRecoveryReadImageFailed")
             return
         }
         let requestID = UUID()
         sensitiveTextRequestID = requestID
         isFindingSensitiveText = true
-        sensitiveTextStatus = searchesPhrase ? "Finding matches on this Mac…" : "Finding sensitive text on this Mac…"
+        sensitiveTextStatus = searchesPhrase
+            ? L10n.text("ShotRecoveryFindingMatches")
+            : L10n.text("ShotRecoveryFindingSensitiveText")
         // Only the applied frame is scanned; results map back to full-source coordinates.
         let frame = visibleNormalizedRect
         sensitiveTextTask = Task { [weak self] in
@@ -462,16 +464,18 @@ class ScreenshotEditorViewModel: ObservableObject {
                 self.selectedSensitiveTextID = suggestions.first?.id
                 if suggestions.isEmpty {
                     self.sensitiveTextStatus = searchesPhrase
-                        ? "No matches. Try a shorter phrase or redact manually."
-                        : "No likely sensitive text found. Review the image manually."
+                        ? L10n.text("ShotRecoveryNoMatches")
+                        : L10n.text("ShotRecoveryNoSensitiveText")
                 } else {
-                    self.sensitiveTextStatus = "\(suggestions.count) suggestions. Review each before applying."
+                    self.sensitiveTextStatus = suggestions.count == 1
+                        ? L10n.format("ShotRecoveryOneSuggestion", suggestions.count)
+                        : L10n.format("ShotRecoverySuggestions", suggestions.count)
                 }
                 self.isFindingSensitiveText = false
                 self.sensitiveTextTask = nil
             } catch {
                 guard !Task.isCancelled, let self, self.sensitiveTextRequestID == requestID else { return }
-                self.sensitiveTextStatus = "Could not find sensitive text. Try again or redact manually."
+                self.sensitiveTextStatus = L10n.text("ShotRecoverySensitiveTextFailed")
                 self.isFindingSensitiveText = false
                 self.sensitiveTextTask = nil
             }
@@ -496,7 +500,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     func invalidateSensitiveText() {
         let wasReviewing = isReviewingSensitiveText
         cancelSensitiveText()
-        if wasReviewing { sensitiveTextStatus = "Review cleared. Search again to review the current image." }
+        if wasReviewing { sensitiveTextStatus = L10n.text("ShotRecoveryReviewCleared") }
     }
 
     /// Highlights and masks use source coordinates; review navigation uses the displayed crop.
@@ -523,7 +527,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     func dismissSensitiveText(_ id: UUID) {
         sensitiveTextSuggestions.removeAll { $0.id == id }
         if selectedSensitiveTextID == id { selectedSensitiveTextID = sensitiveTextSuggestions.first?.id }
-        if sensitiveTextSuggestions.isEmpty { sensitiveTextStatus = "All suggestions dismissed. No redactions applied." }
+        if sensitiveTextSuggestions.isEmpty { sensitiveTextStatus = L10n.text("ShotRecoverySuggestionsDismissed") }
     }
 
     func applyApprovedSensitiveText() {
@@ -537,7 +541,9 @@ class ScreenshotEditorViewModel: ObservableObject {
         selectedAnnotationIndex = nil
         selectedTool = .move
         markDirty()
-        sensitiveTextStatus = "Applied \(approved.count) opaque redactions. Undo is available. Review the image before sharing."
+        sensitiveTextStatus = approved.count == 1
+            ? L10n.format("ShotRecoveryAppliedOneRedaction", approved.count)
+            : L10n.format("ShotRecoveryAppliedRedactions", approved.count)
     }
 
     // Convert normalized rect to screen rect
@@ -1052,7 +1058,7 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     func lensDescription(_ annotation: ScreenshotAnnotation) -> String {
         let rect = scaledRect(annotation.rect, imageSize: imagePixelSize, origin: .zero)
-        return String(format: "%.1f× at %.0f, %.0f", annotation.lens.zoom, rect.midX, rect.midY)
+        return L10n.format("ShotRecoveryLensPosition", annotation.lens.zoom, rect.midX, rect.midY)
     }
 
     func placeLens(at center: CGPoint) {
@@ -1459,7 +1465,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             selectedTool = .number
             // Straddle the image edge so the expand-to-fit switch has a visible effect.
             placeNumberAnnotation(at: CGPoint(x: 0.01, y: 0.75))
-            label("Share", at: CGPoint(x: 0.32, y: 0.75))
+            label(L10n.text("EditorLabelShare"), at: CGPoint(x: 0.32, y: 0.75))
         case .rectangle, .circle, .shape:
             if let shape { selectShapeTool(shape) }
             drag(selectedTool, CGPoint(x: 0.62, y: 0.15), CGPoint(x: 0.94, y: 0.64))
@@ -1474,7 +1480,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             }
             if let mark = currentAnnotation { commitAnnotation(mark) }
         case .text, .callout:
-            label("Share", at: center)
+            label(L10n.text("EditorLabelShare"), at: center)
         case .number: placeNumberAnnotation(at: center)
         case .emoji: placeEmojiAnnotation(at: center)
         case .pointer:
@@ -1524,7 +1530,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             let tools = try toolPreferences.load(over: initialToolDefaults)
             return ScreenshotLookStyle(canvas: lookCanvas, tools: tools)
         } catch {
-            reportDefaultToolsError("Could not load default annotation settings.", error)
+            reportDefaultToolsError(L10n.format("ShotRecoveryLoadDefaultsFailed", error.localizedDescription))
             return nil
         }
     }
@@ -1559,12 +1565,11 @@ class ScreenshotEditorViewModel: ObservableObject {
             self.lastDefaultTools = tools
             defaultToolsError = nil
         } catch {
-            reportDefaultToolsError("Could not remember default annotation settings.", error)
+            reportDefaultToolsError(L10n.format("ShotRecoveryRememberDefaultsFailed", error.localizedDescription))
         }
     }
 
-    private func reportDefaultToolsError(_ message: String, _ error: Error) {
-        let description = "\(message) \(error.localizedDescription)"
+    private func reportDefaultToolsError(_ description: String) {
         guard defaultToolsError != description else { return }
         defaultToolsError = description
         AccessibilityAnnouncementService.shared.announce(description, priority: .medium)
@@ -1738,7 +1743,7 @@ class ScreenshotEditorViewModel: ObservableObject {
     func applyGalleryBackground(_ item: BackgroundGalleryItem) {
         guard let image = NSImage(contentsOf: item.imageURL),
               image.cgImage(forProposedRect: nil, context: nil, hints: nil) != nil else {
-            SaveService.shared.showError("Couldn't load the \(item.name) background.")
+            SaveService.shared.showError(L10n.format("BackdropLoadError", item.displayName))
             return
         }
         wallpaperImage = image
@@ -2922,7 +2927,7 @@ class ScreenshotEditorViewModel: ObservableObject {
             // A dragged width is a choice: the text wraps inside it from now on.
             annotation.calloutAutoWidth = false
             guard let reflowed = CalloutTextLayout.reflow(annotation, imageSize: imagePixelSize, bounds: annotationReach) else {
-                calloutError = "Callout text does not fit. Widen the body or reduce text, font size, or padding."
+                calloutError = L10n.text("ShotRecoveryCalloutTextFit")
                 return
             }
             annotation.rect = reflowed
@@ -3319,12 +3324,12 @@ class ScreenshotEditorViewModel: ObservableObject {
     func copyToClipboard() -> Bool {
         guard canPublishImage else { return false }
         guard let output = buildOutputImage() else {
-            SaveService.shared.showError("Could not render the edited image for the clipboard.")
+            SaveService.shared.showError(L10n.text("EditorCopyRenderFailed"))
             return false
         }
 
         guard SaveService.shared.copyImageToClipboard(output.image) else {
-            SaveService.shared.showError("Could not copy the edited image to the clipboard.")
+            SaveService.shared.showError(L10n.text("EditorCopyFailed"))
             return false
         }
         copyFeedback.didCopy()
@@ -3443,7 +3448,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         let scale = CGFloat(saveScale) / 100.0
         let outputWidth = max(1, Int((CGFloat(baseWidth) * scale).rounded()))
         let outputHeight = max(1, Int((CGFloat(baseHeight) * scale).rounded()))
-        return "\(outputWidth) × \(outputHeight) px"
+        return L10n.format("ShotToolsDimensions", outputWidth, outputHeight)
     }
 
     private func buildOutputImage() -> (image: NSImage, data: Data)? {
@@ -3817,7 +3822,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         guard let rect = CalloutTextLayout.reflow(candidate, imageSize: imagePixelSize, bounds: reach),
               let tip = candidate.points.first,
               (reach.minX...reach.maxX).contains(tip.x), (reach.minY...reach.maxY).contains(tip.y) else {
-            calloutError = "Callout text does not fit. Widen the body, reduce the text, font size, or padding, or move it upward."
+            calloutError = L10n.text("ShotRecoveryCalloutMoveUp")
             return false
         }
         var reflowed = candidate
@@ -3828,7 +3833,7 @@ class ScreenshotEditorViewModel: ObservableObject {
                            width: reach.width * imagePixelSize.width, height: reach.height * imagePixelSize.height)
         guard !bounds.isNull, bounds.minX >= limit.minX - epsilon, bounds.minY >= limit.minY - epsilon,
               bounds.maxX <= limit.maxX + epsilon, bounds.maxY <= limit.maxY + epsilon else {
-            calloutError = "The callout or its outline does not fit. Move it inward or reduce its size."
+            calloutError = L10n.text("ShotRecoveryCalloutOutlineFit")
             return false
         }
         return true
@@ -3880,7 +3885,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         var candidate = annotations[index]
         let size = imagePixelSize
         guard size.width > 0, size.height > 0 else {
-            calloutError = "The image is not ready for a callout."
+            calloutError = L10n.text("ShotRecoveryCalloutImageNotReady")
             return
         }
         let oldBody = RotatableAnnotationGeometry.scaledRect(candidate.rect, in: size)
@@ -3956,11 +3961,11 @@ class ScreenshotEditorViewModel: ObservableObject {
                                fixedTip: CGPoint? = nil, requiresTail: Bool = true) -> ScreenshotAnnotation? {
         let size = imagePixelSize
         guard !source.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            calloutError = "Enter text for the callout."
+            calloutError = L10n.text("ShotRecoveryCalloutNeedsText")
             return nil
         }
         guard size.width > 0, size.height > 0, point.x.isFinite, point.y.isFinite else {
-            calloutError = "The image is not ready for a callout."
+            calloutError = L10n.text("ShotRecoveryCalloutImageNotReady")
             return nil
         }
         let scale = size.width / 800
@@ -3968,7 +3973,7 @@ class ScreenshotEditorViewModel: ObservableObject {
         let availableWidth = size.width - 2 * margin
         let availableHeight = size.height - 2 * margin
         guard availableWidth > 0, availableHeight > 0, !requiresTail || source.calloutPointerWidth > 0 else {
-            calloutError = "Callout cannot fit with a visible pointer. Increase pointer width or reduce the border width."
+            calloutError = L10n.text("ShotRecoveryCalloutPointerWidth")
             return nil
         }
 
@@ -4070,7 +4075,7 @@ class ScreenshotEditorViewModel: ObservableObject {
                 }
             }
         }
-        calloutError = "Callout and its pointer do not fit. Reduce font size, padding, border, or corner radius and try again."
+        calloutError = L10n.text("ShotRecoveryCalloutPointerFit")
         return nil
     }
 
@@ -4084,13 +4089,14 @@ class ScreenshotEditorViewModel: ObservableObject {
 
     var calloutPositionDescription: String {
         guard let callout = selectedCallout, let tip = callout.points.first else { return "" }
-        return "Body \(Int((callout.rect.width * imagePixelSize.width).rounded())) pixels wide. Pointer at \(Int((tip.x * imagePixelSize.width).rounded())), \(Int((tip.y * imagePixelSize.height).rounded())) pixels."
+        return L10n.format("ShotToolsCalloutPosition", Int((callout.rect.width * imagePixelSize.width).rounded()),
+                           Int((tip.x * imagePixelSize.width).rounded()), Int((tip.y * imagePixelSize.height).rounded()))
     }
 
     func updateSelectedText(_ text: String) {
         guard let index = selectedIndex(using: { $0.toolbarTool == .text }), annotations[index].text != text else { return }
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            calloutError = "Enter text before applying."
+            calloutError = L10n.text("ShotRecoveryTextRequired")
             return
         }
         var candidate = annotations[index]

@@ -18,80 +18,80 @@ struct TeleprompterSettingsSection: View {
     }
 
     var body: some View {
-        SettingsFormSection("Teleprompter", icon: "captions.bubble") {
+        SettingsFormSection(L10n.text("NavTeleprompter"), searchID: "NavTeleprompter", icon: "captions.bubble") {
             SettingsToggleRow(
-                title: "Enable teleprompter",
-                description: "Show an auto-scrolling script while recording video. It is never included in the capture.",
+                title: L10n.text("PromptEnable"), searchID: "PromptEnable",
+                description: L10n.text("PromptEnableDetail"),
                 isOn: $settings.teleprompterEnabled,
-                help: "Show an auto-scrolling transcript overlay while recording video. The overlay is never captured in the recording.",
-                accessibilityHint: "When enabled, an auto-scrolling transcript overlay appears during video recordings only."
+                help: L10n.text("PromptEnableHelp"),
+                accessibilityHint: L10n.text("PromptEnableHint")
             )
         }
 
         SettingsFormSection(
-            "Transcript",
+            L10n.text("PromptTranscript"), searchID: "PromptTranscript",
             icon: "text.alignleft",
-            footer: "Paste or type the script you want to read while recording."
+            footer: L10n.text("PromptPaste")
         ) {
             TextEditor(text: $settings.teleprompterTranscript)
                 .font(.system(size: 13))
                 .frame(minHeight: 120, maxHeight: 180)
                 .disabled(!settings.teleprompterEnabled)
-                .accessibilityLabel("Teleprompter transcript")
-                .accessibilityHint("Enter the text to scroll during video recordings.")
+                .accessibilityLabel(L10n.text("PromptScript"))
+                .accessibilityHint(L10n.text("PromptInput"))
 
             SettingsActionRow(
-                title: "Load from a file",
-                description: "Replaces the transcript with a plain-text file."
+                title: L10n.text("PromptLoad"), searchID: "PromptLoad",
+                description: L10n.text("PromptLoadDetail")
             ) {
-                Button("Load Text File…") {
+                Button(L10n.text("PromptLoadButton")) {
                     loadTranscript()
                 }
                 .disabled(!settings.teleprompterEnabled)
-                .help("Replace the transcript with the contents of a plain-text file.")
-                .accessibilityLabel("Load teleprompter transcript from text file")
+                .help(L10n.text("PromptLoadHelp"))
+                .accessibilityLabel(L10n.text("PromptLoadName"))
             }
         }
 
-        SettingsFormSection("Scrolling & Text", icon: "textformat.size") {
+        SettingsFormSection(L10n.text("PromptStyle"), searchID: "PromptStyle", icon: "textformat.size") {
             SettingsSliderRow(
-                title: "Scroll speed",
+                title: L10n.text("PromptSpeed"), searchID: "PromptSpeed",
                 value: $settings.teleprompterScrollSpeed,
                 range: 0...100,
                 step: 1,
                 valueText: "\(Int(settings.teleprompterScrollSpeed)) pt/s",
-                help: "Set how fast the transcript scrolls, in points per second."
+                help: L10n.text("PromptSpeedHelp")
             )
             .disabled(!settings.teleprompterEnabled)
             .onAppear {
                 settings.teleprompterScrollSpeed = min(max(settings.teleprompterScrollSpeed, 0), 100)
             }
 
-            Picker("Text size", selection: $settings.teleprompterFontSize) {
+            Picker(L10n.text("PromptSize"), selection: $settings.teleprompterFontSize) {
                 ForEach(TeleprompterDisplaySize.allCases, id: \.rawValue) { size in
                     Text(size.label).tag(size.rawValue)
                 }
             }
             .disabled(!settings.teleprompterEnabled)
-            .help("Choose the teleprompter text size.")
-            .accessibilityLabel("Teleprompter text size")
-            .settingsSearchAnchor("Text size")
+            .help(L10n.text("PromptSizeHelp"))
+            .accessibilityLabel(L10n.text("PromptSizeName"))
+            .settingsSearchAnchor("PromptSize")
 
-            Picker("Panel height", selection: $settings.teleprompterPanelHeight) {
+            Picker(L10n.text("PromptHeight"), selection: $settings.teleprompterPanelHeight) {
                 ForEach(TeleprompterDisplaySize.allCases, id: \.rawValue) { size in
                     Text(size.label).tag(size.rawValue)
                 }
             }
             .disabled(!settings.teleprompterEnabled)
-            .help("Choose the teleprompter panel height.")
-            .accessibilityLabel("Teleprompter panel height")
-            .settingsSearchAnchor("Panel height")
+            .help(L10n.text("PromptHeightHelp"))
+            .accessibilityLabel(L10n.text("PromptHeightName"))
+            .settingsSearchAnchor("PromptHeight")
         }
 
         SettingsFormSection(
-            "Preview",
+            L10n.text("StudioLabelPreview"), searchID: "StudioLabelPreview",
             icon: "play.rectangle",
-            footer: "This preview uses the same size, height, and scroll speed as the recording overlay."
+            footer: L10n.text("PromptPreviewDetail")
         ) {
             TeleprompterScrollPreview(
                 transcript: settings.teleprompterTranscript,
@@ -108,8 +108,8 @@ struct TeleprompterSettingsSection: View {
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
-        panel.title = "Load Teleprompter Transcript"
-        panel.message = "Choose a plain-text file up to 1 MB to use as the transcript."
+        panel.title = L10n.text("PromptLoadTitle")
+        panel.message = L10n.text("PromptFileHelp")
 
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
@@ -156,14 +156,14 @@ private enum TranscriptLoadError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .fileTooLarge:
-            "The selected transcript is larger than 1 MB."
+            L10n.text("PromptTooLarge")
         }
     }
 
     var recoverySuggestion: String? {
         switch self {
         case .fileTooLarge:
-            "Choose a plain-text transcript file that is 1 MB or smaller."
+            L10n.text("PromptSelect")
         }
     }
 }
@@ -181,7 +181,7 @@ private struct TeleprompterScrollPreview: View {
     private var previewTranscript: String {
         let trimmed = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         let text = trimmed.isEmpty
-            ? "Your transcript will scroll here while you record.\nAdjust the speed until it feels comfortable to read."
+            ? L10n.text("PromptSample")
             : String(trimmed.prefix(600))
         return RecordingTeleprompter.displayText(Array(repeating: text, count: 3).joined(separator: "\n\n"))
     }
@@ -227,21 +227,21 @@ private struct TeleprompterScrollPreview: View {
                     togglePreview()
                 } label: {
                     Label(
-                        isPreviewing ? "Stop Preview" : "Start Preview",
+                        isPreviewing ? L10n.text("PromptStop") : L10n.text("PromptStart"),
                         systemImage: isPreviewing ? "stop.fill" : "play.fill"
                     )
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(!isPreviewing && !canScroll)
-                .help(isPreviewing ? "Stop and reset the preview." : "Start the preview from the beginning.")
+                .help(isPreviewing ? L10n.text("PromptStopHelp") : L10n.text("PromptStartHelp"))
                 .accessibilityHint(
                     isPreviewing
-                        ? "Stops and resets the preview."
+                        ? L10n.text("PromptStopHint")
                         : canScroll
-                            ? "Starts the preview from the beginning."
+                            ? L10n.text("PromptStartHint")
                             : scrollSpeed <= 0
-                                ? "Set a scroll speed above zero to start the preview."
-                                : "The transcript is too short to scroll at the selected panel height. Add more text or choose a smaller panel height."
+                                ? L10n.text("PromptZero")
+                                : L10n.text("PromptTooShort")
                 )
             }
 
@@ -277,11 +277,11 @@ private struct TeleprompterScrollPreview: View {
                         .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
                 }
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Teleprompter scroll speed preview")
+                .accessibilityLabel(L10n.text("PromptPreviewName"))
                 .accessibilityValue(
                     isScrolling
-                        ? "Scrolling at \(Int(scrollSpeed)) points per second"
-                        : "Stopped"
+                        ? L10n.format("PromptSpeedValue", Int(scrollSpeed))
+                        : L10n.text("PromptStopped")
                 )
             }
         }

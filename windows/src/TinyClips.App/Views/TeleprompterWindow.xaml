@@ -14,9 +14,9 @@
         RequestedTheme="Dark">
         <Border
             x:Name="Container"
+            x:Uid="DeviceSetupTeleprompter"
             Padding="16,12"
             AutomationProperties.AutomationId="TeleprompterOverlay"
-            AutomationProperties.Name="Teleprompter"
             Background="#99000000"
             CornerRadius="{StaticResource OverlayCornerRadius}">
             <Border.Shadow>
@@ -48,13 +48,13 @@
                     <Button x:Name="PlaybackButton" Click="OnTogglePlayback" AutomationProperties.AutomationId="PromptPlayback">
                         <SymbolIcon x:Name="PlaybackIcon" Symbol="Pause" />
                     </Button>
-                    <Button x:Name="RestartButton" Grid.Column="1" Click="OnRestart" ToolTipService.ToolTip="Restart scrolling"
-                            AutomationProperties.Name="Restart scrolling" AutomationProperties.AutomationId="PromptRestart">
+                    <Button x:Name="RestartButton" x:Uid="DeviceSetupRestartScroll" Grid.Column="1" Click="OnRestart"
+                            AutomationProperties.AutomationId="PromptRestart">
                         <SymbolIcon Symbol="Previous" />
                     </Button>
-                    <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="Speed" />
-                    <Slider x:Name="SpeedSlider" Grid.Column="3" Minimum="10" Maximum="200" StepFrequency="1"
-                            VerticalAlignment="Center" AutomationProperties.Name="Scroll speed in DIPs per second" />
+                    <TextBlock x:Uid="StudioControlSpeedText" Grid.Column="2" VerticalAlignment="Center" />
+                    <Slider x:Name="SpeedSlider" x:Uid="DeviceSetupScrollSpeed" Grid.Column="3" Minimum="10" Maximum="200"
+                            StepFrequency="1" VerticalAlignment="Center" />
                     <TextBlock x:Name="SpeedLabel" Grid.Column="4" MinWidth="76" VerticalAlignment="Center"
                                TextAlignment="Right" Style="{StaticResource CaptionTextBlockStyle}" />
                 </Grid>

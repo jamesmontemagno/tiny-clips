@@ -14,7 +14,7 @@ public sealed class GuideNavigationTests
     public void GuideTopics_AreFixedNativeTabs_DefaultingToCapture()
     {
         var navigation = Navigation;
-        Assert.Equal("Guide topics", navigation.Attr("AutomationProperties.Name"));
+        Assert.Equal("Guide topics", navigation.LocalizedAttr("AutomationProperties.Name"));
         Assert.Equal("0", navigation.Attr("SelectedIndex"));
         Assert.Equal("False", navigation.Attr("IsAddTabButtonVisible"));
         Assert.Equal("False", navigation.Attr("CanDragTabs"));
@@ -23,13 +23,13 @@ public sealed class GuideNavigationTests
         Assert.Equal("2", navigation.Attr("Grid.Row"));
         Assert.Equal("Grid", navigation.Parent?.Name.LocalName);
         Assert.DoesNotContain(navigation.Ancestors(), element => element.Name.LocalName == "ScrollViewer");
-        Assert.Equal(["Capture", "Editor", "Recording", "Studio", "Library", "Agents", "Help"], Tabs.Select(tab => tab.Attr("Header")));
+        Assert.Equal(["Capture", "Editor", "Recording", "Studio", "Library", "Agents", "Help"], Tabs.Select(tab => tab.LocalizedAttr("Header")));
         Assert.Equal(["capture", "editor", "recording", "studio", "library", "agents", "help"], Tabs.Select(tab => tab.Attr("Tag")));
         Assert.All(Tabs, tab =>
         {
             Assert.Equal("TabViewItem", tab.Name.LocalName);
             Assert.Equal("False", tab.Attr("IsClosable"));
-            Assert.False(string.IsNullOrWhiteSpace(tab.Attr("AutomationProperties.Name")));
+            Assert.Equal(tab.LocalizedAttr("Header"), tab.LocalizedAttr("AutomationProperties.Name"));
             Assert.False(string.IsNullOrWhiteSpace(tab.Attr("AutomationProperties.AutomationId")));
         });
         Assert.Equal(Tabs.Count, Tabs.Select(tab => tab.Attr("AutomationProperties.AutomationId")).Distinct().Count());
@@ -45,7 +45,7 @@ public sealed class GuideNavigationTests
             Assert.Equal("ScrollViewer", scroll.Name.LocalName);
             Assert.Equal("Disabled", scroll.Attr("HorizontalScrollBarVisibility"));
             Assert.Equal("Auto", scroll.Attr("VerticalScrollBarVisibility"));
-            Assert.False(string.IsNullOrWhiteSpace(scroll.Attr("AutomationProperties.Name")));
+            Assert.False(string.IsNullOrWhiteSpace(scroll.LocalizedAttr("AutomationProperties.Name")));
             Assert.Single(scroll.Elements(), element => element.Name.LocalName == "StackPanel");
         });
     }
@@ -60,10 +60,10 @@ public sealed class GuideNavigationTests
     [InlineData("Help", "Help overview|Live global shortcuts|Fixed keys inside windows|Settings and recovery — step by step|More documentation")]
     public void Topics_HaveAccessibleOverviewAndPracticalHeadings(string header, string headings)
     {
-        var tab = Assert.Single(Tabs, element => element.Attr("Header") == header);
+        var tab = Assert.Single(Tabs, element => element.LocalizedAttr("Header") == header);
         var sectionHeadings = tab.Descendants()
             .Where(element => element.Attr("AutomationProperties.HeadingLevel") == "Level2")
-            .Select(element => element.Attr("Text"));
+            .Select(element => element.LocalizedAttr("Text"));
 
         Assert.Equal(headings.Split('|'), sectionHeadings);
         Assert.All(tab.Descendants().Where(element => element.Attr("AutomationProperties.HeadingLevel") == "Level2"),
@@ -83,7 +83,7 @@ public sealed class GuideNavigationTests
     [Fact]
     public void Shortcuts_KeepAllNamedFields_ForTheCurrentUserBindings()
     {
-        var shortcuts = Assert.Single(Tabs, element => element.Attr("Header") == "Help");
+        var shortcuts = Assert.Single(Tabs, element => element.Attr("Tag") == "help");
         Assert.Equal(
             ["ScreenshotShortcut", "ScreenshotRegionShortcut", "ScreenshotWindowShortcut", "ScreenshotScreenShortcut",
                 "VideoShortcut", "StudioRecordingShortcut", "GifShortcut", "OcrShortcut", "StopRecordingShortcut"],
@@ -94,17 +94,17 @@ public sealed class GuideNavigationTests
             // A fixed automation name would hide the live Text from a TextBlock peer.
             Assert.Null(field.Attr("AutomationProperties.Name"));
             var label = Assert.Single(field.ElementsBeforeSelf());
-            Assert.False(string.IsNullOrWhiteSpace(label.Attr("Text")));
+            Assert.False(string.IsNullOrWhiteSpace(label.LocalizedAttr("Text")));
             Assert.Null(field.Attr("Text")); // Populated from IHotKeyService, never a stale default.
         });
-        Assert.DoesNotContain(Tabs.Where(tab => tab.Attr("Header") != "Help").SelectMany(tab => tab.Descendants()),
+        Assert.DoesNotContain(Tabs.Where(tab => tab.Attr("Tag") != "help").SelectMany(tab => tab.Descendants()),
             element => element.Attr("Name")?.EndsWith("Shortcut", StringComparison.Ordinal) == true);
     }
 
     [Fact]
     public void Agents_KeepSelectableSetupCommands_AndTheFullDocumentationLink()
     {
-        var agents = Assert.Single(Tabs, element => element.Attr("Header") == "Agents");
+        var agents = Assert.Single(Tabs, element => element.Attr("Tag") == "agents");
         var selectableText = agents.Descendants()
             .Where(element => element.Attr("IsTextSelectionEnabled") == "True")
             .Select(element => element.Attr("Text"));
@@ -166,7 +166,7 @@ public sealed class GuideNavigationTests
         Assert.All(Elements.Where(element => element.Name.LocalName is "TabView" or "TabViewItem" or "HyperlinkButton"), element =>
         {
             Assert.False(string.IsNullOrWhiteSpace(element.Attr("AutomationProperties.AutomationId")));
-            Assert.False(string.IsNullOrWhiteSpace(element.Attr("AutomationProperties.Name")));
+            Assert.False(string.IsNullOrWhiteSpace(element.LocalizedAttr("AutomationProperties.Name")));
         });
         var ids = SettingsMarkup.AutomationIds("GuideWindow.xaml");
         Assert.Equal(ids.Count, ids.Distinct(StringComparer.Ordinal).Count());
@@ -183,10 +183,7 @@ public sealed class GuideNavigationTests
     public void TopicCopy_CoversShippingCapabilitiesAndPrivacyBoundaries(string topic, string requiredTerms)
     {
         var tab = Assert.Single(Tabs, element => element.Attr("Tag") == topic);
-        var copy = string.Join("\n", tab.Descendants()
-            .SelectMany(element => element.Attributes())
-            .Where(attribute => attribute.Name.LocalName is "Text" or "Title" or "Subtitle")
-            .Select(attribute => attribute.Value));
+        var copy = GuideCopy(tab.Descendants());
         foreach (var term in requiredTerms.Split('|'))
         {
             Assert.Contains(term, copy, StringComparison.OrdinalIgnoreCase);
@@ -196,9 +193,7 @@ public sealed class GuideNavigationTests
     [Fact]
     public void Guide_DoesNotOfferUploading()
     {
-        var copy = string.Join("\n", Elements.SelectMany(element => element.Attributes())
-            .Where(attribute => attribute.Name.LocalName is "Text" or "Title" or "Subtitle" or "AutomationProperties.Name")
-            .Select(attribute => attribute.Value));
+        var copy = GuideCopy(Elements);
         Assert.DoesNotContain("Upload automatically", copy, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("Settings → Uploadcare", copy, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("upload it for a link", copy, StringComparison.OrdinalIgnoreCase);
@@ -208,11 +203,15 @@ public sealed class GuideNavigationTests
     [Fact]
     public void Guide_DoesNotDescribeStudioAsAnOptInPreview()
     {
-        var copy = string.Join("\n", Elements.SelectMany(element => element.Attributes())
-            .Where(attribute => attribute.Name.LocalName is "Text" or "Title" or "Subtitle")
-            .Select(attribute => attribute.Value));
+        var copy = GuideCopy(Elements);
         Assert.DoesNotContain("early preview", copy, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("Studio must be enabled", copy, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("Studio (Preview)", copy, StringComparison.OrdinalIgnoreCase);
     }
+
+    private static string GuideCopy(IEnumerable<XElement> elements) =>
+        string.Join("\n", elements.SelectMany(element => new[]
+        {
+            element.Attr("Text"), element.Attr("Title"), element.Attr("Subtitle"), element.Attr("AutomationProperties.Name"),
+        }).OfType<string>());
 }

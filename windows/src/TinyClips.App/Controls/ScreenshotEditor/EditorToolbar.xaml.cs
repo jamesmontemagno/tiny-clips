@@ -17,7 +17,42 @@ public sealed partial class EditorToolbar : UserControl
     public EditorToolbar()
     {
         InitializeComponent();
+        foreach (var (button, tool) in ToolButtons())
+        {
+            AutomationProperties.SetName(button, ToolName(tool));
+        }
     }
+
+    internal static string ToolName(EditTool tool) => tool switch
+    {
+        EditTool.Select => AppText.Get("EditorSelectMove"),
+        EditTool.Background => AppText.Get("EditorBackground"),
+        EditTool.Crop => AppText.Get("EditorCrop"),
+        EditTool.Arrow => AppText.Get("EditorArrow"),
+        EditTool.Line => AppText.Get("EditorLine"),
+        EditTool.Pen => AppText.Get("EditorDraw"),
+        EditTool.Text => AppText.Get("EditorText"),
+        EditTool.Counter => AppText.Get("EditorBadge"),
+        EditTool.Emoji => AppText.Get("EditorEmoji"),
+        EditTool.Pointer => AppText.Get("EditorPointer"),
+        EditTool.Magnify => AppText.Get("EditorMagnify"),
+        EditTool.Redact => AppText.Get("EditorRedact"),
+        _ => AppText.Get("EditorTool"),
+    };
+
+    internal static string ShapeName(ShapeKind kind) => kind switch
+    {
+        ShapeKind.Rectangle => AppText.Get("EditorRectangle"),
+        ShapeKind.Ellipse => AppText.Get("EditorEllipse"),
+        ShapeKind.Star => AppText.Get("EditorStar"),
+        ShapeKind.Triangle => AppText.Get("EditorTriangle"),
+        ShapeKind.Diamond => AppText.Get("EditorDiamond"),
+        ShapeKind.Polygon => AppText.Get("EditorPolygon"),
+        ShapeKind.Heart => AppText.Get("EditorHeart"),
+        ShapeKind.Checkmark => AppText.Get("EditorCheckmark"),
+        ShapeKind.XMark => AppText.Get("EditorXMark"),
+        _ => kind.DisplayName(),
+    };
 
     internal void Attach(EditorController controller)
     {
@@ -35,10 +70,10 @@ public sealed partial class EditorToolbar : UserControl
         for (var i = 0; i < kinds.Length; i++)
         {
             var kind = kinds[i];
-            var name = kind.DisplayName();
+            var name = ShapeName(kind);
             var button = new Button
             {
-                Width = 76,
+                MinWidth = 76,
                 Height = 64,
                 Padding = new Thickness(4),
                 Tag = kind,
@@ -70,9 +105,9 @@ public sealed partial class EditorToolbar : UserControl
 
     private static string ShapeTooltip(ShapeKind kind) => kind switch
     {
-        ShapeKind.Rectangle => "Rectangle (R)",
-        ShapeKind.Ellipse => "Ellipse (O)",
-        _ => kind.DisplayName(),
+        ShapeKind.Rectangle => $"{ShapeName(kind)} (R)",
+        ShapeKind.Ellipse => $"{ShapeName(kind)} (O)",
+        _ => ShapeName(kind),
     };
 
     private void OnShapeToolClick(object sender, RoutedEventArgs e)
@@ -102,7 +137,7 @@ public sealed partial class EditorToolbar : UserControl
     {
         var kind = _controller.CurrentShapeKind;
         ShapeToolIcon.Child = ShapeIcon.Create(kind, _controller.ShapeOptionsDefault);
-        var name = $"Shape: {kind.DisplayName()}";
+        var name = AppText.Format("EditorShapeAccessible", ShapeName(kind));
         AutomationProperties.SetName(ToolShape, name);
         foreach (var child in ShapeGrid.Children)
         {

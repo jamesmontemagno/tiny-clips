@@ -7,7 +7,7 @@
     AutomationProperties.AccessibilityView="Raw"
     FlowDirection="LeftToRight"
     IsTabStop="False"
-    ToolTipService.ToolTip="Drag to choose where this zoom looks">
+    x:Uid="LaneUIFocusPad">
 
     <!--
         The pad stands for the screen, so it is never mirrored. It is for the pointer only: the

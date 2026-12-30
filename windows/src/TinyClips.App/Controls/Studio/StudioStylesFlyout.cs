@@ -102,20 +102,20 @@ internal sealed class StudioStylesFlyout : IDisposable
         var defaultId = _viewModel.DefaultStyleId;
 
         var panel = new StackPanel { Width = FlyoutWidth, Spacing = 10 };
-        panel.Children.Add(Heading("Styles"));
+        panel.Children.Add(Heading(AppText.Get("StudioStyles.Text")));
 
         var body = new StackPanel { Spacing = 8 };
         body.Children.Add(Caption(Hint(usable)));
 
         if (styles.Count == 0)
         {
-            body.Children.Add(Caption("No saved styles yet. Save this project’s look as a style."));
+            body.Children.Add(Caption(AppText.Get("MarkUIEmptyStyles")));
         }
         else
         {
             var list = new StackPanel { Padding = new Thickness(0, 0, 12, 0), Spacing = 2 };
             AutomationProperties.SetAutomationId(list, "StudioStylePicker");
-            AutomationProperties.SetName(list, "Saved styles");
+            AutomationProperties.SetName(list, AppText.Get("MarkUISavedStyles"));
             foreach (var style in styles)
             {
                 list.Children.Add(BuildRow(style, state, defaultId, usable));
@@ -140,7 +140,7 @@ internal sealed class StudioStylesFlyout : IDisposable
 
         var save = new Button
         {
-            Content = "Save current look as style…",
+            Content = AppText.Get("MarkUISaveLookButton"),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             IsEnabled = usable && catalog?.LoadError is null,
         };
@@ -150,7 +150,7 @@ internal sealed class StudioStylesFlyout : IDisposable
 
         body.Children.Add(new Rectangle { Height = 1, Fill = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["DividerStrokeColorDefaultBrush"] });
 
-        var manage = new Button { Content = "Manage styles…", HorizontalAlignment = HorizontalAlignment.Stretch };
+        var manage = new Button { Content = AppText.Get("EditorManageButton.Content"), HorizontalAlignment = HorizontalAlignment.Stretch };
         AutomationProperties.SetAutomationId(manage, "StudioManageStyles");
         manage.Click += (_, _) =>
         {
@@ -164,7 +164,7 @@ internal sealed class StudioStylesFlyout : IDisposable
         {
             var failure = new TextBlock
             {
-                Text = error,
+                Text = LoadMessage(error),
                 TextWrapping = TextWrapping.Wrap,
                 Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCriticalBrush"],
             };
@@ -179,16 +179,21 @@ internal sealed class StudioStylesFlyout : IDisposable
     {
         if (!usable)
         {
-            return "Styles aren't available while the project is opening, saving or exporting.";
+            return AppText.Get("StudioStylesBusy");
         }
 
-        var hint = "Choose a style to apply it to this project. Undo brings back the old look.";
+        var messages = new List<string> { AppText.Get("MarkUIStyleHint") };
         if (_viewModel.HasImageBackground)
         {
-            hint += " Your background image stays in place.";
+            messages.Add(AppText.Get("MarkUIKeepImage"));
         }
 
-        return StudioStyleChanges.ClipNote(_viewModel.IsMultiClipProject) is { } note ? $"{hint} {note}" : hint;
+        if (_viewModel.IsMultiClipProject)
+        {
+            messages.Add(AppText.Get("MarkUIClipScope"));
+        }
+
+        return string.Join(" ", messages);
     }
 
     private Button BuildRow(StudioSavedStyle style, StudioStyleStatus state, Guid? defaultId, bool usable)
@@ -205,12 +210,12 @@ internal sealed class StudioStylesFlyout : IDisposable
         label.Children.Add(new TextBlock { Text = style.Name, TextTrimming = TextTrimming.CharacterEllipsis });
         if (modified)
         {
-            label.Children.Add(RowCaption("Modified"));
+            label.Children.Add(RowCaption(AppText.Get("StudioStyleModified.Text")));
         }
 
         if (isDefault)
         {
-            label.Children.Add(RowCaption("Default for new projects"));
+            label.Children.Add(RowCaption(AppText.Get("MarkUIDefaultStyle")));
         }
 
         var content = new Grid { ColumnSpacing = 8 };
@@ -237,10 +242,10 @@ internal sealed class StudioStylesFlyout : IDisposable
             IsEnabled = usable,
         };
         AutomationProperties.SetAutomationId(row, $"StudioStyle_{style.IdText}");
-        AutomationProperties.SetName(
-            row,
-            $"{style.Name}{(selected ? ", selected" : string.Empty)}{(modified ? ", modified" : string.Empty)}{(isDefault ? ", default for new projects" : string.Empty)}");
-        ToolTipService.SetToolTip(row, string.IsNullOrWhiteSpace(style.Description) ? style.Name : $"{style.Name}: {style.Description}");
+        var name = modified ? AppText.Format("MarkUISelectedModified", style.Name)
+            : selected ? AppText.Format("MarkUISelectedStyle", style.Name) : style.Name;
+        AutomationProperties.SetName(row, isDefault ? AppText.Format("MarkUIDefaultStyleName", name) : name);
+        ToolTipService.SetToolTip(row, string.IsNullOrWhiteSpace(style.Description) ? style.Name : AppText.Format("AgentPrefScopeName", style.Name, style.Description));
         row.Click += (_, _) => Apply(style, StudioStyleChanges.DefaultSelection(_viewModel.PreviewStyle(style)));
         if (selected)
         {
@@ -254,8 +259,8 @@ internal sealed class StudioStylesFlyout : IDisposable
     // image's Background. The expander applies exactly the toggles it shows.
     private Expander BuildChooser(IReadOnlyList<StudioSavedStyle> styles, StudioStyleStatus state, bool usable)
     {
-        var picker = new ComboBox { Header = "Style", HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = usable };
-        AutomationProperties.SetName(picker, "Style to choose sections from");
+        var picker = new ComboBox { Header = AppText.Get("InspectorStyleLabel.Text"), HorizontalAlignment = HorizontalAlignment.Stretch, IsEnabled = usable };
+        AutomationProperties.SetName(picker, AppText.Get("MarkUIChooseStyle"));
         AutomationProperties.SetAutomationId(picker, "StudioStyleChooserPicker");
         foreach (var style in styles)
         {
@@ -278,7 +283,7 @@ internal sealed class StudioStylesFlyout : IDisposable
         content.Children.Add(details);
         var chooser = new Expander
         {
-            Header = "Choose what to apply",
+            Header = AppText.Get("MarkUIChooseSections"),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Stretch,
             IsExpanded = false,
@@ -294,21 +299,35 @@ internal sealed class StudioStylesFlyout : IDisposable
         var toggles = new List<(CheckBox Box, StudioStyleSection Section)>();
         foreach (var row in _viewModel.PreviewStyle(chosen))
         {
+            var title = row.Section switch
+            {
+                StudioStyleSection.Background => AppText.Get("EditorBackground"),
+                StudioStyleSection.Frame => AppText.Get("InspectorAnnotationAttachFrame.Content"),
+                StudioStyleSection.Screen => AppText.Get("SavedStyleScreenCard"),
+                StudioStyleSection.Camera => AppText.Get("DeviceSetupCamera.Text"),
+                StudioStyleSection.Marks => AppText.Get("SavedStyleMarks"),
+                StudioStyleSection.Clicks => AppText.Get("InspectorClickRingsCheckBox.Content"),
+                StudioStyleSection.Pointer => AppText.Get("InspectorPointerLabel.Text"),
+                StudioStyleSection.Captions => AppText.Get("SavedStyleCaptions"),
+                _ => row.Title,
+            };
+            var summary = row.Skipped is not null ? AppText.Get("MarkUISkipped")
+                : row.Differs ? AppText.Get("MarkUIWillChange") : AppText.Get("MarkUIMatches");
             var box = new CheckBox
             {
-                Content = new TextBlock { Text = $"{row.Title}: {row.Summary}", TextWrapping = TextWrapping.Wrap },
+                Content = new TextBlock { Text = AppText.Format("AgentPrefScopeName", title, summary), TextWrapping = TextWrapping.Wrap },
                 IsEnabled = usable && row.Differs,
                 IsChecked = row.Differs && row.IsOnByDefault,
             };
-            AutomationProperties.SetName(box, $"{row.Title}, {row.Summary}");
+            AutomationProperties.SetName(box, AppText.Format("PickerAccessibleDetails", title, summary));
             AutomationProperties.SetAutomationId(box, "StudioStyleSection" + row.Section);
             toggles.Add((box, row.Section));
             details.Children.Add(box);
         }
 
-        var apply = new Button { Content = "Apply", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+        var apply = new Button { Content = AppText.Get("StudioCanvasApply.Content"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         AutomationProperties.SetAutomationId(apply, "StudioStyleApply");
-        AutomationProperties.SetName(apply, $"Apply chosen sections of {chosen.Name}");
+        AutomationProperties.SetName(apply, AppText.Format("MarkUIApplyStyleName", chosen.Name));
         void Refresh() => apply.IsEnabled = toggles.Any(toggle => toggle.Box.IsEnabled && toggle.Box.IsChecked == true);
         foreach (var (box, _) in toggles)
         {
@@ -335,40 +354,55 @@ internal sealed class StudioStylesFlyout : IDisposable
         _viewModel.ApplyStyle(style, sections);
     }
 
+    // Core reports both read failures as Unreadable and only exposes the invariant message on load.
+    private static string LoadMessage(string error) =>
+        error == "Saved Studio styles were made by a newer version of Tiny Clips. The file was not changed."
+            ? AppText.Get("MarkUINewerStyles") : AppText.Get("MarkUIUnreadableStyles");
+
     private void ShowSave()
     {
         _isSaving = true;
-        var name = new TextBox { Header = "Style name", MaxLength = StudioStyleFile.MaxNameLength };
-        name.Text = StudioStyleDraft.SuggestName("My style", _viewModel.SavedStyles.Select(style => style.Name));
-        AutomationProperties.SetName(name, "Style name");
+        var name = new TextBox { Header = AppText.Get("SavedStyleNameBox.Header"), MaxLength = StudioStyleFile.MaxNameLength };
+        name.Text = StudioStyleDraft.SuggestName(AppText.Get("MarkUIMyStyle"), _viewModel.SavedStyles.Select(style => style.Name));
+        AutomationProperties.SetName(name, AppText.Get("SavedStyleNameBox.Header"));
         AutomationProperties.SetAutomationId(name, "StudioStyleSaveName");
         var error = Caption(string.Empty);
         error.Visibility = Visibility.Collapsed;
         error.Foreground = (Microsoft.UI.Xaml.Media.Brush)Application.Current.Resources["SystemFillColorCriticalBrush"];
         AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Assertive);
-        var save = new Button { Content = "Save style", Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
+        var save = new Button { Content = AppText.Get("SavedStyleSave.Content"), Style = (Style)Application.Current.Resources["AccentButtonStyle"] };
         AutomationProperties.SetAutomationId(save, "StudioStyleSaveConfirm");
-        var cancel = new Button { Content = "Cancel" };
+        var cancel = new Button { Content = AppText.Get("StudioCancel.Content") };
         AutomationProperties.SetAutomationId(cancel, "StudioStyleSaveCancel");
 
         void Commit()
         {
             var trimmed = name.Text.Trim();
-            if (StudioStyleFile.NameProblem(trimmed) is { } problem)
+            if (StudioStyleFile.NameProblem(trimmed) is not null)
             {
-                Fail(problem);
+                Fail(trimmed.Length == 0 ? AppText.Get("MarkUINameRequired")
+                    : trimmed.Any(char.IsControl) ? AppText.Get("MarkUINameSingleLine")
+                    : AppText.Format("MarkUINameTooLong", StudioStyleFile.MaxNameLength));
                 return;
             }
 
             try
             {
                 var saved = _viewModel.SaveCurrentAsStyle(trimmed);
-                _status = saved is null ? "The style couldn't be saved." : $"Saved “{saved.Name}”.";
+                _status = saved is null ? AppText.Get("MarkUISaveFailed") : AppText.Format("MarkUISavedName", saved.Name);
                 Back();
             }
             catch (StudioStyleCatalogException ex)
             {
-                Fail(ex.Error == StudioStyleCatalogError.NameInUse ? $"A style named “{trimmed}” already exists." : ex.Message);
+                Fail(ex.Error switch
+                {
+                    StudioStyleCatalogError.NameInUse => AppText.Format("SavedStyleNameExists", trimmed),
+                    StudioStyleCatalogError.Changed or StudioStyleCatalogError.NotFound => AppText.Get("MarkUIStylesChanged"),
+                    StudioStyleCatalogError.Unreadable => LoadMessage(ex.Message),
+                    StudioStyleCatalogError.Unwritable => AppText.Get("MarkUIUnwritableStyles"),
+                    StudioStyleCatalogError.Invalid => AppText.Get("SavedStyleStudioName"),
+                    _ => AppText.Get("MarkUISaveFailed"),
+                });
             }
         }
 
@@ -406,8 +440,8 @@ internal sealed class StudioStylesFlyout : IDisposable
         buttons.Children.Add(save);
         buttons.Children.Add(cancel);
         var panel = new StackPanel { Width = FlyoutWidth, Spacing = 10 };
-        panel.Children.Add(Heading("Save current look as style"));
-        panel.Children.Add(Caption("Saves the look of this project: background, frame, screen card, camera, new marks, click highlights, pointer and captions."));
+        panel.Children.Add(Heading(AppText.Get("MarkUISaveLook")));
+        panel.Children.Add(Caption(AppText.Get("MarkUISaveLookHint")));
         panel.Children.Add(name);
         panel.Children.Add(error);
         panel.Children.Add(buttons);

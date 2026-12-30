@@ -26,9 +26,9 @@ struct StudioStyleEditor: View {
                     Text(errorMessage).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }
+                Button(L10n.text("StudioCancel"), role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button("Save style", action: save)
+                Button(L10n.text("StudioLabelSaveStyle"), action: save)
                     .keyboardShortcut(.defaultAction)
                     .disabled(!draft.canSave)
             }
@@ -41,16 +41,16 @@ struct StudioStyleEditor: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(draft.id == nil ? "New Studio style" : "Edit Studio style").font(.headline)
+                Text(draft.id == nil ? L10n.text("SavedStyleNewStudio") : L10n.text("SavedStyleEditStudio")).font(.headline)
                     .accessibilityAddTraits(.isHeader)
-                TextField("Style name", text: $draft.name, prompt: Text("e.g. Product demo"))
+                TextField(L10n.text("StudioLabelStyleName"), text: $draft.name, prompt: Text(L10n.text("SavedStyleDemoExample")))
                     .textFieldStyle(.roundedBorder)
                     .focused($nameFocused)
-                    .accessibilityLabel("Style name")
+                    .accessibilityLabel(L10n.text("StudioLabelStyleName"))
             }
-            TextField("Description (optional)", text: $draft.description)
+            TextField(L10n.text("SavedStyleDescriptionHint"), text: $draft.description)
                 .textFieldStyle(.roundedBorder)
-                .accessibilityLabel("Style description")
+                .accessibilityLabel(L10n.text("SavedStyleDescription"))
         }
     }
 
@@ -74,103 +74,107 @@ struct StudioStyleEditor: View {
     private var background: Binding<StudioStyle.Background> { $draft.style.canvas.background }
 
     private var backgroundSection: some View {
-        SettingsFormSection("Background", icon: "photo") {
-            Picker("Backdrop", selection: background.style) {
-                Text("None").tag(StudioBackgroundStyle.none)
-                Text("Solid").tag(StudioBackgroundStyle.solid)
-                Text("Gradient").tag(StudioBackgroundStyle.gradient)
+        SettingsFormSection(L10n.text("StudioLabelBackground"), icon: "photo") {
+            Picker(L10n.text("StudioLabelBackgroundStyle"), selection: background.style) {
+                Text(L10n.text("StudioLabelNone")).tag(StudioBackgroundStyle.none)
+                Text(L10n.text("StudioLabelSolid")).tag(StudioBackgroundStyle.solid)
+                Text(L10n.text("StudioLabelGradient")).tag(StudioBackgroundStyle.gradient)
             }
             .pickerStyle(.segmented)
+            .labelsHidden()
+            .accessibilityLabel(L10n.text("StudioLabelBackgroundStyle"))
             if draft.style.canvas.background.style != .none {
-                colorRow("Color", hex: background.primary)
+                colorRow(L10n.text("ClicksColor"), hex: background.primary)
             }
             if draft.style.canvas.background.style == .gradient {
-                colorRow("Second color", hex: Binding(
+                colorRow(L10n.text("SavedStyleSecondColor"), hex: Binding(
                     get: { draft.style.canvas.background.secondary ?? draft.style.canvas.background.primary },
                     set: { draft.style.canvas.background.secondary = $0 }
                 ))
-                SettingsSliderRow(title: "Direction", value: background.gradientDirectionDegrees, range: 0...360, step: 5,
+                SettingsSliderRow(title: L10n.text("StudioLabelDirection"), value: background.gradientDirectionDegrees, range: 0...360, step: 5,
                                   valueText: "\(Int(draft.style.canvas.background.gradientDirectionDegrees))°")
             }
         }
     }
 
     private var frameSection: some View {
-        SettingsFormSection("Frame", icon: "aspectratio") {
-            Picker("Aspect", selection: $draft.style.canvas.aspect) {
-                ForEach([.auto, .square, .landscape4x3, .landscape16x9, .portrait3x4, .portrait9x16] as [StudioCanvasAspect], id: \.self) { Text(StudioEditorModel.aspectName($0)).tag($0) }
+        SettingsFormSection(L10n.text("StudioLabelFrame"), icon: "aspectratio") {
+            Picker(L10n.text("SavedStyleAspect"), selection: $draft.style.canvas.aspect) {
+                ForEach([.auto, .square, .landscape4x3, .landscape16x9, .portrait3x4, .portrait9x16] as [StudioCanvasAspect], id: \.self) { Text(StyleSummary.aspect($0)).tag($0) }
             }
-            SettingsSliderRow(title: "Padding", value: $draft.style.canvas.padding, range: 0...StudioStyle.maxPadding, step: 0.01,
+            SettingsSliderRow(title: L10n.text("StudioLabelPadding"), value: $draft.style.canvas.padding, range: 0...StudioStyle.maxPadding, step: 0.01,
                               valueText: percent(draft.style.canvas.padding))
         }
     }
 
     private var screenSection: some View {
-        SettingsFormSection("Screen card", icon: "macwindow") {
-            SettingsSliderRow(title: "Corner radius", value: $draft.style.screen.cornerRadius,
+        SettingsFormSection(L10n.text("SavedStyleScreenCard"), icon: "macwindow") {
+            SettingsSliderRow(title: L10n.text("StudioLabelCornerRadius"), value: $draft.style.screen.cornerRadius,
                               range: 0...StudioStyle.maxScreenCornerRadius, step: 0.005, valueText: percent(draft.style.screen.cornerRadius))
-            SettingsSliderRow(title: "Shadow", value: $draft.style.screen.shadow, range: 0...1, step: 0.05,
+            SettingsSliderRow(title: L10n.text("StudioLabelShadow"), value: $draft.style.screen.shadow, range: 0...1, step: 0.05,
                               valueText: percent(draft.style.screen.shadow))
         }
     }
 
     private var cameraSection: some View {
-        SettingsFormSection("Camera", icon: "person.crop.circle") {
-            Picker("Shape", selection: $draft.style.camera.shape) {
-                ForEach([.circle, .roundedRectangle, .squircle, .rectangle] as [StudioCameraShape], id: \.self) { Text(StudioEditorModel.shapeName($0)).tag($0) }
+        SettingsFormSection(L10n.text("VidPrefCamera"), icon: "person.crop.circle") {
+            Picker(L10n.text("StudioLabelShape"), selection: $draft.style.camera.shape) {
+                ForEach([.circle, .roundedRectangle, .squircle, .rectangle] as [StudioCameraShape], id: \.self) { Text(StyleSummary.cameraShape($0)).tag($0) }
             }
             if draft.style.camera.shape == .roundedRectangle {
-                SettingsSliderRow(title: "Corner radius", value: $draft.style.camera.cornerRadius,
+                SettingsSliderRow(title: L10n.text("StudioLabelCornerRadius"), value: $draft.style.camera.cornerRadius,
                                   range: 0...StudioStyle.maxCameraCornerRadius, step: 0.01, valueText: percent(draft.style.camera.cornerRadius))
             }
-            SettingsToggleRow(title: "Mirror", isOn: $draft.style.camera.mirror)
-            SettingsSliderRow(title: "Border width", value: $draft.style.camera.borderWidth,
+            SettingsToggleRow(title: L10n.text("StudioLabelMirror"), isOn: $draft.style.camera.mirror)
+            SettingsSliderRow(title: L10n.text("SavedStyleBorderWidth"), value: $draft.style.camera.borderWidth,
                               range: 0...StudioStyle.maxCameraBorderWidth, step: 0.001,
-                              valueText: String(format: "%.1f%%", draft.style.camera.borderWidth * 100))
-            colorRow("Border color", hex: $draft.style.camera.borderColor)
-            SettingsSliderRow(title: "Shadow", value: $draft.style.camera.shadow, range: 0...1, step: 0.05,
+                              valueText: draft.style.camera.borderWidth.formatted(.percent.precision(.fractionLength(1))))
+            colorRow(L10n.text("SavedStyleBorderColor"), hex: $draft.style.camera.borderColor)
+            SettingsSliderRow(title: L10n.text("StudioLabelShadow"), value: $draft.style.camera.shadow, range: 0...1, step: 0.05,
                               valueText: percent(draft.style.camera.shadow))
-            Picker("Background", selection: $draft.style.camera.cutout) {
-                ForEach([.none, .blur, .remove] as [StudioCameraCutout], id: \.self) { Text(StudioEditorModel.cutoutName($0)).tag($0) }
+            Picker(L10n.text("StudioLabelBackground"), selection: $draft.style.camera.cutout) {
+                Text(L10n.text("SavedStyleKeep")).tag(StudioCameraCutout.none)
+                Text(L10n.text("StudioLabelBlur")).tag(StudioCameraCutout.blur)
+                Text(L10n.text("StudioLabelRemove")).tag(StudioCameraCutout.remove)
             }
-            .help("The camera's background is not drawn in the sample. A video uses it.")
-            Text("The camera background is not drawn in the sample. A video uses it.").settingsDescription()
+            .help(L10n.text("SavedStyleCameraHelp"))
+            Text(L10n.text("SavedStyleCameraHelp")).settingsDescription()
         }
     }
 
     private var marksSection: some View {
         let fallback = Self.fallbackMarks
         let defaults = $draft.style.canvas.markDefaults
-        return SettingsFormSection("New marks", icon: "pencil.tip.crop.circle",
-                                   footer: "Colors for marks you add from now on. A line with no color of its own takes the arrow's. Marks already in a project stay as they are.") {
-            inkRow("Arrow color", hex: defaults.arrow.fill, gradient: defaults.arrow.strokeGradient, preset: defaults.arrow.style, fallback: fallback.arrow?.resolved.fill)
-            inkRow("Line color", hex: defaults.line.fill, gradient: defaults.line.strokeGradient, preset: defaults.line.style,
+        return SettingsFormSection(L10n.text("SavedStyleMarks"), icon: "pencil.tip.crop.circle",
+                                   footer: L10n.text("SavedStyleMarksHelp")) {
+            inkRow(L10n.text("SavedStyleArrowColor"), hex: defaults.arrow.fill, gradient: defaults.arrow.strokeGradient, preset: defaults.arrow.style, fallback: fallback.arrow?.resolved.fill)
+            inkRow(L10n.text("SavedStyleLineColor"), hex: defaults.line.fill, gradient: defaults.line.strokeGradient, preset: defaults.line.style,
                              fallback: defaults.arrow.wrappedValue.fill ?? fallback.line?.resolved.fill,
                    inherited: defaults.arrow.wrappedValue.strokeGradient ?? (defaults.arrow.wrappedValue.fill == nil ? defaults.arrow.wrappedValue.style?.paint : nil))
-            optionalColorRow("Pointer color", hex: defaults.pointer.fill, fallback: fallback.pointer?.resolved.fill)
-            SettingsSliderRow(title: "Pointer opacity",
+            optionalColorRow(L10n.text("SavedStylePointerColor"), hex: defaults.pointer.fill, fallback: fallback.pointer?.resolved.fill)
+            SettingsSliderRow(title: L10n.text("SavedStylePointerOpacity"),
                               value: Binding(get: { draft.style.canvas.markDefaults.pointer.fillOpacity ?? 1 },
                                              set: { draft.style.canvas.markDefaults.pointer.fillOpacity = $0 }),
                               range: 0...1, step: 0.05,
                               valueText: percent(draft.style.canvas.markDefaults.pointer.fillOpacity ?? 1))
-            inkRow("Shape outline", hex: defaults.shape.fill, gradient: defaults.shape.strokeGradient, preset: defaults.shape.style, fallback: fallback.shape?.resolved.fill)
-            inkRow("Shape fill", hex: defaults.shape.shapeFill, gradient: defaults.shape.fillGradient, fallback: nil)
-            SettingsSliderRow(title: "Shape fill opacity",
+            inkRow(L10n.text("SavedStyleShapeOutline"), hex: defaults.shape.fill, gradient: defaults.shape.strokeGradient, preset: defaults.shape.style, fallback: fallback.shape?.resolved.fill)
+            inkRow(L10n.text("SavedStyleShapeFill"), hex: defaults.shape.shapeFill, gradient: defaults.shape.fillGradient, fallback: nil)
+            SettingsSliderRow(title: L10n.text("SavedStyleShapeOpacity"),
                               value: Binding(get: { draft.style.canvas.markDefaults.shape.shapeFillOpacity ?? StudioAnnotation.defaultShapeFillOpacity },
                                              set: { draft.style.canvas.markDefaults.shape.shapeFillOpacity = $0 }),
                               range: 0...1, step: 0.05,
                               valueText: percent(draft.style.canvas.markDefaults.shape.shapeFillOpacity ?? StudioAnnotation.defaultShapeFillOpacity))
-            optionalColorRow("Callout box", hex: defaults.callout.fill, fallback: fallback.callout?.resolved.fill)
-            optionalColorRow("Callout text", hex: defaults.callout.textColor, fallback: fallback.callout?.resolved.textColor)
-            Picker("Callout shape", selection: Binding(
+            optionalColorRow(L10n.text("SavedStyleCalloutBox"), hex: defaults.callout.fill, fallback: fallback.callout?.resolved.fill)
+            optionalColorRow(L10n.text("SavedStyleCalloutText"), hex: defaults.callout.textColor, fallback: fallback.callout?.resolved.textColor)
+            Picker(L10n.text("SavedStyleCalloutShape"), selection: Binding(
                 get: { draft.style.canvas.markDefaults.callout.calloutShape ?? .rectangle },
                 set: { draft.style.canvas.markDefaults.callout.calloutShape = $0 == .rectangle ? nil : $0 }
             )) {
-                ForEach(CalloutShape.allCases, id: \.self) { Text($0.label).tag($0) }
+                ForEach(CalloutShape.allCases, id: \.self) { Text(StyleSummary.calloutShape($0)).tag($0) }
             }
-            optionalColorRow("Text box", hex: defaults.text.fill, fallback: fallback.text?.resolved.fill)
-            optionalColorRow("Text color", hex: defaults.text.textColor, fallback: fallback.text?.resolved.textColor)
-            SettingsSliderRow(title: "Text box opacity",
+            optionalColorRow(L10n.text("SavedStyleTextBox"), hex: defaults.text.fill, fallback: fallback.text?.resolved.fill)
+            optionalColorRow(L10n.text("SavedStyleTextColor"), hex: defaults.text.textColor, fallback: fallback.text?.resolved.textColor)
+            SettingsSliderRow(title: L10n.text("SavedStyleTextOpacity"),
                               value: Binding(get: { draft.style.canvas.markDefaults.text.fillOpacity ?? fallback.text?.resolved.fillOpacity ?? 0 },
                                              set: { draft.style.canvas.markDefaults.text.fillOpacity = $0 }),
                               range: 0...1, step: 0.05,
@@ -181,19 +185,19 @@ struct StudioStyleEditor: View {
     /// The fades of `canvas.markDefaults`: each a switch and, while it is on, its length.
     private var markFadesSection: some View {
         let marks = draft.style.canvas.markDefaults
-        return SettingsFormSection("New mark fades", icon: "circle.lefthalf.filled",
-                                   footer: "Marks you add from now on, except redactions, fade in from their start and out to their end. Marks already in a project stay as they are. The sample doesn't fade.") {
-            SettingsToggleRow(title: "Fade in", isOn: fadeSwitch(\.fadeIn), help: "New marks fade in from their start")
+        return SettingsFormSection(L10n.text("SavedStyleFades"), icon: "circle.lefthalf.filled",
+                                   footer: L10n.text("SavedStyleFadesHelp")) {
+            SettingsToggleRow(title: L10n.text("StudioLabelFadeIn"), isOn: fadeSwitch(\.fadeIn), help: L10n.text("SavedStyleFadeInHelp"))
             if let seconds = StudioMarkDefaults.clampedFade(marks.fadeIn) {
-                SettingsSliderRow(title: "Fade in length", value: fadeLength(\.fadeIn),
+                SettingsSliderRow(title: L10n.text("StudioLabelFadeInLength"), value: fadeLength(\.fadeIn),
                                   range: StudioAnnotationFade.minimumSetting...StudioAnnotationFade.maximum,
-                                  step: StudioAnnotationFade.step, valueText: StudioAnnotationFade.lengthText(seconds))
+                                  step: StudioAnnotationFade.step, valueText: L10n.format("SavedStyleSeconds", seconds))
             }
-            SettingsToggleRow(title: "Fade out", isOn: fadeSwitch(\.fadeOut), help: "New marks fade out to their end")
+            SettingsToggleRow(title: L10n.text("StudioLabelFadeOut"), isOn: fadeSwitch(\.fadeOut), help: L10n.text("SavedStyleFadeOutHelp"))
             if let seconds = StudioMarkDefaults.clampedFade(marks.fadeOut) {
-                SettingsSliderRow(title: "Fade out length", value: fadeLength(\.fadeOut),
+                SettingsSliderRow(title: L10n.text("StudioLabelFadeOutLength"), value: fadeLength(\.fadeOut),
                                   range: StudioAnnotationFade.minimumSetting...StudioAnnotationFade.maximum,
-                                  step: StudioAnnotationFade.step, valueText: StudioAnnotationFade.lengthText(seconds))
+                                  step: StudioAnnotationFade.step, valueText: L10n.format("SavedStyleSeconds", seconds))
             }
         }
     }
@@ -220,50 +224,57 @@ struct StudioStyleEditor: View {
     }
 
     private var clicksSection: some View {
-        SettingsFormSection("Click highlights", icon: "cursorarrow.click") {
-            colorRow("Color", hex: $draft.style.clicks.color)
-            Picker("Style", selection: $draft.style.clicks.style) {
-                ForEach(StudioClickStyle.allCases, id: \.self) { Text(StudioEditorModel.clickStyleName($0)).tag($0) }
+        SettingsFormSection(L10n.text("StudioLabelClickHighlights"), icon: "cursorarrow.click") {
+            colorRow(L10n.text("ClicksColor"), hex: $draft.style.clicks.color)
+            Picker(L10n.text("StudioLabelStyle"), selection: $draft.style.clicks.style) {
+                Text(L10n.text("SavedStyleRing")).tag(StudioClickStyle.ring)
+                Text(L10n.text("SavedStyleRipple")).tag(StudioClickStyle.ripple)
+                Text(L10n.text("SavedStylePulse")).tag(StudioClickStyle.pulse)
+                Text(L10n.text("SavedStyleTarget")).tag(StudioClickStyle.target)
+                Text(L10n.text("SavedStyleBurst")).tag(StudioClickStyle.burst)
+                Text(L10n.text("SavedStyleConfetti")).tag(StudioClickStyle.confetti)
             }
-            SettingsSliderRow(title: "Size", value: $draft.style.clicks.size, range: StudioStyle.clickSizeRange, step: 1,
-                              valueText: "\(Int(draft.style.clicks.size)) px")
+            SettingsSliderRow(title: L10n.text("StudioLabelSize"), value: $draft.style.clicks.size, range: StudioStyle.clickSizeRange, step: 1,
+                              valueText: L10n.format("VidPrefPixels", Int(draft.style.clicks.size)))
             if draft.style.clicks.style.usesStrokeWidth {
-                SettingsSliderRow(title: "Stroke", value: $draft.style.clicks.strokeWidth, range: StudioStyle.clickStrokeWidthRange, step: 0.5,
-                                  valueText: String(format: "%.1f px", draft.style.clicks.strokeWidth))
+                SettingsSliderRow(title: L10n.text("StudioLabelStroke"), value: $draft.style.clicks.strokeWidth, range: StudioStyle.clickStrokeWidthRange, step: 0.5,
+                                  valueText: L10n.format("SavedStylePixels", draft.style.clicks.strokeWidth))
             }
-            SettingsSliderRow(title: "Opacity", value: $draft.style.clicks.opacity, range: StudioStyle.clickOpacityRange, step: 0.05,
+            SettingsSliderRow(title: L10n.text("StudioLabelOpacity"), value: $draft.style.clicks.opacity, range: StudioStyle.clickOpacityRange, step: 0.05,
                               valueText: percent(draft.style.clicks.opacity))
-            SettingsSliderRow(title: "Duration", value: $draft.style.clicks.duration, range: StudioStyle.clickDurationRange, step: 0.05,
-                              valueText: String(format: "%.2f s", draft.style.clicks.duration))
+            SettingsSliderRow(title: L10n.text("StudioLabelDuration"), value: $draft.style.clicks.duration, range: StudioStyle.clickDurationRange, step: 0.05,
+                              valueText: L10n.format("SavedStyleDuration", draft.style.clicks.duration))
         }
     }
 
     private var pointerSection: some View {
         let pointer = draft.style.pointer
-        return SettingsFormSection("Pointer", icon: "cursorarrow",
-                                   footer: "The pointer Studio draws over a recording made without one. Whether it is shown stays with each project. The sample doesn't draw it.") {
-            SettingsSliderRow(title: "Size",
+        return SettingsFormSection(L10n.text("StudioLabelPointer"), icon: "cursorarrow",
+                                   footer: L10n.text("SavedStylePointerHelp")) {
+            SettingsSliderRow(title: L10n.text("StudioLabelSize"),
                               value: Binding(get: { StudioPointerSizeScale.position(for: draft.style.pointer.size) },
                                              set: { draft.style.pointer.size = StudioPointerSizeScale.size(at: $0) }),
                               range: 0...Double(StudioPointerSizeScale.lastPosition), step: 1,
-                              valueText: StudioPointerSizeScale.text(for: pointer.size))
-            SettingsSliderRow(title: "Smoothing", value: $draft.style.pointer.smoothing, range: 0...1, step: 0.05,
+                              valueText: pointer.size.formatted(.percent.precision(.fractionLength(0...1))))
+            SettingsSliderRow(title: L10n.text("StudioLabelSmoothing"), value: $draft.style.pointer.smoothing, range: 0...1, step: 0.05,
                               valueText: percent(pointer.smoothing))
-            SettingsToggleRow(title: "Hide when idle", isOn: $draft.style.pointer.hideWhenIdle,
-                              help: "Fades the pointer out while it rests")
+            SettingsToggleRow(title: L10n.text("StudioLabelHideWhenIdle"), isOn: $draft.style.pointer.hideWhenIdle,
+                              help: L10n.text("StudioLabelFadesThePointerOutWhileItRests"))
             if pointer.hideWhenIdle {
-                SettingsSliderRow(title: "Idle delay", value: $draft.style.pointer.idleDelay,
+                SettingsSliderRow(title: L10n.text("StudioLabelIdleDelay"), value: $draft.style.pointer.idleDelay,
                                   range: StudioPointer.shortestIdleDelay...StudioPointer.longestIdleDelay, step: 0.5,
-                                  valueText: String(format: "%.1f s", pointer.idleDelay))
+                                  valueText: L10n.format("SavedStyleSeconds", pointer.idleDelay))
             }
-            SettingsToggleRow(title: "Bounce on click", isOn: $draft.style.pointer.clickBounce,
-                              help: "Briefly changes the pointer's size with each recorded click")
+            SettingsToggleRow(title: L10n.text("StudioLabelBounceOnClick"), isOn: $draft.style.pointer.clickBounce,
+                              help: L10n.text("SavedStyleBounceHelp"))
             if pointer.clickBounce {
-                Picker("Bounce style", selection: $draft.style.pointer.clickBounceStyle) {
-                    ForEach(StudioClickBounceStyle.allCases, id: \.self) { Text(StudioEditorModel.clickBounceStyleName($0)).tag($0) }
+                Picker(L10n.text("StudioLabelBounceStyle"), selection: $draft.style.pointer.clickBounceStyle) {
+                    Text(L10n.text("SavedStylePop")).tag(StudioClickBounceStyle.pop)
+                    Text(L10n.text("SavedStylePress")).tag(StudioClickBounceStyle.press)
+                    Text(L10n.text("SavedStyleSpring")).tag(StudioClickBounceStyle.spring)
                 }
-                .help("Pop grows the pointer, Press shrinks it, and Spring overshoots and settles")
-                SettingsSliderRow(title: "Bounce amount", value: $draft.style.pointer.clickBounceAmount,
+                .help(L10n.text("SavedStyleBounceStylesHelp"))
+                SettingsSliderRow(title: L10n.text("StudioLabelBounceAmount"), value: $draft.style.pointer.clickBounceAmount,
                                   range: StudioPointer.smallestBounceAmount...StudioPointer.largestBounceAmount, step: 0.01,
                                   valueText: percent(pointer.clickBounceAmount))
             }
@@ -271,14 +282,17 @@ struct StudioStyleEditor: View {
     }
 
     private var captionsSection: some View {
-        SettingsFormSection("Captions", icon: "captions.bubble") {
-            Picker("Size", selection: $draft.style.captions.size) {
-                ForEach([.small, .medium, .large] as [StudioCaptionSize], id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+        SettingsFormSection(L10n.text("StudioLabelCaptions"), icon: "captions.bubble") {
+            Picker(L10n.text("StudioLabelSize"), selection: $draft.style.captions.size) {
+                Text(L10n.text("StudioLabelSmall")).tag(StudioCaptionSize.small)
+                Text(L10n.text("StudioLabelMedium")).tag(StudioCaptionSize.medium)
+                Text(L10n.text("StudioLabelLarge")).tag(StudioCaptionSize.large)
             }
-            Picker("Position", selection: $draft.style.captions.position) {
-                ForEach([.bottom, .top] as [StudioCaptionPosition], id: \.self) { Text($0.rawValue.capitalized).tag($0) }
+            Picker(L10n.text("StudioLabelPosition"), selection: $draft.style.captions.position) {
+                Text(L10n.text("StudioLabelBottom")).tag(StudioCaptionPosition.bottom)
+                Text(L10n.text("StudioLabelTop")).tag(StudioCaptionPosition.top)
             }
-            Picker("Appearance", selection: $draft.style.captions.appearance) {
+            Picker(L10n.text("StudioLabelAppearance"), selection: $draft.style.captions.appearance) {
                 ForEach([.classicOutline, .contrastPanel, .boldImpact, .cleanShadow] as [StudioCaptionAppearance], id: \.self) { Text(StudioCaptionPanelText.lookName($0)).tag($0) }
             }
         }
@@ -286,7 +300,7 @@ struct StudioStyleEditor: View {
 
     // MARK: - Rows
 
-    private func percent(_ value: Double) -> String { "\(Int((value * 100).rounded()))%" }
+    private func percent(_ value: Double) -> String { value.formatted(.percent.precision(.fractionLength(0))) }
 
     private func colorRow(_ title: String, hex: Binding<String>) -> some View {
         ColorPicker(title, selection: Binding(
@@ -313,9 +327,9 @@ struct StudioStyleEditor: View {
                     hex.wrappedValue = color == .clear ? nil : StudioViewModel.hexString(for: color)
                 }
             ), supportsOpacity: false, gradient: paint, allowsTransparent: preset == nil)
-            Button("Use default") { paint.wrappedValue = nil }
+            Button(L10n.text("ExtraPrefUseDefault")) { paint.wrappedValue = nil }
                 .disabled(hex.wrappedValue == nil && gradient.wrappedValue == nil && preset?.wrappedValue == nil)
-                .accessibilityLabel("Use default for \(title)")
+                .accessibilityLabel(L10n.format("SavedStyleUseDefault", title))
         }
     }
 
@@ -328,10 +342,10 @@ struct StudioStyleEditor: View {
                 ), supportsOpacity: false)
                 .labelsHidden()
                 .accessibilityLabel(title)
-                .accessibilityValue(hex.wrappedValue ?? "Default")
-                Button("Use default") { hex.wrappedValue = nil }
+                .accessibilityValue(hex.wrappedValue ?? L10n.text("EditorDefault"))
+                Button(L10n.text("ExtraPrefUseDefault")) { hex.wrappedValue = nil }
                     .disabled(hex.wrappedValue == nil)
-                    .accessibilityLabel("Use default for \(title)")
+                    .accessibilityLabel(L10n.format("SavedStyleUseDefault", title))
             }
         }
     }
@@ -348,8 +362,9 @@ struct StudioStyleEditor: View {
             onSaved?(saved)
             dismiss()
         } catch {
-            errorMessage = error.localizedDescription
-            AccessibilityAnnouncementService.shared.announce(error.localizedDescription, priority: .medium)
+            let message = SavedStyleError.message(error)
+            errorMessage = message
+            AccessibilityAnnouncementService.shared.announce(message, priority: .medium)
         }
     }
 }

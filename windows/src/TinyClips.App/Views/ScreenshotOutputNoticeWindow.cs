@@ -15,13 +15,13 @@ internal sealed class ScreenshotOutputNoticeWindow : Window
 
     public ScreenshotOutputNoticeWindow(string message, ICaptureSettings settings, string? actionLabel, Action? action)
     {
-        Title = "Screenshot needs attention";
+        Title = AppText.Get("EditorWarning.Title");
         _status = new InfoBar
         {
             IsOpen = true,
             IsClosable = false,
             Severity = InfoBarSeverity.Warning,
-            Title = "Screenshot needs attention",
+            Title = this.Title,
             Message = message,
         };
         AutomationProperties.SetAutomationId(_status, "ScreenshotOutputNoticeStatus");
@@ -42,14 +42,14 @@ internal sealed class ScreenshotOutputNoticeWindow : Window
                 catch (Exception ex)
                 {
                     CrashDiagnostics.Log("Screenshot output notice action", ex, handled: true);
-                    _status.Message = "Couldn't open that action. Try again from the Tiny Clips tray menu.";
+                    _status.Message = AppText.Get("OverlayUITrayRetry");
                     AutomationProperties.SetName(_status, _status.Message);
                     FrameworkElementAutomationPeer.FromElement(_status)?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
                 }
             };
             actions.Children.Add(actionButton);
         }
-        var close = new Button { Content = "Close" };
+        var close = new Button { Content = AppText.Get("PromptClose") };
         AutomationProperties.SetAutomationId(close, "ScreenshotOutputNoticeCloseButton");
         close.Click += (_, _) => Close();
         actions.Children.Add(close);

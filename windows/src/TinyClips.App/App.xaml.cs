@@ -85,8 +85,7 @@ public partial class App : Application
     private readonly HashSet<ScreenshotOutputNoticeWindow> _screenshotOutputNoticeWindows = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Task> _pendingScreenshotPresentations = new(ReferenceEqualityComparer.Instance);
     private readonly List<Action> _deferredScreenshotRecoveries = [];
-    private const string NoScreenshotOutputMessage =
-        "Choose at least one screenshot output in Settings before capturing.";
+    private static string NoScreenshotOutputMessage => AppText.Get("NoticeChooseScreenshotOutput");
     private VideoTrimmerWindow? _trimmerWindow;
     private readonly HashSet<VideoTrimmerWindow> _videoTrimmers = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<GifTrimmerWindow> _gifEditors = new(ReferenceEqualityComparer.Instance);
@@ -215,6 +214,7 @@ public partial class App : Application
 
     public App()
     {
+        Settings.AppLanguage.Current.Initialize();
 #if TINYCLIPS_NIGHTLY_BUILD
         CaptureSettings.DefaultFolderName = "TinyClips Nightly";
 #endif
@@ -555,7 +555,7 @@ public partial class App : Application
             var handled = visibilityFailure || (_isInStartupPhase && !_isExiting);
             if (visibilityFailure)
             {
-                ShowMessageNotification($"{e.Exception.Message} The window was not opened.");
+                ShowMessageNotification(AppText.Format("TrayRetryWindowNotOpened", e.Exception.Message));
             }
             Debug.WriteLine($"Unhandled XAML exception (startup={_isInStartupPhase}): {e.Exception}");
             CrashDiagnostics.Log("Application.UnhandledException", e.Exception, handled);
@@ -1047,14 +1047,16 @@ public partial class App : Application
         }));
 
         _screenshotTile = CreateCaptureTile(
-            "Screenshot",
+            AppText.Get("MenuScreenshot"),
+            "TrayScreenshotCaptureButton",
             GlyphScreenshot,
             hotKeys.GetBinding(HotKeyAction.Screenshot).DisplayString,
             new AsyncRelayCommand(CaptureScreenshotAsync),
             Dismiss);
 
         _videoTile = CreateCaptureTile(
-            "Video",
+            AppText.Get("MenuVideo"),
+            "TrayVideoCaptureButton",
             GlyphVideo,
             hotKeys.GetBinding(HotKeyAction.RecordVideo).DisplayString,
             new AsyncRelayCommand(ToggleVideoAsync),
@@ -1063,22 +1065,23 @@ public partial class App : Application
         // Retained even while switched off; RefreshTrayTiles controls visibility and columns.
         // Video is always ordinary recording; Studio has its own tile and optional shortcut.
         _studioTile = CreateCaptureTile(
-            "Studio",
+            AppText.Get("MenuStudio"),
+            "TrayStudioRecordingButton",
             GlyphStudio,
             hotKeys.GetBinding(HotKeyAction.StudioRecording).DisplayString,
             new AsyncRelayCommand(StartStudioRecordingAsync),
             Dismiss);
 
         var studioButton = _studioTile.Button;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(studioButton, "TrayStudioRecordingButton");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(studioButton, "Studio recording");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(studioButton, AppText.Get("MenuStudioRecording"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(
             studioButton,
-            "Starts a video recording that opens in Tiny Clips Studio, with the screen and camera kept as separate layers.");
-        ToolTipService.SetToolTip(studioButton, "Record a video that opens in Tiny Clips Studio");
+            AppText.Get("MenuStudioHint"));
+        ToolTipService.SetToolTip(studioButton, AppText.Get("MenuStudioTip"));
 
         _gifTile = CreateCaptureTile(
-            "GIF",
+            AppText.Get("MenuGif"),
+            "TrayGIFCaptureButton",
             GlyphGif,
             hotKeys.GetBinding(HotKeyAction.RecordGif).DisplayString,
             new AsyncRelayCommand(ToggleGifAsync),
@@ -1133,7 +1136,7 @@ public partial class App : Application
         };
         footerActions.Children.Add(CreateFooterButton(
             GlyphMediaGallery,
-            "Clips Library",
+            AppText.Get("MenuClipsLibrary"),
             "TrayClipsLibraryButton",
             new RelayCommand(OpenClipsManagerWindow),
             Dismiss));
@@ -1141,7 +1144,7 @@ public partial class App : Application
         footerActions.Children.Add(CreatePrecisionToolsButton());
         _trayTextButton = CreateFooterButton(
             GlyphTextRecognition,
-            $"Recognize Text ({hotKeys.GetBinding(HotKeyAction.RecognizeText).DisplayString})",
+            TrayShortcut(AppText.Get("MenuRecognizeText"), hotKeys.GetBinding(HotKeyAction.RecognizeText).DisplayString),
             "TrayCaptureTextButton",
             new AsyncRelayCommand(RecognizeTextAsync),
             Dismiss);
@@ -1150,7 +1153,7 @@ public partial class App : Application
 #if !TINYCLIPS_NIGHTLY_BUILD
         footerActions.Children.Add(CreateFooterButton(
             GlyphCheckForUpdates,
-            "Check for updates",
+            AppText.Get("MenuCheckUpdates"),
             "TrayCheckForUpdatesButton",
             new AsyncRelayCommand(CheckForUpdatesFromTrayAsync),
             Dismiss));
@@ -1158,7 +1161,7 @@ public partial class App : Application
 #else
         footerActions.Children.Add(CreateFooterButton(
             GlyphHeart,
-            "Support Tiny Clips",
+            AppText.Get("MenuSupportApp"),
             "TraySupportButton",
             new RelayCommand(() => OpenSettingsWindow(SettingsSectionKind.Support)),
             Dismiss));
@@ -1166,7 +1169,7 @@ public partial class App : Application
         {
             _trayRateButton = CreateFooterButton(
                 GlyphStar,
-                "Rate Tiny Clips",
+                AppText.Get("MenuRate"),
                 "TrayRateAppButton",
                 new RelayCommand(OpenStoreReviewPromptFromTray),
                 Dismiss);
@@ -1176,25 +1179,25 @@ public partial class App : Application
 
         footerActions.Children.Add(CreateFooterButton(
             GlyphDocument,
-            "Guide",
+            AppText.Get("MenuOpenGuide"),
             "TrayGuideButton",
             new RelayCommand(OpenGuideWindow),
             Dismiss));
         footerActions.Children.Add(CreateFooterButton(
             GlyphBug,
-            "Send Feedback",
+            AppText.Get("MenuSendFeedback"),
             "TrayFeedbackButton",
             new RelayCommand(OpenQuickBugReportWindow),
             Dismiss));
-		footerActions.Children.Add(CreateFooterButton(
-	        GlyphSettings,
-	        "Settings",
-	        "TraySettingsButton",
-	        new RelayCommand(OpenSettingsWindow),
-	        Dismiss));
-		footerActions.Children.Add(CreateFooterButton(
+        footerActions.Children.Add(CreateFooterButton(
+            GlyphSettings,
+            AppText.Get("MenuOpenSettings"),
+            "TraySettingsButton",
+            new RelayCommand(OpenSettingsWindow),
+            Dismiss));
+        footerActions.Children.Add(CreateFooterButton(
             GlyphExit,
-            "Exit",
+            AppText.Get("MenuExit"),
             "TrayExitButton",
             new RelayCommand(() => _ = ExitApplicationAsync()),
             Dismiss));
@@ -1219,11 +1222,11 @@ public partial class App : Application
     private Button CreatePrecisionToolsButton()
     {
         var flyout = new MenuFlyout();
-        var button = CreateFooterButton("\uEF3C", "Precision tools", "TrayPrecisionToolsButton", null, null);
+        var button = CreateFooterButton("\uEF3C", AppText.Get("MenuPrecisionTools"), "TrayPrecisionToolsButton", null, null);
         button.Flyout = flyout;
-        Add("Pick color", "\uEF3C", PrecisionTool.Color);
-        Add("Measure area", "\uECC6", PrecisionTool.Measure);
-        Add("Read QR or barcode", "\uED14", PrecisionTool.Barcode);
+        Add(AppText.Get("MenuPickColor"), "\uEF3C", PrecisionTool.Color);
+        Add(AppText.Get("MenuMeasureArea"), "\uECC6", PrecisionTool.Measure);
+        Add(AppText.Get("MenuReadBarcode"), "\uED14", PrecisionTool.Barcode);
         return button;
 
         void Add(string label, string glyph, PrecisionTool tool)
@@ -1241,18 +1244,27 @@ public partial class App : Application
         var flyout = new MenuFlyout();
         var button = new DropDownButton
         {
-            Content = QuickAccessContent(GlyphFolder, "Open folders"),
+            Content = QuickAccessContent(GlyphFolder, AppText.Get("MenuOpenFolders")),
             Flyout = flyout,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             HorizontalContentAlignment = HorizontalAlignment.Center,
             Padding = new Thickness(8, 6, 8, 6),
         };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(button, "TrayFoldersButton");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, "Open capture folders");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, AppText.Get("MenuOpenCaptureFolders"));
         foreach (var type in Enum.GetValues<CaptureType>())
         {
             var capturedType = type;
-            var item = new MenuFlyoutItem { Text = $"Open {CaptureTypeLabel(type)} Folder" };
+            var item = new MenuFlyoutItem
+            {
+                Text = type switch
+                {
+                    CaptureType.Screenshot => AppText.Get("MenuScreenshotFolder"),
+                    CaptureType.Video => AppText.Get("MenuVideoFolder"),
+                    CaptureType.Gif => AppText.Get("MenuGifFolder"),
+                    _ => type.ToString(),
+                },
+            };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(item, $"TrayFolder{type}Item");
             item.Click += (_, _) =>
             {
@@ -1261,7 +1273,7 @@ public partial class App : Application
             };
             flyout.Items.Add(item);
         }
-        var studio = new MenuFlyoutItem { Text = "Open Studio Folder" };
+        var studio = new MenuFlyoutItem { Text = AppText.Get("MenuStudioFolder") };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(studio, "TrayFolderStudioItem");
         studio.Click += (_, _) =>
         {
@@ -1280,7 +1292,7 @@ public partial class App : Application
 
     private Button CreatePinnedScreenshotsButton(Action dismissTray)
     {
-        var button = CreateFooterButton("\uE718", "Pinned screenshots", "TrayPinsButton", null, null);
+        var button = CreateFooterButton("\uE718", AppText.Get("MenuPinnedScreenshots"), "TrayPinsButton", null, null);
         button.Visibility = Visibility.Collapsed;
         var flyout = new MenuFlyout();
         flyout.Opening += (_, _) =>
@@ -1289,13 +1301,13 @@ public partial class App : Application
             foreach (var pin in _screenshotPins)
             {
                 var item = new MenuFlyoutSubItem { Text = pin.Title };
-                var focus = new MenuFlyoutItem { Text = "Focus and enable interaction" };
+                var focus = new MenuFlyoutItem { Text = AppText.Get("MenuRestorePin") };
                 focus.Click += (_, _) =>
                 {
                     dismissTray();
                     pin.RestoreInteraction();
                 };
-                var close = new MenuFlyoutItem { Text = "Close pin" };
+                var close = new MenuFlyoutItem { Text = AppText.Get("MenuDismissPin") };
                 close.Click += (_, _) => pin.Close();
                 item.Items.Add(focus);
                 item.Items.Add(close);
@@ -1316,7 +1328,7 @@ public partial class App : Application
                                    or System.ComponentModel.Win32Exception or ArgumentException)
         {
             CrashDiagnostics.Log("Pin screenshot from file", ex, handled: true);
-            ShowMessageNotification("Couldn't pin the screenshot. It may have moved, or Windows couldn't exclude the pin from capture.");
+            ShowMessageNotification(AppText.Get("TrayRetryPinFailed"));
         }
     }
 
@@ -1360,13 +1372,13 @@ public partial class App : Application
                     fallbackPath: null, reopenPickerAfterClose: false, onClosed: _ => { }) is null)
             {
                 editorLease.Dispose();
-                ShowMessageNotification("Couldn't open the pinned screenshot in the editor.");
+                ShowMessageNotification(AppText.Get("TrayRetryPinEditorFailed"));
             }
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or COMException)
         {
             CrashDiagnostics.Log("Open pinned screenshot", ex, handled: true);
-            ShowMessageNotification("Couldn't open the pinned screenshot in the editor.");
+            ShowMessageNotification(AppText.Get("TrayRetryPinEditorFailed"));
         }
     }
 
@@ -1379,7 +1391,7 @@ public partial class App : Application
             HandleRecentCaptureCardActionAsync);
         var button = new DropDownButton
         {
-            Content = QuickAccessContent(GlyphHistory, "No captures"),
+            Content = QuickAccessContent(GlyphHistory, AppText.Get("MenuNoCaptures")),
             Flyout = flyout,
             IsEnabled = false,
             HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -1387,7 +1399,7 @@ public partial class App : Application
             Padding = new Thickness(8, 6, 8, 6),
         };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(button, "TrayRecentCapturesButton");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, "Recent captures");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, AppText.Get("MenuRecentCaptures"));
         // Never mutate an open flyout underneath the pointer or keyboard focus. Apply the
         // latest cached snapshot at Closed, even if the popup is now hidden.
         flyout.Closed += OnTrayRecentClosed;
@@ -1465,26 +1477,24 @@ public partial class App : Application
         catch (Exception ex)
         {
             Debug.WriteLine($"Recent capture action failed: {ex}");
-            ShowMessageNotification("The recent-capture action couldn't be completed.");
+            ShowMessageNotification(AppText.Get("TrayRetryRecentActionFailed"));
             throw;
         }
     }
 
     private async Task DeleteRecentEntryAsync(RecentMenuEntry entry)
     {
-        var title = entry.Capture is { } capture
-            ? Path.GetFileName(capture.Path)
-            : entry.StudioDraft!.LibraryName;
+        var title = RecentCapturesFlyout.EntryTitle(entry);
         var isStudio = entry.StudioDraft is not null;
         if (isStudio)
         {
             // A Studio project's recording and edits are deleted for good, so this always asks.
             var dialog = new ContentDialog
             {
-                Title = "Delete Studio project?",
-                Content = $"\"{title}\" and its managed recordings and edits will be removed. Exported videos and external originals are kept.",
-                PrimaryButtonText = "Delete project",
-                CloseButtonText = "Cancel",
+                Title = AppText.Get("MenuDeleteStudioQuestion"),
+                Content = AppText.Format("MenuRemoveStudioMessage", title),
+                PrimaryButtonText = AppText.Get("MenuRemoveProject"),
+                CloseButtonText = AppText.Get("MenuCancel"),
                 DefaultButton = ContentDialogButton.Close,
                 XamlRoot = _trayLayout?.XamlRoot,
             };
@@ -1507,7 +1517,7 @@ public partial class App : Application
         {
             if (!File.Exists(saved.Path) || !ShellRecycleBin.MoveFile(saved.Path, warnBeforePermanentDelete: true))
             {
-                ShowMessageNotification("The capture couldn't be moved to the Recycle Bin. It may have moved or be open in another app.");
+                ShowMessageNotification(AppText.Get("TrayRetryRecycleFailed"));
                 return;
             }
 
@@ -1518,12 +1528,12 @@ public partial class App : Application
         {
             if (!await StudioWindows().TryDeleteLibraryProjectAsync(entry.StudioDraft!.Id))
             {
-                ShowMessageNotification("This project is in use. Finish recording or exporting it, or close its Studio editor, before deleting it.");
+                ShowMessageNotification(AppText.Get("ProjectListInUse"));
                 return;
             }
         }
 
-        ShowMessageNotification(isStudio ? "Studio project deleted" : "Capture moved to the Recycle Bin");
+        ShowMessageNotification(isStudio ? AppText.Get("TrayRetryProjectDeleted") : AppText.Get("TrayRetryRecycled"));
         RefreshRecentCapturesButton();
     }
 
@@ -1546,7 +1556,9 @@ public partial class App : Application
             settings.RecentCapturesLimit);
         flyout.Update(entries);
         var count = flyout.Count;
-        button.Content = QuickAccessContent(GlyphHistory, count == 0 ? "No captures" : $"Recent ({count})");
+        button.Content = QuickAccessContent(GlyphHistory, count == 0
+            ? AppText.Get("MenuNoCaptures")
+            : AppText.Format("MenuRecentCount", count));
         if (count == 0 && button.FocusState != FocusState.Unfocused)
         {
             _screenshotTile?.Button.Focus(FocusState.Programmatic);
@@ -1555,21 +1567,20 @@ public partial class App : Application
         button.IsEnabled = count > 0;
     }
 
-    private static StackPanel QuickAccessContent(string glyph, string text)
+    private static Grid QuickAccessContent(string glyph, string text)
     {
-        var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var panel = new Grid { ColumnSpacing = 6 };
+        panel.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        panel.ColumnDefinitions.Add(new ColumnDefinition());
         panel.Children.Add(new FontIcon { Glyph = glyph, FontFamily = FluentIconFont, FontSize = 14 });
-        panel.Children.Add(new TextBlock { Text = text, TextTrimming = TextTrimming.CharacterEllipsis });
+        var label = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap };
+        Grid.SetColumn(label, 1);
+        panel.Children.Add(label);
         return panel;
     }
 
-    private static string CaptureTypeLabel(CaptureType type) => type switch
-    {
-        CaptureType.Screenshot => "Screenshot",
-        CaptureType.Video => "Video",
-        CaptureType.Gif => "GIF",
-        _ => type.ToString(),
-    };
+    private static string TrayShortcut(string label, string? accelerator) =>
+        string.IsNullOrEmpty(accelerator) ? label : AppText.Format("MenuShortcut", label, accelerator);
 
     private sealed class CaptureTile
     {
@@ -1578,7 +1589,7 @@ public partial class App : Application
         public required TextBlock Label { get; init; }
     }
 
-    private CaptureTile CreateCaptureTile(string text, string glyph, string? accelerator, ICommand command, Action dismiss)
+    private CaptureTile CreateCaptureTile(string text, string automationId, string glyph, string? accelerator, ICommand command, Action dismiss)
     {
         var icon = new FontIcon
         {
@@ -1624,8 +1635,8 @@ public partial class App : Application
             CornerRadius = new CornerRadius(8),
         };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, text);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(button, $"Tray{text}CaptureButton");
-        ToolTipService.SetToolTip(button, string.IsNullOrEmpty(accelerator) ? text : $"{text} ({accelerator})");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(button, automationId);
+        ToolTipService.SetToolTip(button, TrayShortcut(text, accelerator));
         button.Click += (_, _) => dismiss();
         return new CaptureTile { Button = button, Icon = icon, Label = label };
     }
@@ -1671,7 +1682,7 @@ public partial class App : Application
         _trayPopup?.Hide();
         if (!CanStartEditorCapture())
         {
-            ShowMessageNotification("Finish the current capture before using precision tools.");
+            ShowMessageNotification(AppText.Get("TrayRetryPrecisionBusy"));
             return;
         }
 
@@ -1712,7 +1723,7 @@ public partial class App : Application
             var values = await Task.Run(() => PrecisionCapture.ReadBarcodes(frame), flow.Token);
             flow.Token.ThrowIfCancellationRequested();
             if (values.Length == 0)
-                ShowMessageNotification("No readable QR code or barcode was found in the selected area.");
+                ShowMessageNotification(AppText.Get("TrayRetryNoBarcode"));
             else
                 ShowPrecisionResultWindow(new PrecisionResultWindow(values));
         }
@@ -1726,7 +1737,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             Debug.WriteLine($"Precision tool {tool} failed: {ex.GetType().Name}");
-            ShowMessageNotification("The precision tool couldn't finish. Please try again.");
+            ShowMessageNotification(AppText.Get("TrayRetryPrecisionFailed"));
         }
         finally
         {
@@ -1891,7 +1902,7 @@ public partial class App : Application
 
             captureFlowCts.Token.ThrowIfCancellationRequested();
             if (replacementSink is not null && !pick.Mode.IsSingleScreenshot())
-                throw new InvalidOperationException("Choose Region, Screen, Window only, or Window area.");
+                throw new InvalidOperationException(AppText.Get("TrayRetryChooseTarget"));
 
             var hasCountdown = pick.CountdownEnabled && pick.CountdownDuration > 0;
             var freezeBeforeSelecting = type == CaptureType.Screenshot
@@ -1962,7 +1973,7 @@ public partial class App : Application
                     {
                         RecordStudioShortcuts = true,
                         ReportShortcutCaptureUnavailable = () => ShowMessageNotification(
-                            "Shortcut capture is unavailable. The Studio recording will continue."),
+                            AppText.Get("TrayRetryShortcutUnavailable")),
                     };
                 }
                 if (segment is not null && recordingSetup is not null)
@@ -2054,18 +2065,18 @@ public partial class App : Application
                             .RecognizeAsync(selection.Target, selection.Region, captureFlowCts.Token);
                         if (string.IsNullOrWhiteSpace(text))
                         {
-                            ShowMessageNotification("No text recognized");
+                            ShowMessageNotification(AppText.Get("TrayRetryNoText"));
                         }
                         else
                         {
                             await ClipboardService.CopyTextAsync(text);
-                            ShowMessageNotification("Text copied to clipboard");
+                            ShowMessageNotification(AppText.Get("TrayRetryTextCopied"));
                         }
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException)
                     {
                         Debug.WriteLine($"Text recognition failed: {ex}");
-                        ShowMessageNotification("Couldn't recognize text");
+                        ShowMessageNotification(AppText.Get("TrayRetryTextFailed"));
                     }
 
                     break;
@@ -2229,11 +2240,11 @@ public partial class App : Application
                 }
                 else if (ex is CaptureVisibilityException)
                 {
-                    ShowMessageNotification($"{ex.Message} Capture was cancelled.");
+                    ShowMessageNotification(AppText.Format("TrayRetryCaptureCancelled", ex.Message));
                 }
                 else if (ex is GifCapacityException)
                 {
-                    ShowRecordingFailureNotification("GIF didn't start", ex.Message);
+                    ShowRecordingFailureNotification(AppText.Get("NoticeGIFStartFailed"), ex.Message);
                 }
                 else if (ex is not RecordingDeviceStartException)
                 {
@@ -2619,21 +2630,21 @@ public partial class App : Application
         if (result.CopyError is not null)
         {
             problems.Add(editorIsOpen
-                ? "Couldn't copy the screenshot. Use Copy or Save as in the editor."
+                ? AppText.Get("NoticeCopyFromEditor")
                 : savedPath is not null
-                    ? "Couldn't copy the screenshot. Open the saved file to copy it."
-                    : "Couldn't copy the screenshot.");
+                    ? AppText.Get("NoticeCopyFromFile")
+                    : AppText.Get("NoticeCopyFailed"));
         }
         if (result.WriteError is not null && editorIsOpen)
-            problems.Add("Couldn't prepare the screenshot file. Use Save as in the editor to keep it.");
+            problems.Add(AppText.Get("NoticeSaveFromEditor"));
         if (result.EditorUnavailable)
             problems.Add(result.IsPermanent
-                ? "The scrolling screenshot is too large for the editor. Find the saved file in its folder."
-                : "The scrolling screenshot is too large for the editor. Paste it from the clipboard.");
+                ? AppText.Get("NoticeLargeScreenshotSaved")
+                : AppText.Get("NoticeLargeScreenshotCopied"));
         else if (result.Editor == ScreenshotEditorOutcome.Failed)
             problems.Add(result.IsPermanent
-                ? "Couldn't open the screenshot editor. The saved file is still available."
-                : "Couldn't open the screenshot editor. Paste the screenshot from the clipboard.");
+                ? AppText.Get("NoticeScreenshotEditorSaved")
+                : AppText.Get("NoticeScreenshotEditorCopied"));
 
         if (problems.Count > 0)
             PresentScreenshotOutputProblem(string.Join(" ", problems),
@@ -2650,7 +2661,7 @@ public partial class App : Application
             else if (result.Copied)
             {
                 Announce(AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.MostRecent,
-                    "Screenshot copied to the clipboard.", "ScreenshotCopied");
+                    AppText.Get("NoticeScreenshotCopied"), "ScreenshotCopied");
             }
         }
     }
@@ -2666,15 +2677,15 @@ public partial class App : Application
     {
         if (result.EditorUnavailable)
             return copied
-                ? "The screenshot was copied, but it is too large for the editor. Save it to keep a file."
-                : "The scrolling screenshot is too large for the editor. Save it to keep the image.";
+                ? AppText.Get("TrayRetryTooLargeCopied")
+                : AppText.Get("TrayRetryTooLargeScrolling");
         if (result.WriteError is not null)
-            return "Couldn't prepare the screenshot. Check your temporary and capture folders, then try again or save it.";
+            return AppText.Get("TrayRetryPrepareFailed");
         if (result.CopyError is not null)
-            return "Couldn't copy the screenshot. Try again, or save it to a file.";
+            return AppText.Get("TrayRetryCopyFailed");
         if (copied)
-            return "The screenshot was copied, but the editor couldn't open. Try again or save it to a file.";
-        return "Couldn't open the screenshot editor. Try again, or save the screenshot to a file.";
+            return AppText.Get("TrayRetryOpenFailedCopied");
+        return AppText.Get("TrayRetryOpenFailed");
     }
 
     private void ReportScreenshotOutputProblem(string message)
@@ -2699,12 +2710,12 @@ public partial class App : Application
             if (savedPath is { } path)
             {
                 action = revealFile ? () => RevealInExplorer(path) : () => OpenScreenshotEditor(path);
-                label = revealFile ? "Show in folder" : "Open screenshot";
+                label = revealFile ? AppText.Get("NoticeShowInFolder") : AppText.Get("NoticeOpenScreenshot");
             }
             else if (offerSettings)
             {
                 action = OpenSettingsWindow;
-                label = "Open settings";
+                label = AppText.Get("NoticeOpenSettings");
             }
             window = new ScreenshotOutputNoticeWindow(message, Services.GetRequiredService<ICaptureSettings>(), label, action);
             _screenshotOutputNoticeWindows.Add(window);
@@ -2792,7 +2803,7 @@ public partial class App : Application
             }
             // Keep the pixels in memory and provide a way to retry even if window creation failed.
             _deferredScreenshotRecoveries.Add(() => ShowScreenshotRecovery(state, reason));
-            ReportScreenshotOutputProblem("Couldn't open screenshot recovery. Open Tiny Clips from the tray to try again; the image is still available.");
+            ReportScreenshotOutputProblem(AppText.Get("TrayRetryRecoveryUnavailable"));
         }
     }
 
@@ -2891,7 +2902,13 @@ public partial class App : Application
                 return;
             }
 
-            var message = reason.ToMessage();
+            var message = reason switch
+            {
+                PanoramaCaptureLimitReason.Memory => AppText.Get("TrayRetryScrollMemory"),
+                PanoramaCaptureLimitReason.OutputHeight => AppText.Get("TrayRetryScrollHeight"),
+                PanoramaCaptureLimitReason.FrameCount => AppText.Get("TrayRetryScrollFrames"),
+                _ => AppText.Get("TrayRetryScrollLimit"),
+            };
             panel.ShowStatus(message);
             Announce(
                 AutomationNotificationKind.Other,
@@ -2934,7 +2951,7 @@ public partial class App : Application
         Announce(
             AutomationNotificationKind.Other,
             AutomationNotificationProcessing.MostRecent,
-            "Scrolling capture started. Scroll the page, then press Enter to finish.",
+            AppText.Get("TrayRetryScrollStarted"),
             "ScrollingCaptureStarted");
 
         try
@@ -2995,7 +3012,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             Debug.WriteLine($"Scrolling capture save failed: {ex}");
-            ShowSaveFailureNotification("the scrolling capture");
+            ShowSaveFailureNotification(AppText.Get("NoticeScrollingCapture"));
             ReopenPickerAfterCaptureIfNeeded(CaptureType.Screenshot, wasPickerInitiated);
         }
     }
@@ -3076,7 +3093,7 @@ public partial class App : Application
         Announce(
             AutomationNotificationKind.ActionAborted,
             AutomationNotificationProcessing.ImportantMostRecent,
-            $"Scrolling capture failed. {details}",
+            AppText.Format("NoticeScrollingFailedDetails", details),
             "ScrollingCaptureFailed");
 
         try
@@ -3084,7 +3101,7 @@ public partial class App : Application
             EnsureNotificationsRegistered();
             AppNotificationManager.Default.Show(
                 new AppNotificationBuilder()
-                    .AddText("Scrolling capture failed")
+                    .AddText(AppText.Get("NoticeScrollingFailed"))
                     .AddText(details)
                     .BuildNotification());
         }
@@ -3125,7 +3142,7 @@ public partial class App : Application
             }
 
             notice = recheck?.UnavailableReason(result.GifDuration)
-                ?? "The selected target changed and couldn't be measured.";
+                ?? AppText.Get("DeviceSetupGifTargetChanged");
         }
     }
 
@@ -3151,6 +3168,11 @@ public partial class App : Application
         GifCapacity? gifCapacity = null,
         string? gifNotice = null)
     {
+        var windowAreaSummary = selection.WindowArea is { } area
+            ? area.WasClipped
+                ? AppText.Format("TrayRetryWindowAreaClipped", WindowPickerGeometry.FormatSize(area.ClippedBounds))
+                : AppText.Format("TrayRetryWindowArea", WindowPickerGeometry.FormatSize(area.ClippedBounds))
+            : null;
         PixelRect? region = null;
         if (selection.Region is { } selectedRegion)
         {
@@ -3167,9 +3189,6 @@ public partial class App : Application
                 var audioDevices = Services.GetRequiredService<IAudioDeviceService>();
                 var webcamDevices = Services.GetRequiredService<IWebcamDeviceEnumerator>();
                 var mediaPermissions = Services.GetRequiredService<IMediaDevicePermissionService>();
-                var windowAreaSummary = selection.WindowArea is { } area
-                    ? $"Window area · {WindowPickerGeometry.FormatSize(area.ClippedBounds)}{(area.WasClipped ? " · clipped" : string.Empty)}"
-                    : null;
                 return await RecordingSetupWindow.RunAsync(
                     type,
                     settings,
@@ -3194,9 +3213,6 @@ public partial class App : Application
         var setupAudioDevices = Services.GetRequiredService<IAudioDeviceService>();
         var setupWebcamDevices = Services.GetRequiredService<IWebcamDeviceEnumerator>();
         var setupMediaPermissions = Services.GetRequiredService<IMediaDevicePermissionService>();
-        var targetSummary = selection.WindowArea is { } selectedArea
-            ? $"Window area · {WindowPickerGeometry.FormatSize(selectedArea.ClippedBounds)}{(selectedArea.WasClipped ? " · clipped" : string.Empty)}"
-            : null;
         return await RecordingSetupWindow.RunAsync(
             type,
             settings,
@@ -3206,7 +3222,7 @@ public partial class App : Application
             setupMonitor,
             region,
             isStudioRecording,
-            targetSummary,
+            windowAreaSummary,
             segment,
             gifCapacity,
             gifNotice);
@@ -3476,8 +3492,8 @@ public partial class App : Application
         }
 
         CaptureFlowTrace.Mark($"window area: display changed before capture ({area.MonitorIndex})");
-        if (privateRequest) throw new InvalidOperationException("The selected display changed. Select the window area again.");
-        ShowMessageNotification("The selected display changed. Please select the window area again.");
+        if (privateRequest) throw new InvalidOperationException(AppText.Get("TrayRetryDisplayChanged"));
+        ShowMessageNotification(AppText.Get("TrayRetryDisplayChangedNotice"));
         return false;
     }
 
@@ -3647,8 +3663,8 @@ public partial class App : Application
         {
             Debug.WriteLine($"A Studio plan could not be created: {ex}");
             ShowMessageNotification(choice.Kind == StudioStartChoiceKind.Template
-                ? $"Tiny Clips couldn't start a plan from this template. {ex.Message}"
-                : $"Tiny Clips couldn't create the plan. {ex.Message}");
+                ? AppText.Format("TrayRetryTemplateFailed", ex.Message)
+                : AppText.Format("TrayRetryPlanFailed", ex.Message));
         }
     }
 
@@ -3727,8 +3743,36 @@ public partial class App : Application
         _dispatcher?.TryEnqueue(() =>
         {
             HideWebcamPreview();
-            ShowRecordingFailureNotification("Webcam unavailable", reason);
+            ShowRecordingFailureNotification(AppText.Get("NoticeWebcamUnavailableTitle"),
+                MediaDevicePermissionService.WebcamFailureText(reason));
         });
+    }
+
+    private void ShowVideoRecordingFailure(VideoRecordingFailure failure)
+    {
+        var reason = failure switch
+        {
+            { FallbackScreenPath: not null } => AppText.Get("TrayRetryStudioSaveFailed"),
+            { WriteFailed: true } => AppText.Get("TrayRetryVideoWriteFailed"),
+            _ => AppText.Get("TrayRetryVideoFinishFailed"),
+        };
+        var screen = failure switch
+        {
+            { FallbackScreenPath: not null, IsTemporary: true } => AppText.Get("TrayRetryScreenTemporary"),
+            { FallbackScreenPath: not null } => AppText.Get("TrayRetryScreenKept"),
+            { UnfinishedPath: { } path, IsTemporary: true } => AppText.Format("TrayRetryUnfinishedTemporary", path),
+            { UnfinishedPath: { } path } => AppText.Format("TrayRetryUnfinishedKept", path),
+            _ => AppText.Get("TrayRetryScreenLost"),
+        };
+        var details = failure switch
+        {
+            { SavedCameraPath: { } saved } => AppText.Format("TrayRetryCameraKept", saved, screen),
+            { TemporaryCameraPath: { } temporary } => AppText.Format("TrayRetryCameraTemporary", temporary, screen),
+            _ => screen,
+        };
+        Announce(AutomationNotificationKind.ActionAborted, AutomationNotificationProcessing.ImportantMostRecent,
+            $"{reason} {details}", "VideoRecordingFailed");
+        ShowRecordingFailureNotification(reason, details);
     }
 
     private static void ShowRecordingFailureNotification(string title, string details)
@@ -3755,8 +3799,8 @@ public partial class App : Application
         {
             EnsureNotificationsRegistered();
             var notification = new AppNotificationBuilder()
-                .AddText("Teleprompter unavailable")
-                .AddText("Windows could not exclude the overlay from capture, so it was kept hidden. Recording continues.")
+                .AddText(AppText.Get("TrayRetryTeleprompterUnavailable"))
+                .AddText(AppText.Get("TrayRetryTeleprompterHidden"))
                 .BuildNotification();
 
             AppNotificationManager.Default.Show(notification);
@@ -3778,9 +3822,7 @@ public partial class App : Application
         var result = await CheckForUpdatesAsync(isManualCheck: false, cancellationToken);
         if (result?.Status == AppUpdateStatus.UpdateAvailable)
         {
-            ShowUpdateCheckNotification(
-                "Update available",
-                $"Tiny Clips {result.LatestVersion} is available. Open Settings → About to update.");
+            ShowUpdateAvailableNotification(result);
         }
     }
 
@@ -3788,7 +3830,7 @@ public partial class App : Application
     {
         if (BeginUpdateCheck(out var reason) is not { } cancellationToken)
         {
-            ShowUpdateCheckNotification("Couldn't check for updates", reason ?? "Please try again later.");
+            ShowUpdateCheckNotification(AppText.Get("TrayRetryCheckFailed"), reason ?? AppText.Get("TrayRetryLater"));
             return;
         }
 
@@ -3799,16 +3841,21 @@ public partial class App : Application
             case null:
                 break;
             case AppUpdateStatus.UpToDate:
-                ShowUpdateCheckNotification("You're up to date", $"Tiny Clips {result.CurrentVersion} is current.");
+                ShowUpdateCheckNotification(AppText.Get("TrayRetryUpToDate"),
+                    AppText.Format("TrayRetryVersionCurrent", result.CurrentVersion));
                 break;
             case AppUpdateStatus.UpdateAvailable:
-                ShowUpdateCheckNotification("Update available", $"Tiny Clips {result.LatestVersion} is available. Open Settings → About to update.");
+                ShowUpdateAvailableNotification(result);
                 break;
             default:
-                ShowUpdateCheckNotification("Couldn't check for updates", result.Message ?? "Please try again later.");
+                ShowUpdateCheckNotification(AppText.Get("TrayRetryCheckFailed"), result.Message ?? AppText.Get("TrayRetryLater"));
                 break;
         }
     }
+
+    private static void ShowUpdateAvailableNotification(AppUpdateCheckResult result) =>
+        ShowUpdateCheckNotification(AppText.Get("TrayRetryUpdateAvailable"),
+            AppText.Format("TrayRetryVersionAvailable", result.LatestVersion?.ToString() ?? string.Empty));
 
     /// <summary>Checks for updates, or returns null when a capture started and cancelled the check.</summary>
     private async Task<AppUpdateCheckResult?> CheckForUpdatesAsync(bool isManualCheck, CancellationToken cancellationToken)
@@ -3831,7 +3878,7 @@ public partial class App : Application
         catch (Exception ex)
         {
             Debug.WriteLine($"Update check ({(isManualCheck ? "manual" : "startup")}) failed unexpectedly: {ex}");
-            return AppUpdateCheckResult.Failed(currentVersion, "Unexpected error while checking for updates.");
+            return AppUpdateCheckResult.Failed(currentVersion, AppText.Get("ExtraPrefUnexpected"));
         }
     }
 
@@ -3887,9 +3934,7 @@ public partial class App : Application
                     _timelineRecordingTake = null;
                 }
 
-                Announce(AutomationNotificationKind.ActionAborted, AutomationNotificationProcessing.ImportantMostRecent,
-                    $"{failure.Reason} {failure.Details}", "VideoRecordingFailed");
-                ShowRecordingFailureNotification(failure.Reason, failure.Details);
+                ShowVideoRecordingFailure(failure);
                 if (failure.SavedCameraPath is { } camera)
                 {
                     Services.GetRequiredService<IRecentCaptureService>().Record(camera, CaptureType.Video);
@@ -4147,7 +4192,7 @@ public partial class App : Application
             _studioWindows.Microphones = Services.GetRequiredService<IAudioDeviceService>();
             _studioWindows.RecordNarration = async (editor, device, token) =>
             {
-                if (!CanStartEditorCapture()) throw new InvalidOperationException("Finish the current capture before recording narration.");
+                if (!CanStartEditorCapture()) throw new InvalidOperationException(AppText.Get("TrayRetryNarrationBusy"));
                 using var flow = CancellationTokenSource.CreateLinkedTokenSource(token);
                 _captureFlowCts = flow;
                 CancelUpdateChecks();
@@ -4190,7 +4235,7 @@ public partial class App : Application
     {
         if (!CanStartEditorCapture())
         {
-            throw new InvalidOperationException("Finish the current capture before recording another segment.");
+            throw new InvalidOperationException(AppText.Get("TrayRetrySegmentBusy"));
         }
 
         var draft = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -4367,13 +4412,21 @@ public partial class App : Application
                     // The take may have ended by itself; that reason is shown until the GIF is done.
                     var duration = gif.ActivePlan?.Duration ?? GifTakeDuration.Manual;
                     var reason = gif.EndReason;
-                    var title = reason is null ? null : GifTakeText.FinishingTitle(reason, duration);
+                    string? title = null;
                     if (reason is not null)
                     {
+                        var seconds = reason == GifLimitReason.Duration ? duration.Seconds() : null;
+                        title = seconds is { } completed
+                            ? AppText.Format("TrayRetryGifComplete", AppText.Format("DeviceSetupSeconds", completed))
+                            : reason == GifLimitReason.Capacity
+                                ? AppText.Get("TrayRetryGifLimitReached")
+                                : AppText.Get("OverlayUIProcessing.Text");
                         Announce(
                             AutomationNotificationKind.ActionCompleted,
                             AutomationNotificationProcessing.ImportantMostRecent,
-                            GifTakeText.FinishingAnnouncement(reason.Value, duration),
+                            seconds is { } elapsed
+                                ? AppText.Format("TrayRetryGifFinishing", AppText.Count("DeviceSetupSecondsSpoken", elapsed))
+                                : AppText.Get("TrayRetryGifLimitFinishing"),
                             "GifRecordingLimitReached");
                     }
                     ShowProcessingIndicator(CaptureType.Gif, _activeRecordingSelection, title);
@@ -4401,7 +4454,7 @@ public partial class App : Application
 
             if (ex is GifRecordingException)
             {
-                ShowRecordingFailureNotification("GIF not saved", ex.Message);
+                ShowRecordingFailureNotification(AppText.Get("NoticeGIFNotSaved"), ex.Message);
             }
             else if (stoppedType is { } type)
             {
@@ -4602,7 +4655,7 @@ public partial class App : Application
             }
             if (ex is GifCapacityException)
             {
-                ShowRecordingFailureNotification("GIF didn't restart", ex.Message);
+                ShowRecordingFailureNotification(AppText.Get("NoticeGIFRestartFailed"), ex.Message);
             }
             else
             {
@@ -4677,7 +4730,7 @@ public partial class App : Application
             {
                 throw new AutomationException(AutomationErrorCodes.Internal, $"Could not discard the recording: {ex.Message}");
             }
-            ShowMessageNotification("Could not discard the recording.");
+            ShowMessageNotification(AppText.Get("TrayRetryDiscardFailed"));
             return false;
         }
         finally
@@ -4906,7 +4959,7 @@ public partial class App : Application
         if (video.IsPaused)
         {
             Announce(AutomationNotificationKind.ActionAborted, AutomationNotificationProcessing.MostRecent,
-                "Recording is paused. Moment not marked.", "RecordingMoment");
+                AppText.Get("TrayRetryMomentPaused"), "RecordingMoment");
             return;
         }
 
@@ -4915,10 +4968,10 @@ public partial class App : Application
         {
             var message = result.Status switch
             {
-                RecordingMomentMarkStatus.Busy => "Recording is busy. Try marking the moment again.",
-                RecordingMomentMarkStatus.Paused => "Recording is paused. Moment not marked.",
-                RecordingMomentMarkStatus.AwaitingFrame => "Recording has not produced a frame yet. Moment not marked.",
-                _ => "Recording is not active. Moment not marked.",
+                RecordingMomentMarkStatus.Busy => AppText.Get("TrayRetryMomentBusy"),
+                RecordingMomentMarkStatus.Paused => AppText.Get("TrayRetryMomentPaused"),
+                RecordingMomentMarkStatus.AwaitingFrame => AppText.Get("TrayRetryMomentNoFrame"),
+                _ => AppText.Get("TrayRetryMomentInactive"),
             };
             Announce(AutomationNotificationKind.ActionAborted, AutomationNotificationProcessing.MostRecent,
                 message, "RecordingMoment");
@@ -4928,7 +4981,7 @@ public partial class App : Application
         _recordingMoments.Add(time.TotalSeconds);
         _recordingIndicator?.ShowMomentCount(_recordingMoments.Count);
         Announce(AutomationNotificationKind.ActionCompleted, AutomationNotificationProcessing.MostRecent,
-            $"Moment {_recordingMoments.Count} marked at {VideoTrimRange.FormatTime(time.TotalSeconds)}.", "RecordingMoment");
+            AppText.Format("TrayRetryMomentMarked", _recordingMoments.Count, VideoTrimRange.FormatTime(time.TotalSeconds)), "RecordingMoment");
     }
 
     private double[] TakeRecordingMoments()
@@ -5029,16 +5082,26 @@ public partial class App : Application
         var elapsed = gif.Elapsed;
         var remaining = plan.Limit - elapsed;
         _recordingIndicator?.UpdateElapsed(elapsed);
-        _recordingIndicator?.UpdateLimit(GifTakeText.RemainingLabelForElapsed(elapsed, plan));
+        _recordingIndicator?.UpdateLimit(GifRemainingLabel(elapsed, plan));
         if (!_gifLimitWarningAnnounced && plan.LimitSeconds > 3 && remaining <= TimeSpan.FromSeconds(3) && remaining > TimeSpan.Zero)
         {
             _gifLimitWarningAnnounced = true;
             Announce(
                 AutomationNotificationKind.Other,
                 AutomationNotificationProcessing.MostRecent,
-                plan.IsPreset ? "3 seconds left." : "3 seconds to GIF limit.",
+                plan.IsPreset ? AppText.Get("TrayRetryGifWarning") : AppText.Get("TrayRetryGifLimitWarning"),
                 "GifRecordingLimitWarning");
         }
+    }
+
+    private static string GifRemainingLabel(TimeSpan elapsed, GifTakePlan plan)
+    {
+        // Match GifTakeText.RemainingLabelForElapsed: tick with the elapsed clock, not the fractional deadline.
+        var seconds = Math.Floor(plan.LimitSeconds) - Math.Max(0, elapsed.Ticks / TimeSpan.TicksPerSecond);
+        var text = seconds <= 0 && elapsed < plan.Limit
+            ? AppText.Get("DeviceSetupSubsecond")
+            : AppText.Format("DeviceSetupSeconds", Math.Max(0, seconds));
+        return plan.IsPreset ? AppText.Format("TrayRetryGifLeft", text) : AppText.Format("TrayRetryGifToLimit", text);
     }
 
     private void HideRecordingIndicatorIfNotRecording()
@@ -5170,7 +5233,7 @@ public partial class App : Application
         catch (CaptureVisibilityException ex)
         {
             Debug.WriteLine($"Processing indicator capture visibility failed: {ex}");
-            ShowMessageNotification("Windows couldn't show the processing indicator safely. Your recording is still being finalized.");
+            ShowMessageNotification(AppText.Get("TrayRetryProcessingHidden"));
             return;
         }
 
@@ -5283,7 +5346,7 @@ public partial class App : Application
     {
         var dismissed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var editor = OpenFrameAnnotation(image, () => dismissed.TrySetResult(), frameName)
-            ?? throw new InvalidOperationException("The screenshot editor couldn't open.");
+            ?? throw new InvalidOperationException(AppText.Get("TrayRetryFrameEditorFailed"));
         opened(editor);
         await dismissed.Task;
         await editor.DrainFrameReadsAsync();
@@ -5305,7 +5368,7 @@ public partial class App : Application
             catch (Exception ex)
             {
                 CrashDiagnostics.Log("GifEditorFinalization", ex, handled: true);
-                ShowMessageNotification("Could not finish the GIF save actions: " + ex.Message);
+                ShowMessageNotification(AppText.Format("NoticeGIFSaveActionsFailed", ex.Message));
             }
             if (!window.IsVideoSelection) EditorWindowClosed(afterClose);
         };
@@ -5392,9 +5455,7 @@ public partial class App : Application
                 {
                     Debug.WriteLine($"Trimmer finalization failed: {ex}");
                     CrashDiagnostics.Log("TrimmerFinalization", ex, handled: true);
-                    ShowMessageNotification(
-                        "The editor closed, but Tiny Clips could not finish its save and follow-up actions. " +
-                        "Open the clip from Recent captures to try again.");
+                    ShowMessageNotification(AppText.Get("NoticeEditorSaveActionsFailed"));
                 }
 
                 EditorWindowClosed(() =>
@@ -5433,7 +5494,7 @@ public partial class App : Application
                         : CaptureType.Video;
                     // A video trimmer result is always a new copy; its original is never changed.
                     var detail = type == CaptureType.Video && !string.IsNullOrEmpty(trimmedPath)
-                        ? "New copy. Original kept unchanged."
+                        ? AppText.Get("NoticeOriginalKept")
                         : null;
                     await FinalizeClipAsync(path, type, detail, preserveClipboard);
                     if (!string.IsNullOrEmpty(trimmedPath))
@@ -5466,9 +5527,8 @@ public partial class App : Application
             var result = RegisterGlobalHotKeys();
             if (!result.IsSuccess)
             {
-                ShowMessageNotification(
-                    GlobalHotKeyFailureFormatter.FormatApply(result.Failures) +
-                    " Use the floating Stop button or tray to stop recording.");
+                ShowMessageNotification(AppText.Format("TrayRetryStopShortcutFailed",
+                    GlobalHotKeyFailureFormatter.FormatApply(result.Failures)));
             }
         }
 
@@ -5479,12 +5539,12 @@ public partial class App : Application
 
         if (_taskbarIcon is { } icon)
         {
-            string recording = video.IsRecording ? " — Recording video"
-                : gif.IsRecording ? " — Recording GIF"
-                : s_cameraTakeActive ? " — Recording camera take" : string.Empty;
+            string tooltip = video.IsRecording ? AppText.Format("MenuRecordingVideo", BuildFlavor.DisplayName)
+                : gif.IsRecording ? AppText.Format("MenuRecordingGif", BuildFlavor.DisplayName)
+                : s_cameraTakeActive ? AppText.Format("MenuRecordingCamera", BuildFlavor.DisplayName) : BuildFlavor.DisplayName;
             try
             {
-                icon.ToolTipText = TrayToolTipWithAgentState(BuildFlavor.DisplayName + recording);
+                icon.ToolTipText = TrayToolTipWithAgentState(tooltip);
             }
             catch (Exception ex)
             {
@@ -5499,26 +5559,26 @@ public partial class App : Application
         if (_videoTile is not null)
         {
             var recording = video.IsRecording;
-            _videoTile.Label.Text = recording ? "Stop" : "Video";
+            _videoTile.Label.Text = recording ? AppText.Get("MenuStop") : AppText.Get("MenuVideo");
             _videoTile.Icon.Glyph = recording ? GlyphStop : GlyphVideo;
             var binding = hotKeys.GetBinding(HotKeyAction.RecordVideo);
             var accel = recording ? stopShortcut : binding.IsUnbound ? string.Empty : binding.DisplayString;
-            var label = recording ? "Stop recording" : "Record video";
+            var label = recording ? AppText.Get("MenuStopTake") : AppText.Get("MenuRecordVideo");
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_videoTile.Button, label);
-            ToolTipService.SetToolTip(_videoTile.Button, string.IsNullOrEmpty(accel) ? label : $"{label} ({accel})");
+            ToolTipService.SetToolTip(_videoTile.Button, TrayShortcut(label, accel));
             _videoTile.Button.IsEnabled = !gif.IsRecording && !s_cameraTakeActive;
         }
 
         if (_gifTile is not null)
         {
             var recording = gif.IsRecording;
-            _gifTile.Label.Text = recording ? "Stop" : "GIF";
+            _gifTile.Label.Text = recording ? AppText.Get("MenuStop") : AppText.Get("MenuGif");
             _gifTile.Icon.Glyph = recording ? GlyphStop : GlyphGif;
             var binding = hotKeys.GetBinding(HotKeyAction.RecordGif);
             var accel = recording ? stopShortcut : binding.IsUnbound ? string.Empty : binding.DisplayString;
-            var label = recording ? "Stop recording" : "Record GIF";
+            var label = recording ? AppText.Get("MenuStopTake") : AppText.Get("MenuRecordGif");
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_gifTile.Button, label);
-            ToolTipService.SetToolTip(_gifTile.Button, string.IsNullOrEmpty(accel) ? label : $"{label} ({accel})");
+            ToolTipService.SetToolTip(_gifTile.Button, TrayShortcut(label, accel));
             _gifTile.Button.IsEnabled = !video.IsRecording && !s_cameraTakeActive;
         }
 
@@ -5528,9 +5588,8 @@ public partial class App : Application
         {
             _studioTile.Button.IsEnabled = !video.IsRecording && !gif.IsRecording && !s_cameraTakeActive;
             var binding = hotKeys.GetBinding(HotKeyAction.StudioRecording);
-            ToolTipService.SetToolTip(_studioTile.Button, binding.IsUnbound
-                ? "Record a video that opens in Tiny Clips Studio"
-                : $"Record a video that opens in Tiny Clips Studio ({binding.DisplayString})");
+            ToolTipService.SetToolTip(_studioTile.Button, TrayShortcut(
+                AppText.Get("MenuStudioTip"), binding.IsUnbound ? null : binding.DisplayString));
         }
     }
 
@@ -5594,16 +5653,16 @@ public partial class App : Application
         catch (OperationCanceledException) { }
         catch (FileNotFoundException)
         {
-            ShowMessageNotification("The saved clip is no longer available.");
+            ShowMessageNotification(AppText.Get("NoticeClipUnavailable"));
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"Saved clip action failed: {ex}");
             ShowMessageNotification(action switch
             {
-                SavedClipNotifications.Copy => "Couldn't copy the saved clip to the clipboard.",
-                SavedClipNotifications.SaveAs => "Couldn't save a copy. Choose a different file or folder.",
-                _ => "Couldn't share the saved clip.",
+                SavedClipNotifications.Copy => AppText.Get("NoticeCopyClipFailed"),
+                SavedClipNotifications.SaveAs => AppText.Get("NoticeChooseAnotherFile"),
+                _ => AppText.Get("NoticeShareClipFailed"),
             });
         }
     }
@@ -5700,7 +5759,7 @@ public partial class App : Application
         {
             EnsureNotificationsRegistered();
             var notification = new AppNotificationBuilder()
-                .AddText("Couldn't copy to clipboard")
+                .AddText(AppText.Get("NoticeClipboardFailed"))
                 .AddText(fileName)
                 .BuildNotification();
 
@@ -5718,8 +5777,8 @@ public partial class App : Application
         {
             EnsureNotificationsRegistered();
             var notification = new AppNotificationBuilder()
-                .AddText("Couldn't open image")
-                .AddText($"{fileName}. The image may be unsupported or its decoder is unavailable.")
+                .AddText(AppText.Get("NoticeImageOpenFailed"))
+                .AddText(AppText.Format("NoticeImageOpenFailedDetails", fileName))
                 .BuildNotification();
 
             AppNotificationManager.Default.Show(notification);
@@ -5761,7 +5820,7 @@ public partial class App : Application
         {
             EnsureNotificationsRegistered();
             var notification = new AppNotificationBuilder()
-                .AddText("Couldn't save file")
+                .AddText(AppText.Get("NoticeFileSaveFailed"))
                 .AddText(fileName)
                 .BuildNotification();
 
@@ -5775,16 +5834,29 @@ public partial class App : Application
 
     private void AnnounceRecordingStarted(CaptureType type)
     {
-        var limit = type == CaptureType.Gif && Services.GetRequiredService<IGifRecordingService>().ActivePlan is { } plan
-            ? plan.IsPreset
-                ? $" Stops after {GifTakeText.SpokenSeconds(plan.LimitSeconds)}."
-                : $" Up to {GifTakeText.SpokenSeconds(plan.LimitSeconds)}."
-            : string.Empty;
+        var message = type switch
+        {
+            CaptureType.Gif when Services.GetRequiredService<IGifRecordingService>().ActivePlan is { } plan =>
+                GifRecordingStartedMessage(plan),
+            CaptureType.Gif => AppText.Get("TrayRetryGifStarted"),
+            CaptureType.Video => AppText.Get("TrayRetryVideoStarted"),
+            _ => AppText.Get("TrayRetryScreenshotStarted"),
+        };
         Announce(
             AutomationNotificationKind.Other,
             AutomationNotificationProcessing.MostRecent,
-            $"{CaptureTypeName(type)} recording started.{limit}",
+            message,
             $"{CaptureTypeName(type)}RecordingStarted");
+    }
+
+    private static string GifRecordingStartedMessage(GifTakePlan plan)
+    {
+        var seconds = plan.LimitSeconds is > 0 and < 1
+            ? AppText.Get("TrayRetrySubsecondSpoken")
+            : AppText.Count("DeviceSetupSecondsSpoken", Math.Floor(Math.Max(0, plan.LimitSeconds)));
+        return plan.IsPreset
+            ? AppText.Format("TrayRetryGifPresetStarted", seconds)
+            : AppText.Format("TrayRetryGifManualStarted", seconds);
     }
 
     private void AnnounceRecordingStopped(CaptureType type)
@@ -5798,7 +5870,12 @@ public partial class App : Application
         Announce(
             AutomationNotificationKind.ActionCompleted,
             AutomationNotificationProcessing.MostRecent,
-            $"{CaptureTypeName(type)} recording stopped.",
+            type switch
+            {
+                CaptureType.Gif => AppText.Get("NoticeGIFStopped"),
+                CaptureType.Video => AppText.Get("NoticeVideoStopped"),
+                _ => AppText.Get("NoticeScreenshotStopped"),
+            },
             $"{CaptureTypeName(type)}RecordingStopped");
     }
 
@@ -5810,9 +5887,15 @@ public partial class App : Application
                 ? CaptureType.Video
                 : CaptureType.Screenshot;
         var fileName = Path.GetFileName(path);
-        var message = string.IsNullOrWhiteSpace(fileName)
-            ? $"{CaptureTypeName(type)} saved."
-            : $"{CaptureTypeName(type)} saved: {fileName}.";
+        var message = (type, string.IsNullOrWhiteSpace(fileName)) switch
+        {
+            (CaptureType.Gif, true) => AppText.Get("NoticeGIFSavedAnnouncement"),
+            (CaptureType.Video, true) => AppText.Get("NoticeVideoSavedAnnouncement"),
+            (_, true) => AppText.Get("NoticeScreenshotSavedAnnouncement"),
+            (CaptureType.Gif, _) => AppText.Format("NoticeGIFSavedFile", fileName),
+            (CaptureType.Video, _) => AppText.Format("NoticeVideoSavedFile", fileName),
+            _ => AppText.Format("NoticeScreenshotSavedFile", fileName),
+        };
 
         if (Application.Current is App app)
         {
@@ -5827,8 +5910,8 @@ public partial class App : Application
     private static void AnnounceSaveFailure(string fileName)
     {
         var message = string.IsNullOrWhiteSpace(fileName)
-            ? "Couldn't save file."
-            : $"Couldn't save {fileName}.";
+            ? AppText.Get("NoticeFileSaveFailureAnnouncement")
+            : AppText.Format("NoticeNamedSaveFailureAnnouncement", fileName);
 
         if (Application.Current is App app)
         {
@@ -5895,8 +5978,12 @@ public partial class App : Application
         _ => "Screenshot",
     };
 
-    private static string CaptureOutputDescription(CaptureType type) =>
-        $"the {CaptureTypeName(type).ToLowerInvariant()} capture";
+    private static string CaptureOutputDescription(CaptureType type) => type switch
+    {
+        CaptureType.Gif => AppText.Get("NoticeGIFCapture"),
+        CaptureType.Video => AppText.Get("NoticeVideoCapture"),
+        _ => AppText.Get("NoticeScreenshotCapture"),
+    };
 
     private GlobalHotKeyRegistrationResult RegisterGlobalHotKeys()
     {
@@ -5907,7 +5994,7 @@ public partial class App : Application
                     null,
                     "TinyClips hotkey service",
                     0,
-                    "The UI dispatcher is not available."));
+                    AppText.Get("TrayRetryDispatcherUnavailable")));
         }
 
         // Allow re-registration after the user edits a shortcut: tear down the old manager first.
@@ -5993,20 +6080,20 @@ public partial class App : Application
                     null,
                     "TinyClips hotkey service",
                     0,
-                    "Hotkeys can only be updated from the TinyClips UI thread."));
+                    AppText.Get("TrayRetryHotkeyThread")));
         }
 
         var result = RegisterGlobalHotKeys();
         var hotKeys = Services.GetRequiredService<IHotKeyService>();
         if (_screenshotTile is { } screenshot)
         {
-            ToolTipService.SetToolTip(screenshot.Button,
-                $"Screenshot ({hotKeys.GetBinding(HotKeyAction.Screenshot).DisplayString})");
+            ToolTipService.SetToolTip(screenshot.Button, TrayShortcut(
+                AppText.Get("MenuScreenshot"), hotKeys.GetBinding(HotKeyAction.Screenshot).DisplayString));
         }
 
         if (_trayTextButton is { } textButton)
         {
-            var label = $"Recognize Text ({hotKeys.GetBinding(HotKeyAction.RecognizeText).DisplayString})";
+            var label = TrayShortcut(AppText.Get("MenuRecognizeText"), hotKeys.GetBinding(HotKeyAction.RecognizeText).DisplayString);
             ToolTipService.SetToolTip(textButton, label);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(textButton, label);
         }
@@ -6275,12 +6362,12 @@ public partial class App : Application
         if (!saved)
         {
             ShowScreenshotRecovery(state, state.Progress.Copied
-                ? "The screenshot was copied, but the editor couldn't reload. Try again or save it to a file."
-                : "Couldn't reload the screenshot editor. Try again, or save the screenshot to a file.");
+                ? AppText.Get("TrayRetryReloadFailedCopied")
+                : AppText.Get("TrayRetryReloadFailed"));
             return;
         }
 
-        PresentScreenshotOutputProblem("Couldn't reload the screenshot editor. The saved file is still available.",
+        PresentScreenshotOutputProblem(AppText.Get("NoticeScreenshotReloadFailed"),
             savedPath: (result.IsPermanent ? result.Path : null) ?? window.PermanentSavePath, revealFile: true);
         FinishScreenshotPresentation(state, afterEditor: true);
     }
@@ -6313,7 +6400,7 @@ public partial class App : Application
     {
         token.ThrowIfCancellationRequested();
         if (!CanStartEditorCapture())
-            throw new InvalidOperationException("Finish the current capture or recording before capturing a replacement.");
+            throw new InvalidOperationException(AppText.Get("TrayRetryReplacementBusy"));
 
         CapturedFrame? replacement = null;
         try
@@ -6456,34 +6543,34 @@ public partial class App : Application
 
         if (_deferredScreenshotRecoveries.Count > 0)
         {
-            ReportScreenshotOutputProblem("Resolve the retained screenshot before quitting Tiny Clips.");
+            ReportScreenshotOutputProblem(AppText.Get("TrayRetryResolveBeforeQuit"));
             RetryDeferredScreenshotRecovery();
             return;
         }
 
         if (_screenshotRecoveryWindows.FirstOrDefault() is { } recovery)
         {
-            ReportScreenshotOutputProblem("Save, retry, or discard the screenshot before quitting Tiny Clips.");
+            ReportScreenshotOutputProblem(AppText.Get("TrayRetryRecoverBeforeQuit"));
             ActivateWindowToForeground(recovery);
             return;
         }
 
         if (_editorWindows.FirstOrDefault(window => window.HasUnsavedUnbackedScreenshot || window.HasUnsavedVideoFrame) is { } unsavedEditor)
         {
-            ReportScreenshotOutputProblem("Save or close the unsaved screenshot before quitting Tiny Clips.");
+            ReportScreenshotOutputProblem(AppText.Get("TrayRetrySaveBeforeQuit"));
             ActivateWindowToForeground(unsavedEditor);
             return;
         }
 
         if (_pendingScreenshotPresentations.Count != 0 || _scrollingStopping)
         {
-            ReportScreenshotOutputProblem("A screenshot is still being prepared. Try quitting again when it finishes.");
+            ReportScreenshotOutputProblem(AppText.Get("TrayRetryPreparingBeforeQuit"));
             return;
         }
 
         if (!SavedClips.TryBeginExit())
         {
-            ShowMessageNotification("A copy is still being saved. Try quitting again when it finishes.");
+            ShowMessageNotification(AppText.Get("NoticeSavingCopy"));
             return;
         }
 

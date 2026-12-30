@@ -40,6 +40,7 @@ public sealed partial class StudioStartWindow : Window
     {
         ViewModel = viewModel;
         InitializeComponent();
+        Title = AppTitleBar.Title;
 
         var hwnd = WindowNative.GetWindowHandle(this);
         WindowCaptureVisibility.Register(this, alwaysExcluded: true);
@@ -112,7 +113,7 @@ public sealed partial class StudioStartWindow : Window
         BuiltInTemplatesMenu.Items.Clear();
         foreach (var template in ViewModel.BuiltInTemplates)
         {
-            var item = new ToggleMenuFlyoutItem { Text = template.Name, IsChecked = !template.IsHidden };
+            var item = new ToggleMenuFlyoutItem { Text = template.DisplayName(), IsChecked = !template.IsHidden };
             AutomationProperties.SetAutomationId(item, $"StudioStartTemplateVisibility_{template.Id}");
             item.Click += async (_, _) =>
             {
@@ -121,7 +122,7 @@ public sealed partial class StudioStartWindow : Window
                 if (!outcome.Succeeded)
                 {
                     item.IsChecked = !template.IsHidden;
-                    ImportStatusBar.Title = "Template visibility couldn't be changed";
+                    ImportStatusBar.Title = AppText.Get("StudioVisibilityErrorTitle");
                     ImportStatusBar.Message = outcome.Message;
                     ImportStatusBar.Severity = InfoBarSeverity.Error;
                     ReplaceTemplateButton.Visibility = Visibility.Collapsed;
@@ -206,8 +207,8 @@ public sealed partial class StudioStartWindow : Window
         {
             Debug.WriteLine($"The Studio project file picker could not be shown: {ex}");
             ImportStatusBar.Severity = InfoBarSeverity.Error;
-            ImportStatusBar.Title = "Project couldn't be opened";
-            ImportStatusBar.Message = "Tiny Clips couldn't open the file picker.";
+            ImportStatusBar.Title = AppText.Get("StudioOpenErrorTitle");
+            ImportStatusBar.Message = AppText.Get("StudioFilePickerError");
             ReplaceTemplateButton.Visibility = Visibility.Collapsed;
             ImportStatusBar.IsOpen = true;
             return;
@@ -243,7 +244,7 @@ public sealed partial class StudioStartWindow : Window
         {
             Debug.WriteLine($"The template file picker could not be shown: {ex}");
             ShowImportStatus(new StudioStartImportOutcome(
-                StudioStartImportStatus.Failed, null, "Tiny Clips couldn't open the file picker."));
+                StudioStartImportStatus.Failed, null, AppText.Get("StudioFilePickerError")));
             return;
         }
 
@@ -299,7 +300,7 @@ public sealed partial class StudioStartWindow : Window
     {
         var exists = outcome.Status == StudioStartImportStatus.Exists;
         ImportStatusBar.Severity = exists ? InfoBarSeverity.Warning : InfoBarSeverity.Error;
-        ImportStatusBar.Title = exists ? "Template already exists" : "Template couldn't be imported";
+        ImportStatusBar.Title = exists ? AppText.Get("StudioTemplateExists") : AppText.Get("StudioTemplateImportErrorTitle");
         ImportStatusBar.Message = outcome.Message ?? string.Empty;
         ReplaceTemplateButton.Visibility = exists ? Visibility.Visible : Visibility.Collapsed;
         ImportStatusBar.IsOpen = true;

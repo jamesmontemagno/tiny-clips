@@ -5,9 +5,9 @@
     xmlns:app="using:TinyClips.App">
     <Border Height="202" Background="{ThemeResource LayerFillColorDefaultBrush}" CornerRadius="6">
         <Grid>
-            <TextBlock x:Name="PreviewStatus" HorizontalAlignment="Center" VerticalAlignment="Center"
-                       Text="Waiting for camera…" TextWrapping="Wrap" />
-            <app:WebcamPreviewSurface x:Name="Preview" Visibility="Collapsed" />
+            <TextBlock x:Name="PreviewStatus" x:Uid="DeviceSetupCameraWaiting" HorizontalAlignment="Center"
+                       VerticalAlignment="Center" TextWrapping="Wrap" />
+            <app:WebcamPreviewSurface x:Name="Preview" x:Uid="DeviceSetupLiveCamera" Visibility="Collapsed" />
             <Border x:Name="CountdownOverlay" Width="112" Height="112"
                     HorizontalAlignment="Center" VerticalAlignment="Center"
                     Background="#CC000000" BorderBrush="#80FFFFFF" BorderThickness="2"

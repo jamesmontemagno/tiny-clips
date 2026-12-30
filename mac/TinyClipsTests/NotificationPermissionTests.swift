@@ -11,7 +11,7 @@ final class NotificationPermissionTests: XCTestCase {
         )
         XCTAssertTrue(state.canRequest)
         XCTAssertEqual(state.status, "notDetermined")
-        XCTAssertEqual(state.summary, "Not requested")
+        XCTAssertEqual(state.summary, L10n.text("NoticeNotRequested"))
     }
 
     func testDeniedRequiresSystemSettings() {
@@ -22,7 +22,7 @@ final class NotificationPermissionTests: XCTestCase {
         )
         XCTAssertFalse(state.canRequest)
         XCTAssertEqual(state.status, "denied")
-        XCTAssertEqual(state.summary, "Disabled in macOS")
+        XCTAssertEqual(state.summary, L10n.text("NoticeDisabledInMacOS"))
     }
 
     func testAuthorizedReflectsAlertSettingsWithoutRequestingAgain() {
@@ -44,11 +44,11 @@ final class NotificationPermissionTests: XCTestCase {
 
         XCTAssertFalse(enabled.canRequest)
         XCTAssertTrue(enabled.alertsEnabled)
-        XCTAssertEqual(enabled.summary, "Enabled")
+        XCTAssertEqual(enabled.summary, L10n.text("NoticeEnabled"))
         XCTAssertFalse(disabled.alertsEnabled)
-        XCTAssertEqual(disabled.summary, "Enabled without alerts")
+        XCTAssertEqual(disabled.summary, L10n.text("NoticeWithoutAlerts"))
         XCTAssertFalse(bannersDisabled.alertsEnabled)
-        XCTAssertEqual(bannersDisabled.summary, "Enabled without banners")
+        XCTAssertEqual(bannersDisabled.summary, L10n.text("NoticeWithoutBanners"))
     }
 
     func testProvisionalPermissionDoesNotClaimFullAlerts() {
@@ -60,7 +60,7 @@ final class NotificationPermissionTests: XCTestCase {
         XCTAssertFalse(state.canRequest)
         XCTAssertFalse(state.alertsEnabled)
         XCTAssertEqual(state.status, "provisional")
-        XCTAssertEqual(state.summary, "Delivered quietly")
+        XCTAssertEqual(state.summary, L10n.text("NoticeDeliveredQuietly"))
     }
 
     func testUnknownPermissionDoesNotOfferRequest() throws {
@@ -72,6 +72,12 @@ final class NotificationPermissionTests: XCTestCase {
         )
         XCTAssertFalse(state.canRequest)
         XCTAssertEqual(state.status, "unknown")
-        XCTAssertEqual(state.summary, "Unknown")
+        XCTAssertEqual(state.summary, L10n.text("NoticeUnknown"))
+    }
+
+    func testScreenRecordingErrorKeepsAgentMessageSeparateFromDisplayText() {
+        let error = CaptureError.permissionDenied
+        XCTAssertEqual(error.localizedDescription, L10n.text("NoticeScreenPermissionDenied"))
+        XCTAssertEqual(CaptureError.automationMessage(error), "Screen recording permission is required.")
     }
 }

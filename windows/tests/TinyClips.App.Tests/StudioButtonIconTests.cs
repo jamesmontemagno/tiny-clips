@@ -148,7 +148,7 @@ public sealed class StudioButtonIconTests
         Assert.Equal(kind, item.Name.LocalName);
 
         // A menu item takes its name from its text. Its icon is no part of that.
-        Assert.Equal(words, Attr(item, "Text"));
+        Assert.Equal(words, AppText.Get($"{Attr(item, "Uid")}.Text"));
         Assert.Null(Attr(item, "AutomationProperties.Name"));
 
         var icon = Assert.Single(Assert.Single(item.Elements(), element => element.Name.LocalName == kind + ".Icon").Elements());
@@ -207,5 +207,5 @@ public sealed class StudioButtonIconTests
     }
 
     private static string? Attr(XElement element, string attribute) =>
-        element.Attributes().FirstOrDefault(candidate => candidate.Name.LocalName == attribute)?.Value;
+        element.Attr(attribute);
 }

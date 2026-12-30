@@ -45,6 +45,7 @@ public sealed partial class GuideWindow : Window
     public GuideWindow()
     {
         InitializeComponent();
+        Title = AppText.Get("GuideWindowTitle");
 #if TINYCLIPS_NIGHTLY_BUILD
         AgentSetupCommands.Text = AgentControlSetup.Current.Command(AgentSetupCommands.Text);
 #endif

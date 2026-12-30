@@ -6,11 +6,14 @@ namespace TinyClips.App.Models.Studio;
 public sealed record StudioPlanTakeItem(string SegmentId, string Id, string Name, DateTimeOffset CreatedAt, StudioTakeOrigin Origin, bool IsActive)
 {
     /// <summary>"Recorded 5/12/2025 3:04 PM", or "Imported …".</summary>
-    public string Detail => $"{(Origin == StudioTakeOrigin.Recorded ? "Recorded" : "Imported")} {CreatedAt.ToLocalTime():g}";
+    public string Detail => Origin == StudioTakeOrigin.Recorded
+        ? AppText.Format("PlanUIRecordedAt", CreatedAt.ToLocalTime().ToString("g"))
+        : AppText.Format("PlanUIImportedAt", CreatedAt.ToLocalTime().ToString("g"));
 
     /// <summary>"Take 2, recorded 5/12/2025 3:04 PM, playing".</summary>
-    public string AccessibleName =>
-        $"{Name}, {(Origin == StudioTakeOrigin.Recorded ? "recorded" : "imported")} {CreatedAt.ToLocalTime():g}{(IsActive ? ", playing" : string.Empty)}";
+    public string AccessibleName => IsActive
+        ? AppText.Format("PlanUIPlaying", Name, Detail)
+        : AppText.Format("PlanUITakeName", Name, Detail);
 
     public override string ToString() => AccessibleName;
 }
@@ -37,7 +40,7 @@ public sealed record StudioPlanSegmentItem(
         segment.Id,
         index + 1,
         count,
-        StudioPlanEditing.DisplayTitle(segment),
+        string.IsNullOrWhiteSpace(segment.Title) ? AppText.Get("PlanUIUntitled") : segment.Title,
         segment.Status,
         segment.Takes
             .OrderByDescending(take => take.CreatedAt)
@@ -71,18 +74,13 @@ public sealed record StudioPlanSegmentItem(
 
     public bool HasTakes => Takes.Count > 0;
 
-    public string TakeCountText => Takes.Count switch
-    {
-        0 => "No takes",
-        1 => "1 take",
-        _ => $"{Takes.Count} takes",
-    };
+    public string TakeCountText => Takes.Count == 0 ? AppText.Get("PlanUINoTakes") : AppText.Count("PlanUITakes", Takes.Count);
 
     /// <summary>"Recorded · 2 takes".</summary>
     public string Detail => $"{StatusText} · {TakeCountText}";
 
     /// <summary>"Segment 2 of 5: Walkthrough, to record, no takes".</summary>
-    public string AccessibleName => $"Segment {Number} of {Count}: {Title}, {StatusText.ToLowerInvariant()}, {TakeCountText.ToLowerInvariant()}";
+    public string AccessibleName => AppText.Format("PlanUIRow", Number, Count, Title, StatusText, TakeCountText);
 
     public string AutomationId => "StudioPlanSegment_" + Id;
 
@@ -91,10 +89,10 @@ public sealed record StudioPlanSegmentItem(
 
     public static string GetStatusText(StudioSegmentStatus status) => status switch
     {
-        StudioSegmentStatus.Recorded => "Recorded",
-        StudioSegmentStatus.Skipped => "Skipped",
-        StudioSegmentStatus.Excluded => "Excluded",
-        _ => "To record",
+        StudioSegmentStatus.Recorded => AppText.Get("PlanUIRecorded"),
+        StudioSegmentStatus.Skipped => AppText.Get("PlanUISkipped"),
+        StudioSegmentStatus.Excluded => AppText.Get("PlanUIExcluded"),
+        _ => AppText.Get("PlanUIToRecord"),
     };
 }
 

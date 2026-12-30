@@ -49,7 +49,7 @@ public sealed partial class ScreenshotPreviewWindow : Window
         InitializeComponent();
         _path = path;
         _lease = lease;
-        Title = "Screenshot Preview";
+        Title = AppText.Get("OverlayUIPreview");
         _hwnd = WindowNative.GetWindowHandle(this);
         var presenter = OverlappedPresenter.CreateForContextMenu();
         presenter.IsAlwaysOnTop = true;
@@ -75,7 +75,7 @@ public sealed partial class ScreenshotPreviewWindow : Window
         Thumbnail.DragStarting += OnDragStarting;
         Thumbnail.DropCompleted += (_, _) => EndDrag();
 
-        BindAction(CopyButton, "Copy screenshot", async () =>
+        BindAction(CopyButton, AppText.Get("OverlayUICopyShot"), async () =>
         {
             if (_lease is null) await ClipboardService.CopySavedClipAsync(_path, CaptureType.Screenshot);
             else await ClipboardService.CopyTemporaryScreenshotAsync(_path);
@@ -85,15 +85,15 @@ public sealed partial class ScreenshotPreviewWindow : Window
             return !_closed;
         });
         if (annotate is not null)
-            BindAction(AnnotateButton, "Annotate screenshot", async () => { await annotate(); return true; });
+            BindAction(AnnotateButton, AppText.Get("OverlayUIAnnotate"), async () => { await annotate(); return true; });
         else
             AnnotateButton.Visibility = Visibility.Collapsed;
         FileIcon.Glyph = lease is null ? "\uE8B7" : "\uE74E";
-        BindAction(FileButton, lease is null ? "Show in File Explorer" : "Save As…", saveOrShow);
-        NameAction(PinButton, "Pin preview");
+        BindAction(FileButton, lease is null ? AppText.Get("MenuShowInExplorer") : AppText.Get("EditorSaveAsLabel.Text"), saveOrShow);
+        NameAction(PinButton, AppText.Get("OverlayUIPin"));
         PinButton.Checked += (_, _) => SetPinned(true);
         PinButton.Unchecked += (_, _) => SetPinned(false);
-        NameAction(CloseButton, "Close preview (Esc)");
+        NameAction(CloseButton, AppText.Get("OverlayUIClose"));
         CloseButton.Click += (_, _) => LeavePreview();
 
         _timer = DispatcherQueue.CreateTimer();
@@ -196,7 +196,7 @@ public sealed partial class ScreenshotPreviewWindow : Window
     {
         IsPinned = pinned;
         PinIcon.Glyph = pinned ? "\uE77A" : "\uE718";
-        NameAction(PinButton, pinned ? "Unpin preview" : "Pin preview");
+        NameAction(PinButton, pinned ? AppText.Get("OverlayUIUnpin") : AppText.Get("OverlayUIPin"));
         RestartTimeout();
     }
 
@@ -215,7 +215,7 @@ public sealed partial class ScreenshotPreviewWindow : Window
             }
             catch (Exception ex)
             {
-                ShowActionError(name, ex);
+                ShowActionError(button.Name, ex);
             }
             finally
             {
@@ -266,7 +266,7 @@ public sealed partial class ScreenshotPreviewWindow : Window
     {
         CrashDiagnostics.Log($"Screenshot preview: {action}", exception, handled: true);
         if (_closed) return;
-        StatusText.Text = "Couldn't complete that action.";
+        StatusText.Text = AppText.Get("OverlayUIActionFailed");
         StatusText.Visibility = Visibility.Visible;
         AutomationProperties.SetName(StatusText, StatusText.Text);
         var peer = FrameworkElementAutomationPeer.FromElement(StatusText)

@@ -34,8 +34,20 @@ internal static partial class SettingsMarkup
     public static IReadOnlyList<XElement> Elements(string name) => [.. XDocument.Parse(Read(name)).Descendants()];
 
     /// <summary>The value of an attribute such as <c>AutomationProperties.AutomationId</c>, or null.</summary>
-    public static string? Attr(this XElement element, string attribute) =>
-        element.Attributes().FirstOrDefault(candidate => candidate.Name.LocalName == attribute)?.Value;
+    public static string? Attr(this XElement element, string attribute)
+    {
+        var value = element.Attributes().FirstOrDefault(candidate => candidate.Name.LocalName == attribute)?.Value;
+        return value is null && element.Attribute("{http://schemas.microsoft.com/winfx/2006/xaml}Uid") is { } uid
+            ? AppText.FindProperty(uid.Value, attribute) : value;
+    }
+
+    /// <summary>The en-US value of a property supplied through x:Uid, including attached properties.</summary>
+    public static string LocalizedAttr(this XElement element, string attribute)
+    {
+        var uid = element.Attribute(XName.Get("Uid", "http://schemas.microsoft.com/winfx/2006/xaml"))?.Value
+            ?? throw new InvalidOperationException($"Missing x:Uid for {element.Name.LocalName}.{attribute}.");
+        return AppText.Get($"{uid}.{attribute}");
+    }
 
     /// <summary>Every <c>AutomationProperties.AutomationId</c> of a markup file, in order.</summary>
     public static IReadOnlyList<string> AutomationIds(string name) =>

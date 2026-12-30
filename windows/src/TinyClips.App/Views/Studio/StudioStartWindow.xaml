@@ -4,8 +4,7 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:editing="using:TinyClips.Core.Studio.Editing"
-    xmlns:models="using:TinyClips.App.Models.Studio"
-    Title="Start a Studio video">
+    xmlns:models="using:TinyClips.App.Models.Studio">
     <Window.SystemBackdrop>
         <MicaBackdrop />
     </Window.SystemBackdrop>
@@ -38,9 +37,9 @@
 
         <TitleBar
             x:Name="AppTitleBar"
+            x:Uid="StudioStartBar"
             AutomationProperties.AutomationId="StudioStartTitleBar"
-            IsPaneToggleButtonVisible="False"
-            Title="Start a Studio video">
+            IsPaneToggleButtonVisible="False">
             <TitleBar.IconSource>
                 <ImageIconSource ImageSource="/Assets/AppIcon.ico" />
             </TitleBar.IconSource>
@@ -56,12 +55,12 @@
                     <TextBlock
                         AutomationProperties.HeadingLevel="Level1"
                         Style="{StaticResource SubtitleTextBlockStyle}"
-                        Text="How do you want to start?"
+                        x:Uid="StudioStartHeading"
                         TextWrapping="Wrap" />
                     <TextBlock
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Style="{StaticResource BodyTextBlockStyle}"
-                        Text="Record right away, or plan your video as a storyboard of segments and record them one at a time."
+                        x:Uid="StudioStartDescription"
                         TextWrapping="Wrap" />
                 </StackPanel>
 
@@ -72,8 +71,8 @@
                     <Button
                         x:Name="RecordNowButton"
                         AutomationProperties.AutomationId="StudioStartRecordNowButton"
-                        AutomationProperties.HelpText="Pick what to record and start. Studio opens when you stop."
-                        AutomationProperties.Name="Record now"
+                        AutomationProperties.HelpText="{x:Bind RecordNowDetail.Text}"
+                        AutomationProperties.Name="{x:Bind RecordNowTitle.Text}"
                         Click="OnRecordNowClicked"
                         Style="{StaticResource StudioStartCardButtonStyle}">
                         <Grid>
@@ -83,8 +82,8 @@
                             </Grid.ColumnDefinitions>
                             <FontIcon AutomationProperties.AccessibilityView="Raw" Glyph="&#xE7C8;" Style="{StaticResource StudioStartCardIconStyle}" />
                             <StackPanel Grid.Column="1" Spacing="2">
-                                <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Record now" />
-                                <TextBlock Style="{StaticResource StudioStartCardDetailStyle}" Text="Pick what to record and start. Studio opens when you stop." />
+                                <TextBlock x:Name="RecordNowTitle" x:Uid="StudioStartRecord" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                                <TextBlock x:Name="RecordNowDetail" x:Uid="StudioStartRecordDetail" Style="{StaticResource StudioStartCardDetailStyle}" />
                             </StackPanel>
                         </Grid>
                     </Button>
@@ -92,8 +91,8 @@
                     <Button
                         x:Name="PlanButton"
                         AutomationProperties.AutomationId="StudioStartPlanButton"
-                        AutomationProperties.HelpText="Write a storyboard of segments first, then record each one."
-                        AutomationProperties.Name="Plan a video"
+                        AutomationProperties.HelpText="{x:Bind PlanDetail.Text}"
+                        AutomationProperties.Name="{x:Bind PlanTitle.Text}"
                         Click="OnPlanClicked"
                         Style="{StaticResource StudioStartCardButtonStyle}">
                         <Grid>
@@ -103,8 +102,8 @@
                             </Grid.ColumnDefinitions>
                             <FontIcon AutomationProperties.AccessibilityView="Raw" Glyph="&#xE8FD;" Style="{StaticResource StudioStartCardIconStyle}" />
                             <StackPanel Grid.Column="1" Spacing="2">
-                                <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Plan a video" />
-                                <TextBlock Style="{StaticResource StudioStartCardDetailStyle}" Text="Write a storyboard of segments first, then record each one." />
+                                <TextBlock x:Name="PlanTitle" x:Uid="StudioStartPlan" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                                <TextBlock x:Name="PlanDetail" x:Uid="StudioStartPlanDetail" Style="{StaticResource StudioStartCardDetailStyle}" />
                             </StackPanel>
                         </Grid>
                     </Button>
@@ -112,8 +111,8 @@
                     <Button
                         x:Name="TemplateButton"
                         AutomationProperties.AutomationId="StudioStartTemplateButton"
-                        AutomationProperties.HelpText="Start with a basic video, tutorial, or feature announcement."
-                        AutomationProperties.Name="Start from a template"
+                        AutomationProperties.HelpText="{x:Bind TemplateDetail.Text}"
+                        AutomationProperties.Name="{x:Bind TemplateTitle.Text}"
                         Style="{StaticResource StudioStartCardButtonStyle}">
                         <Button.Flyout>
                             <Flyout x:Name="TemplateFlyout" Opened="OnTemplateFlyoutOpened" Placement="Bottom">
@@ -122,7 +121,7 @@
                                         x:Name="TemplateList"
                                         MaxHeight="300"
                                         AutomationProperties.AutomationId="StudioStartTemplateList"
-                                        AutomationProperties.Name="Templates"
+                                        x:Uid="StudioTemplates"
                                         ContainerContentChanging="OnTemplateContainerContentChanging"
                                         IsItemClickEnabled="True"
                                         ItemClick="OnTemplateClicked"
@@ -147,8 +146,7 @@
                                         HorizontalAlignment="Stretch"
                                         HorizontalContentAlignment="Left"
                                         AutomationProperties.AutomationId="StudioStartBuiltInTemplatesButton"
-                                        AutomationProperties.Name="Show or hide built-in templates"
-                                        Content="Built-in templates">
+                                        x:Uid="StudioBuiltInTemplates">
                                         <DropDownButton.Flyout>
                                             <MenuFlyout x:Name="BuiltInTemplatesMenu" Opening="OnBuiltInTemplatesMenuOpening" />
                                         </DropDownButton.Flyout>
@@ -158,12 +156,12 @@
                                         HorizontalAlignment="Stretch"
                                         HorizontalContentAlignment="Left"
                                         AutomationProperties.AutomationId="StudioStartImportTemplateButton"
-                                        AutomationProperties.HelpText="Choose a Tiny Clips plan template file, add it to your templates, and start a plan from it."
-                                        AutomationProperties.Name="Import template file…"
+                                        x:Uid="StudioImportButton"
+                                        AutomationProperties.Name="{x:Bind ImportTitle.Text}"
                                         Click="OnImportTemplateClicked">
                                         <StackPanel Orientation="Horizontal" Spacing="10">
                                             <FontIcon AutomationProperties.AccessibilityView="Raw" FontSize="16" Glyph="&#xE8E5;" />
-                                            <TextBlock Text="Import template file…" />
+                                            <TextBlock x:Name="ImportTitle" x:Uid="StudioImportFile" />
                                         </StackPanel>
                                     </Button>
                                 </StackPanel>
@@ -176,8 +174,8 @@
                             </Grid.ColumnDefinitions>
                             <FontIcon AutomationProperties.AccessibilityView="Raw" Glyph="&#xE8A5;" Style="{StaticResource StudioStartCardIconStyle}" />
                             <StackPanel Grid.Column="1" Spacing="2">
-                                <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Start from a template" />
-                                <TextBlock Style="{StaticResource StudioStartCardDetailStyle}" Text="Start with a basic video, tutorial, or feature announcement." />
+                                <TextBlock x:Name="TemplateTitle" x:Uid="StudioStartTemplate" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                                <TextBlock x:Name="TemplateDetail" x:Uid="StudioStartTemplateDetail" Style="{StaticResource StudioStartCardDetailStyle}" />
                             </StackPanel>
                         </Grid>
                     </Button>
@@ -186,7 +184,7 @@
                         x:Name="ContinueButton"
                         AutomationProperties.AutomationId="StudioStartContinueButton"
                         AutomationProperties.HelpText="{x:Bind ViewModel.ContinueSummary, Mode=OneWay}"
-                        AutomationProperties.Name="Continue a planned project"
+                        AutomationProperties.Name="{x:Bind ContinueTitle.Text}"
                         Click="OnContinueClicked"
                         Style="{StaticResource StudioStartCardButtonStyle}"
                         Visibility="{x:Bind ViewModel.HasPlans, Mode=OneWay}">
@@ -197,7 +195,7 @@
                                     Width="380"
                                     MaxHeight="300"
                                     AutomationProperties.AutomationId="StudioStartPlanList"
-                                    AutomationProperties.Name="Planned projects"
+                                    x:Uid="StudioPlans"
                                     ContainerContentChanging="OnPlanContainerContentChanging"
                                     IsItemClickEnabled="True"
                                     ItemClick="OnPlanClicked"
@@ -221,7 +219,7 @@
                             </Grid.ColumnDefinitions>
                             <FontIcon AutomationProperties.AccessibilityView="Raw" Glyph="&#xE768;" Style="{StaticResource StudioStartCardIconStyle}" />
                             <StackPanel Grid.Column="1" Spacing="2">
-                                <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Continue a planned project" />
+                                <TextBlock x:Name="ContinueTitle" x:Uid="StudioStartContinue" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
                                 <TextBlock Style="{StaticResource StudioStartCardDetailStyle}" Text="{x:Bind ViewModel.ContinueSummary, Mode=OneWay}" />
                             </StackPanel>
                         </Grid>
@@ -230,8 +228,8 @@
                     <Button
                         x:Name="OpenProjectButton"
                         AutomationProperties.AutomationId="StudioStartOpenProjectButton"
-                        AutomationProperties.HelpText="Open a project you saved as a .tinyclips file."
-                        AutomationProperties.Name="Open a Studio project"
+                        AutomationProperties.HelpText="{x:Bind OpenProjectDetail.Text}"
+                        AutomationProperties.Name="{x:Bind OpenProjectTitle.Text}"
                         Click="OnOpenProjectClicked"
                         Style="{StaticResource StudioStartCardButtonStyle}">
                         <Grid>
@@ -241,8 +239,8 @@
                             </Grid.ColumnDefinitions>
                             <FontIcon AutomationProperties.AccessibilityView="Raw" Glyph="{x:Bind editing:StudioGlyphs.OpenProject}" Style="{StaticResource StudioStartCardIconStyle}" />
                             <StackPanel Grid.Column="1" Spacing="2">
-                                <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Open a Studio project" />
-                                <TextBlock Style="{StaticResource StudioStartCardDetailStyle}" Text="Open a project you saved as a .tinyclips file." />
+                                <TextBlock x:Name="OpenProjectTitle" x:Uid="StudioStartOpen" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
+                                <TextBlock x:Name="OpenProjectDetail" x:Uid="StudioStartOpenDetail" Style="{StaticResource StudioStartCardDetailStyle}" />
                             </StackPanel>
                         </Grid>
                     </Button>
@@ -258,10 +256,8 @@
                         <Button
                             x:Name="ReplaceTemplateButton"
                             AutomationProperties.AutomationId="StudioStartReplaceTemplateButton"
-                            AutomationProperties.HelpText="Replace your template of the same name with the one in this file, and start a plan from it."
-                            AutomationProperties.Name="Replace template"
-                            Click="OnReplaceTemplateClicked"
-                            Content="Replace" />
+                            x:Uid="StudioReplace"
+                            Click="OnReplaceTemplateClicked" />
                     </InfoBar.ActionButton>
                 </InfoBar>
             </StackPanel>
@@ -281,15 +277,13 @@
                     x:Name="DontAskAgainCheckBox"
                     VerticalAlignment="Center"
                     AutomationProperties.AutomationId="StudioStartDontAskAgainCheckBox"
-                    AutomationProperties.HelpText="Next time, start recording right away. You can turn this question back on in Settings, under Studio."
-                    Content="Don't ask again, always record now" />
+                    x:Uid="StudioDontAsk" />
                 <Button
                     x:Name="CancelButton"
                     Grid.Column="1"
                     AutomationProperties.AutomationId="StudioStartCancelButton"
-                    AutomationProperties.HelpText="Close without starting anything."
-                    Click="OnCancelClicked"
-                    Content="Cancel" />
+                    x:Uid="StudioCancel"
+                    Click="OnCancelClicked" />
             </Grid>
         </Border>
     </Grid>

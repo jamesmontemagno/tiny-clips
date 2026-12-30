@@ -263,6 +263,26 @@ enum CaptureError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
+        case .displayNotFound: return L10n.text("NoticeDisplayNotFound")
+        case .windowUnavailable: return L10n.text("NoticeWindowUnavailable")
+        case .regionCropFailed: return L10n.text("NoticeRegionCropFailed")
+        case .saveFailed: return L10n.text("NoticeCaptureSaveFailed")
+        case .noFrames: return L10n.text("NoticeNoFrames")
+        case .permissionDenied: return L10n.text("NoticeScreenPermissionDenied")
+        case .microphoneUnavailable: return L10n.text("NoticeMicrophoneUnavailable")
+        case .microphoneConnectionFailed: return L10n.text("NoticeMicrophoneConnectionFailed")
+        case .microphoneReadFailed: return L10n.text("NoticeMicrophoneReadFailed")
+        case .webcamPermissionDenied: return L10n.text("NoticeWebcamPermissionDenied")
+        case .webcamUnavailable: return L10n.text("NoticeWebcamUnavailable")
+        case .webcamConnectionFailed: return L10n.text("NoticeWebcamConnectionFailed")
+        case .webcamReadFailed: return L10n.text("NoticeWebcamReadFailed")
+        }
+    }
+
+    // The app's language preference must not change Agent Control responses.
+    static func automationMessage(_ error: Error) -> String {
+        guard let capture = error as? CaptureError else { return error.localizedDescription }
+        switch capture {
         case .displayNotFound: return "Could not find the selected display."
         case .windowUnavailable: return "The selected window is no longer available. Select a window again."
         case .regionCropFailed: return "Could not crop the selected region from the capture."
@@ -323,9 +343,9 @@ enum MultiMonitorCaptureMode: String, CaseIterable {
 
     var label: String {
         switch self {
-        case .askEveryTime: return "Ask every time"
-        case .displayUnderCursor: return "Display under cursor"
-        case .mainDisplay: return "Main display"
+        case .askEveryTime: return L10n.text("CapAsk")
+        case .displayUnderCursor: return L10n.text("CapCursor")
+        case .mainDisplay: return L10n.text("CapMain")
         }
     }
 }
@@ -336,7 +356,11 @@ enum TeleprompterDisplaySize: String, CaseIterable {
     case large
 
     var label: String {
-        rawValue.capitalized
+        switch self {
+        case .small: return L10n.text("SetupSmall")
+        case .medium: return L10n.text("SetupMedium")
+        case .large: return L10n.text("SetupLarge")
+        }
     }
 
     var fontSize: CGFloat {
@@ -1176,6 +1200,7 @@ class CaptureSettings: ObservableObject {
     }
 
     static let resettableDefaultsKeys: [String] = [
+        L10n.preferenceKey,
         "saveDirectory", "screenshotSaveDirectory", "videoSaveDirectory", "gifSaveDirectory",
         "videoGifSaveDirectory", "useDefaultSaveDirectories",
         "copyToClipboard", "copyScreenshotToClipboard", "copyVideoToClipboard", "copyGifToClipboard",

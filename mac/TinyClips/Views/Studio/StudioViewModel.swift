@@ -5,6 +5,83 @@ import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
+// These errors also cross the Agent Control boundary. Translate at presentation
+// time so their diagnostic descriptions and the protocol remain unchanged.
+extension Error {
+    var studioDisplayMessage: String {
+        switch self {
+        case let problem as StudioProjectFolderError:
+            switch problem {
+            case .externalSource: L10n.text("FolderExternal")
+            case .missingFile(let name): L10n.format("FolderMissing", name)
+            case .destinationExists: L10n.text("FolderExists")
+            case .notAProjectFile: L10n.text("FolderChooseProject")
+            case .staleEdit: L10n.text("FolderStaleEdit")
+            }
+        case let problem as StudioLibraryActionError:
+            switch problem {
+            case .inUse: L10n.text("ProjectListInUse")
+            case .cannotOpenFolder: L10n.text("ProjectListFinderError")
+            }
+        case let problem as StudioScreenRecording.SaveError:
+            switch problem {
+            case .nothingToSave: L10n.text("ProjectNoRecording")
+            case .noFreeName(let name): L10n.format("ProjectNoFreeName", name)
+            }
+        case let problem as StudioCaptionFiles.FileError:
+            switch problem {
+            case .tooLarge: L10n.text("ProjectCaptionsTooLarge")
+            case .notText: L10n.text("ProjectCaptionsNotText")
+            }
+        case let problem as StudioAnnotationTransferError:
+            switch problem {
+            case .invalid: L10n.text("ProjectInvalidClipboard")
+            case .tooLarge: L10n.text("ProjectClipboardLimit")
+            case .noPlayback: L10n.text("ProjectNoPlayback")
+            case .noRoom: L10n.text("ProjectUIAnnotationNoRoom")
+            }
+        case let problem as StudioBackgroundImageError:
+            switch problem {
+            case .unsupported: L10n.text("ShotRecoveryUnsupportedImage")
+            case .animated: L10n.text("ProjectAnimatedBackground")
+            case .tooLarge: L10n.text("ProjectBackgroundTooLarge")
+            case .damaged: L10n.text("ProjectDamagedBackground")
+            case .missingProjectFolder: L10n.text("ProjectMissingFolder")
+            }
+        case let problem as StudioExporter.Error:
+            switch problem {
+            case .nothingToExport: L10n.text("ProjectEmptyTrim")
+            case .planOnly: L10n.text("StudioPlanOnlyHelp")
+            case .staleFinishedCaptions: L10n.text("ProjectUIReviewOrOmit")
+            case .readerSetupFailed: L10n.text("ProjectExportRead")
+            case .writerSetupFailed: L10n.text("ProjectExportWrite")
+            case .incompleteOutput: L10n.text("ProjectExportIncomplete")
+            case .posterDestinationCreationFailed: L10n.text("ProjectPosterDestination")
+            case .posterWriteFailed: L10n.text("ProjectPosterWrite")
+            case .outputNameTaken(let name): L10n.format("ProjectExportNameTaken", name)
+            case .sizeNotEncodable(let width, let height): L10n.format("ProjectExportResolution", width, height)
+            case .sizeNeedsHEVC(let width, let height): L10n.format("ProjectExportCodec", width, height)
+            case .noSound: L10n.text("StudioNoSound")
+            case .wavTooLarge: L10n.text("ProjectUIWavTooLarge")
+            case .audioWriterSetupFailed: L10n.text("ProjectExportAudioWrite")
+            case .incompleteAudio: L10n.text("ProjectExportAudioIncomplete")
+            }
+        case let problem as StudioCompositionBuilder.Error:
+            switch problem {
+            case .screenVideoTrackMissing(let url): L10n.format("ProjectScreenTrackMissing", url.lastPathComponent)
+            case .cameraVideoTrackMissing(let url): L10n.format("ProjectCameraTrackMissing", url.lastPathComponent)
+            case .screenCompositionTrackCreationFailed: L10n.text("ProjectScreenTrack")
+            case .cameraCompositionTrackCreationFailed: L10n.text("ProjectCameraTrack")
+            case .timelineTrackCreationFailed: L10n.text("ProjectTimelineTrack")
+            case .emptyTimeline: L10n.text("ProjectEmptyTimeline")
+            case .unsupportedInstruction: L10n.text("ProjectCompositorInstruction")
+            case .outputBufferUnavailable: L10n.text("ProjectCompositorBuffer")
+            }
+        default: localizedDescription
+        }
+    }
+}
+
 // MARK: - Studio View Model
 
 /// The draft a take recorded with Record Another Segment was also kept as.
@@ -14,7 +91,11 @@ struct StudioTakeNotice: Equatable {
     var trimmerMessage: String?
 
     var libraryName: String { StudioTakeDestination(projectID: projectID, name: name).libraryName }
-    var message: String { trimmerMessage ?? "Take also saved as draft “\(libraryName)” in the Library." }
+    var message: String {
+        if let trimmerMessage { return trimmerMessage }
+        let title = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return L10n.format("ProjectUITakeSaved", title.isEmpty ? L10n.text("MenuUntitledRecording") : title)
+    }
 }
 
 struct StudioTrimDraft: Equatable {
@@ -401,7 +482,7 @@ final class StudioViewModel: ObservableObject {
     var offersBothPanes: Bool { narrowPanes && isPlanned && !isPlanOnly }
     private var sharesPaneSpace: Bool { offersBothPanes && !showBothPanes && wantsPlan && wantsInspector }
     var isInspectorExpanded: Bool { wantsInspector && !(sharesPaneSpace && prefersPlan) }
-    var inspectorToggleLabel: String { isInspectorExpanded ? "Hide Editor Controls" : "Show Editor Controls" }
+    var inspectorToggleLabel: String { isInspectorExpanded ? L10n.text("ProjectUIHideControls") : L10n.text("ProjectUIShowControls") }
 
     var isPlanSidebarVisible: Bool {
         get { isPlanned && wantsPlan && !(sharesPaneSpace && !prefersPlan) }
@@ -467,8 +548,8 @@ final class StudioViewModel: ObservableObject {
                                     playhead: playhead, projectPlayhead: projectPlayhead, playing: isPlaying)
     }
 
-    var timelineToggleLabel: String { isTimelineExpanded ? "Collapse timeline" : "Expand timeline" }
-    var timelineMenuTitle: String { isTimelineExpanded ? "Hide Timeline" : "Show Timeline" }
+    var timelineToggleLabel: String { isTimelineExpanded ? L10n.text("ProjectUICollapseTimeline") : L10n.text("ProjectUIExpandTimeline") }
+    var timelineMenuTitle: String { isTimelineExpanded ? L10n.text("ProjectUIHideTimeline") : L10n.text("ProjectUIShowTimeline") }
 
     func toggleTimeline() {
         commitCaptionText()
@@ -488,7 +569,7 @@ final class StudioViewModel: ObservableObject {
     @Published private(set) var highlightItems: [StudioHighlightItem] = []
     @Published private var showsHighlights = false
     var isHighlightLaneShown: Bool { isTimelineExpanded && !isPlanOnly && showsHighlights }
-    var highlightLaneToggleHelp: String { isHighlightLaneShown ? "Hide Highlights lane" : "Show Highlights lane" }
+    var highlightLaneToggleHelp: String { isHighlightLaneShown ? L10n.text("StudioHideHighlights") : L10n.text("StudioShowHighlights") }
 
     func setHighlightLaneShown(_ shown: Bool) {
         if showsHighlights != shown { showsHighlights = shown }
@@ -607,7 +688,7 @@ final class StudioViewModel: ObservableObject {
         var destination = record
         guard let bookmark = destination.bookmark else {
             throw NSError(domain: "TinyClipsStudioSave", code: 2, userInfo: [
-                NSLocalizedDescriptionKey: "Access to the project folder must be renewed. Use Save Project As to choose it again."
+                NSLocalizedDescriptionKey: L10n.text("ProjectUIRenewFolder")
             ])
         }
         var stale = false
@@ -616,7 +697,7 @@ final class StudioViewModel: ObservableObject {
         if destinationScope != folder {
             guard folder.startAccessingSecurityScopedResource() else {
                 throw NSError(domain: "TinyClipsStudioSave", code: 3, userInfo: [
-                    NSLocalizedDescriptionKey: "The saved project folder cannot be accessed. Use Save Project As to choose it again."
+                    NSLocalizedDescriptionKey: L10n.text("ProjectUIAccessFolder")
                 ])
             }
             destinationScope?.stopAccessingSecurityScopedResource()
@@ -722,8 +803,8 @@ final class StudioViewModel: ObservableObject {
     var canSaveProjectFolder: Bool { isEditable && !isGeneratingCaptions && editor != nil }
     var projectFolderHelp: String {
         editor?.project.sources.screen.external == true
-            ? "Save copies the video into a project folder with a .tinyclips file. The original video is not changed."
-            : "Save includes the recordings and a .tinyclips file in a project folder."
+            ? L10n.text("StudioSaveExternalHelp")
+            : L10n.text("StudioSaveHelp")
     }
 
     /// Whether the project can be deleted now. One that cannot be shown can be: that is the
@@ -734,17 +815,17 @@ final class StudioViewModel: ObservableObject {
     var canExport: Bool { canAssemble && !isPlanOnly && videoDuration > 0 }
     var exportHelp: String {
         isPlanOnly
-            ? (StudioExporter.Error.planOnly.errorDescription ?? "")
-            : "Choose a resolution and quality, and export the video (Command-E)"
+            ? L10n.text("StudioPlanOnlyHelp")
+            : L10n.text("StudioExportHelp")
     }
     /// Whether an export would have anything to hear.
     var hasSoundToExport: Bool { manifest.map(StudioAudioExportPresets.hasSound) ?? false }
     var canExportAudio: Bool { canExport && hasSoundToExport }
     var exportAudioHelp: String {
-        if isPlanOnly { return StudioExporter.Error.planOnly.errorDescription ?? "" }
-        if manifest != nil, !hasSoundToExport { return StudioExporter.Error.noSound.errorDescription ?? "" }
-        if isInGesture { return "Finish the edit in progress, then export the audio" }
-        return "Export only the sound, with narration and every edit, as M4A or WAV"
+        if isPlanOnly { return L10n.text("StudioPlanOnlyHelp") }
+        if manifest != nil, !hasSoundToExport { return L10n.text("StudioNoSound") }
+        if isInGesture { return L10n.text("StudioFinishEdit") }
+        return L10n.text("StudioExportAudioHelp")
     }
     var hasCamera: Bool { editor?.hasCamera ?? false }
 
@@ -752,10 +833,10 @@ final class StudioViewModel: ObservableObject {
     var isPlanOnly: Bool { editor?.isPlanOnly ?? false }
     var isPlanned: Bool { editor?.isPlanned ?? false }
 
-    var clipName: String {
-        let name = project?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return name.isEmpty ? "Untitled Recording" : name
-    }
+    private var projectName: String { project?.name.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }
+    // Suggested filenames and template names must not depend on the interface language.
+    var clipName: String { projectName.isEmpty ? "Untitled Recording" : projectName }
+    var clipDisplayName: String { projectName.isEmpty ? L10n.text("MenuUntitledRecording") : projectName }
 
     /// The canvas the preview shows, in pixels. This is the size the player was last built for, so
     /// what is laid out over the preview matches what is drawn in it.
@@ -854,7 +935,7 @@ final class StudioViewModel: ObservableObject {
         commitCaptionText()
         pause()
         seekProject(to: moment.projectTime, preferring: moment.clipID)
-        announce(RecordingMoments.announcement(index: index, count: markedMoments.count, at: moment.projectTime))
+        announce(L10n.format("ProjectUIMoment", index + 1, markedMoments.count, VideoTrimRange.formatTime(moment.projectTime)))
     }
 
     /// Takes every mark out of the project, from every recording on the timeline, as one undo
@@ -865,7 +946,7 @@ final class StudioViewModel: ObservableObject {
         commitCaptionText()
         edit { _ = $0.clearMarks() }
         guard editor?.markCount == 0 else { return 0 }
-        announce(RecordingMoments.clearedAnnouncement(count: cleared))
+        announce(L10n.count("ProjectUIClearedMarks", cleared))
         return cleared
     }
 
@@ -919,11 +1000,11 @@ final class StudioViewModel: ObservableObject {
                     }.value
                     if !Task.isCancelled { events = loaded }
                 } catch {
-                    if !Task.isCancelled { SaveService.shared.showError("Studio could not read recording events: \(error.localizedDescription)") }
+                    if !Task.isCancelled { SaveService.shared.showError(L10n.format("ProjectUIReadEvents", error.studioDisplayMessage)) }
                 }
             }
         } catch {
-            SaveService.shared.showError(error.localizedDescription)
+            SaveService.shared.showError(error.studioDisplayMessage)
         }
     }
 
@@ -931,9 +1012,9 @@ final class StudioViewModel: ObservableObject {
     /// With a segment, what is added lands as that segment's new take, wherever the segment's run is.
     @discardableResult
     func addClip(_ input: ClipInput, at time: Double?, segmentID: String? = nil) -> Task<Void, Never>? {
-        runAssembly(message: segmentID == nil ? "Adding clip…" : "Adding take…") { [self] destination in
+        runAssembly(message: segmentID == nil ? L10n.text("ProjectUIAddingClip") : L10n.text("ProjectUIAddingTake")) { [self] destination in
             if let segmentID, destination.plan?.segments.contains(where: { $0.id == segmentID }) != true {
-                throw StudioProjectError.invalidProject("The segment is no longer in the plan.")
+                throw StudioProjectError.invalidProject(L10n.text("ProjectUISegmentMissing"))
             }
             let urls: [URL]
             let recording: StudioProject?
@@ -943,8 +1024,8 @@ final class StudioViewModel: ObservableObject {
             switch input {
             case .file:
                 let panel = NSOpenPanel()
-                panel.title = "Add Video to Timeline"
-                panel.prompt = "Add Video"
+                panel.title = L10n.text("ProjectUIAddVideoTimeline")
+                panel.prompt = L10n.text("ProjectUIAddVideo")
                 panel.allowedContentTypes = [.mpeg4Movie, .quickTimeMovie]
                 panel.allowsMultipleSelection = true
                 guard panel.runModal() == .OK else { return nil }
@@ -963,7 +1044,7 @@ final class StudioViewModel: ObservableObject {
                 guard let take = try await StudioWindowRegistry.shared.recordSegment(
                     forProjectID: projectID, segment: request) else {
                     if let request {
-                        announce("Recording cancelled. \(request.cue) is unchanged.")
+                        announceRecordingCancelled(request)
                     }
                     return nil
                 }
@@ -975,7 +1056,7 @@ final class StudioViewModel: ObservableObject {
                 let request = StudioSegmentRecordingRequest(segment: segments[index], number: index + 1, count: segments.count)
                 guard let file = try await StudioWindowRegistry.shared.recordCameraSegment(
                     forProjectID: projectID, segment: request) else {
-                    announce("Recording cancelled. \(request.cue) is unchanged.")
+                    announceRecordingCancelled(request)
                     return nil
                 }
                 cameraTakeFile = file
@@ -996,7 +1077,7 @@ final class StudioViewModel: ObservableObject {
                 staged.append(prepared)
                 updated = prepared.base
                 guard let lane = updated.timeline, var sources = updated.mediaSources else {
-                    throw StudioProjectError.invalidProject("The project has no clip lane.")
+                    throw StudioProjectError.invalidProject(L10n.text("ProjectUINoClipLane"))
                 }
                 sources.append(prepared.source)
                 updated.mediaSources = sources
@@ -1038,13 +1119,13 @@ final class StudioViewModel: ObservableObject {
         guard canSplitTimelineClip else { return }
         let id = selectedClipID
         let time = playhead
-        runAssembly(message: "Splitting clip…") { [self] destination in
+        runAssembly(message: L10n.text("ProjectUISplittingClip")) { [self] destination in
             let prepared = try await store.prepareTimelineBase(destination: destination)
             var updated = prepared.base
             guard let lane = updated.timeline, let id = id ?? lane.clips.first?.id,
                   let index = lane.clips.firstIndex(where: { $0.id == id }),
                   let split = StudioTimelineEditing.splitClip(id: id, at: time, in: lane) else {
-                throw StudioProjectError.invalidProject("Move the playhead inside a playable part of the clip.")
+                throw StudioProjectError.invalidProject(L10n.text("ProjectUIMovePlayhead"))
             }
             updated.timeline = split
             return (updated, split.clips[index + 1].id, [prepared])
@@ -1070,7 +1151,7 @@ final class StudioViewModel: ObservableObject {
                 guard let (updated, selection, prepared) = try await prepare(destination) else { return }
                 try Task.checkCancellation()
                 guard !isTornDown, let editor, editor.editableState == StudioEditableState(project: destination) else {
-                    throw StudioProjectError.invalidProject("The project changed. Try adding the clip again.")
+                    throw StudioProjectError.invalidProject(L10n.text("ProjectUIRetryClip"))
                 }
                 try commitAssembly(updated, selecting: selection)
                 prepared.forEach { $0.finalize() }
@@ -1080,7 +1161,7 @@ final class StudioViewModel: ObservableObject {
                 didFail?()
                 return
             } catch {
-                assemblyError = error.localizedDescription
+                assemblyError = error.studioDisplayMessage
                 didFail?()
             }
         }
@@ -1120,7 +1201,7 @@ final class StudioViewModel: ObservableObject {
 
     func showOriginalTake(_ takeID: String) {
         guard let take = try? store.load(id: takeID) else {
-            SaveService.shared.showError("The take's draft is no longer in the Library.")
+            SaveService.shared.showError(L10n.text("ProjectUITakeMissing"))
             return
         }
         showTakeInLibrary(StudioTakeNotice(projectID: take.id, name: take.name))
@@ -1150,7 +1231,7 @@ final class StudioViewModel: ObservableObject {
             let clips = planned.timeline?.clips ?? []
             let keeping = selectedClipID.flatMap { kept in kept != id && clips.contains { $0.id == kept } ? kept : nil }
             let selection = keeping ?? (clips.isEmpty ? nil : clips[min(index, clips.count - 1)].id)
-            do { try commitAssembly(planned, selecting: selection) } catch { SaveService.shared.showError(error.localizedDescription) }
+            do { try commitAssembly(planned, selecting: selection) } catch { SaveService.shared.showError(error.studioDisplayMessage) }
             return
         }
         guard let removed = StudioTimelineEditing.removeClip(id: id, from: lane) else { return }
@@ -1162,7 +1243,7 @@ final class StudioViewModel: ObservableObject {
         guard lane != updated.timeline else { return }
         updated.timeline = lane
         if updated.plan != nil { updated = StudioPlanReconciler.reconcile(updated) }
-        do { try commitAssembly(updated, selecting: id) } catch { SaveService.shared.showError(error.localizedDescription) }
+        do { try commitAssembly(updated, selecting: id) } catch { SaveService.shared.showError(error.studioDisplayMessage) }
     }
 
     // MARK: - Plan
@@ -1185,10 +1266,15 @@ final class StudioViewModel: ObservableObject {
 
     var selectedSegment: StudioPlanSegment? { selectedSegmentID.flatMap { editor?.segment(id: $0) } }
 
+    private func announceRecordingCancelled(_ request: StudioSegmentRecordingRequest) {
+        let cue = L10n.format("ProjectUISegmentProgress", request.number, request.count, StudioPlanText.title(request.segment))
+        announce(L10n.format("ProjectUIRecordingCancelled", cue))
+    }
+
     /// "Segment 2 of 5 — Steps", for the capture controls and VoiceOver.
     func segmentProgress(_ segmentID: String) -> String? {
         guard let index = planSegments.firstIndex(where: { $0.id == segmentID }) else { return nil }
-        return "Segment \(index + 1) of \(planSegments.count) — \(planSegments[index].displayTitle)"
+        return L10n.format("ProjectUISegmentProgress", index + 1, planSegments.count, StudioPlanText.title(planSegments[index]))
     }
 
     func segmentNumber(_ segmentID: String) -> Int? {
@@ -1215,12 +1301,12 @@ final class StudioViewModel: ObservableObject {
     /// The next segment after the chosen one that is not recorded yet, from the top when there is none after it.
     func focusNextOpenSegment() {
         guard let manifest, let next = manifest.nextOpenSegmentID(after: selectedSegmentID) else {
-            announce("Every segment is recorded, skipped or excluded.")
+            announce(L10n.text("ProjectUINoOpenSegments"))
             return
         }
         focusSegment(next)
         if let index = planSegments.firstIndex(where: { $0.id == next }) {
-            announce("Segment \(index + 1) of \(planSegments.count): \(planSegments[index].displayTitle).")
+            announce(L10n.format("ProjectUISegmentFocused", index + 1, planSegments.count, StudioPlanText.title(planSegments[index])))
         }
     }
 
@@ -1243,12 +1329,12 @@ final class StudioViewModel: ObservableObject {
     func createPlanFromTimeline() {
         guard canCreatePlan else { return }
         let keeping = selectedClipID
-        let task = runAssembly(message: "Creating plan…") { [self] destination in
+        let task = runAssembly(message: L10n.text("ProjectUICreatingPlan")) { [self] destination in
             let prepared = try await store.prepareTimelineBase(destination: destination)
             let planned = try StudioPlanEditing.createPlan(prepared.base)
             guard let selection = keeping.flatMap({ id in planned.timeline?.clips.first { $0.id == id }?.id })
                     ?? planned.timeline?.clips.first?.id else {
-                throw StudioProjectError.invalidProject("The timeline has no clips to plan.")
+                throw StudioProjectError.invalidProject(L10n.text("ProjectUINoClips"))
             }
             return (planned, selection, [prepared])
         }
@@ -1257,7 +1343,7 @@ final class StudioViewModel: ObservableObject {
             await task.value
             guard let self, self.isPlanned else { return }
             self.isPlanSidebarVisible = true
-            self.announce("Plan created with \(StudioPlanText.count(self.planSegments.count, "segment")).")
+            self.announce(L10n.format("ProjectUIPlanCreated", L10n.count("StudioSegments", self.planSegments.count)))
         }
     }
 
@@ -1271,7 +1357,7 @@ final class StudioViewModel: ObservableObject {
         }
         if let id = added.first {
             rememberFocus(id)
-            if let number = segmentNumber(id) { announce("Segment \(number) added.") }
+            if let number = segmentNumber(id) { announce(L10n.format("ProjectUISegmentAdded", number)) }
         }
     }
 
@@ -1287,7 +1373,7 @@ final class StudioViewModel: ObservableObject {
         }
         guard let id = added.first else { return nil }
         rememberFocus(id)
-        let message = "Added \(StudioPlanText.count(added.count, "segment")) from “\(read.template.name)”."
+        let message = L10n.format("ProjectUITemplateAdded", L10n.count("StudioSegments", added.count), read.template.name)
         announce(message)
         return read.warningMessage.map { "\(message) \($0)" } ?? message
     }
@@ -1334,7 +1420,7 @@ final class StudioViewModel: ObservableObject {
         guard planSegments.indices.contains(target) else { return }
         if commitPlanEdit({ try $0.moveSegment(segmentID, to: target) }) {
             rememberFocus(segmentID)
-            announce("Segment moved to position \(target + 1) of \(planSegments.count).")
+            announce(L10n.format("ProjectUISegmentMoved", target + 1, planSegments.count))
         }
     }
 
@@ -1342,11 +1428,11 @@ final class StudioViewModel: ObservableObject {
     /// recordings stay in the project, so Undo brings it back.
     func removeSegment(_ segmentID: String) {
         let index = planSegments.firstIndex { $0.id == segmentID } ?? 0
-        let title = editor?.segment(id: segmentID)?.displayTitle ?? StudioPlanTemplate.untitledSegment
+        let title = editor?.segment(id: segmentID).map(StudioPlanText.title) ?? L10n.text("PlanUIUntitled")
         guard commitPlanEdit({ try $0.removeSegment(segmentID) }) else { return }
         let segments = planSegments
         rememberFocus(segments.isEmpty ? nil : segments[min(index, segments.count - 1)].id)
-        announce("Removed “\(title)” from the plan.")
+        announce(L10n.format("ProjectUIRemovedSegment", title))
     }
 
     func setSegmentInclusion(_ segmentID: String, _ inclusion: StudioSegmentInclusion) {
@@ -1359,7 +1445,7 @@ final class StudioViewModel: ObservableObject {
         let name = editor?.segment(id: segmentID)?.takes.first { $0.id == takeID }?.name
         guard commitPlanEdit({ try $0.selectTake(segmentID, takeID: takeID) }) else { return }
         rememberFocus(segmentID)
-        announce("\(name ?? "The take") plays for this segment.")
+        announce(name.map { L10n.format("ProjectUISelectedTake", $0) } ?? L10n.text("ProjectUITakeSelected"))
     }
 
     func togglePlanSidebar() {
@@ -1408,9 +1494,9 @@ final class StudioViewModel: ObservableObject {
             seek(to: model.playbackStart)
             refreshPreview()
             rememberFocus(segmentID)
-            announce("\(name ?? "The take") deleted.")
+            announce(name.map { L10n.format("ProjectUIDeletedTake", $0) } ?? L10n.text("ProjectUITakeDeleted"))
         } catch {
-            SaveService.shared.showError("Studio could not delete the take: \(error.localizedDescription)")
+            SaveService.shared.showError(L10n.format("ProjectUIDeleteTakeError", error.studioDisplayMessage))
         }
     }
 
@@ -1458,7 +1544,7 @@ final class StudioViewModel: ObservableObject {
             try commitAssembly(model.manifest, selecting: model.selectedClip?.id)
             return true
         } catch {
-            SaveService.shared.showError(error.localizedDescription)
+            SaveService.shared.showError(error.studioDisplayMessage)
             return false
         }
     }
@@ -1482,11 +1568,11 @@ final class StudioViewModel: ObservableObject {
         guard isEditable, !isInGesture, chapterReview == review, review.rows.contains(chapter) else { return false }
         pause()
         seekProject(to: chapter.start, preferring: chapter.clipID)
-        announce("Moved to \(chapter.timeText).")
+        announce(L10n.format("ProjectUIMovedTo", chapter.timeText))
         return true
     }
 
-    static let chaptersCopiedMessage = "Chapters copied."
+    static let chaptersCopiedMessage = L10n.text("ProjectUIChaptersCopied")
 
     func copyChapters(
         _ rows: [(chapter: StudioPlanChapter, title: String, included: Bool)],
@@ -1496,16 +1582,16 @@ final class StudioViewModel: ObservableObject {
         commitSegmentText()
         let message: String
         if !isEditable || isInGesture || chapterReview != review {
-            message = "The cut or plan changed. Review the refreshed chapters before copying."
+            message = L10n.text("PlanUIReviewAgain")
         } else if rows.map({ $0.chapter }) != review.rows {
-            message = "Review the current chapter list before copying."
+            message = L10n.text("ProjectUIReviewChapters")
         } else {
             let preview = StudioPlanChapters.preview(rows)
             if let error = preview.message {
                 message = error
             } else {
                 let copied = copy?(preview.text) ?? SaveService.shared.copyTextToClipboard(preview.text)
-                message = copied ? Self.chaptersCopiedMessage : "Could not copy chapters. Your draft is still here."
+                message = copied ? Self.chaptersCopiedMessage : L10n.text("ProjectUIChaptersCopyError")
             }
         }
         announce(message)
@@ -1544,7 +1630,7 @@ final class StudioViewModel: ObservableObject {
 
     private func commitAssembly(_ updated: StudioProject, selecting id: String?) throws {
         guard !isTornDown, var model = editor, updated.id == projectID, let diskState else {
-            throw StudioProjectError.invalidProject("Reopen the project and try again.")
+            throw StudioProjectError.invalidProject(L10n.text("ProjectUIReopen"))
         }
         let map = try StudioTimelineMap(project: updated)
         let newPaths = try store.paths(for: updated)
@@ -1599,7 +1685,7 @@ final class StudioViewModel: ObservableObject {
 
             guard timelineMap != nil || FileManager.default.fileExists(atPath: openedPaths.screenURL.path) else {
                 becomeUnavailable(
-                    "The original recording for this project is no longer on this Mac, so it cannot be previewed or exported here."
+                    L10n.text("ProjectUIMissingOriginal")
                 )
                 return
             }
@@ -1639,7 +1725,7 @@ final class StudioViewModel: ObservableObject {
             if pendingPlaybackPaths != nil && trimmer == nil {
                 retryInitialLoadFromCopy()
             } else {
-                becomeUnavailable(error.localizedDescription)
+                becomeUnavailable(error.studioDisplayMessage)
             }
         }
     }
@@ -1672,7 +1758,7 @@ final class StudioViewModel: ObservableObject {
     private func becomeUnavailable(_ message: String) {
         canSaveScreenRecording = store.screenRecordingURL(id: projectID) != nil
         let warn = canSaveScreenRecording && (manifest?.schemaVersion ?? 1) >= 3
-        state = .unavailable(warn ? message + " Saving the screen recording recovers the unedited original, including muted sound, without narration." : message)
+        state = .unavailable(warn ? message + " " + L10n.text("ProjectUIRecoverWarning") : message)
     }
 
     /// Saves the screen recording of a project that cannot be shown as an ordinary video, and
@@ -1686,9 +1772,9 @@ final class StudioViewModel: ObservableObject {
             do {
                 // A saved video is announced the way every saved video is, window or no window.
                 let url = try await StudioMaintenance.saveScreenRecording(projectID: id)
-                self?.screenRecordingStatus = "Saved as \(url.lastPathComponent)."
+                self?.screenRecordingStatus = L10n.format("ExtraPrefSavedAs", url.lastPathComponent)
             } catch {
-                let message = "The screen recording could not be saved: \(error.localizedDescription)"
+                let message = L10n.format("ExtraPrefSaveFailed", error.studioDisplayMessage)
                 if let self, !self.isTornDown {
                     self.screenRecordingStatus = message
                     AccessibilityAnnouncementService.shared.announce(message, priority: .high)
@@ -1718,7 +1804,7 @@ final class StudioViewModel: ObservableObject {
         } catch {
             // Nothing changed, so nothing would redraw the checkbox, which has already turned.
             objectWillChange.send()
-            SaveService.shared.showError("Studio could not change whether this project is kept: \(error.localizedDescription)")
+            SaveService.shared.showError(L10n.format("ProjectUIKeepError", error.studioDisplayMessage))
         }
     }
 
@@ -1751,7 +1837,7 @@ final class StudioViewModel: ObservableObject {
                     try StudioTimelineSound.validate(manifest)
                 } catch {
                     editor?.cancelEditingGroup()
-                    assemblyError = error.localizedDescription
+                    assemblyError = error.studioDisplayMessage
                     restorePreview = true
                 }
             }
@@ -1933,7 +2019,7 @@ final class StudioViewModel: ObservableObject {
             job = try StudioCaptionJob(editor: editor, input: input, store: store)
             paths = try store.paths(for: job.project)
         } catch {
-            reportCaptionProblem(error.localizedDescription, retry: input)
+            reportCaptionProblem(error.studioDisplayMessage, retry: input)
             return nil
         }
         dismissCaptionNotice()
@@ -1941,7 +2027,7 @@ final class StudioViewModel: ObservableObject {
         captionJob = job
         isStoppingCaptionGeneration = false
         captionGenerationProgress = StudioCaptionProgress(stage: .readingSound)
-        announce(input == .finishedVideo ? "Generating captions for the finished video." : StudioCaptionText.generatingMessage)
+        announce(input == .finishedVideo ? L10n.text("ProjectUIGeneratingCaptions") : StudioCaptionText.generatingMessage)
 
         let generator = captionGenerator
         let jobID = job.id
@@ -2014,14 +2100,14 @@ final class StudioViewModel: ObservableObject {
             commitCaptionText()
             guard isEditable, let editor, job.isCurrent(in: editor, store: store) else {
                 let message = job.input == .finishedVideo ? StudioCaptionPanelText.finishedConflict
-                    : "The selected recording or its captions changed. Check your edits and generate again."
+                    : L10n.text("ProjectUICaptionConflict")
                 notice = StudioCaptionNotice(.problem, message, retry: job.input)
                 break
             }
             selectedCaptionIndex = nil
             if job.input == .finishedVideo {
                 finishedCaptionDraft = StudioFinishedCaptionDraft(job: job, proposal: heard, playhead: projectPlayhead)
-                notice = StudioCaptionNotice(.done, "Review the proposed captions before applying them.")
+                notice = StudioCaptionNotice(.done, L10n.text("ProjectUIReviewCaptions"))
             } else {
                 edit { $0.setGeneratedCaptions(language: heard.language, cues: heard.cues) }
                 notice = StudioCaptionNotice(.done, StudioCaptionText.generatedMessage(heard.cues.count))
@@ -2031,7 +2117,7 @@ final class StudioViewModel: ObservableObject {
         case .failure(let error as StudioCaptionGenerationError) where error == .noSpeech:
             notice = noSpeechNotice(for: job.input)
         case .failure(let error):
-            notice = StudioCaptionNotice(.problem, error.localizedDescription, retry: job.input)
+            notice = StudioCaptionNotice(.problem, error.studioDisplayMessage, retry: job.input)
         }
         showCaptionNotice(notice)
 
@@ -2039,7 +2125,7 @@ final class StudioViewModel: ObservableObject {
         // are told how it went unless they stopped it themselves.
         if notice.kind != .info, isWindowInFront?() == false {
             SaveService.shared.showNotice(
-                StudioCaptionPanelText.notificationMessage(for: notice, clipName: clipName),
+                StudioCaptionPanelText.notificationMessage(for: notice, clipName: clipDisplayName),
                 title: StudioCaptionPanelText.notificationTitle(for: notice),
                 studioProjectID: projectID,
                 allowsInAppFallback: false
@@ -2091,7 +2177,7 @@ final class StudioViewModel: ObservableObject {
         selectedCaptionIndex = nil
         dismissCaptionNotice()
         edit { $0.setFinishedCaptionsActive(active) }
-        announce(active ? "Using finished captions." : "Using clip captions.")
+        announce(active ? L10n.text("ProjectUIFinishedCaptions") : L10n.text("ProjectUIClipCaptions"))
     }
 
     func markFinishedCaptionsReviewed() {
@@ -2099,9 +2185,9 @@ final class StudioViewModel: ObservableObject {
         commitCaptionText()
         edit { $0.markFinishedCaptionsReviewed() }
         if activeCaptionsStale {
-            reportCaptionProblem("Could not verify the current audio. Check the timeline and try again.")
+            reportCaptionProblem(L10n.text("ProjectUIVerifyAudio"))
         } else {
-            reportCaptions("Finished captions marked reviewed.")
+            reportCaptions(L10n.text("ProjectUICaptionsReviewed"))
         }
     }
 
@@ -2113,7 +2199,7 @@ final class StudioViewModel: ObservableObject {
         draft.select(index)
         seekProject(to: draft.cues[index].start)
         let position = StudioCaptionPanelText.positionText(index + 1, of: draft.cues.count)
-        announce("\(position). \(draft.text(at: index))")
+        announce(L10n.format("StudioSpeechNotice", position, draft.text(at: index)))
     }
 
     func replayCaption(_ cue: StudioCaptionCue) {
@@ -2123,7 +2209,7 @@ final class StudioViewModel: ObservableObject {
         let start = max(0, cue.start)
         let end = min(videoDuration, cue.end)
         guard end > start else {
-            reportCaptionProblem("This caption is outside the video. Check its timing.")
+            reportCaptionProblem(L10n.text("ProjectUICaptionOutside"))
             return
         }
         seekProject(to: start)
@@ -2131,7 +2217,7 @@ final class StudioViewModel: ObservableObject {
         if isPlaying {
             captionReplay = start..<end
         } else {
-            announce("The preview is updating. Try Replay again in a moment.")
+            announce(L10n.text("ProjectUIReplayLater"))
         }
     }
 
@@ -2140,7 +2226,7 @@ final class StudioViewModel: ObservableObject {
         if captionReplay != nil { pause() }
         finishedCaptionDraft = nil
         dismissCaptionNotice()
-        announce("Draft discarded. Current captions kept.")
+        announce(L10n.text("ProjectUIDiscardedCaptions"))
     }
 
     /// Staging is deliberately deferred until after review and consent. `runAssembly` publishes
@@ -2159,17 +2245,17 @@ final class StudioViewModel: ObservableObject {
         let cues = draft.editedCues
         if let empty = cues.firstIndex(where: { StudioCaptionResolver.cleanText($0.text).isEmpty }) {
             selectProposedCaption(at: empty, in: draft)
-            reportCaptionProblem("Enter text for this caption before applying the draft.")
+            reportCaptionProblem(L10n.text("ProjectUIEmptyCaption"))
             return nil
         }
         let project = editor.manifest
         if let upgrade = StudioCaptionPanelText.upgradeMessage(project), !confirmUpgrade(upgrade) { return nil }
         let time = projectPlayhead
         let selected = selectedClipID
-        return runAssembly(message: "Applying finished captions…", didCommit: { [self] in
+        return runAssembly(message: L10n.text("ProjectUIApplyingCaptions"), didCommit: { [self] in
             finishedCaptionDraft = nil
             seekProject(to: time, preferring: selected)
-            reportCaptions("Finished captions applied. Undo restores the previous captions and project version.")
+            reportCaptions(L10n.text("ProjectUICaptionsApplied"))
         }) { [self] destination in
             guard !isTornDown, finishedCaptionDraft === draft,
                   destination.schemaVersion == project.schemaVersion,
@@ -2187,7 +2273,7 @@ final class StudioViewModel: ObservableObject {
             let updated = try StudioFinishedCaptionTrack.applying(
                 to: prepared?.base ?? destination, language: draft.language, cues: cues, reviewedMix: mix)
             guard let selection = selected ?? updated.timeline?.clips.first?.id else {
-                throw StudioEditorInputError("The timeline has no video to caption.")
+                throw StudioEditorInputError(L10n.text("ProjectUINoVideoForCaptions"))
             }
             return (updated, selection, prepared.map { [$0] } ?? [])
         }
@@ -2359,12 +2445,12 @@ final class StudioViewModel: ObservableObject {
         do {
             job = try StudioCaptionJob(editor: editor, input: input, store: store)
         } catch {
-            reportCaptionProblem(error.localizedDescription)
+            reportCaptionProblem(error.studioDisplayMessage)
             return
         }
         let panel = NSOpenPanel()
-        panel.title = input == .finishedVideo ? "Import finished subtitles" : "Import Captions"
-        panel.prompt = "Import"
+        panel.title = input == .finishedVideo ? L10n.text("ProjectUIImportSubtitles") : L10n.text("ProjectUIImportCaptions")
+        panel.prompt = L10n.text("StudioImport")
         panel.allowedContentTypes = ["srt", "vtt"].compactMap { UTType(filenameExtension: $0) }
         panel.allowsMultipleSelection = false
         guard panel.runModal() == .OK, let url = panel.url else { return }
@@ -2374,7 +2460,7 @@ final class StudioViewModel: ObservableObject {
         do {
             commitCaptionText()
             guard canGenerateCaptions, let current = self.editor, job.isCurrent(in: current, store: store) else {
-                reportCaptionProblem("The audio or captions changed. Import the file again.")
+                reportCaptionProblem(L10n.text("ProjectUIReimportCaptions"))
                 return
             }
             let text = try StudioCaptionFiles.readFile(url)
@@ -2394,7 +2480,7 @@ final class StudioViewModel: ObservableObject {
             }
             reportCaptions(StudioCaptionText.importedMessage(count: contents.cues.count, skipped: contents.skippedBlocks))
         } catch {
-            reportCaptionProblem("The captions could not be read: \(error.localizedDescription)")
+            reportCaptionProblem(L10n.format("ProjectUIReadCaptions", error.studioDisplayMessage))
         }
     }
 
@@ -2407,8 +2493,8 @@ final class StudioViewModel: ObservableObject {
 
         let savedFolder = (try? savedProjectFile())?.deletingLastPathComponent()
         let panel = NSSavePanel()
-        panel.title = "Export Captions"
-        panel.prompt = "Export"
+        panel.title = L10n.text("ProjectUIExportCaptions")
+        panel.prompt = L10n.text("StudioExport")
         panel.allowedContentTypes = [UTType(filenameExtension: format.fileExtension)].compactMap { $0 }
         panel.canCreateDirectories = true
         panel.directoryURL = savedFolder.flatMap { FileManager.default.fileExists(atPath: $0.path) ? $0 : nil }
@@ -2419,7 +2505,7 @@ final class StudioViewModel: ObservableObject {
         commitCaptionText()
         guard isEditable, !isTornDown, let editor, finished == editor.usesFinishedCaptions,
               StudioCaptionResolver.resolve(project: finished ? editor.manifest : editor.project) == captions else {
-            reportCaptionProblem(activeCaptionsStale ? StudioCaptionPanelText.stale : "The captions changed. Export them again.")
+            reportCaptionProblem(activeCaptionsStale ? StudioCaptionPanelText.stale : L10n.text("ProjectUIReexportCaptions"))
             return
         }
         let hasAccess = url.startAccessingSecurityScopedResource()
@@ -2429,7 +2515,7 @@ final class StudioViewModel: ObservableObject {
             try Data(StudioCaptionFiles.write(chosen, captions).utf8).write(to: url, options: .atomic)
             reportCaptions(StudioCaptionText.exportedMessage)
         } catch {
-            reportCaptionProblem("The captions could not be written: \(error.localizedDescription)")
+            reportCaptionProblem(L10n.format("ProjectUIWriteCaptions", error.studioDisplayMessage))
         }
     }
 
@@ -2547,8 +2633,8 @@ final class StudioViewModel: ObservableObject {
         guard isEditable, let directory = paths?.projectDirectory else { return }
         pause()
         let panel = NSOpenPanel()
-        panel.title = "Choose Background Image"
-        panel.prompt = "Choose"
+        panel.title = L10n.text("ProjectUIChooseBackground")
+        panel.prompt = L10n.text("ExtraPrefChoose")
         panel.allowedContentTypes = [.png, .jpeg, UTType("org.webmproject.webp")].compactMap { $0 }
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
@@ -2566,7 +2652,7 @@ final class StudioViewModel: ObservableObject {
     func importBackgroundImage(from url: URL, into directory: URL) {
         guard isEditable else { return }
         // Editing, export and save wait while the image is checked and copied off the main thread.
-        busyMessage = "Adding background image…"
+        busyMessage = L10n.text("ProjectUIAddingBackground")
         Task { [weak self] in
             let result: Result<String, Error> = await Task.detached(priority: .userInitiated) {
                 let hasAccess = url.startAccessingSecurityScopedResource()
@@ -2595,9 +2681,9 @@ final class StudioViewModel: ObservableObject {
                     gradientDirectionDegrees: current.gradientDirectionDegrees
                 )
             }
-            announce("Background image set")
+            announce(L10n.text("ProjectUIBackgroundSet"))
         } catch {
-            SaveService.shared.showError("Couldn't use that background image. \(error.localizedDescription)")
+            SaveService.shared.showError(L10n.format("ProjectUIBackgroundError", error.studioDisplayMessage))
         }
     }
 
@@ -2782,7 +2868,7 @@ final class StudioViewModel: ObservableObject {
         } catch is CancellationError {
         } catch {
             guard !Task.isCancelled, !isTornDown, originalAudioSourceID == sourceID else { return }
-            assemblyError = "Could not read the original audio waveform: \(error.localizedDescription)"
+            assemblyError = L10n.format("ProjectUIWaveformError", error.studioDisplayMessage)
         }
     }
 
@@ -2803,9 +2889,9 @@ final class StudioViewModel: ObservableObject {
             if remove {
                 let wasMusic = manifest.timeline?.audioClips.first { $0.id == id }?.isMusic == true
                 selectSound()
-                announce(wasMusic ? "Music removed from the video." : "Narration removed from the video.")
+                announce(wasMusic ? L10n.text("ProjectUIMusicRemoved") : L10n.text("ProjectUINarrationRemoved"))
             }
-        } catch { assemblyError = error.localizedDescription }
+        } catch { assemblyError = error.studioDisplayMessage }
     }
 
     func setAudioClipGain(_ id: String, volume: Double) {
@@ -2819,7 +2905,7 @@ final class StudioViewModel: ObservableObject {
                 audioClipGainGestureChanged = true
                 requestGesturePreview()
             }
-        } catch { assemblyError = error.localizedDescription }
+        } catch { assemblyError = error.studioDisplayMessage }
     }
 
     /// Fade lengths of a music clip, in seconds. A fade field commits once, so this is one undo step.
@@ -2828,7 +2914,7 @@ final class StudioViewModel: ObservableObject {
         do {
             let updated = try StudioTimelineSound.editMusic(manifest, clipID: id, fadeIn: fadeIn, fadeOut: fadeOut)
             edit { $0.applyManifestEdit(StudioEditableState(project: updated)) }
-        } catch { assemblyError = error.localizedDescription }
+        } catch { assemblyError = error.studioDisplayMessage }
     }
 
     weak var audioPickerWindow: NSWindow?
@@ -2854,8 +2940,8 @@ final class StudioViewModel: ObservableObject {
         guard canAddMusic else { return }
         pause()
         let picker = NSOpenPanel()
-        picker.title = clipID == nil ? "Add Music" : "Replace Music"
-        picker.prompt = clipID == nil ? "Add" : "Replace"
+        picker.title = clipID == nil ? L10n.text("ProjectUIAddMusic") : L10n.text("ProjectUIReplaceMusic")
+        picker.prompt = clipID == nil ? L10n.text("LibraryAdd") : L10n.text("StudioReplace")
         picker.directoryURL = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask).first
         pickAudioFile(picker) { [weak self] url in self?.addMusic(url, replacing: clipID) }
     }
@@ -2865,20 +2951,20 @@ final class StudioViewModel: ObservableObject {
         let start = clipID == nil ? StudioTimelineSound.nextMusicStart(manifest, playhead: projectPlayhead) : 0
         let selected = selectedClipID
         let name = url.deletingPathExtension().lastPathComponent
-        runAssembly(message: clipID == nil ? "Importing music…" : "Replacing music…", didCommit: { [self] in
+        runAssembly(message: clipID == nil ? L10n.text("ProjectUIImportingMusic") : L10n.text("ProjectUIReplacingMusic"), didCommit: { [self] in
             if let clipID {
                 selectSound(narrationID: clipID)
-                announce("Music replaced with \(name).")
+                announce(L10n.format("ProjectUIMusicReplaced", name))
             } else {
                 seekProject(to: start, preferring: selected)
                 selectSound(narrationID: music.last?.id)
-                announce("Music added at \(StudioEditorModel.formattedTime(start)).")
+                announce(L10n.format("ProjectUIMusicAdded", StudioEditorModel.formattedTime(start)))
             }
         }) { [self] destination in
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             let prepared = try await store.prepareMusic(destination: destination, url: url, name: name, start: start, replacing: clipID)
-            guard let id = selected ?? prepared.base.timeline?.clips.first?.id else { throw StudioEditorInputError("No video to add music to.") }
+            guard let id = selected ?? prepared.base.timeline?.clips.first?.id else { throw StudioEditorInputError(L10n.text("ProjectUINoVideoForMusic")) }
             return (prepared.base, id, [prepared])
         }
     }
@@ -2891,7 +2977,7 @@ final class StudioViewModel: ObservableObject {
     func editSilence(_ index: Int, part: StudioLaneBlockPart, to time: Double) {
         var ranges = silences
         guard let duration = editor?.sourceDuration, ranges.indices.contains(index) else { return }
-        guard time.isFinite else { assemblyError = "Enter a silence time in seconds."; return }
+        guard time.isFinite else { assemblyError = L10n.text("ProjectUISilenceSeconds"); return }
         let updated = StudioTimelineSound.silenceTiming(ranges[index], part: part, time: time, duration: duration)
         guard updated != ranges[index] else { return }
         ranges[index] = updated
@@ -2912,15 +2998,15 @@ final class StudioViewModel: ObservableObject {
                 let updated = try StudioTimelineSound.edit(manifest, clipID: id, silences: ranges)
                 edit { $0.applyAutomationProject(updated) }
                 selectSound(silence: index)
-            } catch { assemblyError = error.localizedDescription }
+            } catch { assemblyError = error.studioDisplayMessage }
         } else {
             let time = playhead
-            runAssembly(message: "Adding silence…", didCommit: { [self] in
+            runAssembly(message: L10n.text("ProjectUIAddingSilence"), didCommit: { [self] in
                 seek(to: time)
                 selectSound(silence: index)
             }) { [self] destination in
                 let prepared = try await store.prepareTimelineBase(destination: destination)
-                guard let id = prepared.base.timeline?.clips.first?.id else { throw StudioEditorInputError("No video to silence.") }
+                guard let id = prepared.base.timeline?.clips.first?.id else { throw StudioEditorInputError(L10n.text("ProjectUINoVideoToSilence")) }
                 let updated = try StudioTimelineSound.edit(prepared.base, clipID: id, silences: ranges)
                 return (updated, id, [prepared])
             }
@@ -2932,7 +3018,7 @@ final class StudioViewModel: ObservableObject {
         pause()
         let start = projectPlayhead
         let picker = NSOpenPanel()
-        picker.title = "Import Spoken Recording"
+        picker.title = L10n.text("ProjectUIImportSpoken")
         pickAudioFile(picker) { [weak self] url in
             self?.addNarration(url: url, microphone: nil, start: start)
         }
@@ -2955,10 +3041,10 @@ final class StudioViewModel: ObservableObject {
     private func addNarration(url: URL?, microphone: MicrophoneDeviceOption?, start: Double) {
         guard canAssemble, !isTornDown, !isPlanOnly, start < videoDuration else { return }
         let selected = selectedClipID
-        runAssembly(message: microphone == nil ? "Importing narration…" : "Preparing microphone…", didCommit: { [self] in
+        runAssembly(message: microphone == nil ? L10n.text("ProjectUIImportingNarration") : L10n.text("ProjectUIPreparingMic"), didCommit: { [self] in
             seekProject(to: start, preferring: selected)
             selectSound(narrationID: narration.last?.id)
-            announce("Narration added at \(StudioEditorModel.formattedTime(start)).")
+            announce(L10n.format("ProjectUINarrationAdded", StudioEditorModel.formattedTime(start)))
         }) { [self] destination in
             let input = url ?? FileManager.default.temporaryDirectory.appendingPathComponent("tinyclips-narration-\(UUID().uuidString).wav")
             let scoped = url?.startAccessingSecurityScopedResource() ?? false
@@ -2973,22 +3059,22 @@ final class StudioViewModel: ObservableObject {
                     try Task.checkCancellation()
                     if retryNarrationRequested { try FileManager.default.removeItem(at: input) }
                 } while retryNarrationRequested
-                busyMessage = "Saving narration…"
+                busyMessage = L10n.text("ProjectUISavingNarration")
             }
             try Task.checkCancellation()
             let name = url?.deletingPathExtension().lastPathComponent ?? "Narration \((destination.timeline?.audioSources.count ?? 0) + 1)"
             let prepared = try await store.prepareNarration(destination: destination, url: input, name: name, start: start)
-            guard let id = selected ?? prepared.base.timeline?.clips.first?.id else { throw StudioEditorInputError("No video to narrate.") }
+            guard let id = selected ?? prepared.base.timeline?.clips.first?.id else { throw StudioEditorInputError(L10n.text("ProjectUINoVideoForNarration")) }
             return (prepared.base, id, [prepared])
         }
     }
 
     private func captureNarration(_ project: StudioProject, microphone: MicrophoneDeviceOption, start: Double, url: URL) async throws {
-        guard let manager = CaptureManager.current, let paths else { throw StudioEditorInputError("Open the project before recording.") }
+        guard let manager = CaptureManager.current, let paths else { throw StudioEditorInputError(L10n.text("ProjectUIOpenBeforeRecord")) }
         try manager.beginStudioNarration()
         defer { manager.endStudioNarration() }
         guard await PermissionManager.shared.requestMicrophonePermission() else {
-            throw StudioEditorInputError("Allow microphone access in System Settings → Privacy & Security, then try again.")
+            throw StudioEditorInputError(L10n.text("ProjectUIMicPermission"))
         }
         try Task.checkCancellation()
         // Use the edited composition even for v1, whose normal player seeks over cuts in source time.
@@ -3022,21 +3108,21 @@ final class StudioViewModel: ObservableObject {
             try await StudioNarrationRecorder.countIn { seconds in
                 narrationCountdown = seconds
                 if seconds == 3 { narrationPlayer = transport }
-                announce("Recording starts in \(seconds)")
+                announce(L10n.format("StudioSpeechStartsIn", seconds))
             }
             try Task.checkCancellation()
-            guard item.status != .failed else { throw StudioEditorInputError("Could not start the video for recording.") }
+            guard item.status != .failed else { throw StudioEditorInputError(L10n.text("ProjectUIRecordingVideoFailed")) }
             let origin = try recorder.begin(duration: duration)
             transport.setRate(1, time: time, atHostTime: origin)
             narrationCountdown = nil
-            announce("Recording narration. Stop to keep it, retry to start over, or cancel to discard it.")
+            announce(L10n.text("ProjectUIRecordingNarration"))
             repeat {
                 try await Task.sleep(nanoseconds: 40_000_000)
                 let elapsed = (CMClockGetTime(CMClockGetHostTimeClock()) - origin).seconds
                 narrationElapsed = min(duration, max(0, elapsed))
                 narrationLevel = try recorder.level(at: narrationElapsed)
                 if item.status == .failed || abs(transport.currentTime().seconds - start - narrationElapsed) > 0.5 {
-                    throw StudioEditorInputError("Playback was interrupted. Try recording the narration again.")
+                    throw StudioEditorInputError(L10n.text("ProjectUIRecordingInterrupted"))
                 }
                 if timelineMap != nil { showProjectPosition(start + narrationElapsed) }
                 else if let editor { playhead = editor.sourceTime(forOutputTime: start + narrationElapsed) }
@@ -3059,7 +3145,7 @@ final class StudioViewModel: ObservableObject {
                 try Task.checkCancellation()
                 narrationPeaks[source.id] = peaks
             } catch is CancellationError { return }
-            catch { assemblyError = error.localizedDescription; return }
+            catch { assemblyError = error.studioDisplayMessage; return }
         }
     }
 
@@ -3111,7 +3197,7 @@ final class StudioViewModel: ObservableObject {
                     editorState.model = model
                     requestGesturePreview()
                 }
-            } catch { assemblyError = error.localizedDescription }
+            } catch { assemblyError = error.studioDisplayMessage }
             return
         }
         guard let manifest, let clip = manifest.timeline?.audioClips.first(where: { $0.id == id }) else { return }
@@ -3124,7 +3210,7 @@ final class StudioViewModel: ObservableObject {
         do {
             let state = StudioEditableState(project: try StudioTimelineSound.edit(manifest, clipID: id, voiceCleanup: value))
             edit { $0.applyManifestEdit(state) }
-        } catch { assemblyError = error.localizedDescription }
+        } catch { assemblyError = error.studioDisplayMessage }
     }
 
     func setCaptionsDrawn(_ value: Bool) {
@@ -3328,7 +3414,12 @@ final class StudioViewModel: ObservableObject {
 
     private func announceSelectedZoom() {
         guard let index = selectedZoomIndex, let zoom = selectedZoom else { return }
-        announce(StudioEditorModel.zoomStepText(index: index, count: zooms.count, zoom: zoom))
+        let position = L10n.format("LaneUIZoomPosition", index + 1, zooms.count)
+        let scale = StudioEditorModel.zoomScaleText(zoom.scale)
+        let range = StudioLaneText.range(zoom.start, zoom.end)
+        let detail = zoom.focus.mode == .cursor ? L10n.format("LaneUIZoomFollowing", scale, range)
+            : L10n.format("LaneUIZoomDescription", scale, range)
+        announce(L10n.format("KeyPrefReferenceLabel", position, zoom.origin == .auto ? L10n.format("LaneUISuggested", detail) : detail))
     }
 
     /// Adds a zoom at the playhead and selects it. Where a zoom already is, that one is selected
@@ -3348,14 +3439,14 @@ final class StudioViewModel: ObservableObject {
         }
 
         if result.changed {
-            announce(StudioEditorModel.zoomAddedMessage)
+            announce(L10n.text("ProjectUIZoomAdded"))
             if !isPlaying, let index = result.index, let lookTime = editor?.zoomLookTime(at: index) {
                 scrub(to: lookTime)
             }
         } else if result.index != nil {
-            announce(StudioEditorModel.zoomAlreadyThereMessage)
+            announce(L10n.text("ProjectUIZoomExists"))
         } else {
-            announce(StudioEditorModel.noRoomForZoomMessage)
+            announce(L10n.text("ProjectUIZoomNoRoom"))
         }
     }
 
@@ -3363,7 +3454,7 @@ final class StudioViewModel: ObservableObject {
         guard let index = selectedZoomIndex else { return }
         let result = editZoom(at: index) { $0.removeZoom(at: index) }
         if result.changed {
-            announce(StudioEditorModel.zoomDeletedMessage)
+            announce(L10n.text("ProjectUIZoomDeleted"))
         }
     }
 
@@ -3453,14 +3544,18 @@ final class StudioViewModel: ObservableObject {
             let suggestions = StudioLayoutResolver.suggestZooms(project: model.project, events: recordedEvents)
             model.applyZoomSuggestions(suggestions)
         }
-        announce(StudioEditorModel.zoomSuggestionsText(count: editor?.suggestedZoomCount ?? 0))
+        switch editor?.suggestedZoomCount ?? 0 {
+        case ...0: announce(L10n.text("ProjectUINoZoomSuggestions"))
+        case 1: announce(L10n.text("ProjectUIOneZoomSuggestion"))
+        case let count: announce(L10n.format("ProjectUIZoomSuggestions", count))
+        }
     }
 
     /// Removes the suggested zooms, as one undo step.
     func removeZoomSuggestions() {
         guard isEditable, hasSuggestedZooms else { return }
         edit { $0.applyZoomSuggestions([]) }
-        announce(StudioEditorModel.zoomSuggestionsRemovedMessage)
+        announce(L10n.text("ProjectUIZoomSuggestionsRemoved"))
     }
 
     // MARK: - Cuts
@@ -3535,7 +3630,8 @@ final class StudioViewModel: ObservableObject {
 
     private func announceSelectedCut() {
         guard let index = selectedCutIndex, let cut = selectedCut else { return }
-        announce(StudioEditorModel.cutStepText(index: index, count: cuts.count, cut: cut))
+        let position = L10n.format("LaneUICutPosition", index + 1, cuts.count)
+        announce(L10n.format("KeyPrefReferenceLabel", position, StudioLaneText.range(cut.start, cut.end)))
     }
 
     /// Adds a cut at the playhead and selects it. Where a cut already is, that one is selected
@@ -3553,11 +3649,11 @@ final class StudioViewModel: ObservableObject {
         }
 
         if result.changed {
-            announce(StudioEditorModel.cutAddedMessage)
+            announce(L10n.text("ProjectUICutAdded"))
         } else if result.index != nil {
-            announce(StudioEditorModel.cutAlreadyThereMessage)
+            announce(L10n.text("ProjectUICutExists"))
         } else {
-            announce(StudioEditorModel.noRoomForCutMessage)
+            announce(L10n.text("ProjectUICutNoRoom"))
         }
     }
 
@@ -3566,7 +3662,7 @@ final class StudioViewModel: ObservableObject {
         guard let index = selectedCutIndex else { return }
         let result = editCut(at: index) { $0.removeCut(at: index) }
         if result.changed {
-            announce(StudioEditorModel.cutDeletedMessage)
+            announce(L10n.text("ProjectUICutDeleted"))
         }
     }
 
@@ -3700,7 +3796,9 @@ final class StudioViewModel: ObservableObject {
 
     private func announceSelectedSpeed() {
         guard let index = selectedSpeedIndex, let speed = selectedSpeed else { return }
-        announce(StudioEditorModel.speedStepText(index: index, count: speedChanges.count, speed: speed))
+        let position = L10n.format("LaneUISpeedPosition", index + 1, speedChanges.count)
+        let detail = L10n.format("LaneUISpeedDescription", StudioEditorModel.speedRateText(speed.rate), StudioLaneText.range(speed.start, speed.end))
+        announce(L10n.format("KeyPrefReferenceLabel", position, detail))
     }
 
     /// Adds a speed change at the playhead and selects it. Where one already is, that one is
@@ -3718,11 +3816,11 @@ final class StudioViewModel: ObservableObject {
         }
 
         if result.changed {
-            announce(StudioEditorModel.speedAddedMessage)
+            announce(L10n.text("ProjectUISpeedAdded"))
         } else if result.index != nil {
-            announce(StudioEditorModel.speedAlreadyThereMessage)
+            announce(L10n.text("ProjectUISpeedExists"))
         } else {
-            announce(StudioEditorModel.noRoomForSpeedMessage)
+            announce(L10n.text("ProjectUISpeedNoRoom"))
         }
     }
 
@@ -3731,7 +3829,7 @@ final class StudioViewModel: ObservableObject {
         guard let index = selectedSpeedIndex else { return }
         let result = editSpeed(at: index) { $0.removeSpeed(at: index) }
         if result.changed {
-            announce(StudioEditorModel.speedDeletedMessage)
+            announce(L10n.text("ProjectUISpeedDeleted"))
         }
     }
 
@@ -3877,7 +3975,38 @@ final class StudioViewModel: ObservableObject {
 
     private func announceSelectedAnnotation() {
         guard let index = selectedAnnotationIndex, let annotation = selectedAnnotation else { return }
-        announce(StudioEditorModel.annotationStepText(index: index, count: annotations.count, annotation: annotation))
+        let position = L10n.format("MarkUIPosition", index + 1, annotations.count)
+        var name = spokenAnnotationName(annotation.kind)
+        if annotation.kind == StudioAnnotationKind.magnify {
+            name = L10n.format("MarkUILensLabel", name, StudioEditorModel.zoomScaleText(Double(annotation.lens.zoom)))
+        } else if !StudioAnnotationKind.isStroke(annotation.kind), annotation.kind != StudioAnnotationKind.pointer,
+                  !StudioAnnotationKind.isArea(annotation.kind) {
+            let words = annotation.text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            if !words.isEmpty {
+                let snippet = words.count > 24 ? String(words.prefix(24)).trimmingCharacters(in: .whitespaces) + "…" : words
+                name = L10n.format("AgentPrefScopeName", name, snippet)
+            }
+        }
+        let detail = L10n.format("MarkUIAnnotationRange", name, annotation.start.isFinite ? annotation.start : 0,
+                                 annotation.end.isFinite ? annotation.end : 0)
+        announce(L10n.format("KeyPrefReferenceLabel", position, detail))
+    }
+
+    private func spokenAnnotationName(_ kind: String) -> String {
+        if let shape = StudioAnnotationKind.shapeKind(kind) { return shape.label }
+        switch kind {
+        case StudioAnnotationKind.arrow: return L10n.text("EditorArrow")
+        case StudioAnnotationKind.line: return L10n.text("EditorLine")
+        case StudioAnnotationKind.pointer: return L10n.text("MarkUIMousePointer")
+        case StudioAnnotationKind.callout: return L10n.text("EditorCallout")
+        case StudioAnnotationKind.text: return L10n.text("StudioLabelText")
+        case StudioAnnotationKind.redact: return L10n.text("MarkUIRedaction")
+        case StudioAnnotationKind.emoji: return L10n.text("StudioLabelEmoji")
+        case StudioAnnotationKind.magnify: return L10n.text("EditorMagnify")
+        case StudioAnnotationKind.image: return L10n.text("StudioLabelImage")
+        case StudioAnnotationKind.video: return L10n.text("LibraryVideo")
+        default: return L10n.text("MarkUIAnnotation")
+        }
     }
 
     /// Adds an annotation at the playhead, on top of the others, and selects it. The playhead stays.
@@ -3894,22 +4023,22 @@ final class StudioViewModel: ObservableObject {
             }
             return .follow
         }
-        announce(result.changed ? StudioEditorModel.annotationAddedMessage(kind) : StudioEditorModel.noRoomForAnnotationMessage)
+        announce(result.changed ? L10n.format("ProjectUIAnnotationAdded", spokenAnnotationName(kind)) : L10n.text("ProjectUIAnnotationNoRoom"))
     }
 
     func chooseAnnotationImage() {
         guard isEditable, let directory = paths?.projectDirectory, let projectID = manifest?.id else { return }
         pause()
         let panel = NSOpenPanel()
-        panel.title = "Choose Image Overlay"
-        panel.prompt = "Add Image"
+        panel.title = L10n.text("ProjectUIChooseImage")
+        panel.prompt = L10n.text("ProjectUIAddImage")
         panel.allowedContentTypes = [.png, .jpeg, .heic, UTType("org.webmproject.webp")].compactMap { $0 }
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
-        busyMessage = "Adding image overlay…"
+        busyMessage = L10n.text("ProjectUIAddingImage")
         Task { [weak self] in
             let result: Result<(source: StudioOverlaySource, copiedNewFile: Bool), Error> =
                 await Task.detached(priority: .userInitiated) {
@@ -3926,15 +4055,15 @@ final class StudioViewModel: ObservableObject {
         guard isEditable, let directory = paths?.projectDirectory, let projectID = manifest?.id else { return }
         pause()
         let panel = NSOpenPanel()
-        panel.title = "Choose Video Overlay"
-        panel.prompt = "Add Video"
+        panel.title = L10n.text("ProjectUIChooseVideo")
+        panel.prompt = L10n.text("ProjectUIAddVideo")
         panel.allowedContentTypes = [.mpeg4Movie, .quickTimeMovie, UTType("com.apple.m4v-video")].compactMap { $0 }
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
         panel.canChooseFiles = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
-        busyMessage = "Adding video overlay…"
+        busyMessage = L10n.text("ProjectUIAddingVideo")
         Task { [weak self] in
             let result: Result<(source: StudioOverlaySource, copiedNewFile: Bool), Error> =
                 await Task.detached(priority: .userInitiated) {
@@ -3950,10 +4079,6 @@ final class StudioViewModel: ObservableObject {
         }
     }
 
-    private static func mediaOverlayName(_ kind: String) -> String {
-        kind == StudioAnnotationKind.video ? "video overlay" : "image overlay"
-    }
-
     private func addMediaOverlay(
         _ result: Result<(source: StudioOverlaySource, copiedNewFile: Bool), Error>,
         kind: String,
@@ -3961,14 +4086,14 @@ final class StudioViewModel: ObservableObject {
         directory: URL
     ) {
         busyMessage = nil
-        let name = Self.mediaOverlayName(kind)
+        let isVideo = kind == StudioAnnotationKind.video
         do {
             let imported = try result.get()
             let source = imported.source
             guard isEditable, let frameDuration = player?.currentItem?.videoComposition?.frameDuration else {
                 discardUnreferencedMediaOverlay(source, projectID: projectID, directory: directory,
                                                 copiedNewFile: imported.copiedNewFile)
-                SaveService.shared.showError("Couldn't add that \(name) because the Studio project changed while it was being copied.")
+                SaveService.shared.showError(isVideo ? L10n.text("ProjectUIVideoCopyChanged") : L10n.text("ProjectUIImageCopyChanged"))
                 return
             }
             let time = annotationStartAtPlayhead(frameDuration: frameDuration)
@@ -3988,15 +4113,17 @@ final class StudioViewModel: ObservableObject {
                   manifest?.overlaySources?.contains(where: { $0.id == source.id }) == true else {
                 discardUnreferencedMediaOverlay(source, projectID: projectID, directory: directory,
                                                 copiedNewFile: imported.copiedNewFile)
-                let reason = added.changed
-                    ? "the Studio project changed while the overlay was being added."
-                    : "there is no room at the playhead."
-                SaveService.shared.showError("Couldn't add the \(name) because \(reason)")
+                if added.changed {
+                    SaveService.shared.showError(isVideo ? L10n.text("ProjectUIVideoChangedAdding") : L10n.text("ProjectUIImageChangedAdding"))
+                } else {
+                    SaveService.shared.showError(isVideo ? L10n.text("ProjectUINoVideoRoom") : L10n.text("ProjectUINoImageRoom"))
+                }
                 return
             }
-            announce(StudioEditorModel.annotationAddedMessage(kind))
+            announce(L10n.format("ProjectUIAnnotationAdded", spokenAnnotationName(kind)))
         } catch {
-            SaveService.shared.showError("Couldn't add that \(name). \(error.localizedDescription)")
+            SaveService.shared.showError(isVideo ? L10n.format("ProjectUIVideoOverlayError", error.studioDisplayMessage)
+                : L10n.format("ProjectUIImageOverlayError", error.studioDisplayMessage))
         }
     }
 
@@ -4036,30 +4163,30 @@ final class StudioViewModel: ObservableObject {
         copiedNewFile: Bool
     ) {
         let shown = playhead
-        let name = Self.mediaOverlayName(kind)
-        let task = runAssembly(message: "Adding \(name)…", didCommit: { [self] in
+        let isVideo = kind == StudioAnnotationKind.video
+        let task = runAssembly(message: isVideo ? L10n.text("ProjectUIAddingVideo") : L10n.text("ProjectUIAddingImage"), didCommit: { [self] in
             seek(to: shown)
             selectAnnotation(annotations.lastIndex { $0.mediaSourceId == source.id })
-            announce(StudioEditorModel.annotationAddedMessage(kind))
+            announce(L10n.format("ProjectUIAnnotationAdded", spokenAnnotationName(kind)))
         }, didFail: { [self] in
             discardUnreferencedMediaOverlay(source, projectID: projectID, directory: directory,
                                             copiedNewFile: copiedNewFile)
         }) { [self] destination in
             let prepared = try await store.prepareTimelineBase(destination: destination)
             guard let clipID = prepared.base.timeline?.clips.first?.id else {
-                throw StudioEditorInputError("There is no video to add the \(name) to.")
+                throw StudioEditorInputError(isVideo ? L10n.text("ProjectUINoVideoForVideo") : L10n.text("ProjectUINoVideoForImage"))
             }
             var converted = StudioEditorModel(project: prepared.base)
             converted.selectClip(id: clipID)
             guard converted.addAnnotation(kind: kind, at: time, events: events, mediaSource: source).changed else {
-                throw StudioEditorInputError("Couldn't add the \(name) because there is no room at the playhead.")
+                throw StudioEditorInputError(isVideo ? L10n.text("ProjectUINoVideoRoom") : L10n.text("ProjectUINoImageRoom"))
             }
             return (converted.manifest, clipID, [prepared])
         }
         if task == nil {
             discardUnreferencedMediaOverlay(source, projectID: projectID, directory: directory,
                                             copiedNewFile: copiedNewFile)
-            SaveService.shared.showError("Couldn't add that \(name) because the Studio project isn't ready.")
+            SaveService.shared.showError(isVideo ? L10n.text("ProjectUIVideoNotReady") : L10n.text("ProjectUIImageNotReady"))
         }
     }
 
@@ -4078,7 +4205,7 @@ final class StudioViewModel: ObservableObject {
     func removeSelectedAnnotation() {
         guard let index = selectedAnnotationIndex else { return }
         if editAnnotation(at: index, { $0.removeAnnotation(at: index) }).changed {
-            announce(StudioEditorModel.annotationDeletedMessage)
+            announce(L10n.text("ProjectUIAnnotationDeleted"))
         }
     }
 
@@ -4378,18 +4505,18 @@ final class StudioViewModel: ObservableObject {
             }
             NSPasteboard.general.clearContents()
             guard NSPasteboard.general.writeObjects([item]) else {
-                let message = "The clipboard is unavailable. Try copying again."
+                let message = L10n.text("ProjectUIClipboardUnavailable")
                 annotationClipboardNotice = message
                 SaveService.shared.showError(message)
                 return
             }
-            annotationClipboardNotice = "Annotation copied."
+            annotationClipboardNotice = L10n.text("ProjectUICopied")
             refreshAnnotationClipboard()
-            announce("Annotation copied.")
+            announce(L10n.text("ProjectUICopied"))
             annotationCopyFeedback.didCopy(announcement: nil)
         } catch {
-            annotationClipboardNotice = error.localizedDescription
-            SaveService.shared.showError(error.localizedDescription)
+            annotationClipboardNotice = error.studioDisplayMessage
+            SaveService.shared.showError(error.studioDisplayMessage)
         }
     }
 
@@ -4429,16 +4556,16 @@ final class StudioViewModel: ObservableObject {
                     let canvas = StudioCanvasMath.naturalCanvas(project: project)
                     let frame = StudioLayoutResolver.resolve(project: project, time: time, canvasWidth: canvas.width, canvasHeight: canvas.height, events: events)
                     let visible = StudioAnnotationGeometry.resolve(annotation, index: index, frame: frame, time: time, canvasWidth: canvas.width, canvasHeight: canvas.height) != nil
-                    message = visible ? "Annotation pasted." : "Annotation pasted. It is not drawn at this playhead; check its attachment and visibility."
+                    message = visible ? L10n.text("ProjectUIPasted") : L10n.text("ProjectUIPastedInvisible")
                 } else {
-                    message = "Annotation pasted."
+                    message = L10n.text("ProjectUIPasted")
                 }
                 annotationClipboardNotice = message
                 announce(message)
             }
         } catch {
-            annotationClipboardNotice = error.localizedDescription
-            SaveService.shared.showError(error.localizedDescription)
+            annotationClipboardNotice = error.studioDisplayMessage
+            SaveService.shared.showError(error.studioDisplayMessage)
         }
     }
 
@@ -4454,7 +4581,7 @@ final class StudioViewModel: ObservableObject {
             return .follow
         }
         if result.changed {
-            announce("\(StudioEditorModel.annotationKindName(annotation.kind)) duplicated.")
+            announce(L10n.format("ProjectUIDuplicated", spokenAnnotationName(annotation.kind)))
         }
     }
 
@@ -4591,7 +4718,15 @@ final class StudioViewModel: ObservableObject {
     var canSplitSceneAtPlayhead: Bool { isEditable && (editor?.canSplitScene(at: playhead) ?? false) }
 
     /// Why the scene cannot be split at the playhead, in words, or nil when it can be.
-    var splitSceneExplanation: String? { editor?.splitSceneExplanation(at: playhead) }
+    var splitSceneExplanation: String? {
+        guard let reason = editor?.splitSceneExplanation(at: playhead) else { return nil }
+        switch reason {
+        case StudioEditorModel.noCameraForScenesExplanation: return L10n.text("ProjectUINoCamera")
+        case StudioEditorModel.sceneTooShortToSplitExplanation: return L10n.text("ProjectUIShortScene")
+        case StudioEditorModel.sceneStillMovingExplanation: return L10n.text("ProjectUISceneMoving")
+        default: return reason
+        }
+    }
 
     /// Whether the current scene can be deleted: any scene but the only one.
     var canRemoveCurrentScene: Bool { isEditable && (editor?.canRemoveScene(at: currentSceneIndex) ?? false) }
@@ -4615,7 +4750,7 @@ final class StudioViewModel: ObservableObject {
             }
             return
         }
-        announce(StudioEditorModel.sceneSplitMessage)
+        announce(L10n.text("ProjectUISceneSplit"))
         if !isPlaying, let lookTime = editor?.sceneLookTime(at: result.index) {
             scrub(to: lookTime)
         }
@@ -4630,7 +4765,7 @@ final class StudioViewModel: ObservableObject {
         edit { model in
             result = model.removeScene(at: index)
         }
-        announce(result.changed ? StudioEditorModel.sceneDeletedMessage : StudioEditorModel.onlySceneExplanation)
+        announce(result.changed ? L10n.text("ProjectUISceneDeleted") : L10n.text("ProjectUIOnlyScene"))
     }
 
     /// Moves where a scene starts, from the lane or the inspector, and shows the picture there:
@@ -4715,8 +4850,11 @@ final class StudioViewModel: ObservableObject {
     }
 
     private func announceCurrentScene() {
-        guard let editor else { return }
-        announce(editor.sceneAccessibilityText(at: editor.currentSceneIndex))
+        guard let editor, let range = editor.sceneRange(at: editor.currentSceneIndex) else { return }
+        let index = editor.currentSceneIndex
+        let layout = editor.hasCamera ? editor.project.scenes[index].layout : .screen
+        announce(L10n.format("LaneUISceneDescription", index + 1, editor.project.scenes.count,
+                             StudioLaneText.layout(layout), StudioLaneText.range(range.start, range.end)))
     }
 
     // MARK: - Trim
@@ -4916,7 +5054,7 @@ final class StudioViewModel: ObservableObject {
         guard !isTornDown, canExport, saveNow(), let editor else { return }
         guard paths == self.paths, let project = Self.movieProject(editor.manifest, omittingCaptions: omittingCaptions) else {
             reviewCaptionsBeforeExport()
-            reportCaptionProblem("The project changed. Check the captions and export again.")
+            reportCaptionProblem(L10n.text("ProjectUICheckCaptions"))
             return
         }
 
@@ -4976,7 +5114,7 @@ final class StudioViewModel: ObservableObject {
             } catch is CancellationError {
                 self?.exportDidNotFinish(message: nil)
             } catch {
-                self?.exportDidNotFinish(message: error.localizedDescription)
+                self?.exportDidNotFinish(message: error.studioDisplayMessage)
             }
         }
     }
@@ -4985,7 +5123,8 @@ final class StudioViewModel: ObservableObject {
         let wasAudio = isExportingAudio
         exportState = .idle
         if let message, !isTornDown {
-            SaveService.shared.showError("\(wasAudio ? "Studio audio export" : "Studio export") failed: \(message)")
+            SaveService.shared.showError(wasAudio ? L10n.format("ProjectUIAudioExportFailed", message)
+                : L10n.format("ProjectUIExportFailed", message))
         }
     }
 
@@ -5004,7 +5143,7 @@ final class StudioViewModel: ObservableObject {
     private func chooseExportDestination(
         paths: StudioProjectPaths,
         suggestedName: String,
-        title: String = "Export Video",
+        title: String = L10n.text("ProjectUIExportVideo"),
         contentType: UTType = .mpeg4Movie,
         fileExtension: String = "mp4"
     ) -> (url: URL, target: StudioExportDestination)? {
@@ -5014,12 +5153,12 @@ final class StudioViewModel: ObservableObject {
             let savedFile = try savedProjectFile()
             var folder = savedFile?.deletingLastPathComponent() ?? SaveService.shared.outputDirectoryURL(for: .video)
             if savedFile != nil && !FileManager.default.fileExists(atPath: folder.path) {
-                SaveService.shared.showNotice("The project folder is unavailable. Choose another folder for this export.")
+                SaveService.shared.showNotice(L10n.text("ProjectUIChooseAnotherFolder"))
                 folder = SaveService.shared.outputDirectoryURL(for: .video)
             }
             let panel = NSSavePanel()
             panel.title = title
-            panel.prompt = "Export"
+            panel.prompt = L10n.text("StudioExport")
             panel.allowedContentTypes = [contentType]
             panel.canCreateDirectories = true
             panel.directoryURL = folder
@@ -5047,12 +5186,12 @@ final class StudioViewModel: ObservableObject {
                     || path.lowercased().hasPrefix(protectedPath.lowercased() + "/")
             }) else {
                 throw NSError(domain: "TinyClipsStudioExport", code: 1, userInfo: [
-                    NSLocalizedDescriptionKey: "Choose another filename: exporting here would overwrite project data or a source recording."
+                    NSLocalizedDescriptionKey: L10n.text("ProjectUIOverwriteSource")
                 ])
             }
             return (chosen, target)
         } catch {
-            SaveService.shared.showError("The export destination could not be chosen: \(error.localizedDescription)")
+            SaveService.shared.showError(L10n.format("ProjectUIExportDestinationError", error.studioDisplayMessage))
             return nil
         }
     }
@@ -5083,7 +5222,7 @@ final class StudioViewModel: ObservableObject {
     func confirmAudioExportOptions(_ options: StudioAudioExportOptionsModel) {
         guard isChoosingAudioExportOptions else { return }
         guard !options.isTooLarge else {
-            SaveService.shared.showError(StudioExporter.Error.wavTooLarge.errorDescription ?? "")
+            SaveService.shared.showError(L10n.text("ProjectUIWavTooLarge"))
             return
         }
         CaptureSettings.shared.studioAudioExportChoice = options.choice
@@ -5107,17 +5246,17 @@ final class StudioViewModel: ObservableObject {
         guard let destination = chooseExportDestination(
             paths: paths,
             suggestedName: clipName,
-            title: "Export Audio",
+            title: L10n.text("StudioLabelExportAudio"),
             contentType: format.contentType,
             fileExtension: format.fileExtension
         ) else { return }
         // An audio export never replaces a file, such as the project's own movie.
         guard !FileManager.default.fileExists(atPath: destination.url.path) else {
-            SaveService.shared.showError("Choose a new filename: an audio export can’t replace an existing file.")
+            SaveService.shared.showError(L10n.text("ProjectUIAudioExists"))
             return
         }
         guard StudioAudioExportFileKind(pathExtension: destination.url.pathExtension) == .format(format) else {
-            SaveService.shared.showError("Choose a filename ending in .\(format.fileExtension) for \(format.label) audio.")
+            SaveService.shared.showError(L10n.format("ProjectUIAudioExtension", format.fileExtension, format.label))
             return
         }
         // A modal save panel can run other main-actor work. Export what is there now.
@@ -5147,13 +5286,13 @@ final class StudioViewModel: ObservableObject {
                 guard let self else { return }
                 self.exportState = .idle
                 SaveService.shared.showNotice(
-                    "Saved \(output.url.lastPathComponent) to \(output.url.deletingLastPathComponent().lastPathComponent).",
-                    title: "Audio Exported"
+                    L10n.format("ProjectUIAudioSaved", output.url.lastPathComponent, output.url.deletingLastPathComponent().lastPathComponent),
+                    title: L10n.text("ProjectUIAudioExported")
                 )
             } catch is CancellationError {
                 self?.exportDidNotFinish(message: nil)
             } catch {
-                self?.exportDidNotFinish(message: error.localizedDescription)
+                self?.exportDidNotFinish(message: error.studioDisplayMessage)
             }
         }
     }
@@ -5191,7 +5330,7 @@ final class StudioViewModel: ObservableObject {
         commitCaptionText()
         guard canEditPlan, canExportSegment(segmentID), let manifest,
               let step = segmentStep(segmentID, narrationIDs: []), step.duration > 0 else {
-            SaveService.shared.showError("Include and record this step before marking a highlight in it.")
+            SaveService.shared.showError(L10n.text("ProjectUIRecordStep"))
             return
         }
         let id = UUID().uuidString
@@ -5203,7 +5342,7 @@ final class StudioViewModel: ObservableObject {
         selectHighlight(key)
         guard let item = highlightItems.first(where: { $0.key == key }), let range = item.range else { return }
         scrubProject(to: range.lowerBound)
-        announce("\(item.name) added, \(StudioEditorModel.formattedTime(range.lowerBound)) to \(StudioEditorModel.formattedTime(range.upperBound)). Adjust it on the timeline.")
+        announce(L10n.format("ProjectUIStepHighlightAdded", item.name, StudioEditorModel.formattedTime(range.lowerBound), StudioEditorModel.formattedTime(range.upperBound)))
     }
 
     func saveHighlight(
@@ -5214,7 +5353,7 @@ final class StudioViewModel: ObservableObject {
         guard canEditPlan, let manifest, let segmentIndex = manifest.plan?.segments.firstIndex(where: {
             $0.id == step.segmentID
         }), segmentStep(step.segmentID, narrationIDs: narrationIDs) == step else {
-            SaveService.shared.showError("The step changed. Preview it again before saving the highlight.")
+            SaveService.shared.showError(L10n.text("ProjectUIStepPreview"))
             return false
         }
         do {
@@ -5227,10 +5366,10 @@ final class StudioViewModel: ObservableObject {
                 updated.plan?.segments[segmentIndex].highlights.append(highlight)
             }
             try commitAssembly(updated, selecting: editor?.selectedClip?.id)
-            announce("Saved highlight “\(highlight.name)”.")
+            announce(L10n.format("ProjectUIHighlightSaved", highlight.name))
             return true
         } catch {
-            SaveService.shared.showError(error.localizedDescription)
+            SaveService.shared.showError(error.studioDisplayMessage)
             return false
         }
     }
@@ -5241,16 +5380,16 @@ final class StudioViewModel: ObservableObject {
         guard canEditPlan, var updated = manifest, let segmentIndex = updated.plan?.segments.firstIndex(where: {
             $0.id == segmentID && $0.highlights.contains { $0.id == id }
         }) else {
-            SaveService.shared.showError("This highlight is no longer available.")
+            SaveService.shared.showError(L10n.text("ProjectUIHighlightGone"))
             return false
         }
         updated.plan?.segments[segmentIndex].highlights.removeAll { $0.id == id }
         do {
             try commitAssembly(updated, selecting: editor?.selectedClip?.id)
-            announce("Removed highlight.")
+            announce(L10n.text("ProjectUIHighlightRemoved"))
             return true
         } catch {
-            SaveService.shared.showError(error.localizedDescription)
+            SaveService.shared.showError(error.studioDisplayMessage)
             return false
         }
     }
@@ -5300,14 +5439,14 @@ final class StudioViewModel: ObservableObject {
               let step = segmentStep(id, narrationIDs: narrationIDs) else { return }
         if let highlight,
            !highlights(for: id).contains(highlight) || StudioSegmentExport.highlightRange(step, highlight: highlight) == nil {
-            SaveService.shared.showError("This highlight needs review. Mark new bounds and save it before exporting.")
+            SaveService.shared.showError(L10n.text("ProjectUIReviewHighlight"))
             return
         }
         let movie: StudioProject
         do {
             movie = try Self.segmentMovie(step.project, reviewedMix: reviewedMix, omittingCaptions: omittingCaptions)
         } catch {
-            SaveService.shared.showError(error.localizedDescription)
+            SaveService.shared.showError(error.studioDisplayMessage)
             return
         }
         segmentExportID = nil
@@ -5334,20 +5473,20 @@ final class StudioViewModel: ObservableObject {
         guard let destination = chooseExportDestination(paths: paths, suggestedName: title) else { return }
         // A step must not replace an existing movie, such as the project's own export.
         guard !FileManager.default.fileExists(atPath: destination.url.path) else {
-            SaveService.shared.showError("Choose a new filename: a step export can’t replace an existing file.")
+            SaveService.shared.showError(L10n.text("ProjectUIStepExists"))
             return
         }
         // The edit can change while the save panel is up. Export what the user reviewed or nothing.
         guard !isTornDown, canExportSegment(id), self.paths == paths,
               segmentStep(id, narrationIDs: narrationIDs) == step,
               highlight.map({ highlights(for: id).contains($0) }) ?? true else {
-            SaveService.shared.showError("The step changed. Open Export Step again to review it.")
+            SaveService.shared.showError(L10n.text("ProjectUIStepChanged"))
             return
         }
         let range: Range<Double>?
         if let highlight {
             guard let resolved = StudioSegmentExport.highlightRange(step, highlight: highlight) else {
-                SaveService.shared.showError("This highlight needs review. Mark new bounds and save it before exporting.")
+                SaveService.shared.showError(L10n.text("ProjectUIReviewHighlight"))
                 return
             }
             range = resolved
@@ -5384,11 +5523,15 @@ final class StudioViewModel: ObservableObject {
                 guard let self else { return }
                 self.exportState = .idle
                 SaveService.shared.handleSavedFile(url: url, type: .video)
-                self.announce("Exported \(highlight?.name ?? (step.title.isEmpty ? "the step" : step.title)).")
+                if let name = highlight?.name ?? (step.title.isEmpty ? nil : step.title) {
+                    self.announce(L10n.format("ProjectUIExported", name))
+                } else {
+                    self.announce(L10n.text("ProjectUIStepExported"))
+                }
             } catch is CancellationError {
                 self?.exportDidNotFinish(message: nil)
             } catch {
-                self?.exportDidNotFinish(message: error.localizedDescription)
+                self?.exportDidNotFinish(message: error.studioDisplayMessage)
             }
         }
     }
@@ -5398,7 +5541,7 @@ final class StudioViewModel: ObservableObject {
         if omittingCaptions { return StudioFinishedCaptionTrack.omittingForMovie(step) }
         guard StudioFinishedCaptionTrack.wouldDrawStale(step) else { return step }
         guard let reviewedMix else {
-            throw StudioProjectError.invalidProject("Review the captions for this step, or export it without captions.")
+            throw StudioProjectError.invalidProject(L10n.text("ProjectUIStepCaptions"))
         }
         return try StudioSegmentExport.markingReviewed(step, reviewedMix: reviewedMix)
     }
@@ -5419,10 +5562,10 @@ final class StudioViewModel: ObservableObject {
         pause()
 
         let alert = NSAlert()
-        alert.messageText = "Close Studio?"
-        alert.informativeText = "Your edits are saved with the project, and you can reopen it from the Clips Library. You can turn off this confirmation in General settings."
-        alert.addButton(withTitle: "Close Studio")
-        alert.addButton(withTitle: "Cancel")
+        alert.messageText = L10n.text("ProjectUIConfirmClose")
+        alert.informativeText = L10n.text("ProjectUICloseDescription")
+        alert.addButton(withTitle: L10n.text("ProjectUICloseStudio"))
+        alert.addButton(withTitle: L10n.text("StudioCancel"))
         return alert.runModal() == .alertFirstButtonReturn
     }
 
@@ -5482,10 +5625,10 @@ final class StudioViewModel: ObservableObject {
                 folder = savedFile.deletingLastPathComponent()
             } else {
                 let panel = NSSavePanel()
-                panel.title = saveAs ? "Save Project As" : "Save Project"
-                panel.message = "Saves the recordings and a .tinyclips file in a folder of this name."
-                panel.prompt = "Save"
-                panel.nameFieldLabel = "Folder name:"
+                panel.title = saveAs ? L10n.text("ProjectUISaveAs") : L10n.text("StudioSaveProject")
+                panel.message = L10n.text("ProjectUISaveIntro")
+                panel.prompt = L10n.text("StudioLabelSave")
+                panel.nameFieldLabel = L10n.text("ProjectUIFolderName")
                 panel.nameFieldStringValue = StudioProjectStore.folderName(for: clipName)
                 panel.canCreateDirectories = true
                 panel.isExtensionHidden = false
@@ -5495,7 +5638,7 @@ final class StudioViewModel: ObservableObject {
                 folder = chosen
             }
         } catch {
-            SaveService.shared.showError("Studio could not locate the saved project: \(error.localizedDescription)")
+            SaveService.shared.showError(L10n.format("ProjectUILocateFailure", error.studioDisplayMessage))
             return
         }
 
@@ -5503,7 +5646,7 @@ final class StudioViewModel: ObservableObject {
         let id = projectID
         // Editing waits while the folder is written, so this is what the folder gets.
         let saving = editor?.editableState
-        busyMessage = "Saving project…"
+        busyMessage = L10n.text("ProjectUISaving")
         Task { [weak self] in
             let result: Result<URL?, Error> = await Task.detached(priority: .userInitiated) {
                 Result {
@@ -5528,10 +5671,10 @@ final class StudioViewModel: ObservableObject {
             self.busyMessage = nil
             switch result {
             case .failure(let error):
-                SaveService.shared.showError("Studio could not save this project: \(error.localizedDescription)")
+                SaveService.shared.showError(L10n.format("ProjectUISaveFailure", error.studioDisplayMessage))
             case .success(let firstSavedFile):
                 self.projectSaveBaseline = saving
-                SaveService.shared.showNotice("Project saved to the folder \(folder.lastPathComponent).")
+                SaveService.shared.showNotice(L10n.format("ProjectUISavedFolder", folder.lastPathComponent))
                 if closingAfterward {
                     self.requestClose?()
                     return
@@ -5555,9 +5698,9 @@ final class StudioViewModel: ObservableObject {
         let store = store
         let currentID = projectID
         Task { [weak self] in
-            let note = await Task.detached(priority: .userInitiated) {
+            let summary = await Task.detached(priority: .userInitiated) { () -> StudioProjectSummary? in
                 do {
-                    return try store.listSummaries().first { $0.id == currentID }?.takeDeletionNote
+                    return try store.listSummaries().first { $0.id == currentID }
                 } catch {
                     // The prompt still opens, without the note.
                     NSLog("Studio could not read the project's takes: %@", error.localizedDescription)
@@ -5570,12 +5713,18 @@ final class StudioViewModel: ObservableObject {
 
             let alert = NSAlert()
             alert.alertStyle = .warning
-            alert.messageText = "Delete “\(self.clipName)”?"
-            alert.informativeText = "The recording and every edit are removed from Tiny Clips Studio. Videos you exported and folders you saved this project to are not deleted. This cannot be undone."
-                + (note.map { " " + $0 } ?? "")
+            alert.messageText = L10n.format("ProjectUIDeleteTitle", self.clipDisplayName)
+            alert.informativeText = L10n.text("ProjectUIDeleteDescription")
+            if let takeOf = summary?.takeOf {
+                let name = takeOf.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                alert.informativeText += " " + L10n.format("ProjectListKeepCopy", name.isEmpty ? L10n.text("MenuUntitledRecording") : name)
+            }
+            if let count = summary?.takeCount, count > 0 {
+                alert.informativeText += " " + (count == 1 ? L10n.text("ProjectListKeepTake") : L10n.format("ProjectListKeepTakes", count))
+            }
             // Keep standard button contrast and make Cancel the safe default.
-            alert.addButton(withTitle: "Cancel")
-            alert.addButton(withTitle: "Delete Project")
+            alert.addButton(withTitle: L10n.text("StudioCancel"))
+            alert.addButton(withTitle: L10n.text("MenuDeleteProject"))
             guard alert.runModal() == .alertSecondButtonReturn, self.canDeleteProject else { return }
 
             self.exportState = self.exportState.notClosingAfterward
@@ -5600,13 +5749,13 @@ final class StudioViewModel: ObservableObject {
 
         if isExporting {
             let alert = NSAlert()
-            alert.messageText = "An export is still running."
-            alert.informativeText = "Closing the window stops the export. Your edits are kept."
+            alert.messageText = L10n.text("ProjectUIExportRunning")
+            alert.informativeText = L10n.text("ProjectUICloseExport")
             if finishedCaptionDraft != nil {
-                alert.informativeText += " Your unapplied caption draft will be discarded."
+                alert.informativeText += " " + L10n.text("ProjectUILoseDraft")
             }
-            alert.addButton(withTitle: "Keep Exporting")
-            alert.addButton(withTitle: "Stop and Close")
+            alert.addButton(withTitle: L10n.text("ProjectUIKeepExporting"))
+            alert.addButton(withTitle: L10n.text("ProjectUIStopClose"))
             guard alert.runModal() == .alertSecondButtonReturn else { return false }
             exportState = exportState.notClosingAfterward
             exportTask?.cancel()
@@ -5615,10 +5764,10 @@ final class StudioViewModel: ObservableObject {
 
         if finishedCaptionDraft != nil || isGeneratingCaptions {
             let alert = NSAlert()
-            alert.messageText = isGeneratingCaptions ? "Stop generating captions?" : "Close without applying the caption draft?"
-            alert.informativeText = "The existing captions are kept. The proposed captions won’t be saved."
-            alert.addButton(withTitle: "Keep Editing")
-            alert.addButton(withTitle: "Continue Closing")
+            alert.messageText = isGeneratingCaptions ? L10n.text("ProjectUIStopGenerating") : L10n.text("ProjectUICloseWithoutApplying")
+            alert.informativeText = L10n.text("ProjectUIKeepCaptions")
+            alert.addButton(withTitle: L10n.text("TrimKeepEditing"))
+            alert.addButton(withTitle: L10n.text("ProjectUIContinueClosing"))
             guard alert.runModal() == .alertSecondButtonReturn else { return false }
             if isGeneratingCaptions {
                 captionJob = nil
@@ -5658,10 +5807,9 @@ final class StudioViewModel: ObservableObject {
 
     private func offerMovieWithoutCaptions(in alert: NSAlert, keepingDraft: Bool) -> Bool {
         guard activeCaptionsStale, canExport else { return false }
-        let effect = keepingDraft ? "The project stays in your drafts."
-            : "After export, choose whether to save the project changes."
-        alert.informativeText += "\n\n\(StudioCaptionPanelText.stale). You can export just this movie without captions. \(effect)"
-        alert.addButton(withTitle: "Export without captions…")
+        alert.informativeText += "\n\n" + (keepingDraft ? L10n.text("ProjectUICaptionlessDraft")
+            : L10n.text("ProjectUICaptionlessSave"))
+        alert.addButton(withTitle: L10n.text("ProjectUIExportWithoutCaptions"))
         return true
     }
 
@@ -5669,17 +5817,17 @@ final class StudioViewModel: ObservableObject {
         pause()
         let alert = NSAlert()
         if isPlanned {
-            alert.messageText = "Keep this plan?"
-            alert.informativeText = "It has not been saved as a project. Keep it as a draft to continue later from the Clips Library or Studio Recording…, or delete it."
+            alert.messageText = L10n.text("ProjectUIKeepPlan")
+            alert.informativeText = L10n.text("ProjectUIKeepPlanDescription")
         } else {
-            alert.messageText = "Keep this recording?"
-            alert.informativeText = "It has not been saved as a project. Keep it as a draft to finish later from Settings → Studio → Drafts, or delete it."
+            alert.messageText = L10n.text("ProjectUIKeepRecording")
+            alert.informativeText = L10n.text("ProjectUIDraftDescription")
         }
-        alert.addButton(withTitle: "Keep as Draft")
+        alert.addButton(withTitle: L10n.text("ProjectUIKeepDraft"))
         // Standard styling keeps Delete legible against either alert appearance.
-        alert.addButton(withTitle: "Delete")
+        alert.addButton(withTitle: L10n.text("StudioLabelDelete"))
         let offersMovie = offerMovieWithoutCaptions(in: alert, keepingDraft: true)
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: L10n.text("StudioCancel"))
 
         switch alert.runModal() {
         case .alertFirstButtonReturn:
@@ -5698,12 +5846,12 @@ final class StudioViewModel: ObservableObject {
     private func askAboutUnsavedChanges(offeringExport: Bool = true) -> Bool {
         pause()
         let alert = NSAlert()
-        alert.messageText = "Save changes to “\(clipName)”?"
-        alert.informativeText = "This project has changes that are not in its project folder. If you don’t save, the changes you made since it was last saved are lost."
-        alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Don’t Save")
+        alert.messageText = L10n.format("ProjectUISaveChangesTitle", clipDisplayName)
+        alert.informativeText = L10n.text("ProjectUIUnsavedChanges")
+        alert.addButton(withTitle: L10n.text("StudioLabelSave"))
+        alert.addButton(withTitle: L10n.text("ProjectUIDontSave"))
         let offersMovie = offeringExport && offerMovieWithoutCaptions(in: alert, keepingDraft: false)
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: L10n.text("StudioCancel"))
 
         switch alert.runModal() {
         case .alertFirstButtonReturn:
@@ -5765,7 +5913,7 @@ final class StudioViewModel: ObservableObject {
             do {
                 try store.delete(id: projectID)
             } catch {
-                SaveService.shared.showError("Studio could not delete the project: \(error.localizedDescription)")
+                SaveService.shared.showError(L10n.format("ProjectUIDeleteFailure", error.studioDisplayMessage))
             }
             return
         }
@@ -5946,7 +6094,7 @@ final class StudioViewModel: ObservableObject {
         let isChanged = model.editableState != before
         if isChanged {
             do { try updateTimeline(StudioTimelineMap(project: model.manifest), for: model.manifest) } catch {
-                SaveService.shared.showError(error.localizedDescription)
+                SaveService.shared.showError(error.studioDisplayMessage)
                 return
             }
         }
@@ -6158,9 +6306,9 @@ final class StudioViewModel: ObservableObject {
             if model.manifest.schemaVersion >= 3 {
                 pause()
                 player?.replaceCurrentItem(with: nil)
-                becomeUnavailable("Studio preview failed: \(error.localizedDescription)")
+                becomeUnavailable(L10n.format("ProjectUIPreviewFailure", error.studioDisplayMessage))
             } else {
-                SaveService.shared.showError("Studio preview failed: \(error.localizedDescription)")
+                SaveService.shared.showError(L10n.format("ProjectUIPreviewFailure", error.studioDisplayMessage))
             }
         }
     }
@@ -6203,14 +6351,14 @@ final class StudioViewModel: ObservableObject {
         saveTask = nil
         guard hasUnsavedEdits, let model = editor else { return true }
         do {
-            guard let diskState else { throw StudioProjectError.invalidProject("Reopen the project before saving edits.") }
+            guard let diskState else { throw StudioProjectError.invalidProject(L10n.text("ProjectUIReopenToSave")) }
             let saved = try store.saveEdits(model.editableState, id: projectID, expected: diskState)
             self.diskState = StudioEditableState(project: saved)
             editor?.refreshBookkeeping(from: saved)
             hasUnsavedEdits = false
             return true
         } catch {
-            SaveService.shared.showError("Studio could not save this project: \(error.localizedDescription)")
+            SaveService.shared.showError(L10n.format("ProjectUISaveFailure", error.studioDisplayMessage))
             return false
         }
     }
@@ -6283,7 +6431,7 @@ final class StudioViewModel: ObservableObject {
                 guard let self else { return }
                 self.isStartingPlayback = false
                 guard !self.isTornDown else { return }
-                SaveService.shared.showError("Studio preview failed: \(error.localizedDescription)")
+                SaveService.shared.showError(L10n.format("ProjectUIPreviewFailure", error.studioDisplayMessage))
             }
         }
     }
@@ -6506,7 +6654,7 @@ extension StudioViewModel {
     }
 
     func demoKitOutputFolder(_ folder: URL) throws -> URL {
-        guard let paths else { throw StudioEditorInputError("The Studio project is no longer open.") }
+        guard let paths else { throw StudioEditorInputError(L10n.text("ProjectUIClosed")) }
         var projectFolders = [paths.projectDirectory]
         if let linked = (try? savedProjectFile()) ?? (try? store.savedDestination(id: projectID))?.file {
             projectFolders.append(linked.deletingLastPathComponent())
@@ -6518,7 +6666,7 @@ extension StudioViewModel {
 // MARK: - Frame and GIF
 
 extension StudioViewModel {
-    private static let gifFailureMessage = "Couldn't make the GIF. Try again."
+    private static let gifFailureMessage = L10n.text("ProjectUIGifFailed")
 
     /// Whether Annotate, Copy and Save Frame, and Make GIF can start: something is recorded, the
     /// preview can be drawn, and no other frame, GIF or export is being prepared.
@@ -6528,8 +6676,8 @@ extension StudioViewModel {
     }
 
     var makeGifHelp: String {
-        if isPlanOnly { return StudioExporter.Error.planOnly.errorDescription ?? "" }
-        return "Make a silent GIF of up to 30 seconds of the finished video and edit it in the GIF editor"
+        if isPlanOnly { return L10n.text("StudioPlanOnlyHelp") }
+        return L10n.text("StudioGifHelp")
     }
 
     /// Opens the finished frame at the playhead in the screenshot editor. Studio stays open and
@@ -6539,43 +6687,43 @@ extension StudioViewModel {
             frameAnnotation.focus()
             return
         }
-        renderFrame(failure: FrameAnnotationHandoff.failureMessage) { viewModel, image in
+        renderFrame(failure: L10n.text("ProjectUIOpenFrame")) { viewModel, image in
             viewModel.frameAnnotation.open(image) { [weak viewModel] error in
                 guard let viewModel, !viewModel.isTornDown else { return }
-                if let error {
-                    SaveService.shared.showError(error)
+                if error != nil {
+                    SaveService.shared.showError(L10n.text("ProjectUIOpenFrame"))
                     return
                 }
                 viewModel.presentWindow?()
-                viewModel.announce("Back to Studio.")
+                viewModel.announce(L10n.text("ProjectUIBackAnnouncement"))
             }
         }
     }
 
     func copyFrame() {
-        let failure = "Could not copy the frame to the clipboard."
+        let failure = L10n.text("TrimCopyFailed")
         renderFrame(failure: failure) { viewModel, image in
             guard SaveService.shared.copyImageToClipboard(NSImage(cgImage: image, size: .zero)) else {
                 SaveService.shared.showError(failure)
                 return
             }
-            viewModel.frameCopyFeedback.showToast(String(localized: "Copied frame"))
+            viewModel.frameCopyFeedback.showToast(L10n.text("TrimCopiedFrame"))
         }
     }
 
     /// Saves the frame at the playhead into the screenshot folder, as the video editor's Save
     /// Frame as Image does.
     func saveFrame() {
-        renderFrame(failure: "Could not save the frame. Try Save Frame as Image again.") { viewModel, image in
+        renderFrame(failure: L10n.text("ProjectUIRetryFrame")) { viewModel, image in
             let outputURL = SaveService.shared.generateURL(for: .screenshot, stemSuffix: "Frame")
             do {
                 _ = try ScreenshotCapture.saveImage(image, to: outputURL)
             } catch {
-                SaveService.shared.showError("Could not save the frame: \(error.localizedDescription)")
+                SaveService.shared.showError(L10n.format("TrimFrameSaveError", error.studioDisplayMessage))
                 return
             }
             SaveService.shared.handleSavedFile(url: outputURL, type: .screenshot)
-            viewModel.frameCopyFeedback.showToast("Frame saved as \(outputURL.lastPathComponent).")
+            viewModel.frameCopyFeedback.showToast(L10n.format("ProjectUIFrameSaved", outputURL.lastPathComponent))
         }
     }
 
@@ -6586,7 +6734,7 @@ extension StudioViewModel {
         guard canUseFrame, let snapshot = demoKitSnapshot else { return }
         pause()
         guard !snapshot.wouldDrawStaleCaptions else {
-            SaveService.shared.showError(StudioFinishedCaptionTrack.reviewMessage)
+            SaveService.shared.showError(L10n.text("ProjectUIReviewOrOmit"))
             return
         }
         let time = projectPlayhead
@@ -6614,7 +6762,7 @@ extension StudioViewModel {
 
     private static func frameErrorMessage(_ error: Error, fallback: String) -> String {
         if let exportError = error as? StudioExporter.Error, case .staleFinishedCaptions = exportError {
-            return StudioFinishedCaptionTrack.reviewMessage
+            return L10n.text("ProjectUIReviewOrOmit")
         }
         return fallback
     }
@@ -6646,12 +6794,12 @@ extension StudioViewModel {
     /// Opens the GIF editor on a highlight's range of the finished video.
     func makeGif(of item: StudioHighlightItem) {
         guard let range = item.range else {
-            SaveService.shared.showError(StudioHighlightText.needsReviewMessage)
+            SaveService.shared.showError(L10n.text("StudioGifReview"))
             return
         }
         let gif = StudioGifRange(range).clamped(to: videoDuration)
         guard gif.problem == nil else {
-            SaveService.shared.showError(gif.length > StudioGifRange.longest ? StudioHighlightText.tooLongForGif : StudioHighlightText.emptyMessage)
+            SaveService.shared.showError(gif.length > StudioGifRange.longest ? L10n.text("StudioGifTooLong") : L10n.text("ProjectUIEmptyHighlight"))
             return
         }
         startGif(gif)
@@ -6664,7 +6812,7 @@ extension StudioViewModel {
         gifTask = nil
         gifRequestID = nil
         isPreparingGif = false
-        announce("Preparation cancelled.")
+        announce(L10n.text("ProjectUIPreparationCancelled"))
     }
 
     /// Renders `range` of the finished video, silent at 1x, at the GIF frame rate and width the
@@ -6675,7 +6823,7 @@ extension StudioViewModel {
         guard canUseFrame, let snapshot = demoKitSnapshot else { return }
         pause()
         guard !snapshot.wouldDrawStaleCaptions else {
-            SaveService.shared.showError(StudioFinishedCaptionTrack.reviewMessage)
+            SaveService.shared.showError(L10n.text("ProjectUIReviewOrOmit"))
             return
         }
         let settings = CaptureSettings.shared
@@ -6692,7 +6840,7 @@ extension StudioViewModel {
         }
         gifRequestID = id
         isPreparingGif = true
-        announce("Preparing GIF… Esc to cancel.")
+        announce(L10n.text("LaneUIPreparingGif"))
         gifTask = Task { [weak self] in
             do {
                 let source = try await StudioFrameExport.gifSource(
@@ -6729,7 +6877,7 @@ extension StudioViewModel {
     private func gifEditorDidClose(_ id: UUID) {
         guard openGifRequests.remove(id) != nil, !isTornDown else { return }
         presentWindow?()
-        announce("Back to Studio.")
+        announce(L10n.text("ProjectUIBackAnnouncement"))
     }
 }
 
@@ -6815,7 +6963,14 @@ extension StudioViewModel {
         if let range = item.range {
             scrubProject(to: range.lowerBound)
         }
-        announce(StudioHighlightText.accessibilityLabel(item))
+        announce(spokenHighlight(item))
+    }
+
+    private func spokenHighlight(_ item: StudioHighlightItem) -> String {
+        let detail = item.needsReview ? L10n.text("LaneUIReview") : StudioLaneText.seconds(item.duration)
+        return item.isStep
+            ? L10n.format("LaneUIStepHighlight", item.tag, item.name, detail)
+            : L10n.format("LaneUIHighlightDescription", item.tag, item.name, detail)
     }
 
     /// Puts the cursor in the selected highlight's name in the highlight bar.
@@ -6826,7 +6981,7 @@ extension StudioViewModel {
 
     func jumpToHighlight(_ item: StudioHighlightItem, out: Bool) {
         guard let range = item.range else {
-            SaveService.shared.showError(StudioHighlightText.needsReviewMessage)
+            SaveService.shared.showError(L10n.text("StudioGifReview"))
             return
         }
         selectHighlight(item.key)
@@ -6994,7 +7149,7 @@ extension StudioViewModel {
         commitSegmentText()
         commitCaptionText()
         guard canEditHighlights, let manifest, let editor else { return }
-        if let message = StudioHighlightText.upgradeMessage(manifest), !confirmHighlightUpgrade(message, project: manifest) { return }
+        if manifest.schemaVersion < StudioProjectHighlight.minimumSchemaVersion, !confirmHighlightUpgrade(project: manifest) { return }
         let id = UUID().uuidString
         let trimmed = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let title = trimmed.isEmpty ? StudioHighlights.nextName(existing: StudioHighlights.names(in: manifest)) : trimmed
@@ -7005,9 +7160,9 @@ extension StudioViewModel {
             if self.isTimelineExpanded { self.setHighlightLaneShown(true) }
             self.selectHighlight(key)
             if let range = item.range {
-                self.announce("\(item.name) added, \(StudioEditorModel.formattedTime(range.lowerBound)) to \(StudioEditorModel.formattedTime(range.upperBound)).")
+                self.announce(L10n.format("ProjectUIHighlightAdded", item.name, StudioEditorModel.formattedTime(range.lowerBound), StudioEditorModel.formattedTime(range.upperBound)))
             } else {
-                self.announce("Added \(StudioHighlightText.accessibilityLabel(item)).")
+                self.announce(L10n.format("ProjectUIAdded", self.spokenHighlight(item)))
             }
             guard let then else { return }
             // An assembly is still finishing when it reports; what comes next starts after it.
@@ -7016,31 +7171,31 @@ extension StudioViewModel {
         guard let map = timelineMap else {
             guard manifest.schemaVersion < 2, !manifest.isPlanOnly else { return }
             let playheadTime = editor.outputTime(forSourceTime: playhead)
-            runAssembly(message: "Adding highlight…", didCommit: finish) { [self] destination in
+            runAssembly(message: L10n.text("ProjectUIAddingHighlight"), didCommit: finish) { [self] destination in
                 let prepared = try await store.prepareTimelineBase(destination: destination)
                 guard let clipID = prepared.base.timeline?.clips.first?.id,
                       let converted = try StudioTimelineMap(project: prepared.base) else {
-                    throw StudioEditorInputError("There is no video to add the highlight to.")
+                    throw StudioEditorInputError(L10n.text("ProjectUINoVideoForHighlight"))
                 }
                 var model = StudioEditorModel(project: prepared.base)
                 model.selectClip(id: clipID)
                 guard let range = StudioViewModel.highlightRange(
                         request, in: prepared.base, map: converted, playhead: playheadTime, frame: frame),
                       model.setProjectHighlight(id: id, name: title, range: range) else {
-                    throw StudioEditorInputError("Couldn't add a highlight there.")
+                    throw StudioEditorInputError(L10n.text("ProjectUIHighlightError"))
                 }
                 return (model.manifest, clipID, [prepared])
             }
             return
         }
         guard let range = Self.highlightRange(request, in: manifest, map: map, playhead: projectPlayhead, frame: frame) else {
-            SaveService.shared.showError("Couldn't add a highlight there.")
+            SaveService.shared.showError(L10n.text("ProjectUIHighlightError"))
             return
         }
         var added = false
         edit { added = $0.setProjectHighlight(id: id, name: title, range: range) }
         guard added else {
-            SaveService.shared.showError("Couldn't add a highlight there.")
+            SaveService.shared.showError(L10n.text("ProjectUIHighlightError"))
             return
         }
         finish()
@@ -7061,14 +7216,20 @@ extension StudioViewModel {
     }
 
     /// As finished captions confirm theirs: once, before the edit that upgrades the project.
-    private func confirmHighlightUpgrade(_ message: String, project: StudioProject) -> Bool {
+    private func confirmHighlightUpgrade(project: StudioProject) -> Bool {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Upgrade this Studio project?"
-        alert.informativeText = message
-        alert.addButton(withTitle: "Cancel")
+        alert.messageText = L10n.text("StudioSpeechUpgradeQuestion")
+        alert.informativeText = L10n.text("ProjectUIHighlightUpgrade")
+        if project.schemaVersion == 1 {
+            alert.informativeText += " " + L10n.text("StudioSpeechOneClip")
+            if project.sources.screen.external {
+                alert.informativeText += " " + L10n.text("StudioSpeechCopyOriginal")
+            }
+        }
+        alert.addButton(withTitle: L10n.text("StudioCancel"))
         let copy = project.schemaVersion == 1 && project.sources.screen.external
-        alert.addButton(withTitle: copy ? "Copy and Add" : "Upgrade and Add")
+        alert.addButton(withTitle: copy ? L10n.text("ProjectUICopyAdd") : L10n.text("ProjectUIUpgradeAdd"))
         return alert.runModal() == .alertSecondButtonReturn
     }
 
@@ -7109,7 +7270,7 @@ extension StudioViewModel {
             end = min(bounds.upperBound, start + max(frame, item.range.map { $0.upperBound - $0.lowerBound } ?? frame))
         }
         guard end > start else { return }
-        if setHighlightRange(item.key, start..<end) { announce("In set to \(StudioEditorModel.formattedTime(start)).") }
+        if setHighlightRange(item.key, start..<end) { announce(L10n.format("ProjectUIInSet", StudioEditorModel.formattedTime(start))) }
     }
 
     /// Set Out at Playhead (Shift-O). With no highlight selected, adds one that ends at the
@@ -7128,7 +7289,7 @@ extension StudioViewModel {
             start = max(bounds.lowerBound, end - max(frame, item.range.map { $0.upperBound - $0.lowerBound } ?? frame))
         }
         guard end > start else { return }
-        if setHighlightRange(item.key, start..<end) { announce("Out set to \(StudioEditorModel.formattedTime(end)).") }
+        if setHighlightRange(item.key, start..<end) { announce(L10n.format("ProjectUIOutSet", StudioEditorModel.formattedTime(end))) }
     }
 
     func renameHighlight(_ key: StudioHighlightKey, to name: String) {
@@ -7141,7 +7302,7 @@ extension StudioViewModel {
                   let segmentIndex = updated.plan?.segments.firstIndex(where: { $0.id == segmentID }),
                   let index = updated.plan?.segments[segmentIndex].highlights.firstIndex(where: { $0.id == key.id }) else { return }
             updated.plan?.segments[segmentIndex].highlights[index].name = trimmed
-            do { try commitAssembly(updated, selecting: selectedClipID) } catch { SaveService.shared.showError(error.localizedDescription) }
+            do { try commitAssembly(updated, selecting: selectedClipID) } catch { SaveService.shared.showError(error.studioDisplayMessage) }
             return
         }
         guard canEditHighlights else { return }
@@ -7160,7 +7321,7 @@ extension StudioViewModel {
         edit { removed = $0.removeProjectHighlight(id: item.key.id) }
         guard removed else { return }
         if selectedHighlightKey == item.key { selectedHighlightKey = nil }
-        announce("Removed \(item.name).")
+        announce(L10n.format("ProjectUIRemoved", item.name))
     }
 
     func duplicateHighlight(_ item: StudioHighlightItem) {
@@ -7181,7 +7342,7 @@ extension StudioViewModel {
                 try commitAssembly(updated, selecting: selectedClipID)
                 selectHighlight(StudioHighlightKey(segmentID: segmentID, id: newID))
             } catch {
-                SaveService.shared.showError(error.localizedDescription)
+                SaveService.shared.showError(error.studioDisplayMessage)
             }
             return
         }
@@ -7200,7 +7361,7 @@ extension StudioViewModel {
             guard let highlight = highlights(for: segmentID).first(where: { $0.id == item.key.id }),
                   let step = segmentStep(segmentID, narrationIDs: []),
                   let local = StudioHighlights.fixedStepRange(manifest, segmentID: segmentID, highlight: highlight) else {
-                SaveService.shared.showError("Couldn't find where this highlight belongs. Drag across the Highlights lane to mark it again.")
+                SaveService.shared.showError(L10n.text("ProjectUIHighlightLost"))
                 return
             }
             range = (local.lowerBound + step.origin)..<(local.upperBound + step.origin)
@@ -7209,7 +7370,7 @@ extension StudioViewModel {
             range = StudioHighlights.fixedProjectRange(highlight, in: map)
         }
         guard let range else {
-            SaveService.shared.showError("Couldn't find where this highlight belongs. Drag across the Highlights lane to mark it again.")
+            SaveService.shared.showError(L10n.text("ProjectUIHighlightLost"))
             return
         }
         if setHighlightRange(item.key, range) {
@@ -7223,7 +7384,7 @@ extension StudioViewModel {
     func playHighlight(_ item: StudioHighlightItem, loop: Bool) {
         guard isEditable, !isPlanOnly, timelineMap != nil else { return }
         guard let range = item.range else {
-            SaveService.shared.showError(StudioHighlightText.needsReviewMessage)
+            SaveService.shared.showError(L10n.text("StudioGifReview"))
             return
         }
         commitCaptionText()
@@ -7279,8 +7440,8 @@ extension StudioViewModel {
     /// Make GIF's help for the selected highlight: why it can't, or what it does.
     var makeGifReason: String? {
         guard let item = selectedHighlight else { return nil }
-        if item.needsReview { return StudioHighlightText.needsReviewMessage }
-        if item.duration > StudioGifRange.longest + 0.000_001 { return StudioHighlightText.tooLongForGif }
+        if item.needsReview { return L10n.text("StudioGifReview") }
+        if item.duration > StudioGifRange.longest + 0.000_001 { return L10n.text("StudioGifTooLong") }
         return nil
     }
 
@@ -7294,7 +7455,7 @@ extension StudioViewModel {
         guard let item = chosen ?? selectedHighlight, !isTornDown, canExport, exportState.isIdle, !isChoosingDestination,
               let paths else { return }
         guard let range = item.range else {
-            SaveService.shared.showError(StudioHighlightText.needsReviewMessage)
+            SaveService.shared.showError(L10n.text("StudioGifReview"))
             return
         }
         guard !activeCaptionsStale else {
@@ -7303,16 +7464,16 @@ extension StudioViewModel {
         }
         pause()
         let title = StudioPlanChapters.publicTitle(item.name) ?? clipName
-        guard let destination = chooseExportDestination(paths: paths, suggestedName: title, title: "Export Highlight Video") else { return }
+        guard let destination = chooseExportDestination(paths: paths, suggestedName: title, title: L10n.text("ProjectUIExportHighlight")) else { return }
         guard !FileManager.default.fileExists(atPath: destination.url.path) else {
-            SaveService.shared.showError("Choose a new filename: a highlight export can’t replace an existing file.")
+            SaveService.shared.showError(L10n.text("ProjectUIHighlightExists"))
             return
         }
         commitCaptionText()
         guard !isTornDown, canExport, paths == self.paths, saveNow(), let editor,
               highlightItems.first(where: { $0.key == item.key })?.range == range,
               let movie = Self.movieProject(editor.manifest, omittingCaptions: false) else {
-            SaveService.shared.showError("The highlight changed. Export it again.")
+            SaveService.shared.showError(L10n.text("ProjectUIHighlightChanged"))
             return
         }
         let choice = CaptureSettings.shared.studioExportChoice
@@ -7344,11 +7505,11 @@ extension StudioViewModel {
                 guard let self else { return }
                 self.exportState = .idle
                 SaveService.shared.handleSavedFile(url: url, type: .video)
-                self.announce("Exported \(item.name).")
+                self.announce(L10n.format("ProjectUIExported", item.name))
             } catch is CancellationError {
                 self?.exportDidNotFinish(message: nil)
             } catch {
-                self?.exportDidNotFinish(message: error.localizedDescription)
+                self?.exportDidNotFinish(message: error.studioDisplayMessage)
             }
         }
     }

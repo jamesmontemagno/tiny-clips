@@ -18,7 +18,7 @@ public sealed partial class StudioStylesPanel : UserControl
     private readonly StudioStyleCatalog _catalog = App.Services.GetRequiredService<StudioStyleCatalog>();
     private readonly Func<nint> _windowHandle;
     private readonly StyleListView _view = new();
-    private readonly Button _reload = new() { Content = "Reload styles" };
+    private readonly Button _reload = new() { Content = AppText.Get("SavedStyleReload") };
     private Guid? _requestedStyle;
     private bool _hasFocusRequest;
 
@@ -27,27 +27,27 @@ public sealed partial class StudioStylesPanel : UserControl
         _windowHandle = windowHandle;
         _view.Configure(
             "Studio",
-            "Studio",
-            "A Studio style is the look of a project: background, frame, screen card, camera, new marks, click highlights, pointer and captions.",
-            "Studio styles",
-            "No saved Studio styles yet. Create one here, or save the look of a project from Studio.");
+            AppText.Get("PickerStudio"),
+            AppText.Get("SearchStudioDetail"),
+            AppText.Get("SearchStudioStyles"),
+            AppText.Get("SavedStyleStudioEmpty"));
 
         AutomationProperties.SetAutomationId(_view.NewStyleButton, "NewStudioStyleButton");
-        AutomationProperties.SetName(_view.NewStyleButton, "New Studio style");
+        AutomationProperties.SetName(_view.NewStyleButton, AppText.Get("SavedStyleNewStudio"));
         _view.NewStyleButton.Click += (_, _) => ShowEditor(null, null, null);
         _view.FromScreenshotStyleButton.Visibility = Visibility.Visible;
         AutomationProperties.SetAutomationId(_view.FromScreenshotStyleButton, "NewStudioStyleFromScreenshotButton");
-        AutomationProperties.SetName(_view.FromScreenshotStyleButton, "New Studio style from a screenshot style");
+        AutomationProperties.SetName(_view.FromScreenshotStyleButton, AppText.Get("SavedStyleFromName"));
         _view.FromScreenshotStyleButton.Click += (_, _) => _view.ShowHost(new StudioStyleFromScreenshotPicker(
             (style, name) => ShowEditor(null, style, name),
             () => _view.CloseHost()));
         _view.ImportStyleButton.Visibility = Visibility.Visible;
         AutomationProperties.SetAutomationId(_view.ImportStyleButton, "ImportStudioStyleButton");
-        AutomationProperties.SetName(_view.ImportStyleButton, "Import a Studio style file");
+        AutomationProperties.SetName(_view.ImportStyleButton, AppText.Get("SavedStyleImportName"));
         _view.ImportStyleButton.Click += async (_, _) => await ImportAsync();
 
         AutomationProperties.SetAutomationId(_reload, "ReloadStudioStyles");
-        AutomationProperties.SetName(_reload, "Reload saved Studio styles");
+        AutomationProperties.SetName(_reload, AppText.Get("SavedStyleReloadStudio"));
         _reload.Click += (_, _) => ReloadStyles();
         AutomationProperties.SetAutomationId(_view.Status, "StudioStylesStatus");
         _view.Status.IsClosable = true;
@@ -110,11 +110,11 @@ public sealed partial class StudioStylesPanel : UserControl
 
     private void Refresh()
     {
-        if (_catalog.LoadError is { } error)
+        if (_catalog.LoadError is not null)
         {
             _view.Status.IsClosable = false;
             _view.Status.ActionButton = _reload;
-            Report(InfoBarSeverity.Error, "Saved styles couldn't be read", error);
+            Report(InfoBarSeverity.Error, AppText.Get("SavedStyleAccessFailed"), AppText.Get("SavedStyleInvalidCatalog"));
             _view.SetUnavailable(true);
             _view.SetRows([]);
             return;
@@ -140,7 +140,7 @@ public sealed partial class StudioStylesPanel : UserControl
     private StyleRowModel BuildRow(StudioSavedStyle saved, bool isDefault) => new(
         saved.IdText,
         saved.Name,
-        string.IsNullOrWhiteSpace(saved.Description) ? StudioStyleSummary.Describe(saved.Style) : saved.Description,
+        string.IsNullOrWhiteSpace(saved.Description) ? Describe(saved.Style) : saved.Description,
         isDefault,
         () =>
         {
@@ -150,13 +150,40 @@ public sealed partial class StudioStylesPanel : UserControl
         },
         () => ShowEditor(saved, null, null),
         [
-            new(StyleRowCommandKind.Default, isDefault ? "Clear default" : "Make default", () =>
-                Try(() => _catalog.SetDefault(isDefault ? null : saved.Id), isDefault ? "Default cleared" : $"“{saved.Name}” is the default for new projects")),
-            new(StyleRowCommandKind.Rename, "Rename…", () => ShowRename(saved)),
-            new(StyleRowCommandKind.Duplicate, "Duplicate", () => Try(() => _catalog.Duplicate(saved.Id), $"Duplicated “{saved.Name}”")),
-            new(StyleRowCommandKind.Export, "Export…", () => _ = ExportAsync(saved)),
-            new(StyleRowCommandKind.Delete, "Delete…", () => ShowDelete(saved)),
+            new(StyleRowCommandKind.Default, isDefault ? AppText.Get("SavedStyleClearDefault") : AppText.Get("SavedStyleMakeDefault"), () =>
+                Try(() => _catalog.SetDefault(isDefault ? null : saved.Id), isDefault ? AppText.Get("SavedStyleCleared") : AppText.Format("SavedStyleSet", saved.Name))),
+            new(StyleRowCommandKind.Rename, AppText.Get("LibraryRenameAction"), () => ShowRename(saved)),
+            new(StyleRowCommandKind.Duplicate, AppText.Get("StudioControlDuplicateText.Text"), () => Try(() => _catalog.Duplicate(saved.Id), AppText.Format("SavedStyleDuplicated", saved.Name))),
+            new(StyleRowCommandKind.Export, AppText.Get("SavedStyleExportAction"), () => _ = ExportAsync(saved)),
+            new(StyleRowCommandKind.Delete, AppText.Get("SavedStyleDeleteAction"), () => ShowDelete(saved)),
         ]);
+
+    private static string Describe(StudioStyle style)
+    {
+        var parts = new List<string>
+        {
+            style.Canvas.Background.Style switch
+            {
+                StudioBackgroundStyle.Solid => AppText.Get("SavedStyleSolidBackground"),
+                StudioBackgroundStyle.Gradient => AppText.Get("SavedStyleGradientBackground"),
+                StudioBackgroundStyle.Image => AppText.Get("SavedStyleImageBackground"),
+                _ => AppText.Get("SavedStyleNoBackground"),
+            },
+        };
+        if (style.Canvas.Aspect != StudioCanvasAspect.Auto) parts.Add(StudioEditorModel.GetAspectName(style.Canvas.Aspect));
+        parts.Add(AppText.Format("SavedStyleCameraShape", StudioStyleVisuals.ShapeName(style.Camera.Shape)));
+        var pointer = style.Pointer;
+        if (pointer.Size != new StudioStylePointer().Size)
+        {
+            var size = StudioPointerSizeScale.Format(pointer.Size);
+            parts.Add(pointer.ClickBounce ? AppText.Format("SavedStyleBounceSize", size) : AppText.Format("SavedStylePointerSize", size));
+        }
+        else if (pointer.ClickBounce)
+        {
+            parts.Add(AppText.Get("SavedStyleBounce"));
+        }
+        return string.Join(" · ", parts);
+    }
 
     private void ShowEditor(StudioSavedStyle? original, StudioStyle? start, string? name) =>
         _view.ShowHost(new StudioStyleEditor(_catalog, original, start, name, saved =>
@@ -164,7 +191,7 @@ public sealed partial class StudioStylesPanel : UserControl
             _view.CloseHost();
             if (saved is not null)
             {
-                Report(InfoBarSeverity.Success, "Style saved", "Your Studio style is saved.");
+                Report(InfoBarSeverity.Success, AppText.Get("SavedStyleStudioSaved"), string.Empty);
             }
         }));
 
@@ -172,38 +199,38 @@ public sealed partial class StudioStylesPanel : UserControl
         _view.ShowNamePrompt(title, accept, initial, StudioStyleFile.MaxNameLength, commit);
 
     private void ShowRename(StudioSavedStyle saved) =>
-        ShowNamePrompt("Style name", "Rename", saved.Name, name =>
+        ShowNamePrompt(AppText.Get("SavedStyleNameBox.Header"), AppText.Get("LibraryRename"), saved.Name, name =>
         {
-            if (StudioStyleFile.NameProblem(name) is { } problem)
+            if (StudioStyleFile.NameProblem(name) is not null)
             {
-                return problem;
+                return AppText.Get("SavedStyleStudioName");
             }
 
             try
             {
                 _catalog.Rename(saved.Id, name);
                 _view.CloseHost();
-                Report(InfoBarSeverity.Success, "Style renamed", $"Renamed to “{name}”.");
+                Report(InfoBarSeverity.Success, AppText.Format("LibraryRenamed", name), string.Empty);
                 return null;
             }
             catch (StudioStyleCatalogException ex)
             {
-                return ex.Error == StudioStyleCatalogError.NameInUse ? $"A style named “{name}” already exists." : ex.Message;
+                return ErrorMessage(ex, name);
             }
         });
 
     private void ShowDelete(StudioSavedStyle saved) =>
         _view.ShowConfirmDelete(
-            $"Delete “{saved.Name}”?",
-            "Projects that already use it keep their look.",
-            () => Try(() => _catalog.Delete(saved.Id), $"Deleted “{saved.Name}”"));
+            AppText.Format("SavedStyleDeleteQuestion", saved.Name),
+            AppText.Get("SavedStyleStudioDeleteHelp"),
+            () => Try(() => _catalog.Delete(saved.Id), AppText.Format("SavedStyleDeleted", saved.Name)));
 
     private async Task ExportAsync(StudioSavedStyle saved)
     {
         try
         {
             var picker = new FileSavePicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
-            picker.FileTypeChoices.Add("Tiny Clips Studio style", new[] { StudioStyleFile.FileExtension });
+            picker.FileTypeChoices.Add(AppText.Get("SavedStyleFileType"), new[] { StudioStyleFile.FileExtension });
             picker.SuggestedFileName = StudioStyleFile.SuggestedFileName(saved.Name);
             WinRT.Interop.InitializeWithWindow.Initialize(picker, _windowHandle());
             var file = await picker.PickSaveFileAsync();
@@ -213,11 +240,11 @@ public sealed partial class StudioStylesPanel : UserControl
             }
 
             await FileIO.WriteTextAsync(file, _catalog.Export(saved.Id));
-            Report(InfoBarSeverity.Success, "Style exported", $"Saved to {file.Path}.");
+            Report(InfoBarSeverity.Success, AppText.Format("SavedStyleExported", file.Path), string.Empty);
         }
         catch (Exception ex) when (ex is StudioStyleCatalogException or IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
         {
-            Report(InfoBarSeverity.Error, "Style couldn't be exported", ex.Message);
+            Report(InfoBarSeverity.Error, AppText.Get("SavedStyleExportFailed"), ErrorMessage(ex));
         }
     }
 
@@ -238,7 +265,7 @@ public sealed partial class StudioStylesPanel : UserControl
             var properties = await file.GetBasicPropertiesAsync();
             if (properties.Size > StudioStyleFile.MaxFileBytes)
             {
-                Report(InfoBarSeverity.Error, "Style couldn't be imported", "The file is too large to be a Studio style.");
+                Report(InfoBarSeverity.Error, AppText.Get("SavedStyleImportFailed"), AppText.Get("SavedStyleTooLarge"));
                 return;
             }
 
@@ -246,7 +273,7 @@ public sealed partial class StudioStylesPanel : UserControl
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
         {
-            Report(InfoBarSeverity.Error, "Style couldn't be imported", ex.Message);
+            Report(InfoBarSeverity.Error, AppText.Get("SavedStyleImportFailed"), ex.Message);
             return;
         }
 
@@ -259,7 +286,7 @@ public sealed partial class StudioStylesPanel : UserControl
         {
             var saved = _catalog.Import(text, name);
             _view.CloseHost();
-            Report(InfoBarSeverity.Success, "Style imported", $"Imported “{saved.Name}”.");
+            Report(InfoBarSeverity.Success, AppText.Format("SavedStyleImported", saved.Name), string.Empty);
         }
         catch (StudioStyleCatalogException ex) when (ex.Error == StudioStyleCatalogError.NameInUse)
         {
@@ -275,11 +302,11 @@ public sealed partial class StudioStylesPanel : UserControl
                     {
                         var replaced = _catalog.Edit(existing.Id, imported.Name, imported.Description, imported.Style);
                         _view.CloseHost();
-                        Report(InfoBarSeverity.Success, "Style replaced", $"Replaced “{replaced.Name}”.");
+                        Report(InfoBarSeverity.Success, AppText.Format("SavedStyleReplaced", replaced.Name), string.Empty);
                     }
                     catch (Exception replaceError) when (replaceError is StudioStyleCatalogException or StudioStyleInvalidException)
                     {
-                        Report(InfoBarSeverity.Error, "Style couldn't be replaced", replaceError.Message);
+                        Report(InfoBarSeverity.Error, AppText.Get("SavedStyleReplaceFailed"), ErrorMessage(replaceError));
                     }
                     return;
                 }
@@ -289,15 +316,15 @@ public sealed partial class StudioStylesPanel : UserControl
             }
 
             var suggested = StudioStyleDraft.SuggestName(conflictingName, _catalog.Styles.Select(style => style.Name));
-            Report(InfoBarSeverity.Warning, "That name is already used", "Choose another name to keep both styles.");
-            ShowNamePrompt("Name for the imported style", "Keep both", suggested, newName =>
-                StudioStyleFile.NameProblem(newName) is { } problem
-                    ? problem
+            Report(InfoBarSeverity.Warning, AppText.Format("SavedStyleNameExists", conflictingName), AppText.Get("SavedStyleKeepBothHelp"));
+            ShowNamePrompt(AppText.Get("SavedStyleImportedName"), AppText.Get("SavedStyleKeepBoth"), suggested, newName =>
+                StudioStyleFile.NameProblem(newName) is not null
+                    ? AppText.Get("SavedStyleStudioName")
                     : ImportAs(text, newName));
         }
         catch (Exception ex) when (ex is StudioStyleCatalogException or StudioStyleInvalidException)
         {
-            Report(InfoBarSeverity.Error, "Style couldn't be imported", ex.Message);
+            Report(InfoBarSeverity.Error, AppText.Get("SavedStyleImportFailed"), ErrorMessage(ex));
         }
     }
 
@@ -305,11 +332,11 @@ public sealed partial class StudioStylesPanel : UserControl
     {
         var dialog = new ContentDialog
         {
-            Title = $"Replace “{existingName}”?",
-            Content = "Replace keeps the saved style ID. Keep both leaves the original intact and lets you rename the imported style.",
-            PrimaryButtonText = "Replace",
-            SecondaryButtonText = "Keep both",
-            CloseButtonText = "Cancel",
+            Title = AppText.Format("SavedStyleReplaceQuestion", existingName),
+            Content = AppText.Get("SavedStyleConflictHelp"),
+            PrimaryButtonText = AppText.Get("StudioReplace.Content"),
+            SecondaryButtonText = AppText.Get("SavedStyleKeepBoth"),
+            CloseButtonText = AppText.Get("GeneralCancel"),
             DefaultButton = ContentDialogButton.Close,
             XamlRoot = _view.XamlRoot,
         };
@@ -322,16 +349,12 @@ public sealed partial class StudioStylesPanel : UserControl
         {
             var saved = _catalog.Import(text, name);
             _view.CloseHost();
-            Report(InfoBarSeverity.Success, "Style imported", $"Imported “{saved.Name}”.");
+            Report(InfoBarSeverity.Success, AppText.Format("SavedStyleImported", saved.Name), string.Empty);
             return null;
-        }
-        catch (StudioStyleCatalogException ex) when (ex.Error == StudioStyleCatalogError.NameInUse)
-        {
-            return $"A style named “{name}” already exists.";
         }
         catch (Exception ex) when (ex is StudioStyleCatalogException or StudioStyleInvalidException)
         {
-            return ex.Message;
+            return ErrorMessage(ex, name);
         }
     }
 
@@ -344,9 +367,28 @@ public sealed partial class StudioStylesPanel : UserControl
         }
         catch (StudioStyleCatalogException ex)
         {
-            Report(InfoBarSeverity.Error, "That didn't work", ex.Message);
+            Report(InfoBarSeverity.Error, AppText.Get("SavedStyleActionFailed"), ErrorMessage(ex));
         }
     }
+
+    internal static string ErrorMessage(Exception error, string? name = null) => error switch
+    {
+        StudioStyleCatalogException { Error: StudioStyleCatalogError.NameInUse } =>
+            name is null ? AppText.Get("SavedStyleDuplicate") : AppText.Format("SavedStyleNameExists", name),
+        StudioStyleCatalogException { Error: StudioStyleCatalogError.NotFound or StudioStyleCatalogError.Changed } =>
+            AppText.Get("SavedStyleChanged"),
+        StudioStyleCatalogException { Error: StudioStyleCatalogError.Unwritable } => AppText.Get("SavedStyleUnwritable"),
+        StudioStyleCatalogException { Error: StudioStyleCatalogError.Invalid } invalid =>
+            invalid.Message.StartsWith("The description", StringComparison.Ordinal) ? AppText.Get("SavedStyleDescriptionLimit") : AppText.Get("SavedStyleStudioName"),
+        StudioStyleCatalogException => AppText.Get("SavedStyleInvalidCatalog"),
+        StudioStyleInvalidException { IsNewerVersion: true } => AppText.Get("SavedStyleNewer"),
+        StudioStyleInvalidException { Field: "name" } => AppText.Get("SavedStyleStudioName"),
+        StudioStyleInvalidException { Field: "description" } => AppText.Get("SavedStyleDescriptionLimit"),
+        StudioStyleInvalidException { Field: "" } invalid =>
+            invalid.Message == "The style file is larger than 1 MB." ? AppText.Get("SavedStyleTooLarge") : AppText.Get("SavedStyleInvalidFile"),
+        StudioStyleInvalidException invalid => AppText.Format("SavedStyleInvalidField", invalid.Field),
+        _ => error.Message,
+    };
 
     private void Report(InfoBarSeverity severity, string title, string message) => _view.Report(severity, title, message);
 }

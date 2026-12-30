@@ -128,12 +128,12 @@ struct StudioSpeedLane: View {
             .contentShape(Rectangle())
             .help(
                 StudioEditorModel.laneBlockHasInsideHandles(blockWidth: Double(width)) || isSelected
-                    ? "Drag to move this speed change. Drag the handle at either end to change where it starts or stops."
-                    : "Drag to move this speed change. Select it to show the handles that change where it starts or stops."
+                    ? L10n.text("LaneUISpeedDrag")
+                    : L10n.text("LaneUISpeedSelect")
             )
             .accessibilityElement()
-            .accessibilityLabel(StudioEditorModel.speedAccessibilityText(speed))
-            .accessibilityValue(isSelected ? "Selected" : "Not selected")
+            .accessibilityLabel(L10n.format("LaneUISpeedDescription", StudioEditorModel.speedRateText(speed.rate), StudioLaneText.range(speed.start, speed.end)))
+            .accessibilityValue(StudioLaneText.selection(isSelected))
             .accessibilityAddTraits(.isButton)
             .accessibilityAction {
                 _ = viewModel.selectAndShowSpeed(index)
@@ -230,8 +230,8 @@ struct StudioSpeedInspectorSection: View {
                 Image(systemName: "chevron.left")
             }
             .disabled(!canSelectPrevious)
-            .accessibilityLabel("Previous speed change")
-            .help("Previous speed change")
+            .accessibilityLabel(L10n.text("StudioLabelPreviousSpeedChange"))
+            .help(L10n.text("StudioLabelPreviousSpeedChange"))
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(selectionTitle)
@@ -249,24 +249,24 @@ struct StudioSpeedInspectorSection: View {
                 Image(systemName: "chevron.right")
             }
             .disabled(!canSelectNext)
-            .accessibilityLabel("Next speed change")
-            .help("Next speed change")
+            .accessibilityLabel(L10n.text("StudioLabelNextSpeedChange"))
+            .help(L10n.text("StudioLabelNextSpeedChange"))
         }
     }
 
     private var addButton: some View {
-        Button("Add Speed Change", systemImage: StudioSymbol.addSpeed) {
+        Button(L10n.text("StudioLabelAddSpeedChange"), systemImage: StudioSymbol.addSpeed) {
             viewModel.addSpeedAtPlayhead()
         }
         .disabled(!viewModel.canAddSpeedAtPlayhead)
-        .help("Play two seconds of the video twice as fast from the playhead (R)")
+        .help(L10n.text("StudioLabelPlayTwoSecondsOfTheVideoTwice"))
     }
 
     @ViewBuilder
     private var selectedSpeedControls: some View {
         if let speed = viewModel.selectedSpeed {
             StudioSliderRow(
-                title: "Speed",
+                title: L10n.text("StudioLabelSpeed"),
                 value: speed.rate,
                 range: 0.25...8,
                 step: 0.25,
@@ -280,53 +280,56 @@ struct StudioSpeedInspectorSection: View {
                     }
                 }
             )
-            .help("How fast this part of the video plays")
+            .help(L10n.text("StudioLabelHowFastThisPartOfTheVideo"))
 
-            StudioInspectorSection(title: "Timing") {
+            StudioInspectorSection(title: L10n.text("LaneUITiming")) {
                 timeRow(
-                    title: "Start",
+                    title: L10n.text("LaneUIStart"),
                     time: speed.start,
-                    accessibilityLabel: "Speed change start",
+                    accessibilityLabel: L10n.text("LaneUISpeedStart"),
                     nudgeForward: { viewModel.nudgeSelectedSpeedStart(by: 0.1) },
                     nudgeBackward: { viewModel.nudgeSelectedSpeedStart(by: -0.1) },
                     setAtPlayhead: { viewModel.setSelectedSpeedStartAtPlayhead() },
-                    buttonTitle: "Start speed change at playhead",
-                    help: "Start this speed change at the playhead"
+                    buttonTitle: L10n.text("LaneUISpeedAtStart"),
+                    help: L10n.text("LaneUISpeedAtStart")
                 )
                 timeRow(
-                    title: "End",
+                    title: L10n.text("LaneUIEnd"),
                     time: speed.end,
-                    accessibilityLabel: "Speed change end",
+                    accessibilityLabel: L10n.text("LaneUISpeedEnd"),
                     nudgeForward: { viewModel.nudgeSelectedSpeedEnd(by: 0.1) },
                     nudgeBackward: { viewModel.nudgeSelectedSpeedEnd(by: -0.1) },
                     setAtPlayhead: { viewModel.setSelectedSpeedEndAtPlayhead() },
-                    buttonTitle: "End speed change at playhead",
-                    help: "End this speed change at the playhead"
+                    buttonTitle: L10n.text("LaneUISpeedAtEnd"),
+                    help: L10n.text("LaneUISpeedAtEnd")
                 )
-                Text(StudioEditorModel.speedLengthText(speed))
+                let rate = speed.rate.isFinite && speed.rate > 0
+                    ? StudioCanvasMath.clamped(speed.rate, StudioTimeMap.slowestRate, StudioTimeMap.fastestRate) : 1
+                let length = max(0, speed.end - speed.start)
+                Text(L10n.format("LaneUISpeedLength", StudioLaneText.seconds(length), StudioLaneText.seconds(length / rate)))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Text(StudioEditorModel.speedSilentNote)
+            Text(L10n.text("LaneUISilentSpeed"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Button("Delete Speed Change", systemImage: StudioSymbol.delete, role: .destructive) {
+            Button(L10n.text("StudioLabelDeleteSpeedChange"), systemImage: StudioSymbol.delete, role: .destructive) {
                 viewModel.removeSelectedSpeed()
             }
-            .help("Delete this speed change, so this part plays at normal speed again (Delete)")
+            .help(L10n.text("StudioLabelDeleteThisSpeedChangeSoThisPart"))
         }
     }
 
     @ViewBuilder
     private var noSelectionText: some View {
         if viewModel.speedChanges.isEmpty {
-            Text("Press R or Add Speed Change to play two seconds twice as fast from the playhead.")
+            Text(L10n.text("LaneUIEmptySpeedHelp"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         } else if viewModel.selectedSpeed == nil {
-            Text(StudioEditorModel.selectSpeedHint)
+            Text(L10n.text("LaneUISelectSpeed"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -346,14 +349,14 @@ struct StudioSpeedInspectorSection: View {
         HStack(spacing: 8) {
             Text(title)
             Spacer()
-            Text(StudioEditorModel.secondsText(time))
+            Text(StudioLaneText.seconds(time))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
             Stepper("", onIncrement: nudgeForward, onDecrement: nudgeBackward)
                 .labelsHidden()
                 .accessibilityLabel(accessibilityLabel)
-                .accessibilityValue(StudioEditorModel.secondsText(time))
-            Button("At Playhead") {
+                .accessibilityValue(StudioLaneText.seconds(time))
+            Button(L10n.text("StudioLabelAtPlayhead")) {
                 setAtPlayhead()
             }
             .controlSize(.small)
@@ -372,16 +375,16 @@ struct StudioSpeedInspectorSection: View {
 
     private var selectionTitle: String {
         if let index = viewModel.selectedSpeedIndex, viewModel.selectedSpeed != nil {
-            return StudioEditorModel.speedPositionText(index: index, count: viewModel.speedChanges.count)
+            return L10n.format("LaneUISpeedPosition", index + 1, viewModel.speedChanges.count)
         }
         if viewModel.speedChanges.isEmpty {
-            return "No speed changes yet"
+            return L10n.text("LaneUINoSpeed")
         }
-        return viewModel.speedChanges.count == 1 ? "1 speed change" : "\(viewModel.speedChanges.count) speed changes"
+        return L10n.format("LaneUISpeedChanges", viewModel.speedChanges.count)
     }
 
     private var selectionDetail: String? {
         guard let speed = viewModel.selectedSpeed else { return nil }
-        return StudioEditorModel.speedRangeText(speed)
+        return StudioLaneText.range(speed.start, speed.end)
     }
 }

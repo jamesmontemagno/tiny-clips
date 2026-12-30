@@ -121,7 +121,7 @@ struct StudioCutLane: View {
                         Image(systemName: "scissors")
                     }
                     if width >= 56 {
-                        Text(String(format: "%.1f s", max(0, cut.end - cut.start)))
+                        Text(StudioLaneText.duration(cut.end - cut.start))
                             .font(.caption2.weight(.semibold))
                     }
                 }
@@ -131,12 +131,12 @@ struct StudioCutLane: View {
             .contentShape(Rectangle())
             .help(
                 StudioEditorModel.laneBlockHasInsideHandles(blockWidth: Double(width)) || isSelected
-                    ? "Drag to move this cut. Drag the handle at either end to change where it starts or stops."
-                    : "Drag to move this cut. Select it to show the handles that change where it starts or stops."
+                    ? L10n.text("LaneUICutDrag")
+                    : L10n.text("LaneUICutSelect")
             )
             .accessibilityElement()
-            .accessibilityLabel(StudioEditorModel.cutAccessibilityText(cut))
-            .accessibilityValue(isSelected ? "Selected" : "Not selected")
+            .accessibilityLabel(L10n.format("LaneUICutDescription", StudioLaneText.range(cut.start, cut.end)))
+            .accessibilityValue(StudioLaneText.selection(isSelected))
             .accessibilityAddTraits(.isButton)
             .accessibilityAction {
                 _ = viewModel.selectAndShowCut(index)
@@ -233,8 +233,8 @@ struct StudioCutInspectorSection: View {
                 Image(systemName: "chevron.left")
             }
             .disabled(!canSelectPrevious)
-            .accessibilityLabel("Previous cut")
-            .help("Previous cut")
+            .accessibilityLabel(L10n.text("StudioLabelPreviousCut"))
+            .help(L10n.text("StudioLabelPreviousCut"))
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(selectionTitle)
@@ -252,63 +252,63 @@ struct StudioCutInspectorSection: View {
                 Image(systemName: "chevron.right")
             }
             .disabled(!canSelectNext)
-            .accessibilityLabel("Next cut")
-            .help("Next cut")
+            .accessibilityLabel(L10n.text("StudioLabelNextCut"))
+            .help(L10n.text("StudioLabelNextCut"))
         }
     }
 
     private var addButton: some View {
-        Button("Add Cut", systemImage: StudioSymbol.addCut) {
+        Button(L10n.text("StudioLabelAddCut"), systemImage: StudioSymbol.addCut) {
             viewModel.addCutAtPlayhead()
         }
         .disabled(!viewModel.canAddCutAtPlayhead)
-        .help("Cut a second out of the video at the playhead (X)")
+        .help(L10n.text("LaneUICutHelp"))
     }
 
     @ViewBuilder
     private var selectedCutControls: some View {
         if let cut = viewModel.selectedCut {
-            StudioInspectorSection(title: "Timing") {
+            StudioInspectorSection(title: L10n.text("LaneUITiming")) {
                 timeRow(
-                    title: "Start",
+                    title: L10n.text("LaneUIStart"),
                     time: cut.start,
-                    accessibilityLabel: "Cut start",
+                    accessibilityLabel: L10n.text("LaneUICutStart"),
                     nudgeForward: { viewModel.nudgeSelectedCutStart(by: 0.1) },
                     nudgeBackward: { viewModel.nudgeSelectedCutStart(by: -0.1) },
                     setAtPlayhead: { viewModel.setSelectedCutStartAtPlayhead() },
-                    buttonTitle: "Start cut at playhead",
-                    help: "Start this cut at the playhead"
+                    buttonTitle: L10n.text("LaneUICutAtStart"),
+                    help: L10n.text("LaneUICutAtStart")
                 )
                 timeRow(
-                    title: "End",
+                    title: L10n.text("LaneUIEnd"),
                     time: cut.end,
-                    accessibilityLabel: "Cut end",
+                    accessibilityLabel: L10n.text("LaneUICutEnd"),
                     nudgeForward: { viewModel.nudgeSelectedCutEnd(by: 0.1) },
                     nudgeBackward: { viewModel.nudgeSelectedCutEnd(by: -0.1) },
                     setAtPlayhead: { viewModel.setSelectedCutEndAtPlayhead() },
-                    buttonTitle: "End cut at playhead",
-                    help: "End this cut at the playhead"
+                    buttonTitle: L10n.text("LaneUICutAtEnd"),
+                    help: L10n.text("LaneUICutAtEnd")
                 )
-                Text(StudioEditorModel.cutLengthText(cut))
+                Text(L10n.format("LaneUICutLength", StudioLaneText.seconds(max(0, cut.end - cut.start))))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            Button("Delete Cut", systemImage: StudioSymbol.delete, role: .destructive) {
+            Button(L10n.text("StudioLabelDeleteCut"), systemImage: StudioSymbol.delete, role: .destructive) {
                 viewModel.removeSelectedCut()
             }
-            .help("Delete this cut and put the part it removed back in the video (Delete)")
+            .help(L10n.text("StudioLabelDeleteThisCutAndPutThePart"))
         }
     }
 
     @ViewBuilder
     private var noSelectionText: some View {
         if viewModel.cuts.isEmpty {
-            Text("Press X or Add Cut to cut a second out of the video at the playhead.")
+            Text(L10n.text("LaneUIEmptyCutHelp"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         } else if viewModel.selectedCut == nil {
-            Text("Select a cut on the timeline, or step to one with the arrows above.")
+            Text(L10n.text("LaneUISelectCut"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -328,14 +328,14 @@ struct StudioCutInspectorSection: View {
         HStack(spacing: 8) {
             Text(title)
             Spacer()
-            Text(StudioEditorModel.secondsText(time))
+            Text(StudioLaneText.seconds(time))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
             Stepper("", onIncrement: nudgeForward, onDecrement: nudgeBackward)
                 .labelsHidden()
                 .accessibilityLabel(accessibilityLabel)
-                .accessibilityValue(StudioEditorModel.secondsText(time))
-            Button("At Playhead") {
+                .accessibilityValue(StudioLaneText.seconds(time))
+            Button(L10n.text("StudioLabelAtPlayhead")) {
                 setAtPlayhead()
             }
             .controlSize(.small)
@@ -354,16 +354,16 @@ struct StudioCutInspectorSection: View {
 
     private var selectionTitle: String {
         if let index = viewModel.selectedCutIndex, viewModel.selectedCut != nil {
-            return StudioEditorModel.cutPositionText(index: index, count: viewModel.cuts.count)
+            return L10n.format("LaneUICutPosition", index + 1, viewModel.cuts.count)
         }
         if viewModel.cuts.isEmpty {
-            return "No cuts yet"
+            return L10n.text("LaneUINoCuts")
         }
-        return viewModel.cuts.count == 1 ? "1 cut" : "\(viewModel.cuts.count) cuts"
+        return L10n.format("LaneUICuts", viewModel.cuts.count)
     }
 
     private var selectionDetail: String? {
         guard let cut = viewModel.selectedCut else { return nil }
-        return StudioEditorModel.cutRangeText(cut)
+        return StudioLaneText.range(cut.start, cut.end)
     }
 }

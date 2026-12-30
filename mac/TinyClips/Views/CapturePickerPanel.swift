@@ -276,20 +276,20 @@ struct CapturePanelDragArea: NSViewRepresentable {
 
         func showGrip() {
             showsGrip = true
-            toolTip = String(localized: "Drag to move panel")
+            toolTip = L10n.text("PickerDragPanel")
             setAccessibilityElement(true)
             setAccessibilityRole(.handle)
-            setAccessibilityLabel(String(localized: "Move panel"))
+            setAccessibilityLabel(L10n.text("PickerMovePanel"))
             setAccessibilityCustomActions([
-                moveAction("Move to top left", left: true, top: true),
-                moveAction("Move to top right", left: false, top: true),
-                moveAction("Move to bottom left", left: true, top: false),
-                moveAction("Move to bottom right", left: false, top: false)
+                moveAction(L10n.text("PickerMoveTopLeft"), left: true, top: true),
+                moveAction(L10n.text("PickerMoveTopRight"), left: false, top: true),
+                moveAction(L10n.text("PickerMoveBottomLeft"), left: true, top: false),
+                moveAction(L10n.text("PickerMoveBottomRight"), left: false, top: false)
             ])
         }
 
-        private func moveAction(_ name: String.LocalizationValue, left: Bool, top: Bool) -> NSAccessibilityCustomAction {
-            NSAccessibilityCustomAction(name: String(localized: name)) { [weak self] in
+        private func moveAction(_ name: String, left: Bool, top: Bool) -> NSAccessibilityCustomAction {
+            NSAccessibilityCustomAction(name: name) { [weak self] in
                 guard let window = self?.window, let work = window.screen?.visibleFrame else { return false }
                 let corner = NSPoint(x: left ? work.minX : work.maxX, y: top ? work.maxY : work.minY)
                 let previousOrigin = window.frame.origin
@@ -555,11 +555,22 @@ private struct CapturePickerView: View {
     }
 
     private var timerLabel: String {
-        state.countdownEnabled ? "\(state.countdownDuration)s" : "Off"
+        state.countdownEnabled ? L10n.format("PickerSecondsShort", state.countdownDuration) : L10n.text("PickerOff")
+    }
+
+    private var timerValue: String {
+        guard state.countdownEnabled else { return L10n.text("PickerOff") }
+        return L10n.count("PickerSeconds", state.countdownDuration)
     }
 
     private var videoTimeLimitLabel: String {
-        state.videoTimeLimitMinutes == 0 ? "Unlimited" : "\(state.videoTimeLimitMinutes)m"
+        state.videoTimeLimitMinutes == 0
+            ? L10n.text("PickerUnlimited")
+            : L10n.format("PickerMinutesShort", state.videoTimeLimitMinutes)
+    }
+
+    private func timeLimitValue(_ minutes: Int) -> String {
+        minutes == 0 ? L10n.text("PickerUnlimited") : L10n.count("PickerMinutes", minutes)
     }
 
     private var modeIcon: String {
@@ -571,7 +582,13 @@ private struct CapturePickerView: View {
     }
 
     private var modeLabel: String {
-        state.isReplacement ? "Replace Image" : intent.label
+        if state.isReplacement { return L10n.text("PickerReplaceImage") }
+        switch intent {
+        case .screenshot: return L10n.text("PickerScreenshot")
+        case .video: return L10n.text("PickerVideo")
+        case .gif: return L10n.text("PickerGIF")
+        case .studio: return L10n.text("PickerStudio")
+        }
     }
 
     var body: some View {
@@ -584,7 +601,7 @@ private struct CapturePickerView: View {
             }
             .foregroundStyle(.secondary)
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(modeLabel) mode")
+            .accessibilityLabel(L10n.format("PickerMode", modeLabel))
             .allowsHitTesting(false)
 
             Divider()
@@ -594,7 +611,7 @@ private struct CapturePickerView: View {
                 HStack(spacing: 5) {
                     Image(systemName: "viewfinder.rectangular")
                         .font(.system(size: 12))
-                    Text("Region")
+                    Text(L10n.text("PickerRegion"))
                         .font(.system(size: 13, weight: .medium))
                 }
                 .foregroundStyle(.white)
@@ -604,15 +621,15 @@ private struct CapturePickerView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 6))
             }
             .buttonStyle(.plain)
-            .help("Select a region (R)")
+            .help(L10n.text("PickerRegionTip"))
             .keyboardShortcut("r", modifiers: [])
-            .accessibilityHint("Starts region capture.")
+            .accessibilityHint(L10n.text("PickerRegionHint"))
 
             Button { onCapture(.screen, state.countdownEnabled, state.countdownDuration, state.videoTimeLimitMinutes) } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "display")
                         .font(.system(size: 12))
-                    Text("Screen")
+                    Text(L10n.text("PickerScreen"))
                         .font(.system(size: 13, weight: .medium))
                 }
                 .foregroundStyle(.primary)
@@ -622,9 +639,9 @@ private struct CapturePickerView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 6))
             }
             .buttonStyle(.plain)
-            .help("Full screen (S)")
+            .help(L10n.text("PickerScreenTip"))
             .keyboardShortcut("s", modifiers: [])
-            .accessibilityHint("Starts full screen capture.")
+            .accessibilityHint(L10n.text("PickerScreenHint"))
 
             windowOptions
 
@@ -633,7 +650,7 @@ private struct CapturePickerView: View {
                     HStack(spacing: 5) {
                         Image(systemName: "arrow.down.doc")
                             .font(.system(size: 12))
-                        Text("Scroll")
+                        Text(L10n.text("PickerScroll"))
                             .font(.system(size: 13, weight: .medium))
                     }
                     .foregroundStyle(.primary)
@@ -643,10 +660,10 @@ private struct CapturePickerView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                 }
                 .buttonStyle(.plain)
-                .help("Scrolling capture (P)")
+                .help(L10n.text("PickerScrollTip"))
                 .keyboardShortcut("p", modifiers: [])
-                .accessibilityLabel("Scrolling capture")
-                .accessibilityHint("Select a region and stitch a long page while you scroll.")
+                .accessibilityLabel(L10n.text("PickerScrollLabel"))
+                .accessibilityHint(L10n.text("PickerScrollHint"))
             }
 
             Divider()
@@ -654,26 +671,26 @@ private struct CapturePickerView: View {
                 .overlay(.primary.opacity(0.2))
 
             Menu {
-                Button("Off") {
+                Button(L10n.text("PickerOff")) {
                     state.countdownEnabled = false
                 }
                 Divider()
                 ForEach([1, 2, 3, 5, 10], id: \.self) { seconds in
-                    Button("\(seconds)s") {
+                    Button(L10n.format("PickerSecondsShort", seconds)) {
                         state.countdownEnabled = true
                         state.countdownDuration = seconds
                     }
                 }
                 if intent.captureType == .screenshot {
                     Divider()
-                    Toggle("Freeze before selecting", isOn: Binding(
+                    Toggle(L10n.text("PickerFreeze"), isOn: Binding(
                         get: { state.freezeBeforeSelecting },
                         set: {
                             state.freezeBeforeSelecting = $0
                             CaptureSettings.shared.screenshotFreezeBeforeSelecting = $0
                         }
                     ))
-                    .help("After the countdown, freeze the displays before choosing Region, Screen, or Window area.")
+                    .help(L10n.text("PickerFreezeTip"))
                 }
             } label: {
                 HStack(spacing: 4) {
@@ -692,19 +709,19 @@ private struct CapturePickerView: View {
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
-            .help("Countdown timer")
-            .accessibilityLabel("Countdown timer")
-            .accessibilityValue(state.countdownEnabled ? "\(state.countdownDuration) seconds" : "Off")
-            .accessibilityHint("Choose a delay before capture starts.")
+            .help(L10n.text("PickerCountdown"))
+            .accessibilityLabel(L10n.text("PickerCountdown"))
+            .accessibilityValue(timerValue)
+            .accessibilityHint(L10n.text("PickerCountdownHint"))
 
             if intent.captureType == .video {
                 Menu {
-                    Button("Unlimited") {
+                    Button(L10n.text("PickerUnlimited")) {
                         state.videoTimeLimitMinutes = 0
                     }
                     Divider()
                     ForEach([1, 3, 5, 10, 15, 30, 45, 60], id: \.self) { minutes in
-                        Button("\(minutes) minute\(minutes == 1 ? "" : "s")") {
+                        Button(timeLimitValue(minutes)) {
                             state.videoTimeLimitMinutes = minutes
                         }
                     }
@@ -725,10 +742,10 @@ private struct CapturePickerView: View {
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
-                .help("Auto-stop recording time limit")
-                .accessibilityLabel("Recording time limit")
-                .accessibilityValue(videoTimeLimitLabel)
-                .accessibilityHint("Choose when recording should automatically stop.")
+                .help(L10n.text("PickerLimitTip"))
+                .accessibilityLabel(L10n.text("PickerLimitLabel"))
+                .accessibilityValue(timeLimitValue(state.videoTimeLimitMinutes))
+                .accessibilityHint(L10n.text("PickerLimitHint"))
             }
 
             Button { onCancel() } label: {
@@ -740,41 +757,41 @@ private struct CapturePickerView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 6))
             }
             .buttonStyle(.plain)
-            .help("Cancel (Esc)")
+            .help(L10n.text("PickerCancelTip"))
             .keyboardShortcut(.cancelAction)
-            .accessibilityLabel("Cancel capture")
-            .accessibilityHint("Closes the capture picker.")
+            .accessibilityLabel(L10n.text("PickerCancelLabel"))
+            .accessibilityHint(L10n.text("PickerCancelHint"))
         }
         .modifier(CaptureBarChrome())
         .fixedSize()
     }
 
     private var windowOptions: some View {
-        let windowHint = "Capture only the selected window. Separate dialogs and menus may be omitted."
-        let areaHint = "Capture a fixed screen area inside the window bounds, including visible overlays."
+        let windowHint = L10n.text("PickerWindowOnlyHint")
+        let areaHint = L10n.text("PickerWindowAreaHint")
         return HStack(spacing: 0) {
             Button {
                 onCapture(.window, state.countdownEnabled, state.countdownDuration, state.videoTimeLimitMinutes)
             } label: {
-                Label("Window", systemImage: "macwindow")
+                Label(L10n.text("PickerWindow"), systemImage: "macwindow")
                     .font(.system(size: 13, weight: .medium))
                     .padding(.horizontal, 12)
                     .frame(height: 30)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Window only (W)")
+            .help(L10n.text("PickerWindowTip"))
             .keyboardShortcut("w", modifiers: [])
             .accessibilityHint(windowHint)
 
             Divider().frame(height: 18)
             Menu {
-                Button("Window only", systemImage: "macwindow") {
+                Button(L10n.text("PickerWindowOnly"), systemImage: "macwindow") {
                     onCapture(.window, state.countdownEnabled, state.countdownDuration, state.videoTimeLimitMinutes)
                 }
                 .help(windowHint)
                 .accessibilityHint(windowHint)
-                Button("Window area", systemImage: "viewfinder.rectangular") {
+                Button(L10n.text("PickerWindowArea"), systemImage: "viewfinder.rectangular") {
                     onCapture(.windowArea, state.countdownEnabled, state.countdownDuration, state.videoTimeLimitMinutes)
                 }
                 .help(areaHint)
@@ -789,8 +806,8 @@ private struct CapturePickerView: View {
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
-            .help("Choose Window only or Window area")
-            .accessibilityLabel("Window capture options")
+            .help(L10n.text("PickerWindowOptionsTip"))
+            .accessibilityLabel(L10n.text("PickerWindowOptions"))
             .accessibilityHint(areaHint)
         }
         .background(.primary.opacity(0.1), in: RoundedRectangle(cornerRadius: 6))

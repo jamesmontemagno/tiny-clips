@@ -65,7 +65,13 @@ struct ClipItem: Identifiable {
         self.url = url
     }
 
-    var typeLabel: String { type.label }
+    var typeLabel: String {
+        switch type {
+        case .screenshot: L10n.text("LibraryScreenshot")
+        case .video: L10n.text("LibraryVideo")
+        case .gif: "GIF"
+        }
+    }
 
     var formattedSize: String {
         let bytes = Double(fileSize)
@@ -111,7 +117,7 @@ enum ClipsLibraryVideoChooser {
     static func choose(attachedTo parent: NSWindow) async -> URL? {
         let sheet = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 390),
                              styleMask: [.titled], backing: .buffered, defer: false)
-        sheet.title = "Add from Clips Library"
+        sheet.title = L10n.text("ProjectListAddFromLibrary")
         sheet.isReleasedWhenClosed = false
         var selection: URL?
         var didEnd = false
@@ -159,10 +165,10 @@ private struct LibraryVideoChooserView: View {
         let matches = results
         let selection = matches.first { $0.id == selectedID }
         VStack(alignment: .leading, spacing: 12) {
-            Text("Add from Clips Library").font(.headline)
-            TextField("Search videos", text: $query)
+            Text(L10n.text("ProjectListAddFromLibrary")).font(.headline)
+            TextField(L10n.text("ProjectListSearchVideos"), text: $query)
                 .textFieldStyle(.roundedBorder)
-                .accessibilityLabel("Search library videos")
+                .accessibilityLabel(L10n.text("ProjectListSearchLibraryVideos"))
             List(matches, selection: $selectedID) { item in
                 HStack {
                     Image(systemName: "film").foregroundStyle(.secondary).accessibilityHidden(true)
@@ -175,27 +181,27 @@ private struct LibraryVideoChooserView: View {
                 .tag(item.id)
                 .help(item.url.path)
             }
-            .accessibilityLabel("Library videos")
+            .accessibilityLabel(L10n.text("ProjectListLibraryVideos"))
             .overlay {
                 if videos == nil {
-                    ProgressView("Loading videos…")
+                    ProgressView(L10n.text("ProjectListLoadingVideos"))
                 } else if matches.isEmpty {
                     ContentUnavailableView(
-                        query.isEmpty ? "No library videos" : "No matching videos",
+                        query.isEmpty ? L10n.text("ProjectListNoVideos") : L10n.text("ProjectListNoMatchingVideos"),
                         systemImage: "film",
-                        description: Text(query.isEmpty ? "Record a video or add a video file from Studio." : "Try a different name.")
+                        description: Text(query.isEmpty ? L10n.text("ProjectListRecordVideo") : L10n.text("ProjectListTryName"))
                     )
                 }
             }
             if let errorMessage {
                 Text(errorMessage).font(.callout).foregroundStyle(.secondary)
             }
-            Text("Videos linked to a single recording keep their Studio edits. Other videos use the exported picture and sound.")
+            Text(L10n.text("ProjectListLinkedVideoHelp"))
                 .font(.callout).foregroundStyle(.secondary)
             HStack {
                 Spacer()
-                Button("Cancel") { finish(nil) }.keyboardShortcut(.cancelAction)
-                Button("Add Video") { if let selection { finish(selection.url) } }
+                Button(L10n.text("LibraryCancel")) { finish(nil) }.keyboardShortcut(.cancelAction)
+                Button(L10n.text("ProjectUIAddVideo")) { if let selection { finish(selection.url) } }
                     .keyboardShortcut(.defaultAction)
                     .disabled(selection == nil)
             }
@@ -215,7 +221,7 @@ private struct LibraryVideoChooserView: View {
                     } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
                         continue // A capture directory may not have been created yet.
                     } catch {
-                        problems.append("Couldn’t read \(directory.lastPathComponent): \(error.localizedDescription)")
+                        problems.append(L10n.format("ProjectListReadDirectoryError", directory.lastPathComponent, error.localizedDescription))
                     }
                 }
                 return (items.sorted { $0.date == $1.date ? $0.id < $1.id : $0.date > $1.date }, problems)
@@ -375,7 +381,7 @@ final class StudioLibraryReveal: ObservableObject {
 
     func show(projectName: String) {
         pendingName = projectName
-        _ = AutomationWindowOpener.shared.open(id: "clips-manager", title: "Clips Library")
+        _ = AutomationWindowOpener.shared.open(id: "clips-manager", title: L10n.text("LibraryTitle"))
     }
 }
 
@@ -388,7 +394,47 @@ final class ClipsLibrarySettingsReveal: ObservableObject {
 
     func show() {
         isPending = true
-        _ = AutomationWindowOpener.shared.open(id: "clips-manager", title: "Clips Library")
+        _ = AutomationWindowOpener.shared.open(id: "clips-manager", title: L10n.text("LibraryTitle"))
+    }
+}
+
+private func projectListName(_ name: String) -> String {
+    let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.isEmpty ? L10n.text("MenuUntitledRecording") : trimmed
+}
+
+private extension StudioProjectSummary {
+    func projectListDetail(date: String) -> String {
+        var parts: [String] = []
+        if exportMissing {
+            parts.append(L10n.text("ProjectListMissingExport"))
+        } else if !isDraft {
+            parts.append(L10n.text("StudioProject"))
+        } else if !isPlanned {
+            // A planned draft already has a badge next to its name.
+            parts.append(takeOf.map { L10n.format("ProjectListTakeFor", projectListName($0.name)) }
+                ?? L10n.text("ProjectListDraft"))
+        }
+        parts.append(date)
+        if isPlanned {
+            parts.append(openSegmentCount == 0
+                ? L10n.text("PlanUINothingLeft")
+                : L10n.count("StudioRecordSegments", openSegmentCount))
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    var projectListDeletionNote: String? {
+        var notes: [String] = []
+        if let takeOf {
+            notes.append(L10n.format("ProjectListKeepCopy", projectListName(takeOf.name)))
+        }
+        if takeCount == 1 {
+            notes.append(L10n.text("ProjectListKeepTake"))
+        } else if takeCount > 1 {
+            notes.append(L10n.format("ProjectListKeepTakes", takeCount))
+        }
+        return notes.isEmpty ? nil : notes.joined(separator: " ")
     }
 }
 
@@ -429,7 +475,7 @@ final class StudioLibraryProjects: ObservableObject {
                     loadError = nil
                 } catch {
                     guard isLoading, !needsRead else { continue }
-                    loadError = "Couldn't read Studio projects: \(error.localizedDescription)"
+                    loadError = L10n.format("ProjectListReadError", error.localizedDescription)
                 }
             }
             readTask = nil
@@ -467,12 +513,23 @@ private class ClipsViewModel: ObservableObject {
 
     private var editorWindows: [NSWindow] = []
 
+    // Raw values are persisted preferences, not display strings.
     enum SortOption: String, CaseIterable {
         case newest = "Newest First"
         case oldest = "Oldest First"
         case largest = "Largest"
         case name = "Name"
         case favoritesFirst = "Favorites First"
+
+        var title: String {
+            switch self {
+            case .newest: L10n.text("LibraryNewest")
+            case .oldest: L10n.text("LibraryOldest")
+            case .largest: L10n.text("LibraryLargest")
+            case .name: L10n.text("LibraryName")
+            case .favoritesFirst: L10n.text("LibraryFavoritesFirst")
+            }
+        }
     }
 
     enum FilterType: String, CaseIterable {
@@ -481,6 +538,16 @@ private class ClipsViewModel: ObservableObject {
         case videos = "Videos"
         case gifs = "GIFs"
         case favorites = "Favorites"
+
+        var title: String {
+            switch self {
+            case .all: L10n.text("LibraryAll")
+            case .screenshots: L10n.text("LibraryScreenshots")
+            case .videos: L10n.text("LibraryVideos")
+            case .gifs: L10n.text("LibraryGifs")
+            case .favorites: L10n.text("LibraryFavorites")
+            }
+        }
     }
 
     enum SmartCollection: String, CaseIterable {
@@ -493,6 +560,20 @@ private class ClipsViewModel: ObservableObject {
         case screenshots = "Screenshots"
         case videos = "Videos"
         case gifs = "GIFs"
+
+        var title: String {
+            switch self {
+            case .all: L10n.text("LibraryAllClips")
+            case .recent: L10n.text("LibraryRecent")
+            case .thisWeek: L10n.text("LibraryThisWeek")
+            case .thisMonth: L10n.text("LibraryThisMonth")
+            case .largeFiles: L10n.text("LibraryLargeFiles")
+            case .favorites: L10n.text("LibraryFavorites")
+            case .screenshots: L10n.text("LibraryScreenshots")
+            case .videos: L10n.text("LibraryVideos")
+            case .gifs: L10n.text("LibraryGifs")
+            }
+        }
 
         var icon: String {
             switch self {
@@ -514,6 +595,15 @@ private class ClipsViewModel: ObservableObject {
         case today = "Today"
         case last7Days = "Last 7 Days"
         case last30Days = "Last 30 Days"
+
+        var title: String {
+            switch self {
+            case .allTime: L10n.text("LibraryAnyDate")
+            case .today: L10n.text("LibraryToday")
+            case .last7Days: L10n.text("LibraryLastWeek")
+            case .last30Days: L10n.text("LibraryLastMonth")
+            }
+        }
     }
 
     enum ViewMode: String {
@@ -805,7 +895,7 @@ private class ClipsViewModel: ObservableObject {
                         _ = try StudioProjectStore.shared.updateExportPath(from: url.path, to: targetURL.path)
                     }
                 } catch {
-                    SaveService.shared.showError("Could not archive \(url.lastPathComponent): \(error.localizedDescription)")
+                    SaveService.shared.showError(L10n.format("LibraryArchiveError", url.lastPathComponent, error.localizedDescription))
                 }
             }
         }
@@ -896,9 +986,9 @@ private class ClipsViewModel: ObservableObject {
         }
         guard let firstFailure = failures.first else { return }
         if failures.count == 1 {
-            SaveService.shared.showError("Could not move the clip to the Trash: \(firstFailure.localizedDescription)")
+            SaveService.shared.showError(L10n.format("LibraryTrashError", firstFailure.localizedDescription))
         } else {
-            SaveService.shared.showError("Could not move \(failures.count) clips to the Trash: \(firstFailure.localizedDescription)")
+            SaveService.shared.showError(L10n.format("LibraryTrashManyError", failures.count, firstFailure.localizedDescription))
         }
     }
 
@@ -907,11 +997,11 @@ private class ClipsViewModel: ObservableObject {
         switch item.type {
         case .screenshot:
             guard let image = ImagePixelDensity.loadImage(contentsOf: item.url) else {
-                SaveService.shared.showError("Could not prepare the screenshot for the clipboard.")
+                SaveService.shared.showError(L10n.text("LibraryPrepareError"))
                 return false
             }
             guard SaveService.shared.copyImageToClipboard(image) else {
-                SaveService.shared.showError("Could not copy the screenshot to the clipboard.")
+                SaveService.shared.showError(L10n.text("LibraryCopyError"))
                 return false
             }
             return true
@@ -919,7 +1009,7 @@ private class ClipsViewModel: ObservableObject {
             let pasteboard = NSPasteboard.general
             pasteboard.clearContents()
             guard pasteboard.writeObjects([item.url as NSURL]) else {
-                SaveService.shared.showError("Could not copy the clip to the clipboard.")
+                SaveService.shared.showError(L10n.text("LibraryCopyError"))
                 return false
             }
             return true
@@ -953,11 +1043,11 @@ private class ClipsViewModel: ObservableObject {
     @discardableResult
     func copyUploadLink(_ item: ClipItem) -> Bool {
         guard let link = uploadLink(for: item) else {
-            SaveService.shared.showError("This clip has no upload link.")
+            SaveService.shared.showError(L10n.text("LibraryNoLink"))
             return false
         }
         guard SaveService.shared.copyTextToClipboard(link) else {
-            SaveService.shared.showError("Could not copy the upload link to the clipboard.")
+            SaveService.shared.showError(L10n.text("LibraryCopyLinkError"))
             return false
         }
         return true
@@ -1122,7 +1212,7 @@ private class ClipsViewModel: ObservableObject {
         var windowRef: VideoTrimmerWindow?
         let window = VideoTrimmerWindow(videoURL: item.url) { [weak self] result in
             if let editedURL = result.editedURL {
-                SaveService.shared.handleSavedFile(url: editedURL, type: .video, detail: "New copy. Original kept unchanged.")
+                SaveService.shared.handleSavedFile(url: editedURL, type: .video, detail: L10n.text("NoticeOriginalKept"))
             }
             DispatchQueue.main.async {
                 if let windowRef {
@@ -1341,45 +1431,45 @@ private struct ClipsManagerContentView: View {
                 .inspectorColumnWidth(min: 280, ideal: 320, max: 440)
             }
         }
-        .searchable(text: showStudio ? $studioSearch : $viewModel.searchText, placement: .toolbar, prompt: showStudio ? "Search Studio projects" : "Search names, tags, notes")
+        .searchable(text: showStudio ? $studioSearch : $viewModel.searchText, placement: .toolbar, prompt: showStudio ? L10n.text("ProjectListSearch") : L10n.text("LibrarySearch"))
         .navigationSubtitle(countSubtitle)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 if !showStudio {
                 // Sort & Filter menu
                 Menu {
-                    Picker("Sort", selection: $viewModel.sortOption) {
+                    Picker(L10n.text("LibrarySort"), selection: $viewModel.sortOption) {
                         ForEach(ClipsViewModel.SortOption.allCases, id: \.self) { opt in
-                            Text(opt.rawValue).tag(opt)
+                            Text(opt.title).tag(opt)
                         }
                     }
 
                     Divider()
 
-                    Picker("Type", selection: $viewModel.filterType) {
+                    Picker(L10n.text("LibraryType"), selection: $viewModel.filterType) {
                         ForEach(ClipsViewModel.FilterType.allCases, id: \.self) { type in
-                            Text(type.rawValue).tag(type)
+                            Text(type.title).tag(type)
                         }
                     }
 
                     Divider()
 
-                    Picker("Date", selection: $viewModel.dateFilter) {
+                    Picker(L10n.text("LibraryDate"), selection: $viewModel.dateFilter) {
                         ForEach(ClipsViewModel.DateFilter.allCases, id: \.self) { opt in
-                            Text(opt.rawValue).tag(opt)
+                            Text(opt.title).tag(opt)
                         }
                     }
 
                     Divider()
 
-                    Picker("Tag", selection: $viewModel.selectedTag) {
-                        Text("All Tags").tag("")
+                    Picker(L10n.text("LibraryTag"), selection: $viewModel.selectedTag) {
+                        Text(L10n.text("LibraryAllTags")).tag("")
                         ForEach(viewModel.availableTags, id: \.self) { tag in
                             Text(tag).tag(tag)
                         }
                     }
                 } label: {
-                    Label("Sort & Filter", systemImage: "line.3.horizontal.decrease.circle")
+                    Label(L10n.text("LibrarySortFilter"), systemImage: "line.3.horizontal.decrease.circle")
                 }
 
                 if viewModel.hasActiveFilters {
@@ -1388,50 +1478,50 @@ private struct ClipsManagerContentView: View {
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                     }
-                    .help("Clear filters")
-                    .accessibilityLabel("Clear filters")
-                    .accessibilityHint("Resets search, type, date, tag, and collection filters.")
+                    .help(L10n.text("LibraryClearFilters"))
+                    .accessibilityLabel(L10n.text("LibraryClearFilters"))
+                    .accessibilityHint(L10n.text("LibraryClearHint"))
                 }
 
                 // View mode toggle
                 Picker(selection: $viewModel.viewMode) {
-                    Image(systemName: "square.grid.2x2").tag(ClipsViewModel.ViewMode.grid)
-                    Image(systemName: "list.bullet").tag(ClipsViewModel.ViewMode.list)
+                    Image(systemName: "square.grid.2x2").accessibilityLabel(L10n.text("LibraryGrid")).tag(ClipsViewModel.ViewMode.grid)
+                    Image(systemName: "list.bullet").accessibilityLabel(L10n.text("LibraryList")).tag(ClipsViewModel.ViewMode.list)
                 } label: {
                     EmptyView()
                 }
                 .pickerStyle(.segmented)
                 .frame(width: 64)
-                .accessibilityLabel("View mode")
-                .accessibilityValue(viewModel.viewMode == .grid ? "Grid" : "List")
-                .help("Switch between grid and list views.")
+                .accessibilityLabel(L10n.text("LibraryViewMode"))
+                .accessibilityValue(viewModel.viewMode == .grid ? L10n.text("LibraryGrid") : L10n.text("LibraryList"))
+                .help(L10n.text("LibraryViewHint"))
 
                 Button {
                     viewModel.load()
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }
-                .help("Refresh")
-                .accessibilityLabel("Refresh clips")
-                .accessibilityHint("Reloads clips from disk.")
+                .help(L10n.text("LibraryRefresh"))
+                .accessibilityLabel(L10n.text("LibraryRefreshClips"))
+                .accessibilityHint(L10n.text("LibraryRefreshHint"))
 
-                Button(viewModel.selectionMode ? "Done" : "Select") {
+                Button(viewModel.selectionMode ? L10n.text("LibraryDone") : L10n.text("LibrarySelect")) {
                     viewModel.selectionMode.toggle()
                     if !viewModel.selectionMode {
                         viewModel.clearSelection()
                     }
                 }
-                .help(viewModel.selectionMode ? "Exit selection mode." : "Select multiple clips.")
+                .help(viewModel.selectionMode ? L10n.text("LibraryExitSelection") : L10n.text("LibrarySelectMultiple"))
 
                 Toggle(isOn: $settings.clipsManagerShowInspector) {
                     Image(systemName: "info.circle")
                 }
                 .toggleStyle(.button)
                 .keyboardShortcut("i", modifiers: [.command, .option])
-                .help(settings.clipsManagerShowInspector ? "Hide the details pane (⌥⌘I)" : "Show the details pane (⌥⌘I)")
-                .accessibilityLabel("Details pane")
-                .accessibilityValue(settings.clipsManagerShowInspector ? "Shown" : "Hidden")
-                .accessibilityHint("Shows a pane with a preview and editable details for the selected clip.")
+                .help(settings.clipsManagerShowInspector ? L10n.text("LibraryHidePane") : L10n.text("LibraryShowPane"))
+                .accessibilityLabel(L10n.text("LibraryPane"))
+                .accessibilityValue(settings.clipsManagerShowInspector ? L10n.text("LibraryShown") : L10n.text("LibraryHidden"))
+                .accessibilityHint(L10n.text("LibraryPaneHint"))
                 }
 
                 Button {
@@ -1439,8 +1529,8 @@ private struct ClipsManagerContentView: View {
                 } label: {
                     Image(systemName: "gearshape")
                 }
-                .help("Clip Manager settings")
-                .accessibilityLabel("Clip Manager settings")
+                .help(L10n.text("LibrarySettings"))
+                .accessibilityLabel(L10n.text("LibrarySettings"))
             }
         }
         .onAppear {
@@ -1535,7 +1625,7 @@ private struct ClipsManagerContentView: View {
         guard copied else { return }
         switch source {
         case .menu:
-            copyFeedback.showToast(kind == .clip ? String(localized: "Copied") : String(localized: "Copied link"))
+            copyFeedback.showToast(kind == .clip ? L10n.text("LibraryCopied") : L10n.text("LibraryCopiedLink"))
         case .row, .inspector:
             copyFeedback.didCopy(CopyFeedback.clipKey(kind, item, from: source))
         }
@@ -1546,8 +1636,8 @@ private struct ClipsManagerContentView: View {
     private func requestDelete(_ item: ClipItem) {
         confirmAndDelete(
             [item],
-            title: "Move “\(item.url.lastPathComponent)” to the Trash?",
-            message: "You can restore it from the Trash in Finder."
+            title: L10n.format("LibraryTrashNamed", item.url.lastPathComponent),
+            message: L10n.text("LibraryTrashRestoreOne")
         )
     }
 
@@ -1555,10 +1645,8 @@ private struct ClipsManagerContentView: View {
         let items = viewModel.selectedItems
         confirmAndDelete(
             items,
-            title: items.count == 1 ? "Move 1 clip to the Trash?" : "Move \(items.count) clips to the Trash?",
-            message: items.count == 1
-                ? "You can restore it from the Trash in Finder."
-                : "You can restore them from the Trash in Finder."
+            title: L10n.count("LibraryTrashItems", items.count),
+            message: items.count == 1 ? L10n.text("LibraryTrashRestoreOne") : L10n.text("LibraryTrashRestoreMany")
         )
     }
 
@@ -1589,10 +1677,10 @@ private struct ClipsManagerContentView: View {
         alert.messageText = title
         alert.informativeText = message
         // Cancel comes first so it is the default button: Return or Space never deletes.
-        let cancel = alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: "Move to Trash")
+        let cancel = alert.addButton(withTitle: L10n.text("LibraryCancel"))
+        alert.addButton(withTitle: L10n.text("LibraryTrash"))
         alert.showsSuppressionButton = true
-        alert.suppressionButton?.title = "Don’t ask again"
+        alert.suppressionButton?.title = L10n.text("LibraryDontAsk")
         alert.layout()
         alert.window.initialFirstResponder = cancel
 
@@ -1643,53 +1731,61 @@ private struct ClipsManagerContentView: View {
     }
 
     private var countSubtitle: String {
-        if showStudio { return "Studio" }
+        if showStudio { return L10n.text("PickerStudio") }
         let visible = viewModel.filteredSortedClips.count
         let total = viewModel.clips.count
         if total == 0 { return "" }
         if visible == total { return clipCountLabel(total) }
-        return "\(visible) of \(total) clips"
+        return L10n.format("LibraryVisibleCount", visible, total)
     }
 
     private func clipCountLabel(_ count: Int) -> String {
-        count == 1 ? "1 clip" : "\(count) clips"
+        L10n.count("LibraryClipsCount", count)
     }
 
     private var studioContent: some View {
         let query = studioSearch.trimmingCharacters(in: .whitespacesAndNewlines)
-        let projects = StudioProjectSummary.libraryProjects(from: studioLibrary.listing.summaries, matching: query)
+        // Show in Library can still send the store's fallback name for an untitled take.
+        let matchesUntitled = L10n.text("MenuUntitledRecording").localizedStandardContains(query)
+        let projects = StudioProjectSummary.libraryProjects(from: studioLibrary.listing.summaries, matching: "").filter {
+            query.isEmpty || $0.libraryName.localizedStandardContains(query)
+                || (matchesUntitled && $0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+        let unreadableName = L10n.text("ExtraPrefUnreadable")
         let unreadable = studioLibrary.listing.unreadable.filter { _ in
-            query.isEmpty || "Unreadable Project".localizedStandardContains(query)
+            query.isEmpty || unreadableName.localizedStandardContains(query)
         }
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Studio Projects").font(.title2.weight(.semibold))
+                Text(L10n.text("ProjectListTitle")).font(.title2.weight(.semibold))
                 Spacer()
                 Button {
                     studioLibrary.refresh()
                 } label: {
-                    Label("Refresh", systemImage: "arrow.clockwise")
+                    Label(L10n.text("LibraryRefresh"), systemImage: "arrow.clockwise")
                 }
+                .accessibilityLabel(L10n.text("ProjectListRefresh"))
                 .disabled(studioLibrary.isLoading)
             }
             if let error = studioLibrary.loadError {
                 Text(error).foregroundStyle(.secondary)
             } else if studioLibrary.isLoading && studioLibrary.listing.summaries.isEmpty && studioLibrary.listing.unreadable.isEmpty {
-                ProgressView("Loading Studio projects…")
+                ProgressView(L10n.text("ProjectListLoading"))
             } else if projects.isEmpty && unreadable.isEmpty {
-                Text(query.isEmpty ? "No Studio projects yet." : "No Studio projects match your search.")
+                Text(query.isEmpty ? L10n.text("ProjectListEmpty") : L10n.text("ProjectListNoMatches"))
                     .foregroundStyle(.secondary)
             } else {
                 List {
                     ForEach(projects, id: \.id) { project in
+                        let name = projectListName(project.name)
                         let date = project.lastUsedAt.formatted(date: .abbreviated, time: .shortened)
                         let continues = project.isPlanned && project.openSegmentCount > 0
                         HStack {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack(spacing: 6) {
-                                    Text(project.libraryName)
+                                    Text(name)
                                     if project.isPlanned {
-                                        Text("Planned")
+                                        Text(L10n.text("ProjectListPlanned"))
                                             .font(.caption2.weight(.semibold))
                                             .padding(.horizontal, 6)
                                             .padding(.vertical, 1)
@@ -1698,39 +1794,40 @@ private struct ClipsManagerContentView: View {
                                     }
                                 }
                                 .accessibilityElement(children: .combine)
-                                Text(project.libraryDetail(date: date))
+                                Text(project.projectListDetail(date: date))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                 if !project.sourceExists && !project.isPlanOnly {
-                                    Text("Recording is missing.").font(.caption).foregroundStyle(.secondary)
+                                    Text(L10n.text("ProjectListMissingRecording")).font(.caption).foregroundStyle(.secondary)
                                 }
                             }
                             Spacer()
-                            Button(continues ? "Continue" : "Open in Studio") {
+                            Button(continues ? L10n.text("StudioLabelContinue") : L10n.text("ProjectListOpen")) {
                                 StudioWindowRegistry.shared.open(projectID: project.id)
                             }
-                            .help(continues ? "Open the plan on its next segment to record" : "Open the project in Studio")
+                            .help(continues ? L10n.text("ProjectListContinueHint") : L10n.text("ProjectListOpenHint"))
                             .accessibilityLabel(continues
-                                ? "Continue \(project.libraryName), \(date), in Studio"
-                                : "Open \(project.libraryName), \(date), in Studio")
-                            studioRowActions(id: project.id, name: project.libraryName, date: project.lastUsedAt,
-                                             deletionNote: project.takeDeletionNote)
+                                ? L10n.format("ProjectListContinueName", name, date)
+                                : L10n.format("ProjectListOpenName", name, date))
+                            studioRowActions(id: project.id, name: name, date: project.lastUsedAt,
+                                             deletionNote: project.projectListDeletionNote)
                         }
                     }
                     ForEach(unreadable, id: \.id) { project in
                         HStack {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text("Unreadable Project")
-                                Text("Studio cannot read this project from \(project.createdAt.formatted(date: .abbreviated, time: .shortened)). It may be damaged or made by a newer version.")
+                                Text(unreadableName)
+                                Text(L10n.format("ProjectListUnreadableDetail", project.createdAt.formatted(date: .abbreviated, time: .shortened)))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
                             Spacer()
-                            studioRowActions(id: project.id, name: "Unreadable Project", date: project.createdAt)
+                            studioRowActions(id: project.id, name: unreadableName, date: project.createdAt)
                         }
                     }
                 }
                 .buttonStyle(.bordered)
+                .accessibilityLabel(L10n.text("ProjectListTitle"))
             }
             Spacer(minLength: 0)
         }
@@ -1747,59 +1844,61 @@ private struct ClipsManagerContentView: View {
 
     @ViewBuilder
     private func studioRowActions(id: String, name: String, date: Date, deletionNote: String? = nil) -> some View {
-        let label = "\(name), \(date.formatted(date: .abbreviated, time: .shortened))"
+        let label = L10n.format("PickerWindowDetails", name, date.formatted(date: .abbreviated, time: .shortened))
         Button {
             do { try StudioMaintenance.openLibraryFolder(id: id) }
+            catch StudioLibraryActionError.cannotOpenFolder { SaveService.shared.showError(L10n.text("ProjectListFinderError")) }
             catch { SaveService.shared.showError(error.localizedDescription) }
         } label: { Image(systemName: "folder") }
-        .help("Open project folder in Finder")
-        .accessibilityLabel("Open folder for \(label)")
+        .help(L10n.text("ProjectListFolderHint"))
+        .accessibilityLabel(L10n.format("ProjectListFolderName", label))
 
         Button {
             let alert = NSAlert()
             alert.alertStyle = .warning
-            alert.messageText = "Delete “\(name)”?"
-            alert.informativeText = "The recording and edits in Tiny Clips Studio will be permanently deleted. Exported videos and separately saved project folders are kept."
+            alert.messageText = L10n.format("ProjectUIDeleteTitle", name)
+            alert.informativeText = L10n.text("ProjectListDeleteDescription")
                 + (deletionNote.map { " " + $0 } ?? "")
-            let cancel = alert.addButton(withTitle: "Cancel")
-            alert.addButton(withTitle: "Delete")
+            let cancel = alert.addButton(withTitle: L10n.text("LibraryCancel"))
+            alert.addButton(withTitle: L10n.text("LibraryDelete"))
             alert.layout()
             alert.window.initialFirstResponder = cancel
             guard alert.runModal() == .alertSecondButtonReturn else { return }
             Task {
                 do { try await StudioMaintenance.deleteLibraryProject(id: id) }
+                catch StudioLibraryActionError.inUse { SaveService.shared.showError(L10n.text("ProjectListInUse")) }
                 catch { SaveService.shared.showError(error.localizedDescription) }
             }
         } label: { Image(systemName: "trash") }
-        .help("Delete project from Studio")
-        .accessibilityLabel("Delete \(label) from Studio")
+        .help(L10n.text("ProjectListDeleteHint"))
+        .accessibilityLabel(L10n.format("ProjectListDeleteName", label))
     }
 
     // MARK: - Sidebar
 
     private var sidebar: some View {
         List(selection: sidebarSelection) {
-            Section("Smart Collections") {
+            Section(L10n.text("LibrarySmartCollections")) {
                 ForEach(ClipsViewModel.SmartCollection.allCases, id: \.self) { collection in
-                    Label(collection.rawValue, systemImage: collection.icon)
+                    Label(collection.title, systemImage: collection.icon)
                         .badge(viewModel.count(for: collection))
                         .tag(SidebarSelection.collection(collection))
-                        .accessibilityLabel("\(collection.rawValue), \(clipCountLabel(viewModel.count(for: collection)))")
+                        .accessibilityLabel("\(collection.title), \(clipCountLabel(viewModel.count(for: collection)))")
                 }
             }
 
-            Section("Studio") {
-                Label("Projects", systemImage: "square.stack.3d.up")
+            Section(L10n.text("PickerStudio")) {
+                Label(L10n.text("LibraryProjects"), systemImage: "square.stack.3d.up")
                     .tag(SidebarSelection.studio)
             }
 
             if !viewModel.availableCollections.isEmpty {
-                Section("Collections") {
+                Section(L10n.text("LibraryCollections")) {
                     Button {
                         showStudio = false
                         viewModel.selectedCollection = ""
                     } label: {
-                        Label("All", systemImage: "folder")
+                        Label(L10n.text("LibraryAll"), systemImage: "folder")
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(viewModel.selectedCollection.isEmpty ? .primary : .secondary)
@@ -1818,13 +1917,13 @@ private struct ClipsManagerContentView: View {
             }
 
             if !viewModel.availableTags.isEmpty {
-                Section("Tags") {
+                Section(L10n.text("LibraryTags")) {
                     Button {
                         showStudio = false
                         viewModel.selectedTag = ""
                     } label: {
                         HStack(spacing: 8) {
-                            Label("All Tags", systemImage: "tag")
+                            Label(L10n.text("LibraryAllTags"), systemImage: "tag")
                             Spacer(minLength: 0)
                         }
                         .padding(.horizontal, 8)
@@ -1869,26 +1968,26 @@ private struct ClipsManagerContentView: View {
 
     private var batchToolbar: some View {
         HStack(spacing: 8) {
-            Text("\(viewModel.selectedItems.count) selected")
+            Text(L10n.format("LibrarySelectedCount", viewModel.selectedItems.count))
                 .font(.caption)
                 .foregroundStyle(.secondary)
 
             Spacer()
 
-            Button("Select All") { viewModel.selectAllVisible() }
+            Button(L10n.text("LibrarySelectAll")) { viewModel.selectAllVisible() }
                 .disabled(!viewModel.canSelectAllVisible)
-            Button("Favorite") { viewModel.favoriteSelected() }
+            Button(L10n.text("LibraryFavorite")) { viewModel.favoriteSelected() }
                 .disabled(viewModel.selectedItems.isEmpty)
-            Button("Delete", role: .destructive) {
+            Button(L10n.text("LibraryDelete"), role: .destructive) {
                 requestDeleteSelection()
             }
                 .disabled(viewModel.selectedItems.isEmpty)
-                .help("Move selected clips to the Trash (⌘⌫)")
+                .help(L10n.text("LibraryTrashSelected"))
 
-            TextField("Tag", text: $batchTag)
+            TextField(L10n.text("LibraryTag"), text: $batchTag)
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 100)
-            Button("Add Tag") {
+            Button(L10n.text("LibraryAddTag")) {
                 viewModel.addTagToSelected(batchTag)
                 batchTag = ""
             }
@@ -1904,7 +2003,7 @@ private struct ClipsManagerContentView: View {
     @ViewBuilder
     private var content: some View {
         if viewModel.isLoading {
-            ProgressView("Loading clips…")
+            ProgressView(L10n.text("LibraryLoading"))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if viewModel.filteredSortedClips.isEmpty {
             emptyState
@@ -1923,24 +2022,24 @@ private struct ClipsManagerContentView: View {
             Image(systemName: viewModel.hasActiveFilters ? "magnifyingglass" : "photo.on.rectangle")
                 .font(.system(size: 40))
                 .foregroundStyle(.secondary)
-            Text(viewModel.hasActiveFilters ? "No clips match your filters" : "No clips yet")
+            Text(viewModel.hasActiveFilters ? L10n.text("LibraryNoMatches") : L10n.text("LibraryEmpty"))
                 .font(.headline)
                 .foregroundStyle(.secondary)
             if viewModel.hasActiveFilters {
-                Text("Try a different search, or clear the filters to see everything.")
+                Text(L10n.text("LibraryNoMatchesHint"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 300)
-                Button("Clear Filters") { viewModel.clearFilters() }
+                Button(L10n.text("LibraryClearFilters")) { viewModel.clearFilters() }
                     .keyboardShortcut(.cancelAction)
             } else {
-                Text("Captures will appear here after you take screenshots, record videos, or create GIFs.")
+                Text(L10n.text("LibraryEmptyHint"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: 300)
-                Button("Open Save Folder") {
+                Button(L10n.text("LibraryOpenFolder")) {
                     NSWorkspace.shared.open(SaveService.shared.outputDirectoryURL(for: .screenshot))
                 }
             }
@@ -2119,13 +2218,13 @@ private struct ClipGridCell: View {
                     RoundedRectangle(cornerRadius: 8)
                         .fill(.black.opacity(0.4))
                     HStack(spacing: 12) {
-                        cellButton(help: "Copy", action: { onCopy(.row) }) {
+                        cellButton(help: L10n.text("LibraryCopy"), action: { onCopy(.row) }) {
                             CopyFeedbackIcon(isCopied: isCopied)
                         }
-                        cellButton(icon: "folder", help: "Reveal in Finder", action: onReveal)
-                        cellButton(icon: "pencil", help: item.type == .screenshot ? "Edit Screenshot" : "Trim Clip", action: onEditMedia)
+                        cellButton(icon: "folder", help: L10n.text("LibraryFinder"), action: onReveal)
+                        cellButton(icon: "pencil", help: item.type == .screenshot ? L10n.text("LibraryEditShot") : L10n.text("LibraryTrimClip"), action: onEditMedia)
                         Spacer(minLength: 0)
-                        cellButton(icon: "trash", help: "Move to Trash", accessibilityLabel: "Delete", action: onDelete)
+                        cellButton(icon: "trash", help: L10n.text("LibraryTrash"), accessibilityLabel: L10n.text("LibraryDelete"), action: onDelete)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, 10)
@@ -2149,8 +2248,8 @@ private struct ClipGridCell: View {
                         .background(.ultraThinMaterial, in: Circle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(isFavorite ? "Remove favorite" : "Add favorite")
-                .accessibilityHint("Toggles favorite state for this clip.")
+                .accessibilityLabel(isFavorite ? L10n.text("LibraryUnfavorite") : L10n.text("LibraryAddFavorite"))
+                .accessibilityHint(L10n.text("LibraryFavoriteHint"))
                 .padding(8)
             }
             .overlay(alignment: .topTrailing) {
@@ -2162,8 +2261,8 @@ private struct ClipGridCell: View {
                             .background(.ultraThinMaterial, in: Circle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel(isSelected ? "Deselect clip" : "Select clip")
-                    .accessibilityHint("Toggles clip selection.")
+                    .accessibilityLabel(isSelected ? L10n.text("LibraryDeselectClip") : L10n.text("LibrarySelectClip"))
+                    .accessibilityHint(L10n.text("LibrarySelectHint"))
                     .padding(8)
                 } else {
                     Text(item.typeLabel)
@@ -2232,32 +2331,32 @@ private struct ClipGridCell: View {
         .accessibilityLabel("\(title), \(item.typeLabel)")
         .accessibilityAddTraits(isInspected ? .isSelected : [])
         .contextMenu {
-            Button(isFavorite ? "Remove Favorite" : "Add Favorite") { onToggleFavorite() }
-            Button("Rename…") { onRename() }
-            Button("Edit Tags…") { onEditTags() }
-            Button("Edit Notes…") { onEditNotes() }
-            Button("Set Collection…") { onEditCollection() }
-            Button("Details…") { onOpenDetails() }
-            Button(item.type == .screenshot ? "Edit Screenshot…" : "Trim Clip…") { onEditMedia() }
+            Button(isFavorite ? L10n.text("LibraryUnfavorite") : L10n.text("LibraryAddFavorite")) { onToggleFavorite() }
+            Button(L10n.text("LibraryRenameAction")) { onRename() }
+            Button(L10n.text("LibraryTagsAction")) { onEditTags() }
+            Button(L10n.text("LibraryNotesAction")) { onEditNotes() }
+            Button(L10n.text("LibraryCollectionAction")) { onEditCollection() }
+            Button(L10n.text("LibraryDetailsAction")) { onOpenDetails() }
+            Button(item.type == .screenshot ? L10n.text("LibraryEditShotAction") : L10n.text("LibraryTrimAction")) { onEditMedia() }
             if item.type == .screenshot {
-                Button("Pin to Screen") { ScreenshotPins.shared.pin(url: item.url) }
+                Button(L10n.text("LibraryPin")) { ScreenshotPins.shared.pin(url: item.url) }
             }
             if let onOpenInStudio {
-                Button("Open in Studio…") { onOpenInStudio() }
+                Button(L10n.text("LibraryStudioAction")) { onOpenInStudio() }
             }
             Divider()
-            Button("Open in Finder") { onReveal() }
-            Button("Copy") { onCopy(.menu) }
+            Button(L10n.text("LibraryFinder")) { onReveal() }
+            Button(L10n.text("LibraryCopy")) { onCopy(.menu) }
             Divider()
             ShareLink(item: item.url) {
-                Label("Share…", systemImage: "square.and.arrow.up")
+                Label(L10n.text("LibraryShareAction"), systemImage: "square.and.arrow.up")
             }
             if hasUploadLink {
                 Divider()
-                Button("Copy Upload Link") { onCopyUploadLink(.menu) }
+                Button(L10n.text("LibraryCopyUploadLink")) { onCopyUploadLink(.menu) }
             }
             Divider()
-            Button("Delete", role: .destructive) { onDelete() }
+            Button(L10n.text("LibraryDelete"), role: .destructive) { onDelete() }
         }
     }
 
@@ -2342,7 +2441,7 @@ private struct ClipListRow: View {
                 .buttonStyle(.plain)
                 .frame(width: 22, height: 22)
                 .contentShape(Rectangle())
-                .accessibilityLabel(isSelected ? "Deselect clip" : "Select clip")
+                .accessibilityLabel(isSelected ? L10n.text("LibraryDeselectClip") : L10n.text("LibrarySelectClip"))
             }
 
             // Thumbnail
@@ -2427,44 +2526,44 @@ private struct ClipListRow: View {
                             .foregroundStyle(isFavorite ? .yellow : .secondary)
                     }
                     .buttonStyle(.borderless)
-                    .help(isFavorite ? "Remove Favorite" : "Add Favorite")
-                    .accessibilityLabel(isFavorite ? "Remove favorite" : "Add favorite")
+                    .help(isFavorite ? L10n.text("LibraryUnfavorite") : L10n.text("LibraryAddFavorite"))
+                    .accessibilityLabel(isFavorite ? L10n.text("LibraryUnfavorite") : L10n.text("LibraryAddFavorite"))
 
                     Button { onOpenDetails() } label: {
                         Image(systemName: "info.circle")
                     }
                     .buttonStyle(.borderless)
-                    .help("Details")
-                    .accessibilityLabel("Show details")
+                    .help(L10n.text("LibraryShowDetails"))
+                    .accessibilityLabel(L10n.text("LibraryShowDetails"))
 
                     Button { onCopy(.row) } label: {
                         CopyFeedbackIcon(isCopied: isCopied)
                     }
                     .buttonStyle(.borderless)
-                    .help("Copy")
-                    .accessibilityLabel("Copy clip")
+                    .help(L10n.text("LibraryCopy"))
+                    .accessibilityLabel(L10n.text("LibraryCopyClip"))
 
                     Button { onReveal() } label: {
                         Image(systemName: "folder.badge.questionmark")
                     }
                     .buttonStyle(.borderless)
-                    .help("Show in Finder")
-                    .accessibilityLabel("Show in Finder")
+                    .help(L10n.text("LibraryFinder"))
+                    .accessibilityLabel(L10n.text("LibraryFinder"))
 
                     ShareLink(item: item.url) {
                         Image(systemName: "square.and.arrow.up")
                     }
                     .buttonStyle(.borderless)
-                    .help("Share")
-                    .accessibilityLabel("Share clip")
+                    .help(L10n.text("LibraryShare"))
+                    .accessibilityLabel(L10n.text("LibraryShareClip"))
 
                     if hasUploadLink {
                         Button { onCopyUploadLink(.row) } label: {
                             CopyFeedbackIcon(systemImage: "link", isCopied: isLinkCopied)
                         }
                         .buttonStyle(.borderless)
-                        .help("Copy Upload Link")
-                        .accessibilityLabel("Copy upload link")
+                        .help(L10n.text("LibraryCopyUploadLink"))
+                        .accessibilityLabel(L10n.text("LibraryCopyUploadLink"))
                     }
 
                     Button(role: .destructive) { onDelete() } label: {
@@ -2472,8 +2571,8 @@ private struct ClipListRow: View {
                             .foregroundStyle(.red)
                     }
                     .buttonStyle(.borderless)
-                    .help("Move to Trash")
-                    .accessibilityLabel("Delete clip")
+                    .help(L10n.text("LibraryTrash"))
+                    .accessibilityLabel(L10n.text("LibraryDeleteClip"))
                 }
             }
         }
@@ -2500,32 +2599,32 @@ private struct ClipListRow: View {
             }
         }
         .contextMenu {
-            Button(isFavorite ? "Remove Favorite" : "Add Favorite") { onToggleFavorite() }
-            Button("Rename…") { onRename() }
-            Button("Edit Tags…") { onEditTags() }
-            Button("Edit Notes…") { onEditNotes() }
-            Button("Set Collection…") { onEditCollection() }
-            Button("Details…") { onOpenDetails() }
-            Button(item.type == .screenshot ? "Edit Screenshot…" : "Trim Clip…") { onEditMedia() }
+            Button(isFavorite ? L10n.text("LibraryUnfavorite") : L10n.text("LibraryAddFavorite")) { onToggleFavorite() }
+            Button(L10n.text("LibraryRenameAction")) { onRename() }
+            Button(L10n.text("LibraryTagsAction")) { onEditTags() }
+            Button(L10n.text("LibraryNotesAction")) { onEditNotes() }
+            Button(L10n.text("LibraryCollectionAction")) { onEditCollection() }
+            Button(L10n.text("LibraryDetailsAction")) { onOpenDetails() }
+            Button(item.type == .screenshot ? L10n.text("LibraryEditShotAction") : L10n.text("LibraryTrimAction")) { onEditMedia() }
             if item.type == .screenshot {
-                Button("Pin to Screen") { ScreenshotPins.shared.pin(url: item.url) }
+                Button(L10n.text("LibraryPin")) { ScreenshotPins.shared.pin(url: item.url) }
             }
             if let onOpenInStudio {
-                Button("Open in Studio…") { onOpenInStudio() }
+                Button(L10n.text("LibraryStudioAction")) { onOpenInStudio() }
             }
             Divider()
-            Button("Open in Finder") { onReveal() }
-            Button("Copy") { onCopy(.menu) }
+            Button(L10n.text("LibraryFinder")) { onReveal() }
+            Button(L10n.text("LibraryCopy")) { onCopy(.menu) }
             Divider()
             ShareLink(item: item.url) {
-                Label("Share…", systemImage: "square.and.arrow.up")
+                Label(L10n.text("LibraryShareAction"), systemImage: "square.and.arrow.up")
             }
             if hasUploadLink {
                 Divider()
-                Button("Copy Upload Link") { onCopyUploadLink(.menu) }
+                Button(L10n.text("LibraryCopyUploadLink")) { onCopyUploadLink(.menu) }
             }
             Divider()
-            Button("Delete", role: .destructive) { onDelete() }
+            Button(L10n.text("LibraryDelete"), role: .destructive) { onDelete() }
         }
     }
 }
@@ -2541,14 +2640,14 @@ private struct ClipRenamePopover: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Rename Clip")
+            Text(L10n.text("LibraryRenameClip"))
                 .font(.headline)
-            TextField("Clip Name", text: $newName)
+            TextField(L10n.text("LibraryClipName"), text: $newName)
                 .textFieldStyle(.roundedBorder)
             HStack {
                 Spacer()
-                Button("Cancel") { onCancel() }
-                Button("Save") { onSave(newName) }
+                Button(L10n.text("LibraryCancel")) { onCancel() }
+                Button(L10n.text("LibrarySave")) { onSave(newName) }
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -2570,7 +2669,7 @@ private struct ClipTagEditorPopover: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Edit Tags")
+            Text(L10n.text("LibraryEditTags"))
                 .font(.headline)
 
             if !draftTags.isEmpty {
@@ -2580,9 +2679,9 @@ private struct ClipTagEditorPopover: View {
             }
 
             HStack {
-                TextField("Add tag", text: $newTag)
+                TextField(L10n.text("LibraryAddTag"), text: $newTag)
                     .textFieldStyle(.roundedBorder)
-                Button("Add") {
+                Button(L10n.text("LibraryAdd")) {
                     addTag()
                 }
                 .disabled(newTag.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -2590,8 +2689,8 @@ private struct ClipTagEditorPopover: View {
 
             HStack {
                 Spacer()
-                Button("Cancel") { onCancel() }
-                Button("Save") { onSave(draftTags) }
+                Button(L10n.text("LibraryCancel")) { onCancel() }
+                Button(L10n.text("LibrarySave")) { onSave(draftTags) }
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -2631,7 +2730,7 @@ private struct FlowTagWrap: View {
                             .foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Remove tag")
+                    .accessibilityLabel(L10n.text("LibraryRemoveTag"))
                 }
                 .font(.caption)
                 .padding(.horizontal, 8)
@@ -2651,7 +2750,7 @@ private struct ClipNotesPopover: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Clip Notes")
+            Text(L10n.text("LibraryClipNotes"))
                 .font(.headline)
             TextEditor(text: $draft)
                 .font(.body)
@@ -2659,8 +2758,8 @@ private struct ClipNotesPopover: View {
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary, lineWidth: 1))
             HStack {
                 Spacer()
-                Button("Cancel") { onCancel() }
-                Button("Save") { onSave(draft) }
+                Button(L10n.text("LibraryCancel")) { onCancel() }
+                Button(L10n.text("LibrarySave")) { onSave(draft) }
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -2736,10 +2835,11 @@ private struct ClipInspectorView: View {
             Image(systemName: "sidebar.trailing")
                 .font(.system(size: 34))
                 .foregroundStyle(.tertiary)
-            Text("Select a clip to preview it")
+            Text(L10n.text("LibrarySelectPreview"))
                 .font(.headline)
                 .foregroundStyle(.secondary)
-            Text("Edit its name, tags, notes and collection here.")
+                .multilineTextAlignment(.center)
+            Text(L10n.text("LibraryPreviewHint"))
                 .font(.caption)
                 .foregroundStyle(.tertiary)
                 .multilineTextAlignment(.center)
@@ -2765,7 +2865,7 @@ private struct ClipInspectorView: View {
             }
             .padding(16)
         }
-        .accessibilityLabel("Clip details")
+        .accessibilityLabel(L10n.text("LibraryClipDetails"))
     }
 
     @ViewBuilder
@@ -2777,19 +2877,19 @@ private struct ClipInspectorView: View {
             if item.type == .video, let player {
                 VideoPlayer(player: player)
                     .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .accessibilityLabel("Video preview")
+                    .accessibilityLabel(L10n.format("LibraryPreview", item.typeLabel))
             } else if let previewImage {
                 Image(nsImage: previewImage)
                     .resizable()
                     .scaledToFit()
                     .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .accessibilityLabel("\(item.typeLabel) preview")
+                    .accessibilityLabel(L10n.format("LibraryPreview", item.typeLabel))
             } else if let thumbnail = viewModel.thumbnails[item.id] {
                 Image(nsImage: thumbnail)
                     .resizable()
                     .scaledToFit()
                     .clipShape(RoundedRectangle(cornerRadius: 10))
-                    .accessibilityLabel("\(item.typeLabel) preview")
+                    .accessibilityLabel(L10n.format("LibraryPreview", item.typeLabel))
             } else {
                 Image(systemName: item.typeIcon)
                     .font(.system(size: 32))
@@ -2811,12 +2911,12 @@ private struct ClipInspectorView: View {
     private func primaryActions(for item: ClipItem) -> some View {
         HStack(spacing: 8) {
             inspectorActionButton(
-                item.type == .screenshot ? "Edit" : "Trim",
+                item.type == .screenshot ? L10n.text("LibraryEdit") : L10n.text("LibraryTrim"),
                 systemImage: item.type == .screenshot ? "slider.horizontal.3" : "scissors",
                 prominent: true
             ) { onEditMedia(item) }
             inspectorActionButton(
-                "Copy",
+                L10n.text("LibraryCopy"),
                 systemImage: "doc.on.doc",
                 isCopied: copyFeedback.isCopied(.clip, item, from: .inspector)
             ) { onCopy(item, .inspector) }
@@ -2824,16 +2924,18 @@ private struct ClipInspectorView: View {
                 VStack(spacing: 4) {
                     Image(systemName: "square.and.arrow.up")
                         .font(.callout.weight(.semibold))
-                    Text("Share")
+                    Text(L10n.text("LibraryShare"))
                         .font(.caption2)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 6)
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
-            .help("Share this clip")
-            inspectorActionButton("Show", systemImage: "folder") { onReveal(item) }
+            .help(L10n.text("LibraryShareClip"))
+            inspectorActionButton(L10n.text("LibraryShow"), systemImage: "folder") { onReveal(item) }
         }
     }
 
@@ -2842,41 +2944,41 @@ private struct ClipInspectorView: View {
             Button {
                 viewModel.toggleFavorite(item)
             } label: {
-                Label("Favorite", systemImage: viewModel.isFavorite(item) ? "star.fill" : "star")
+                Label(L10n.text("LibraryFavorite"), systemImage: viewModel.isFavorite(item) ? "star.fill" : "star")
                     .foregroundStyle(viewModel.isFavorite(item) ? .yellow : .primary)
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
-            .help(viewModel.isFavorite(item) ? "Remove from favorites" : "Add to favorites")
-            .accessibilityLabel(viewModel.isFavorite(item) ? "Remove favorite" : "Add favorite")
+            .help(viewModel.isFavorite(item) ? L10n.text("LibraryUnfavorite") : L10n.text("LibraryAddFavorite"))
+            .accessibilityLabel(viewModel.isFavorite(item) ? L10n.text("LibraryUnfavorite") : L10n.text("LibraryAddFavorite"))
 
             if viewModel.studioProjectID(for: item) != nil {
                 Button {
                     viewModel.openInStudio(item)
                 } label: {
-                    Label("Studio", systemImage: "square.stack.3d.up")
+                    Label(L10n.text("PickerStudio"), systemImage: "square.stack.3d.up")
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.small)
-                .help("Open the Studio project this video was exported from")
-                .accessibilityLabel("Open in Studio")
+                .help(L10n.text("LibraryStudioHint"))
+                .accessibilityLabel(L10n.text("LibraryStudioAction"))
             }
 
             Menu {
                 if viewModel.uploadLink(for: item) != nil {
-                    Button("Copy Upload Link") { onCopyUploadLink(item, .menu) }
+                    Button(L10n.text("LibraryCopyUploadLink")) { onCopyUploadLink(item, .menu) }
                     Divider()
                 }
-                Button("Delete…", role: .destructive) { onDelete(item) }
-                    .help("Move to Trash (⌘⌫)")
+                Button(L10n.text("LibraryDeleteAction"), role: .destructive) { onDelete(item) }
+                    .help(L10n.text("LibraryTrashShortcut"))
             } label: {
-                Label("More", systemImage: "ellipsis.circle")
+                Label(L10n.text("LibraryMore"), systemImage: "ellipsis.circle")
             }
             .menuStyle(.button)
             .buttonStyle(.bordered)
             .controlSize(.small)
             .fixedSize()
-            .help("More actions")
+            .help(L10n.text("LibraryMoreActions"))
 
             Spacer()
         }
@@ -2884,15 +2986,15 @@ private struct ClipInspectorView: View {
 
     private func metadataEditor(for item: ClipItem) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            LabeledContent("Name") {
+            LabeledContent(L10n.text("LibraryName")) {
                 TextField(item.url.lastPathComponent, text: $draftTitle)
                     .textFieldStyle(.roundedBorder)
-                    .accessibilityLabel("Clip name")
+                    .accessibilityLabel(L10n.text("LibraryClipName"))
             }
             .labeledContentStyle(.inspectorField)
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("Tags")
+                Text(L10n.text("LibraryTags"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
 
@@ -2903,14 +3005,14 @@ private struct ClipInspectorView: View {
                 }
 
                 HStack(spacing: 8) {
-                    TextField("Add a tag", text: $draftTagInput)
+                    TextField(L10n.text("LibraryAddTag"), text: $draftTagInput)
                         .textFieldStyle(.roundedBorder)
                         .onSubmit {
                             addDraftTag(draftTagInput)
                             draftTagInput = ""
                         }
-                        .accessibilityLabel("Add tag")
-                    Button("Add") {
+                        .accessibilityLabel(L10n.text("LibraryAddTag"))
+                    Button(L10n.text("LibraryAdd")) {
                         addDraftTag(draftTagInput)
                         draftTagInput = ""
                     }
@@ -2935,7 +3037,9 @@ private struct ClipInspectorView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .foregroundStyle(draftTagList.contains(suggestion) ? Color.accentColor : .primary)
-                                .accessibilityLabel("\(draftTagList.contains(suggestion) ? "Remove" : "Add") tag \(suggestion)")
+                                .accessibilityLabel(draftTagList.contains(suggestion)
+                                    ? L10n.format("LibraryRemoveNamedTag", suggestion)
+                                    : L10n.format("LibraryAddNamedTag", suggestion))
                             }
                         }
                     }
@@ -2943,12 +3047,12 @@ private struct ClipInspectorView: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("Collection")
+                Text(L10n.text("LibraryCollection"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                TextField("None", text: $draftCollection)
+                TextField(L10n.text("LibraryNone"), text: $draftCollection)
                     .textFieldStyle(.roundedBorder)
-                    .accessibilityLabel("Collection")
+                    .accessibilityLabel(L10n.text("LibraryCollection"))
                 if !normalizedCollectionSuggestions.isEmpty {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
@@ -2970,7 +3074,7 @@ private struct ClipInspectorView: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("Notes")
+                Text(L10n.text("LibraryNotes"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 TextEditor(text: $draftNotes)
@@ -2980,14 +3084,14 @@ private struct ClipInspectorView: View {
                     .padding(4)
                     .background(.background.opacity(0.6), in: RoundedRectangle(cornerRadius: 6))
                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary, lineWidth: 1))
-                    .accessibilityLabel("Notes")
+                    .accessibilityLabel(L10n.text("LibraryNotes"))
             }
 
             HStack {
                 Spacer()
-                Button("Revert") { resetDrafts() }
+                Button(L10n.text("LibraryRevert")) { resetDrafts() }
                     .disabled(!isDirty(item))
-                Button("Save") { save(item) }
+                Button(L10n.text("LibrarySave")) { save(item) }
                     .keyboardShortcut(.defaultAction)
                     .disabled(!isDirty(item))
             }
@@ -2996,7 +3100,7 @@ private struct ClipInspectorView: View {
 
     private func uploadLinkSection(_ link: String, item: ClipItem) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Upload link")
+            Text(L10n.text("LibraryUploadLink"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
             HStack(spacing: 6) {
@@ -3011,14 +3115,14 @@ private struct ClipInspectorView: View {
                     CopyFeedbackIcon(systemImage: "link", isCopied: copyFeedback.isCopied(.link, item, from: .inspector))
                 }
                 .buttonStyle(.borderless)
-                .help("Copy link")
-                .accessibilityLabel("Copy upload link")
+                .help(L10n.text("LibraryCopyLink"))
+                .accessibilityLabel(L10n.text("LibraryCopyUploadLink"))
                 if let url = URL(string: link) {
                     Link(destination: url) {
                         Image(systemName: "arrow.up.right.square")
                     }
-                    .help("Open link")
-                    .accessibilityLabel("Open upload link")
+                    .help(L10n.text("LibraryOpenLink"))
+                    .accessibilityLabel(L10n.text("LibraryOpenLink"))
                 }
             }
         }
@@ -3026,21 +3130,21 @@ private struct ClipInspectorView: View {
 
     private func fileFacts(for item: ClipItem) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("File")
+            Text(L10n.text("LibraryFile"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 4) {
-                factRow("Type", item.typeLabel)
-                factRow("Captured", Self.dateFormatter.string(from: item.date))
-                factRow("Size", item.formattedSize)
+                factRow(L10n.text("LibraryType"), item.typeLabel)
+                factRow(L10n.text("LibraryCaptured"), Self.dateFormatter.string(from: item.date))
+                factRow(L10n.text("LibrarySize"), item.formattedSize)
                 if let pixelSize {
-                    factRow("Dimensions", "\(Int(pixelSize.width)) × \(Int(pixelSize.height))")
+                    factRow(L10n.text("LibraryDimensions"), "\(Int(pixelSize.width)) × \(Int(pixelSize.height))")
                 }
                 if let duration, duration > 0 {
-                    factRow("Duration", Self.durationFormatter.string(from: duration) ?? "")
+                    factRow(L10n.text("LibraryDuration"), Self.durationFormatter.string(from: duration) ?? "")
                 }
                 GridRow(alignment: .top) {
-                    Text("Location")
+                    Text(L10n.text("LibraryLocation"))
                         .foregroundStyle(.secondary)
                     Text(item.url.path)
                         .textSelection(.enabled)
@@ -3087,6 +3191,7 @@ private struct ClipInspectorView: View {
                 }
                 .font(.caption2)
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 6)
@@ -3252,13 +3357,13 @@ private struct ClipCollectionPopover: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Set Collection")
+            Text(L10n.text("LibrarySetCollection"))
                 .font(.headline)
-            TextField("Collection name", text: $draft)
+            TextField(L10n.text("LibraryCollectionName"), text: $draft)
                 .textFieldStyle(.roundedBorder)
 
             if !suggestions.isEmpty {
-                Text("Existing")
+                Text(L10n.text("LibraryExisting"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 ScrollView {
@@ -3277,9 +3382,9 @@ private struct ClipCollectionPopover: View {
 
             HStack {
                 Spacer()
-                Button("Clear") { onSave("") }
-                Button("Cancel") { onCancel() }
-                Button("Save") { onSave(draft) }
+                Button(L10n.text("LibraryClear")) { onSave("") }
+                Button(L10n.text("LibraryCancel")) { onCancel() }
+                Button(L10n.text("LibrarySave")) { onSave(draft) }
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -3301,9 +3406,9 @@ private struct ClipManagerSettingsView: View {
     var body: some View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Clips Library Settings")
+                Text(L10n.text("LibPrefsTitle"))
                     .font(.title3.weight(.semibold))
-                Text("Configure Clips Library behavior.")
+                Text(L10n.text("LibPrefsDescription"))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
@@ -3313,63 +3418,63 @@ private struct ClipManagerSettingsView: View {
             .padding(.bottom, 6)
 
             Form {
-                Section("Display") {
-                    Toggle("Show auto-tags in clips", isOn: $settings.clipsManagerShowAutoTags)
-                    Toggle("Show notes preview in clips", isOn: $settings.clipsManagerShowNotesPreview)
-                    Toggle("Show quick action buttons in list view", isOn: $settings.clipsManagerShowQuickActions)
-                    Toggle("Use compact list density", isOn: $settings.clipsManagerCompactListDensity)
+                Section(L10n.text("LibPrefsDisplay")) {
+                    Toggle(L10n.text("LibPrefsTags"), isOn: $settings.clipsManagerShowAutoTags)
+                    Toggle(L10n.text("LibPrefsNotes"), isOn: $settings.clipsManagerShowNotesPreview)
+                    Toggle(L10n.text("LibPrefsButtons"), isOn: $settings.clipsManagerShowQuickActions)
+                    Toggle(L10n.text("LibPrefsCompact"), isOn: $settings.clipsManagerCompactListDensity)
                 }
 
-                Section("Behavior") {
-                    Toggle("Always confirm delete", isOn: $settings.clipsManagerConfirmDelete)
-                    Toggle("Row tap selects in selection mode", isOn: $settings.clipsManagerSelectionRowTapSelects)
-                    Toggle("Ignore non-TinyClips files", isOn: $settings.clipsManagerIgnoreNonTinyClipsFiles)
+                Section(L10n.text("LibPrefsBehavior")) {
+                    Toggle(L10n.text("LibPrefsDelete"), isOn: $settings.clipsManagerConfirmDelete)
+                    Toggle(L10n.text("LibPrefsSelect"), isOn: $settings.clipsManagerSelectionRowTapSelects)
+                    Toggle(L10n.text("LibPrefsIgnore"), isOn: $settings.clipsManagerIgnoreNonTinyClipsFiles)
                 }
 
-                Section("Defaults") {
-                    Toggle("Remember last used manager settings", isOn: $settings.clipsManagerRememberLastState)
+                Section(L10n.text("LibPrefsDefaults")) {
+                    Toggle(L10n.text("LibPrefsRemember"), isOn: $settings.clipsManagerRememberLastState)
 
-                    Picker("Default view", selection: $settings.clipsManagerDefaultViewMode) {
-                        Text("Grid").tag("grid")
-                        Text("List").tag("list")
+                    Picker(L10n.text("LibPrefsView"), selection: $settings.clipsManagerDefaultViewMode) {
+                        Text(L10n.text("LibraryGrid")).tag("grid")
+                        Text(L10n.text("LibraryList")).tag("list")
                     }
                     .disabled(settings.clipsManagerRememberLastState)
 
-                    Picker("Default sort", selection: $settings.clipsManagerDefaultSortOption) {
+                    Picker(L10n.text("LibPrefsSort"), selection: $settings.clipsManagerDefaultSortOption) {
                         ForEach(ClipsViewModel.SortOption.allCases, id: \.self) { option in
-                            Text(option.rawValue).tag(option.rawValue)
+                            Text(option.title).tag(option.rawValue)
                         }
                     }
                     .disabled(settings.clipsManagerRememberLastState)
 
-                    Picker("Default type filter", selection: $settings.clipsManagerDefaultFilterType) {
+                    Picker(L10n.text("LibPrefsType"), selection: $settings.clipsManagerDefaultFilterType) {
                         ForEach(ClipsViewModel.FilterType.allCases, id: \.self) { option in
-                            Text(option.rawValue).tag(option.rawValue)
+                            Text(option.title).tag(option.rawValue)
                         }
                     }
                     .disabled(settings.clipsManagerRememberLastState)
 
-                    Picker("Default date filter", selection: $settings.clipsManagerDefaultDateFilter) {
+                    Picker(L10n.text("LibPrefsDate"), selection: $settings.clipsManagerDefaultDateFilter) {
                         ForEach(ClipsViewModel.DateFilter.allCases, id: \.self) { option in
-                            Text(option.rawValue).tag(option.rawValue)
+                            Text(option.title).tag(option.rawValue)
                         }
                     }
                     .disabled(settings.clipsManagerRememberLastState)
                 }
 
-                Section("Automation") {
-                    Picker("Auto-refresh interval", selection: $settings.clipsManagerAutoRefreshSeconds) {
+                Section(L10n.text("LibPrefsAutomation")) {
+                    Picker(L10n.text("LibPrefsInterval"), selection: $settings.clipsManagerAutoRefreshSeconds) {
                         ForEach(refreshIntervals, id: \.self) { seconds in
                             Text(refreshIntervalLabel(seconds)).tag(seconds)
                         }
                     }
 
-                    Toggle("Archive old clips automatically", isOn: $settings.clipsManagerArchiveOldClips)
+                    Toggle(L10n.text("LibPrefsArchive"), isOn: $settings.clipsManagerArchiveOldClips)
                     if settings.clipsManagerArchiveOldClips {
                         Stepper(value: $settings.clipsManagerArchiveAfterDays, in: 1...365) {
-                            Text("Archive clips older than \(settings.clipsManagerArchiveAfterDays) day(s)")
+                            Text(L10n.format("LibPrefsAge", settings.clipsManagerArchiveAfterDays))
                         }
-                        Button("Archive Now") {
+                        Button(L10n.text("LibPrefsNow")) {
                             onRunArchiveNow()
                         }
                         .buttonStyle(.bordered)
@@ -3384,7 +3489,7 @@ private struct ClipManagerSettingsView: View {
 
             HStack {
                 Spacer()
-                Button("Done") {
+                Button(L10n.text("LibraryDone")) {
                     dismiss()
                 }
                 .keyboardShortcut(.defaultAction)
@@ -3397,8 +3502,7 @@ private struct ClipManagerSettingsView: View {
     }
 
     private func refreshIntervalLabel(_ seconds: Int) -> String {
-        if seconds == 0 { return "Off" }
-        return "\(seconds) seconds"
+        seconds == 0 ? L10n.text("PickerOff") : L10n.count("PickerSeconds", seconds)
     }
 
 }

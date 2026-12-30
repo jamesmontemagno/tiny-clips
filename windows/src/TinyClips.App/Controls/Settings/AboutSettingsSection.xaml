@@ -16,9 +16,10 @@
             <TextBlock
                 Margin="4,8,0,4"
                 Style="{StaticResource SubtitleTextBlockStyle}"
-                Text="About" />
+                x:Uid="ExtraPrefAbout" />
 
             <controls:SettingsExpander
+                x:Name="ExtraPrefAppInfo"
                 Header="{x:Bind AppHeading}"
                 IsExpanded="True">
                 <controls:SettingsExpander.HeaderIcon>
@@ -33,18 +34,17 @@
                 <TextBlock
                     x:Name="AboutVersionText"
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                    IsTextSelectionEnabled="True"
-                    Text="Version" />
+                    IsTextSelectionEnabled="True" />
                 <controls:SettingsExpander.Items>
                     <controls:SettingsCard
                         x:Name="DirectBuildUpdatesCard"
-                        Header="Updates (Direct build)"
+                        x:Uid="ExtraPrefDirectUpdates"
                         Visibility="Collapsed">
                         <StackPanel Spacing="8">
                             <TextBlock
                                 FontSize="12"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Text="Release MSIX installs receive signed updates automatically in the background and when Tiny Clips restarts. You can also update through winget."
+                                x:Uid="ExtraPrefDirectDetail"
                                 TextAlignment="Right"
                                 TextWrapping="Wrap" />
                             <TextBlock
@@ -52,7 +52,6 @@
                                 AutomationProperties.LiveSetting="Polite"
                                 FontSize="12"
                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                Text="Check for updates to see whether a newer version is available."
                                 TextAlignment="Right"
                                 TextWrapping="Wrap" />
                             <StackPanel
@@ -61,13 +60,12 @@
                                 <Button
                                     x:Name="CheckForUpdatesButton"
                                     HorizontalAlignment="Left"
-                                    Content="Check for updates"
+                                    x:Uid="ExtraPrefCheckUpdates"
                                     Click="OnCheckForUpdatesClicked" />
                                 <Button
                                     x:Name="InstallUpdateButton"
                                     HorizontalAlignment="Left"
-                                    AutomationProperties.HelpText="Downloads and installs the update. Tiny Clips closes and reopens."
-                                    Content="Update now"
+                                    x:Uid="ExtraPrefUpdateNow"
                                     Style="{StaticResource AccentButtonStyle}"
                                     Visibility="Collapsed"
                                     Click="OnInstallUpdateClicked" />
@@ -75,13 +73,13 @@
                                     x:Name="CopyWingetCommandButton"
                                     HorizontalAlignment="Left"
                                     Visibility="Collapsed"
-                                    Content="Copy winget command"
+                                    x:Uid="ExtraPrefCopyWinget"
                                     Click="OnCopyWingetCommandClicked" />
                                 <Button
                                     x:Name="OpenLatestReleaseButton"
                                     HorizontalAlignment="Left"
                                     Visibility="Collapsed"
-                                    Content="Open latest release"
+                                    x:Uid="ExtraPrefLatestRelease"
                                     Click="OnOpenLatestReleaseClicked" />
                             </StackPanel>
                         </StackPanel>
@@ -89,14 +87,12 @@
 
                     <controls:SettingsCard
                         x:Name="StoreBuildUpdatesCard"
-                        Description="Updates are installed automatically through Microsoft Store."
-                        Header="Updates (Microsoft Store build)"
+                        x:Uid="ExtraPrefStoreUpdates"
                         Visibility="Collapsed" />
 
                     <controls:SettingsCard
                         x:Name="NightlyBuildUpdatesCard"
-                        Description="App Installer checks for signed Nightly updates automatically. This does not affect the release version of Tiny Clips."
-                        Header="Updates (Nightly build)"
+                        x:Uid="ExtraPrefNightlyUpdates"
                         Visibility="Collapsed">
                         <StackPanel Spacing="8">
                             <TextBlock
@@ -112,17 +108,16 @@
                                 Spacing="8">
                                 <Button
                                     x:Name="CheckForNightlyUpdatesButton"
-                                    Content="Check for updates"
+                                    x:Uid="ExtraPrefCheckUpdates"
                                     Click="OnCheckForNightlyUpdatesClicked" />
                                 <Button
                                     x:Name="InstallNightlyUpdateButton"
-                                    AutomationProperties.HelpText="Downloads and installs the Nightly update. Tiny Clips closes and reopens."
-                                    Content="Update now"
+                                    x:Uid="ExtraPrefNightlyNow"
                                     Style="{StaticResource AccentButtonStyle}"
                                     Visibility="Collapsed"
                                     Click="OnInstallNightlyUpdateClicked" />
                                 <HyperlinkButton
-                                    Content="Get Nightly installer"
+                                    x:Uid="ExtraPrefGetNightly"
                                     NavigateUri="https://github.com/jamesmontemagno/tiny-clips/releases/tag/windows-nightly" />
                             </StackPanel>
                         </StackPanel>
@@ -130,9 +125,9 @@
 
                     <controls:SettingsCard
                         AutomationProperties.AutomationId="AboutRepoLink"
-                        AutomationProperties.Name="Open the Tiny Clips GitHub repository"
+                        x:Name="ExtraPrefRepo"
+                        x:Uid="ExtraPrefRepo"
                         Click="OnOpenRepositoryClicked"
-                        Header="GitHub repository"
                         IsClickEnabled="True">
                         <controls:SettingsCard.ActionIcon>
                             <FontIcon Glyph="&#xE8A7;" />
@@ -142,9 +137,8 @@
                     <controls:SettingsCard
                         x:Name="AboutFeedbackButton"
                         AutomationProperties.AutomationId="AboutFeedbackButton"
-                        AutomationProperties.Name="Open quick feedback form"
+                        x:Uid="ExtraPrefFeedback"
                         Click="OnFileBugClick"
-                        Header="Send feedback"
                         IsClickEnabled="True">
                         <controls:SettingsCard.ActionIcon>
                             <FontIcon Glyph="&#xE8A7;" />
@@ -153,9 +147,9 @@
 
                     <controls:SettingsCard
                         AutomationProperties.AutomationId="AboutDetailedIssueLink"
-                        AutomationProperties.Name="Open detailed issue template on GitHub"
+                        x:Name="ExtraPrefIssue"
+                        x:Uid="ExtraPrefIssue"
                         Click="OnOpenDetailedIssueClicked"
-                        Header="Open detailed issue template"
                         IsClickEnabled="True">
                         <controls:SettingsCard.ActionIcon>
                             <FontIcon Glyph="&#xE8A7;" />
@@ -166,10 +160,8 @@
                     <controls:SettingsCard
                         x:Name="ThirdPartyNoticesCard"
                         AutomationProperties.AutomationId="AboutThirdPartyNoticesButton"
-                        AutomationProperties.Name="Show third-party notices"
+                        x:Uid="ExtraPrefNotices"
                         Click="OnShowThirdPartyNoticesClicked"
-                        Description="The person cutout in Tiny Clips Studio uses MediaPipe Selfie Segmentation (Apache License 2.0)."
-                        Header="Third-party notices"
                         IsClickEnabled="True"
                         Visibility="Collapsed" />
                 </controls:SettingsExpander.Items>

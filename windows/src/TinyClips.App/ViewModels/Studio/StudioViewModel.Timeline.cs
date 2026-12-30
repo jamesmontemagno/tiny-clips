@@ -125,7 +125,7 @@ public sealed partial class StudioViewModel
         var name = SelectedClip?.Name ?? ClipName;
         if (!_session.SplitClipAtPlayhead())
         {
-            ShowError("Move the playhead inside a playable part of the clip to split it.");
+            ShowError(AppText.Get("HandoffSplit"));
             return false;
         }
 

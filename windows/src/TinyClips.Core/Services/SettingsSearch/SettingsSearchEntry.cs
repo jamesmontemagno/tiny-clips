@@ -19,6 +19,8 @@ public sealed record SettingsSearchEntry(
 {
     /// <summary>True for the entry that stands for a whole section rather than one setting.</summary>
     public bool IsSection { get; init; }
+    public string? TargetName { get; init; }
+    public string? ParentName { get; init; }
 
     /// <summary>Where the setting lives, for example "Clips Library › Behavior".</summary>
     public string Location

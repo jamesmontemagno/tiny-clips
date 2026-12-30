@@ -145,6 +145,14 @@ public sealed partial class StudioViewModel
 
     private StudioLayout Layout => _session.Model?.EffectiveLayout ?? StudioLayout.Screen;
 
+    internal static string LayoutName(StudioLayout layout) => layout switch
+    {
+        StudioLayout.Screen => AppText.Get("PlanUIScreenOnly"),
+        StudioLayout.Bubble => AppText.Get("PlanUIBubble"),
+        StudioLayout.SideBySide => AppText.Get("PlanUISideBySide"),
+        _ => AppText.Get("PlanUICameraOnly"),
+    };
+
     public int LayoutIndex
     {
         get => (int)Layout;
@@ -302,7 +310,7 @@ public sealed partial class StudioViewModel
         {
             if (!await _session.ImportBackgroundImageAsync(path, cancellationToken) && !_session.IsClosed)
             {
-                ShowError("Couldn't use that background image. Studio is busy; try again when it has finished.");
+                ShowError(AppText.Get("HandoffBackgroundBusy"));
             }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -310,7 +318,7 @@ public sealed partial class StudioViewModel
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
         {
-            ShowError($"Couldn't use that background image. {ex.Message}");
+            ShowError(AppText.Format("HandoffBackground", ex.Message));
         }
         finally
         {
@@ -734,7 +742,7 @@ public sealed partial class StudioViewModel
         _session.SetLayout(layout);
         if (Layout != before)
         {
-            Announce($"Layout: {StudioEditorModel.GetLayoutName(Layout)}.", "StudioLayoutChanged", StudioAnnouncementKind.Completed);
+            Announce(AppText.Format("HandoffLayout", LayoutName(Layout)), "StudioLayoutChanged", StudioAnnouncementKind.Completed);
         }
     }
 }

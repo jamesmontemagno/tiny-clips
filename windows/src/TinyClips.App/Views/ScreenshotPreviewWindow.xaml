@@ -44,11 +44,9 @@
             CornerRadius="5">
             <Image
                 x:Name="Thumbnail"
-                AutomationProperties.HelpText="Drag the screenshot into another app."
-                AutomationProperties.Name="Screenshot thumbnail"
+                x:Uid="OverlayUIThumbnail"
                 CanDrag="True"
-                Stretch="Uniform"
-                ToolTipService.ToolTip="Drag the screenshot into another app" />
+                Stretch="Uniform" />
         </Border>
         <Grid Grid.Row="1" Margin="0,8,0,0" ColumnDefinitions="*,Auto,Auto,Auto" ColumnSpacing="4">
             <StackPanel Orientation="Horizontal" Spacing="4">
@@ -67,7 +65,7 @@
                 x:Name="PinButton"
                 Grid.Column="2"
                 Width="38" Height="34" Padding="0"
-                AutomationProperties.HelpText="Keep the preview open until you close or unpin it.">
+                x:Uid="OverlayUIPinButton">
                 <FontIcon x:Name="PinIcon" FontSize="16" Glyph="&#xE718;" />
             </ToggleButton>
             <Button x:Name="CloseButton" Grid.Column="3" Width="38" Height="34" Padding="0" Style="{StaticResource SubtleButtonStyle}">

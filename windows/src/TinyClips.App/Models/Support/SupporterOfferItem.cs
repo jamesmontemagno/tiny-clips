@@ -13,23 +13,23 @@ public sealed partial class SupporterOfferItem
         Title = TitleFor(offer.Plan);
         Description = offer.Plan switch
         {
-            SupporterPlan.Monthly => "Billed every month until you cancel.",
-            SupporterPlan.Yearly => "Billed every year until you cancel.",
-            _ => "A single payment that doesn't renew.",
+            SupporterPlan.Monthly => AppText.Get("StoreMonthlyBilling"),
+            SupporterPlan.Yearly => AppText.Get("StoreYearlyBilling"),
+            _ => AppText.Get("StoreOneTimeBilling"),
         };
         Badge = offer.Plan switch
         {
-            SupporterPlan.Yearly => "Amazing",
-            SupporterPlan.OneTime => "Most generous",
+            SupporterPlan.Yearly => AppText.Get("StoreAmazing"),
+            SupporterPlan.OneTime => AppText.Get("StoreMostGenerousBadge"),
             _ => string.Empty,
         };
         PurchaseLabel = offer.Plan switch
         {
-            SupporterPlan.Monthly => $"Subscribe: {offer.FormattedPrice}/month",
-            SupporterPlan.Yearly => $"Subscribe: {offer.FormattedPrice}/year",
-            _ => $"Buy: {offer.FormattedPrice}",
+            SupporterPlan.Monthly => AppText.Format("StoreSubscribeMonthly", offer.FormattedPrice),
+            SupporterPlan.Yearly => AppText.Format("StoreSubscribeYearly", offer.FormattedPrice),
+            _ => AppText.Format("StoreBuy", offer.FormattedPrice),
         };
-        PurchaseAutomationName = $"{PurchaseLabel}. {Title}. Opens the Microsoft Store purchase dialog.";
+        PurchaseAutomationName = AppText.Format("StorePurchaseName", PurchaseLabel, Title);
     }
 
     public SupporterPlan Plan { get; }
@@ -50,8 +50,8 @@ public sealed partial class SupporterOfferItem
 
     public static string TitleFor(SupporterPlan plan) => plan switch
     {
-        SupporterPlan.Monthly => "Monthly supporter",
-        SupporterPlan.Yearly => "Yearly supporter",
-        _ => "One-time supporter",
+        SupporterPlan.Monthly => AppText.Get("StoreMonthlyOffer"),
+        SupporterPlan.Yearly => AppText.Get("StoreYearlyOffer"),
+        _ => AppText.Get("StoreOneTimeOffer"),
     };
 }

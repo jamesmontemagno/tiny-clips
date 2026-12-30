@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI;
 using Microsoft.UI.Xaml;
@@ -24,6 +25,9 @@ public sealed partial class EditorLooksPicker : UserControl
     public EditorLooksPicker()
     {
         InitializeComponent();
+        LookName.Text = AppText.Get("EditorDefault");
+        LookModified.Text = AppText.Get("EditorModified");
+        AutomationProperties.SetName(LooksButton, AppText.Format("EditorStyleName", LookName.Text));
     }
 
     internal event EventHandler<Guid?>? ManageStylesRequested;
@@ -58,11 +62,13 @@ public sealed partial class EditorLooksPicker : UserControl
             return;
         }
         var modified = look is not null && _controller.IsModified(look);
-        var name = look?.Name ?? (_controller.CanRememberPreferences ? "Default" : "Custom");
+        var name = look?.Name ?? (_controller.CanRememberPreferences ? AppText.Get("EditorDefault") : AppText.Get("EditorCustom"));
         if (LookName.Text == name && (LookModified.Visibility == Visibility.Visible) == modified) return;
         LookName.Text = name;
         LookModified.Visibility = modified ? Visibility.Visible : Visibility.Collapsed;
-        AutomationProperties.SetName(LooksButton, $"Styles, {LookName.Text}{(modified ? ", modified" : "")}");
+        AutomationProperties.SetName(LooksButton, modified
+            ? AppText.Format("EditorModifiedStyleName", name)
+            : AppText.Format("EditorStyleName", name));
     }
 
     private void OnLooksOpening(object sender, object args)
@@ -74,7 +80,7 @@ public sealed partial class EditorLooksPicker : UserControl
         }
         catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
         {
-            LookError.Text = ex is InvalidDataException ? ex.Message : $"Could not access saved styles. {ex.Message}";
+            LookError.Text = ex is InvalidDataException ? ex.Message : AppText.Format("ShotToolsAccessStylesError", ex.Message);
             LookError.Visibility = Visibility.Visible;
         }
         ShowLookRows();
@@ -83,25 +89,25 @@ public sealed partial class EditorLooksPicker : UserControl
     private void ShowLookRows()
     {
         var enabled = _controller.CanApplyLook;
-        LookHint.Text = !enabled ? "Finish the current edit before changing styles."
+        LookHint.Text = !enabled ? AppText.Get("EditorStyleBusy")
             : _controller.BgStyle == ExportBackgroundStyle.Image
-                ? "Your image stays in place. Styles never save background images."
-                : "Default remembers tool settings. Named styles also change the canvas. Existing markup stays as it is.";
+                ? AppText.Get("EditorStyleImage")
+                : AppText.Get("EditorStyleHint");
         var active = ActiveLook;
         LookRows.Children.Clear();
         AddLookRow(null, _controller.CanRememberPreferences, isDefault: true);
         AddLookRow(null, active is null && !_controller.CanRememberPreferences);
         foreach (var look in _catalog.Looks) AddLookRow(look, look.Id == active?.Id);
         var count = _controller.RestyleCount;
-        RestyleButton.Content = $"Restyle existing markup ({count})";
+        RestyleButton.Content = AppText.Format("EditorRestyleCount", count);
         RestyleButton.IsEnabled = enabled && count > 0;
     }
 
     private void AddLookRow(ScreenshotLook? look, bool selected, bool isDefault = false)
     {
-        var name = look?.Name ?? (isDefault ? "Default" : "Custom");
+        var name = look?.Name ?? (isDefault ? AppText.Get("EditorDefault") : AppText.Get("EditorCustom"));
         var style = look?.Style ?? _controller.CaptureLookStyle();
-        var description = isDefault ? "Remembers tool settings" : look is null ? "This editor only" : null;
+        var description = isDefault ? AppText.Get("EditorDefaultHint") : look is null ? AppText.Get("EditorCustomHint") : null;
         if (isDefault)
         {
             try
@@ -110,7 +116,7 @@ public sealed partial class EditorLooksPicker : UserControl
             }
             catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException)
             {
-                LookError.Text = $"Could not load default annotation settings. {ex.Message}";
+                LookError.Text = AppText.Format("ShotToolsDefaultSettingsError", ex.Message);
                 LookError.Visibility = Visibility.Visible;
                 return;
             }
@@ -132,9 +138,9 @@ public sealed partial class EditorLooksPicker : UserControl
         if (description is not null)
             label.Children.Add(new TextBlock { Text = description, Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] });
         if (modified)
-            label.Children.Add(new TextBlock { Text = "Modified", Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] });
+            label.Children.Add(new TextBlock { Text = AppText.Get("EditorModified"), Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] });
         if (keepsBackdrop)
-            label.Children.Add(new TextBlock { Text = "Keep backdrop", Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] });
+            label.Children.Add(new TextBlock { Text = AppText.Get("EditorKeepBackdrop"), Style = (Style)Application.Current.Resources["CaptionTextBlockStyle"] });
         Grid.SetColumn(label, 1);
         content.Children.Add(label);
         if (selected)
@@ -150,9 +156,13 @@ public sealed partial class EditorLooksPicker : UserControl
             Content = content, IsEnabled = _controller.CanApplyLook,
         };
         AutomationProperties.SetAutomationId(button, isDefault ? "EditorLookDefault" : look is null ? "EditorLookCustom" : $"EditorLook_{look.Id:N}");
-        AutomationProperties.SetName(button, $"{name}{(selected ? ", selected" : "")}{(modified ? ", modified" : "")}{(keepsBackdrop ? ", keep backdrop" : "")}");
-        ToolTipService.SetToolTip(button, isDefault ? "Use remembered annotation settings without changing the canvas"
-            : look is null ? "Keep current values without saving changes for other screenshots" : name);
+        var descriptions = new List<string> { name };
+        if (selected) descriptions.Add(AppText.Get("EditorSelected"));
+        if (modified) descriptions.Add(AppText.Get("EditorModified"));
+        if (keepsBackdrop) descriptions.Add(AppText.Get("EditorKeepBackdrop"));
+        AutomationProperties.SetName(button, string.Join(", ", descriptions));
+        ToolTipService.SetToolTip(button, isDefault ? AppText.Get("EditorDefaultHelp")
+            : look is null ? AppText.Get("EditorCustomHelp") : name);
         button.Click += (_, _) =>
         {
             if (!_controller.CanApplyLook) return;

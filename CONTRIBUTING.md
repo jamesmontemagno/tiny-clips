@@ -339,6 +339,7 @@ Accessibility is treated as a release gate. When adding or changing UI:
 
 ## Pull Request Guidelines
 
+- **Localize UI changes in the same PR** — include all eight translations alongside English, including nonvisual feedback. See [localization and community corrections](docs/localization.md).
 - **One concern per PR** — keep pull requests focused on a single feature, fix, or improvement.
 - **Descriptive title** — use a short, imperative sentence (e.g., "Add countdown timer to GIF picker").
 - **Fill in the PR description** — explain *what* changed and *why*. Link the related issue with `Closes #123`.

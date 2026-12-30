@@ -10,9 +10,7 @@ internal static class GlobalHotKeyFailureFormatter
 
         if (rejectedNames.Length > 0)
         {
-            messages.Add(
-                $"Windows could not register {string.Join(", ", rejectedNames)}. " +
-                "Another app may already use this shortcut. Choose a different combination.");
+            messages.Add(AppText.Format("WelcomeWindowsRegisterError", string.Join(", ", rejectedNames)));
         }
 
         return string.Join(" ", messages);
@@ -26,14 +24,10 @@ internal static class GlobalHotKeyFailureFormatter
 
         if (rejectedNames.Length > 0)
         {
-            messages.Add(
-                $"Windows could not reactivate {string.Join(", ", rejectedNames)}. " +
-                "Close the competing app or restart TinyClips.");
+            messages.Add(AppText.Format("WelcomeWindowsRestoreError", string.Join(", ", rejectedNames)));
         }
 
-        return
-            $" The previous shortcut was restored in Settings, but TinyClips could not reactivate it. " +
-            string.Join(" ", messages);
+        return " " + AppText.Format("WelcomeWindowsRollbackError", string.Join(" ", messages));
     }
 
     private static List<string> ServiceMessages(

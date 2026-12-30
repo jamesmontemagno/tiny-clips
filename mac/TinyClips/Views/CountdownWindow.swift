@@ -134,12 +134,12 @@ private struct CountdownView: View {
     var body: some View {
         Button(action: cancel) {
             VStack(spacing: 2) {
-                Text("\(state.remaining)")
+                Text(state.remaining.formatted())
                     .font(.system(size: 46, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .contentTransition(.numericText(countsDown: true))
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state.remaining)
-                Label("Cancel", systemImage: "escape")
+                Label(L10n.text("SetupCancel"), systemImage: "escape")
                     .font(.system(size: 11, weight: .medium))
                     .opacity(isHovered ? 1 : 0.85)
             }
@@ -152,9 +152,9 @@ private struct CountdownView: View {
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
         .keyboardShortcut(.cancelAction)
-        .help("Cancel capture (Esc)")
-        .accessibilityLabel("Cancel capture")
-        .accessibilityValue("Countdown: \(state.remaining) seconds")
+        .help(L10n.text("DeviceSetupCancelCapture"))
+        .accessibilityLabel(L10n.text("PickerCancelLabel"))
+        .accessibilityValue(L10n.format("DeviceSetupCountdownValue", L10n.count("PickerSeconds", state.remaining)))
         .frame(width: 120, height: 120)
     }
 }

@@ -15,62 +15,66 @@
             HorizontalAlignment="Stretch"
             Spacing="4">
             <StackPanel Margin="4,8,4,12" Spacing="2">
-                <TextBlock Style="{StaticResource SubtitleTextBlockStyle}" Text="Clips Library" />
+                <TextBlock
+                    x:Uid="ShotPrefLibraryHeading"
+                    AutomationProperties.HeadingLevel="Level1"
+                    Style="{StaticResource SubtitleTextBlockStyle}" />
                 <TextBlock
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Style="{StaticResource CaptionTextBlockStyle}"
-                    Text="Choose how the Library opens, what each clip shows, and how it manages older captures."
+                    x:Uid="ShotPrefLibrarySummary"
                     TextWrapping="Wrap" />
             </StackPanel>
 
             <TextBlock
                 Margin="4,8,4,4"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="Defaults" />
+                AutomationProperties.HeadingLevel="Level2"
+                x:Uid="ShotPrefLibraryDefaults" />
             <StackPanel Spacing="2">
                 <controls:SettingsCard
-                    Description="Reopen the Library exactly where you left it (view, sort, filters, collection)."
-                    Header="Remember last state"
+                    x:Name="ShotPrefLibraryRemember"
+                    x:Uid="ShotPrefLibraryRemember"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE81C;}">
                     <ToggleSwitch
                         AutomationProperties.AutomationId="LibraryRememberStateToggle"
-                        AutomationProperties.Name="Remember last state"
+                        x:Uid="ShotPrefLibraryRememberToggle"
                         IsOn="{x:Bind ViewModel.RememberLastState, Mode=TwoWay}" />
                 </controls:SettingsCard>
                 <controls:SettingsExpander
-                    Description="Used when Remember last state is off."
-                    Header="Default view, sort and filters"
+                    x:Name="ShotPrefLibraryFilters"
+                    x:Uid="ShotPrefLibraryFilters"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE71C;}">
                     <controls:SettingsExpander.Items>
-                        <controls:SettingsCard Header="View">
+                        <controls:SettingsCard x:Name="ShotPrefLibraryView" x:Uid="ShotPrefLibraryView">
                             <ComboBox
                                 MinWidth="180"
                                 AutomationProperties.AutomationId="LibraryDefaultViewCombo"
-                                AutomationProperties.Name="Default view"
+                                x:Uid="ShotPrefLibraryViewPicker"
                                 ItemsSource="{x:Bind ViewModel.ViewModeOptions}"
                                 SelectedIndex="{x:Bind ViewModel.DefaultViewModeIndex, Mode=TwoWay}" />
                         </controls:SettingsCard>
-                        <controls:SettingsCard Header="Sort">
+                        <controls:SettingsCard x:Name="ShotPrefLibrarySort" x:Uid="ShotPrefLibrarySort">
                             <ComboBox
                                 MinWidth="180"
                                 AutomationProperties.AutomationId="LibraryDefaultSortCombo"
-                                AutomationProperties.Name="Default sort"
+                                x:Uid="ShotPrefLibrarySortPicker"
                                 ItemsSource="{x:Bind ViewModel.SortOptions}"
                                 SelectedIndex="{x:Bind ViewModel.DefaultSortIndex, Mode=TwoWay}" />
                         </controls:SettingsCard>
-                        <controls:SettingsCard Header="Type">
+                        <controls:SettingsCard x:Name="ShotPrefLibraryType" x:Uid="ShotPrefLibraryType">
                             <ComboBox
                                 MinWidth="180"
                                 AutomationProperties.AutomationId="LibraryDefaultTypeCombo"
-                                AutomationProperties.Name="Default type filter"
+                                x:Uid="ShotPrefLibraryTypePicker"
                                 ItemsSource="{x:Bind ViewModel.TypeFilterOptions}"
                                 SelectedIndex="{x:Bind ViewModel.DefaultTypeFilterIndex, Mode=TwoWay}" />
                         </controls:SettingsCard>
-                        <controls:SettingsCard Header="Date">
+                        <controls:SettingsCard x:Name="ShotPrefLibraryDate" x:Uid="ShotPrefLibraryDate">
                             <ComboBox
                                 MinWidth="180"
                                 AutomationProperties.AutomationId="LibraryDefaultDateCombo"
-                                AutomationProperties.Name="Default date filter"
+                                x:Uid="ShotPrefLibraryDatePicker"
                                 ItemsSource="{x:Bind ViewModel.DateFilterOptions}"
                                 SelectedIndex="{x:Bind ViewModel.DefaultDateFilterIndex, Mode=TwoWay}" />
                         </controls:SettingsCard>
@@ -81,33 +85,34 @@
             <TextBlock
                 Margin="4,16,4,4"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="Display" />
+                AutomationProperties.HeadingLevel="Level2"
+                x:Uid="ShotPrefLibraryDisplay" />
             <StackPanel Spacing="2">
                 <controls:SettingsCard
-                    Description="Show the first line of a clip's notes on cards and rows."
-                    Header="Notes preview"
+                    x:Name="ShotPrefLibraryNotes"
+                    x:Uid="ShotPrefLibraryNotes"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE70B;}">
                     <ToggleSwitch
                         AutomationProperties.AutomationId="LibraryNotesPreviewToggle"
-                        AutomationProperties.Name="Notes preview"
+                        x:Uid="ShotPrefLibraryNotesToggle"
                         IsOn="{x:Bind ViewModel.ShowNotesPreview, Mode=TwoWay}" />
                 </controls:SettingsCard>
                 <controls:SettingsCard
-                    Description="Favorite, Open and Copy buttons on every list row."
-                    Header="Quick actions in list view"
+                    x:Name="ShotPrefLibraryActions"
+                    x:Uid="ShotPrefLibraryActions"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE945;}">
                     <ToggleSwitch
                         AutomationProperties.AutomationId="LibraryQuickActionsToggle"
-                        AutomationProperties.Name="Quick actions in list view"
+                        x:Uid="ShotPrefLibraryActionsToggle"
                         IsOn="{x:Bind ViewModel.ShowQuickActions, Mode=TwoWay}" />
                 </controls:SettingsCard>
                 <controls:SettingsCard
-                    Description="Tighter rows that hide tags and notes."
-                    Header="Compact list"
+                    x:Name="ShotPrefLibraryCompact"
+                    x:Uid="ShotPrefLibraryCompact"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE8FD;}">
                     <ToggleSwitch
                         AutomationProperties.AutomationId="LibraryCompactListToggle"
-                        AutomationProperties.Name="Compact list"
+                        x:Uid="ShotPrefLibraryCompactToggle"
                         IsOn="{x:Bind ViewModel.CompactListDensity, Mode=TwoWay}" />
                 </controls:SettingsCard>
             </StackPanel>
@@ -115,34 +120,35 @@
             <TextBlock
                 Margin="4,16,4,4"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="Behavior" />
+                AutomationProperties.HeadingLevel="Level2"
+                x:Uid="ShotPrefLibraryBehavior" />
             <StackPanel Spacing="2">
                 <controls:SettingsCard
-                    Description="Ask before moving clips to the Recycle Bin. Studio projects always ask."
-                    Header="Confirm delete"
+                    x:Name="ShotPrefLibraryConfirm"
+                    x:Uid="ShotPrefLibraryConfirm"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE74D;}">
                     <ToggleSwitch
                         AutomationProperties.AutomationId="LibraryConfirmDeleteToggle"
-                        AutomationProperties.Name="Confirm delete"
+                        x:Uid="ShotPrefLibraryConfirmToggle"
                         IsOn="{x:Bind ViewModel.ConfirmDelete, Mode=TwoWay}" />
                 </controls:SettingsCard>
                 <controls:SettingsCard
-                    Description="Hide files in your save folder that weren't captured by Tiny Clips."
-                    Header="Only show Tiny Clips captures"
+                    x:Name="ShotPrefLibraryOnlyCaptures"
+                    x:Uid="ShotPrefLibraryOnlyCaptures"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE71C;}">
                     <ToggleSwitch
                         AutomationProperties.AutomationId="LibraryIgnoreForeignToggle"
-                        AutomationProperties.Name="Only show Tiny Clips captures"
+                        x:Uid="ShotPrefLibraryOnlyCapturesToggle"
                         IsOn="{x:Bind ViewModel.IgnoreNonTinyClipsFiles, Mode=TwoWay}" />
                 </controls:SettingsCard>
                 <controls:SettingsCard
-                    Description="The Library already updates live as files change; set a timer to rescan anyway. 0 turns it off."
-                    Header="Auto-refresh interval (seconds)"
+                    x:Name="ShotPrefLibraryRefresh"
+                    x:Uid="ShotPrefLibraryRefresh"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE72C;}">
                     <NumberBox
                         MinWidth="140"
                         AutomationProperties.AutomationId="LibraryAutoRefreshBox"
-                        AutomationProperties.Name="Auto-refresh interval in seconds"
+                        x:Uid="ShotPrefLibraryRefreshInterval"
                         LargeChange="30"
                         Maximum="3600"
                         Minimum="0"
@@ -155,22 +161,23 @@
             <TextBlock
                 Margin="4,16,4,4"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="Archive" />
+                AutomationProperties.HeadingLevel="Level2"
+                x:Uid="ShotPrefLibraryArchiveHeading" />
             <StackPanel Spacing="2">
                 <controls:SettingsExpander
-                    Description="Move older clips into an Archive folder next to your captures. Nothing is deleted."
-                    Header="Archive old clips automatically"
+                    x:Name="ShotPrefLibraryArchive"
+                    x:Uid="ShotPrefLibraryArchive"
                     HeaderIcon="{ui:FontIcon Glyph=&#xE7B8;}">
                     <ToggleSwitch
                         AutomationProperties.AutomationId="LibraryArchiveToggle"
-                        AutomationProperties.Name="Archive old clips automatically"
+                        x:Uid="ShotPrefLibraryArchiveToggle"
                         IsOn="{x:Bind ViewModel.ArchiveOldClips, Mode=TwoWay}" />
                     <controls:SettingsExpander.Items>
-                        <controls:SettingsCard Header="Archive clips older than (days)">
+                        <controls:SettingsCard x:Name="ShotPrefLibraryAge" x:Uid="ShotPrefLibraryAge">
                             <NumberBox
                                 MinWidth="140"
                                 AutomationProperties.AutomationId="LibraryArchiveDaysBox"
-                                AutomationProperties.Name="Archive clips older than days"
+                                x:Uid="ShotPrefLibraryAgeDays"
                                 IsEnabled="{x:Bind ViewModel.ArchiveOldClips, Mode=OneWay}"
                                 LargeChange="30"
                                 Maximum="3650"
@@ -185,13 +192,13 @@
 
             <controls:SettingsCard
                 Margin="0,16,0,0"
-                Description="Restore every Clips Library preference above to its default."
-                Header="Reset Library settings"
+                x:Name="ShotPrefLibraryReset"
+                x:Uid="ShotPrefLibraryReset"
                 HeaderIcon="{ui:FontIcon Glyph=&#xE777;}">
                 <Button
                     AutomationProperties.AutomationId="LibraryResetSettingsButton"
-                    Command="{x:Bind ViewModel.ResetToDefaultsCommand}"
-                    Content="Reset" />
+                    x:Uid="ShotPrefLibraryResetButton"
+                    Command="{x:Bind ViewModel.ResetToDefaultsCommand}" />
             </controls:SettingsCard>
         </StackPanel>
     </Border>

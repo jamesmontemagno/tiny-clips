@@ -2,8 +2,7 @@
 <Window
     x:Class="TinyClips.App.QuickBugReportWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Title="Tiny Clips — Send Feedback">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
     <Window.SystemBackdrop>
         <MicaBackdrop />
     </Window.SystemBackdrop>
@@ -20,8 +19,7 @@
             x:Name="AppTitleBar"
             Grid.Row="0"
             AutomationProperties.AutomationId="QuickFeedbackTitleBar"
-            IsPaneToggleButtonVisible="False"
-            Title="Send Feedback">
+            IsPaneToggleButtonVisible="False">
             <TitleBar.IconSource>
                 <ImageIconSource ImageSource="/Assets/AppIcon.ico" />
             </TitleBar.IconSource>
@@ -41,39 +39,32 @@
                     <TextBlock
                         x:Name="HeadingText"
                         Style="{StaticResource TitleTextBlockStyle}"
-                        Text="Tell us what happened" />
+                        TextWrapping="Wrap" />
                     <TextBlock
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Style="{StaticResource BodyTextBlockStyle}"
-                        Text="Choose a report type. Tiny Clips will prepare a GitHub issue with your Windows and app details."
+                        x:Uid="ExtraPrefFeedbackIntro"
                         TextWrapping="Wrap" />
                 </StackPanel>
 
                 <RadioButtons
                     x:Name="FeedbackTypeButtons"
                     AutomationProperties.AutomationId="QuickFeedbackTypeRadioButtons"
-                    AutomationProperties.Name="Feedback type"
-                    Header="Feedback type">
-                    <x:String>Bug report</x:String>
-                    <x:String>Feature request</x:String>
+                    x:Uid="ExtraPrefFeedbackType">
+                    <RadioButton x:Uid="ExtraPrefBugChoice" />
+                    <RadioButton x:Uid="ExtraPrefFeatureChoice" />
                 </RadioButtons>
 
                 <TextBox
                     x:Name="TitleBox"
                     AutomationProperties.AutomationId="FeedbackTitleTextBox"
-                    AutomationProperties.Name="Feedback title"
-                    Header="Title"
-                    PlaceholderText="A short summary"
                     TextChanged="OnFeedbackTextChanged" />
 
                 <TextBox
                     x:Name="DescriptionBox"
                     MinHeight="200"
                     AutomationProperties.AutomationId="FeedbackDescriptionTextBox"
-                    AutomationProperties.Name="Feedback details"
                     AcceptsReturn="True"
-                    Header="What happened?"
-                    PlaceholderText="Describe the issue or feature you would like to see."
                     TextChanged="OnFeedbackTextChanged"
                     TextWrapping="Wrap" />
 
@@ -114,15 +105,12 @@
                 <Button
                     x:Name="CancelButton"
                     AutomationProperties.AutomationId="CancelFeedbackButton"
-                    AutomationProperties.Name="Cancel feedback"
-                    Click="OnCancelClicked"
-                    Content="Cancel" />
+                    x:Uid="ExtraPrefFeedbackCancel"
+                    Click="OnCancelClicked" />
                 <Button
                     x:Name="SubmitFeedbackButton"
                     AutomationProperties.AutomationId="SubmitFeedbackButton"
-                    AutomationProperties.Name="Submit feedback on GitHub"
                     Click="OnSubmitFeedbackClicked"
-                    Content="Continue to GitHub"
                     IsEnabled="False"
                     Style="{StaticResource AccentButtonStyle}" />
             </StackPanel>

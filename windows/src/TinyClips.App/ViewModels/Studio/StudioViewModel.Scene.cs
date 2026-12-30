@@ -1,18 +1,14 @@
-using System.Globalization;
 using TinyClips.Core.Studio;
-using TinyClips.Core.Studio.Editing;
 
 namespace TinyClips.App.ViewModels.Studio;
 
 // The values behind the scene lane and the Scene panel of the inspector. A scene is not
 // selected: the current scene is the one the playhead is in, and the editor says when that is
-// another one. What an edit does is decided in the session, and what is said about it in
-// StudioEditorText.
+// another one.
 public sealed partial class StudioViewModel
 {
     private const string SceneActivityId = "StudioScene";
     private const double SceneTimeStep = 0.1;
-    private const string SplitSceneHint = "Start a new scene at the playhead (S)";
 
     // What changes when the playhead comes into another scene and the project stays as it is: the
     // Scene panel, and the layout and camera controls, which show and change the current scene.
@@ -79,12 +75,14 @@ public sealed partial class StudioViewModel
 
     /// <summary>The name of a scene's layout, such as "Side by side".</summary>
     public string GetSceneLayoutName(int index) => index >= 0 && index < Scenes.Count
-        ? StudioEditorModel.GetLayoutName(HasCamera ? Scenes[index].Layout : StudioLayout.Screen)
+        ? LayoutName(HasCamera ? Scenes[index].Layout : StudioLayout.Screen)
         : string.Empty;
 
     /// <summary>A scene as a screen reader says it, such as "Scene 2 of 3, Side by side, 12.0 to 30.5 seconds".</summary>
-    public string GetSceneDescription(int index) =>
-        _session.Model is { } model ? StudioEditorText.GetSceneDescription(model, index) : string.Empty;
+    public string GetSceneDescription(int index) => GetSceneRange(index) is { } range
+        ? AppText.Format("MenuCardDescription", AppText.Format("DetailVMScenePosition", index + 1, Scenes.Count),
+            GetSceneLayoutName(index), SecondsRangeText(range.Start, range.End))
+        : string.Empty;
 
     // Stepping through the scenes
 
@@ -94,18 +92,26 @@ public sealed partial class StudioViewModel
 
     /// <summary>Which scene the playhead is in, such as "Scene 2 of 3".</summary>
     public string ScenePositionText =>
-        Scenes.Count > 0 ? StudioEditorText.GetScenePositionText(CurrentSceneIndex, Scenes.Count) : string.Empty;
+        Scenes.Count > 0 ? AppText.Format("DetailVMScenePosition", CurrentSceneIndex + 1, Scenes.Count) : string.Empty;
 
     /// <summary>When the current scene starts and ends.</summary>
     public string SceneRangeText =>
-        _session.Model is { } model ? StudioEditorText.GetSceneRangeText(model, CurrentSceneIndex) : string.Empty;
+        GetSceneRange(CurrentSceneIndex) is { } range ? SecondsRangeText(range.Start, range.End) : string.Empty;
 
     // Splitting
 
     public bool CanSplitSceneAtPlayhead => _session.CanSplitSceneAtPlayhead;
 
     /// <summary>Why the scene cannot be split at the playhead. Empty where it can be.</summary>
-    public string SplitSceneExplanation => IsReady ? _session.SplitSceneExplanation ?? string.Empty : string.Empty;
+    public string SplitSceneExplanation => IsReady && _session.Model is { } model
+        ? model.GetSplitSceneObstacle(Playhead) switch
+        {
+            StudioSceneSplitObstacle.NoCamera => AppText.Get("DetailVMSceneNoCamera"),
+            StudioSceneSplitObstacle.TooShort => AppText.Get("DetailVMSceneTooShort"),
+            StudioSceneSplitObstacle.StillMoving => AppText.Get("DetailVMSceneMoving"),
+            _ => string.Empty,
+        }
+        : string.Empty;
 
     /// <summary>
     /// The reason is shown while the preview is paused. While it plays, the playhead comes past a
@@ -115,15 +121,15 @@ public sealed partial class StudioViewModel
     public bool IsSplitSceneExplanationVisible => !IsPlaying && SplitSceneExplanation.Length > 0;
 
     /// <summary>What Split does, or why it cannot.</summary>
-    public string SplitSceneHelpText => SplitSceneExplanation is { Length: > 0 } explanation ? explanation : SplitSceneHint;
+    public string SplitSceneHelpText => SplitSceneExplanation is { Length: > 0 } explanation ? explanation : AppText.Get("HandoffSplitHint");
 
     public bool IsOneSceneExplanationVisible => IsReady && Scenes.Count == 1;
 
-    public string OneSceneExplanation => StudioEditorText.OneSceneExplanation;
+    public string OneSceneExplanation => AppText.Get("DetailVMOneScene");
 
     public bool IsFirstSceneExplanationVisible => Scenes.Count > 1 && CurrentSceneIndex == 0;
 
-    public string FirstSceneExplanation => StudioEditorText.FirstSceneExplanation;
+    public string FirstSceneExplanation => AppText.Get("DetailVMFirstScene");
 
     // The current scene
 
@@ -133,9 +139,9 @@ public sealed partial class StudioViewModel
     /// </summary>
     public bool AreSceneEntryControlsVisible => CurrentSceneIndex >= 1;
 
-    public string SceneStartText => StudioEditorModel.GetSecondsText(Scene.Start);
+    public string SceneStartText => SecondsText(Scene.Start);
 
-    public string SceneStartAccessibleName => $"Scene start {SceneStartText}";
+    public string SceneStartAccessibleName => AppText.Format("DetailVMSceneStart", SceneStartText);
 
     /// <summary>0 for a scene that is cut to, 1 for one that is entered by moving.</summary>
     public int SceneEntryIndex
@@ -175,13 +181,19 @@ public sealed partial class StudioViewModel
     }
 
     /// <summary>The move in hundredths of a second, which is how finely it is set: "0.35 seconds".</summary>
-    public string SceneMoveDurationText =>
-        string.Create(CultureInfo.InvariantCulture, $"{SceneMoveDuration:0.00} seconds");
+    public string SceneMoveDurationText => AppText.Format("DetailVMSceneDuration", SceneMoveDuration);
 
     /// <summary>How long the move really is, in a scene that is shorter than the time asked for. Empty otherwise.</summary>
-    public string SceneMoveLimitedText => _session.Model is { } model
-        ? StudioEditorText.GetSceneMoveLimitedText(model, CurrentSceneIndex) ?? string.Empty
-        : string.Empty;
+    public string SceneMoveLimitedText
+    {
+        get
+        {
+            if (!IsSceneMoveDurationVisible || _session.Model is not { } model) return string.Empty;
+            var length = model.GetSceneTransitionLength(CurrentSceneIndex);
+            return length < Math.Clamp(Scene.Transition.Duration, 0, StudioEditorModel.MaximumSceneTransitionDuration)
+                ? AppText.Format("DetailVMSceneLimited", length) : string.Empty;
+        }
+    }
 
     public bool HasSceneMoveLimitedText => IsSceneMoveDurationVisible && SceneMoveLimitedText.Length > 0;
 
@@ -229,9 +241,9 @@ public sealed partial class StudioViewModel
 
         if (_session.SplitSceneAtPlayhead().Changed)
         {
-            Announce(StudioEditorText.SceneSplitMessage, SceneActivityId, StudioAnnouncementKind.Completed);
+            Announce(AppText.Get("DetailVMSceneSplit"), SceneActivityId, StudioAnnouncementKind.Completed);
         }
-        else if (_session.SplitSceneExplanation is { } explanation)
+        else if (SplitSceneExplanation is { Length: > 0 } explanation)
         {
             Announce(explanation, SceneActivityId, StudioAnnouncementKind.Information);
         }
@@ -247,11 +259,11 @@ public sealed partial class StudioViewModel
 
         if (_session.RemoveCurrentScene().Changed)
         {
-            Announce(StudioEditorText.SceneDeletedMessage, SceneActivityId, StudioAnnouncementKind.Completed);
+            Announce(AppText.Get("DetailVMSceneDeleted"), SceneActivityId, StudioAnnouncementKind.Completed);
         }
         else if (Scenes.Count == 1)
         {
-            Announce(StudioEditorText.OnlySceneExplanation, SceneActivityId, StudioAnnouncementKind.Information);
+            Announce(AppText.Get("DetailVMOnlyScene"), SceneActivityId, StudioAnnouncementKind.Information);
         }
     }
 

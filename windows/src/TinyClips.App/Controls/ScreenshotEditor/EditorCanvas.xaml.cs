@@ -286,26 +286,33 @@ public sealed partial class EditorCanvas : UserControl
 
     private void UpdateCanvasAccessibleName(Annotation? ann)
     {
-        var name = ann?.Tool == EditTool.Text ? $"Text: {ann.Text}" : "Screenshot annotation canvas";
+        var name = ann?.Tool == EditTool.Text ? AppText.Format("EditorCanvasText", ann.Text ?? string.Empty) : AppText.Get("EditorCanvas");
         if (_controller.Tool == EditTool.Crop)
         {
             name = _cropBounds is { } crop
-                ? $"Crop: {crop.Width} by {crop.Height} pixels, {crop.X} from left, {crop.Y} from top{(crop == _controller.AppliedCrop ? ", applied" : string.Empty)}."
+                ? crop == _controller.AppliedCrop
+                    ? AppText.Format("ShotToolsCropApplied", crop.Width, crop.Height, crop.X, crop.Y)
+                    : AppText.Format("ShotToolsCropSelection", crop.Width, crop.Height, crop.X, crop.Y)
                 : _controller.HasAppliedCrop
-                    ? "Crop: full image selected. Press Enter to remove the crop."
-                    : "Crop: full image. Use Alt+Left or Alt+Up to start trimming.";
+                    ? AppText.Get("ShotToolsCropRemove")
+                    : AppText.Get("ShotToolsCropStart");
         }
         if (ann is { Tool: EditTool.Callout } && ann.Points.Count == 1)
         {
-            var shape = ann.CalloutShape == CalloutShape.Thought ? "Thought bubble" : $"{ann.CalloutShape} callout";
+            var shape = ann.CalloutShape switch
+            {
+                CalloutShape.Thought => AppText.Get("ShotToolsThoughtLabel.Text"),
+                CalloutShape.Oval => AppText.Get("ShotToolsOvalCallout"),
+                _ => AppText.Get("ShotToolsRectangleCallout"),
+            };
             var tip = RotatableAnnotationGeometry.Rotate(new(ann.Points[0].X, ann.Points[0].Y),
                 EditorController.ToRectD(ann.Bounds).Center, ann.Rotation);
-            name = $"{shape}: {ann.Text}. Body {ann.Bounds.X:0}, {ann.Bounds.Y:0}, width {ann.Bounds.Width:0}. Tip {tip.X:0}, {tip.Y:0}.";
+            name = AppText.Format("ShotToolsCalloutDescription", shape, ann.Text ?? string.Empty, ann.Bounds.X, ann.Bounds.Y, ann.Bounds.Width, tip.X, tip.Y);
         }
         if (ann is { Tool: EditTool.Magnify })
         {
             var center = EditorController.ToRectD(ann.Bounds).Center;
-            name = $"Lens at {center.X:0}, {center.Y:0}. Zoom {ann.Lens.Zoom:0.#}×. Diameter {ann.Bounds.Width:0} pixels.";
+            name = AppText.Format("ShotToolsLensDescription", center.X, center.Y, ann.Lens.Zoom, ann.Bounds.Width);
         }
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(OverlayCanvas, name);
     }
@@ -429,39 +436,39 @@ public sealed partial class EditorCanvas : UserControl
         {
             HintText.Text = tool switch
             {
-                _ when _controller.SelectedAnnotation.Tool == EditTool.Magnify => "Drag the lens to move it, or pull the rim handle to resize. Arrow keys nudge it.",
+                _ when _controller.SelectedAnnotation.Tool == EditTool.Magnify => AppText.Get("ShotToolsAdjustLens"),
                 _ when _controller.SelectedAnnotation.Tool is EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape => tool == EditTool.Select
-                    ? "Drag the selection or its handles to adjust it. Hold Shift on a corner for a perfect shape. Right-click to clear the selection."
-                    : "Drag the selection or its handles to adjust it. Hold Shift on a corner for a perfect shape. Right-click for defaults, or draw elsewhere.",
-                EditTool.Select => "Drag the selection or its handles to adjust it. Right-click to clear the selection.",
-                EditTool.Text when _controller.SelectedAnnotation.Tool == EditTool.Callout => "Drag the body or tip to move it. Double-click to edit text; right-click for tool defaults.",
-                EditTool.Text => "Drag the selection to move it; double-click text to edit. Right-click for tool defaults.",
-                EditTool.Counter or EditTool.Emoji or EditTool.Pointer => "Drag the selection to adjust it. Right-click for defaults, or click elsewhere to add another.",
-                _ => "Drag the selection or its handles to adjust it. Right-click for defaults, or draw elsewhere.",
+                    ? AppText.Get("ShotToolsAdjustShapeSelection")
+                    : AppText.Get("ShotToolsAdjustShape"),
+                EditTool.Select => AppText.Get("ShotToolsAdjustSelection"),
+                EditTool.Text when _controller.SelectedAnnotation.Tool == EditTool.Callout => AppText.Get("ShotToolsAdjustCallout"),
+                EditTool.Text => AppText.Get("ShotToolsAdjustText"),
+                EditTool.Counter or EditTool.Emoji or EditTool.Pointer => AppText.Get("ShotToolsAdjustStamp"),
+                _ => AppText.Get("ShotToolsAdjustDrawing"),
             };
             return;
         }
 
         HintText.Text = tool switch
         {
-            EditTool.Crop when !_controller.IsCropViewReady => "Showing the original…",
+            EditTool.Crop when !_controller.IsCropViewReady => AppText.Get("ShotToolsShowingOriginal"),
             EditTool.Crop when _cropBounds is { } crop => _cropBounds == _controller.AppliedCrop
-                ? $"{crop.Width} × {crop.Height} px applied · Drag to reframe, or Select all to remove the crop."
-                : $"{crop.Width} × {crop.Height} px · Drag to move or resize. Enter applies, Esc resets.",
-            EditTool.Crop when _controller.HasAppliedCrop => "Full image selected · Enter removes the crop, Esc resets.",
-            EditTool.Crop => "Drag an edge or corner to trim, or draw a selection from the image or margin.",
-            EditTool.Select => "Click an annotation to select it; drag inside to move, drag a handle to resize, or drag the grip above it to rotate. Del removes it.",
-            EditTool.Background => "Use the Background panel to add padding, a background, and a frame.",
-            EditTool.Text => "Click to add text, or select existing text to change its callout.",
-            EditTool.Counter => "Click to add a badge. Drag the selected badge to move it, or click elsewhere for the next number.",
-            EditTool.Emoji => "Click to place an emoji. Drag it or its handles to adjust it; click elsewhere to place another.",
-            EditTool.Pointer => "Click where the pointer should point. Drag it or its handles to adjust it; click elsewhere to place another.",
-            EditTool.Magnify => "Click a detail or focus the canvas and press Enter to place a lens. Ctrl+Tab selects the next lens.",
-            EditTool.Pen => "Drag to draw freehand.",
-            EditTool.Redact => "Drag over content to redact it.",
-            EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape => "Drag to draw. Hold Shift for a perfect shape.",
-            EditTool.Line or EditTool.Arrow => "Drag in any direction. Hold Shift to snap.",
-            _ => "Drag on the image to draw.",
+                ? AppText.Format("ShotToolsReframeHint", crop.Width, crop.Height)
+                : AppText.Format("ShotToolsApplyCropHint", crop.Width, crop.Height),
+            EditTool.Crop when _controller.HasAppliedCrop => AppText.Get("ShotToolsRemoveCropHint"),
+            EditTool.Crop => AppText.Get("ShotToolsCropHint"),
+            EditTool.Select => AppText.Get("ShotToolsSelectHint"),
+            EditTool.Background => AppText.Get("ShotToolsBackgroundHint"),
+            EditTool.Text => AppText.Get("ShotToolsTextHint"),
+            EditTool.Counter => AppText.Get("ShotToolsCounterHint"),
+            EditTool.Emoji => AppText.Get("ShotToolsEmojiHint"),
+            EditTool.Pointer => AppText.Get("ShotToolsPointerHint"),
+            EditTool.Magnify => AppText.Get("ShotToolsMagnifyHint"),
+            EditTool.Pen => AppText.Get("ShotToolsPenHint"),
+            EditTool.Redact => AppText.Get("ShotToolsRedactHint"),
+            EditTool.Rectangle or EditTool.Ellipse or EditTool.Shape => AppText.Get("ShotToolsShapeHint"),
+            EditTool.Line or EditTool.Arrow => AppText.Get("ShotToolsLineHint"),
+            _ => AppText.Get("ShotToolsDrawHint"),
         };
     }
 
@@ -499,10 +506,10 @@ public sealed partial class EditorCanvas : UserControl
 
         _zoomFactor = sender.ZoomFactor;
         if (_controller?.Tool == EditTool.Crop) PositionCropSelection();
-        ZoomPercentageButton.Content = $"{Math.Round(sender.ZoomFactor * 100):0}%";
+        ZoomPercentageButton.Content = AppText.Format("ShotToolsPercent", Math.Round(sender.ZoomFactor * 100));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(
             ZoomPercentageButton,
-            $"Zoom percentage, {Math.Round(sender.ZoomFactor * 100):0}%");
+            AppText.Format("EditorZoomValue", Math.Round(sender.ZoomFactor * 100)));
     }
 
     private void OnZoomOut(object sender, RoutedEventArgs e) => ZoomOut();
@@ -1419,7 +1426,7 @@ public sealed partial class EditorCanvas : UserControl
                     // Only the request still on screen may clear the lens; a superseded failure is ignored.
                     image.Source = null;
                     visual.LensRequest = null;
-                    HintText.Text = "Could not preview the lens. Try a smaller size.";
+                    HintText.Text = AppText.Get("ShotToolsLensFailed");
                     System.Diagnostics.Debug.WriteLine($"Lens preview failed: {failure}");
                     return;
                 }
@@ -1444,7 +1451,7 @@ public sealed partial class EditorCanvas : UserControl
             {
                 image.Source = null;
                 visual.LensRequest = null;
-                HintText.Text = "Could not preview the lens. Try a smaller size.";
+                HintText.Text = AppText.Get("ShotToolsLensFailed");
             }
             System.Diagnostics.Debug.WriteLine($"Lens preview failed: {ex}");
         }
@@ -2642,8 +2649,8 @@ public sealed partial class EditorCanvas : UserControl
 
     private async Task ShowCalloutErrorAsync(string message)
     {
-        var dialog = new ContentDialog { XamlRoot = XamlRoot, Title = "Callout does not fit",
-            Content = message, CloseButtonText = "Back to callout" };
+        var dialog = new ContentDialog { XamlRoot = XamlRoot, Title = AppText.Get("ShotToolsCalloutDoesNotFit"),
+            Content = message, CloseButtonText = AppText.Get("ShotToolsBackToCallout") };
         await dialog.ShowAsync();
     }
 }

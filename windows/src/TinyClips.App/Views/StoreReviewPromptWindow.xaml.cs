@@ -40,6 +40,7 @@ public sealed partial class StoreReviewPromptWindow : Window
         _onClosed = onClosed;
         _onReviewSucceeded = onReviewSucceeded;
         InitializeComponent();
+        Title = AppText.Get("ExtraPrefReviewBar.Title");
 
         if (isManualPrompt)
         {
@@ -96,11 +97,9 @@ public sealed partial class StoreReviewPromptWindow : Window
         }
 
         _isManualPrompt = true;
-        NotNowButton.Content = "Close";
-        AutomationProperties.SetName(NotNowButton, "Close review prompt");
-        AutomationProperties.SetHelpText(
-            NotNowButton,
-            "Close this window without opening the Microsoft Store or feedback.");
+        NotNowButton.Content = AppText.Get("ExtraPrefClose");
+        AutomationProperties.SetName(NotNowButton, AppText.Get("ExtraPrefClosePrompt"));
+        AutomationProperties.SetHelpText(NotNowButton, AppText.Get("ExtraPrefCloseHelp"));
 
         if (!_reviewInProgress && !_reviewCompleted)
         {
@@ -178,7 +177,7 @@ public sealed partial class StoreReviewPromptWindow : Window
         ReviewBusyPanel.Visibility = Visibility.Visible;
         ReviewStatusBar.IsOpen = false;
 
-        ReportReviewFailure("This review flow is available only in the Microsoft Store build.");
+        ReportReviewFailure(AppText.Get("ExtraPrefReviewStoreOnly"));
     }
 #endif
 
@@ -203,7 +202,7 @@ public sealed partial class StoreReviewPromptWindow : Window
             var hwnd = WinRT.Interop.WindowNative.GetWindowHandle(this);
             if (hwnd == 0 || _isClosed)
             {
-                ReportReviewFailure("Tiny Clips no longer has a valid window for the Microsoft Store.");
+                ReportReviewFailure(AppText.Get("ExtraPrefReviewInvalid"));
                 return;
             }
 
@@ -229,7 +228,7 @@ public sealed partial class StoreReviewPromptWindow : Window
                     catch (Exception ex)
                     {
                         ReportReviewFailure(
-                            "Your review was submitted, but Tiny Clips couldn't remember it. It may ask again.",
+                            AppText.Get("ExtraPrefReviewForgot"),
                             ex,
                             reviewCompleted: true);
                         return;
@@ -247,7 +246,7 @@ public sealed partial class StoreReviewPromptWindow : Window
                     ReportReviewFailure(GetReviewFailureMessage(result.Status));
                     return;
                 default:
-                    ReportReviewFailure("The Microsoft Store did not complete the review request.");
+                    ReportReviewFailure(AppText.Get("ExtraPrefReviewIncomplete"));
                     return;
             }
         }
@@ -255,8 +254,8 @@ public sealed partial class StoreReviewPromptWindow : Window
         {
             ReportReviewFailure(
                 _reviewCompleted
-                    ? "Your review was submitted, but Tiny Clips couldn't close the prompt."
-                    : "The Microsoft Store couldn't open the review flow.",
+                    ? AppText.Get("ExtraPrefReviewCloseError")
+                    : AppText.Get("ExtraPrefReviewFlowError"),
                 ex,
                 reviewCompleted: _reviewCompleted);
         }
@@ -264,14 +263,14 @@ public sealed partial class StoreReviewPromptWindow : Window
 
     private static string GetReviewFailureMessage(StoreRateAndReviewStatus status) =>
         status == StoreRateAndReviewStatus.NetworkError
-            ? "The Microsoft Store could not be reached."
-            : "The Microsoft Store could not complete the review request.";
+            ? AppText.Get("ExtraPrefReviewNetwork")
+            : AppText.Get("ExtraPrefReviewIncomplete");
 #endif
 
     private string FormatFailureMessage(string message) =>
         _isManualPrompt
-            ? $"{message} You can try again."
-            : $"{message} Tiny Clips won't ask again.";
+            ? AppText.Format("ExtraPrefReviewRetry", message)
+            : AppText.Format("ExtraPrefReviewNoRetry", message);
 
     private void ReportReviewFailure(
         string message,
@@ -282,7 +281,7 @@ public sealed partial class StoreReviewPromptWindow : Window
         _reviewCompleted = reviewCompleted;
         ReviewBusyPanel.Visibility = Visibility.Collapsed;
         _lastReviewFailureMessage = reviewCompleted ? null : message;
-        ReviewStatusBar.Title = reviewCompleted ? "Review submitted" : "Review couldn't be opened";
+        ReviewStatusBar.Title = reviewCompleted ? AppText.Get("ExtraPrefReviewSent") : AppText.Get("ExtraPrefReviewFailed");
         ReviewStatusBar.Message = reviewCompleted ? message : FormatFailureMessage(message);
         ReviewStatusBar.IsOpen = true;
         RootGrid.UpdateLayout();
@@ -295,9 +294,9 @@ public sealed partial class StoreReviewPromptWindow : Window
 
         FeedbackButton.IsEnabled = true;
         NotNowButton.IsEnabled = true;
-        NotNowButton.Content = "Close";
-        AutomationProperties.SetName(NotNowButton, "Close review prompt");
-        AutomationProperties.SetHelpText(NotNowButton, "Close the review prompt.");
+        NotNowButton.Content = AppText.Get("ExtraPrefClose");
+        AutomationProperties.SetName(NotNowButton, AppText.Get("ExtraPrefClosePrompt"));
+        AutomationProperties.SetHelpText(NotNowButton, AppText.Get("ExtraPrefClosePromptHelp"));
 
         if (exception is not null)
         {

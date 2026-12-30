@@ -1,12 +1,10 @@
-using System.Globalization;
 using System.Runtime.CompilerServices;
 using TinyClips.Core.Studio;
 using TinyClips.Core.Studio.Editing;
 
 namespace TinyClips.App.ViewModels.Studio;
 
-// The values behind the zoom lane, the Zoom panel of the inspector and the crop sliders. What an
-// edit does is decided in the session, and what is said about it in StudioEditorText.
+// The values behind the zoom lane, the Zoom panel of the inspector and the crop sliders.
 public sealed partial class StudioViewModel
 {
     private const string ZoomActivityId = "StudioZoom";
@@ -87,22 +85,29 @@ public sealed partial class StudioViewModel
             var count = Zooms.Count;
             if (SelectedZoomIndex is { } index)
             {
-                return StudioEditorText.GetZoomPositionText(index, count);
+                return AppText.Format("DetailVMZoomPosition", index + 1, count);
             }
 
-            return count switch
-            {
-                0 => "No zooms yet",
-                1 => "1 zoom",
-                _ => string.Create(CultureInfo.InvariantCulture, $"{count} zooms"),
-            };
+            return count == 0 ? AppText.Get("DetailVMNoZooms") : AppText.Count("DetailVMZooms", count);
         }
     }
 
     /// <summary>When the selected zoom starts and ends, and whether it is a suggestion. Empty without one.</summary>
     public string ZoomSelectionDetail => SelectedZoom is { } zoom
-        ? StudioEditorText.GetZoomRangeText(zoom) + (zoom.Origin == StudioZoomOrigin.Auto ? ", suggested" : string.Empty)
+        ? ZoomRangeText(zoom, includeFocus: false)
         : string.Empty;
+
+    private static string ZoomRangeText(StudioZoom zoom, bool includeFocus)
+    {
+        var range = SecondsRangeText(zoom.Start, zoom.End);
+        if (includeFocus && zoom.Focus.Mode == StudioZoomFocusMode.Cursor)
+        {
+            return zoom.Origin == StudioZoomOrigin.Auto
+                ? AppText.Format("DetailVMZoomFollowsSuggested", range)
+                : AppText.Format("DetailVMZoomFollows", range);
+        }
+        return zoom.Origin == StudioZoomOrigin.Auto ? AppText.Format("DetailVMZoomSuggested", range) : range;
+    }
 
     public bool HasZoomSelectionDetail => HasSelectedZoom;
 
@@ -112,7 +117,7 @@ public sealed partial class StudioViewModel
     /// <summary>True for an open recording without zooms: the panel then says how to add the first one.</summary>
     public bool IsZoomEmptyHintVisible => IsReady && Zooms.Count == 0;
 
-    public string ZoomEmptyHint => "Press Z or Add zoom to zoom in at the playhead.";
+    public string ZoomEmptyHint => AppText.Get("DetailVMZoomEmpty");
 
     // Suggestions
 
@@ -123,10 +128,11 @@ public sealed partial class StudioViewModel
     /// <summary>True for an open recording without clicks, such as one of a window.</summary>
     public bool IsClicksExplanationVisible => IsReady && !HasClicks;
 
-    public string ClicksExplanation => StudioEditorText.NoClicksExplanation;
+    public string ClicksExplanation => AppText.Get("DetailVMNoClicks");
 
     /// <summary>What Suggest zooms does, or why it cannot.</summary>
-    public string SuggestZoomsHelpText => IsClicksExplanationVisible ? StudioEditorText.NoClicksExplanation : "Add zooms where you clicked";
+    public string SuggestZoomsHelpText => IsClicksExplanationVisible
+        ? ClicksExplanation : AppText.Get("DetailVMSuggestZooms");
 
     public bool HasSuggestedZooms => _session.Model is { SuggestedZoomCount: > 0 };
 
@@ -144,7 +150,9 @@ public sealed partial class StudioViewModel
         }
     }
 
-    public string ZoomScaleText => StudioEditorText.GetZoomScaleText(SelectedZoom?.Scale ?? 1);
+    private static string ZoomFactorText(double scale) => $"{(double.IsFinite(scale) ? Math.Clamp(scale, 1, 5) : 1):0.##}×";
+
+    public string ZoomScaleText => ZoomFactorText(SelectedZoom?.Scale ?? 1);
 
     /// <summary>0 for a point, 1 for the pointer.</summary>
     public int ZoomFocusModeIndex
@@ -170,10 +178,10 @@ public sealed partial class StudioViewModel
 
     public bool IsPointerExplanationVisible => HasSelectedZoom && !_session.HasPointerPositions;
 
-    public string PointerExplanation => StudioEditorText.NoPointerExplanation;
+    public string PointerExplanation => AppText.Get("DetailVMNoPointer");
 
     /// <summary>Why "Follow pointer" cannot be chosen, for a screen reader. Empty when it can.</summary>
-    public string ZoomFollowPointerHelpText => _session.HasPointerPositions ? string.Empty : StudioEditorText.NoPointerExplanation;
+    public string ZoomFollowPointerHelpText => _session.HasPointerPositions ? string.Empty : PointerExplanation;
 
     /// <summary>The focus pad and its two sliders show for a zoom whose focus is a fixed point.</summary>
     public bool AreZoomFocusControlsVisible => SelectedZoom is { Focus.Mode: StudioZoomFocusMode.Point };
@@ -213,13 +221,13 @@ public sealed partial class StudioViewModel
 
     public string ZoomFocusYText => StudioEditorText.GetPercentText(ZoomFocusY);
 
-    public string ZoomStartText => StudioEditorModel.GetSecondsText(SelectedZoom?.Start ?? 0);
+    public string ZoomStartText => SecondsText(SelectedZoom?.Start ?? 0);
 
-    public string ZoomStartAccessibleName => $"Start {ZoomStartText}";
+    public string ZoomStartAccessibleName => AppText.Format("DetailVMStart", ZoomStartText);
 
-    public string ZoomEndText => StudioEditorModel.GetSecondsText(SelectedZoom?.End ?? 0);
+    public string ZoomEndText => SecondsText(SelectedZoom?.End ?? 0);
 
-    public string ZoomEndAccessibleName => $"End {ZoomEndText}";
+    public string ZoomEndAccessibleName => AppText.Format("DetailVMEnd", ZoomEndText);
 
     public double ZoomEaseIn
     {
@@ -233,7 +241,7 @@ public sealed partial class StudioViewModel
         }
     }
 
-    public string ZoomEaseInText => StudioEditorModel.GetSecondsText(ZoomEaseIn);
+    public string ZoomEaseInText => SecondsText(ZoomEaseIn);
 
     public double ZoomEaseOut
     {
@@ -247,7 +255,7 @@ public sealed partial class StudioViewModel
         }
     }
 
-    public string ZoomEaseOutText => StudioEditorModel.GetSecondsText(ZoomEaseOut);
+    public string ZoomEaseOutText => SecondsText(ZoomEaseOut);
 
     // Crops
 
@@ -329,7 +337,7 @@ public sealed partial class StudioViewModel
     // a slider was moved stays open.
 
     /// <summary>What a closed group says in its header, and to a screen reader, while its picture is cropped.</summary>
-    public string CroppedText => "Cropped";
+    public string CroppedText => AppText.Get("DetailVMCropped");
 
     public bool IsScreenCropOpen => _session.IsScreenCropOpen;
 
@@ -394,12 +402,12 @@ public sealed partial class StudioViewModel
         var result = _session.AddZoomAtPlayhead();
         if (result.Changed)
         {
-            Announce(StudioEditorText.ZoomAddedMessage, ZoomActivityId, StudioAnnouncementKind.Completed);
+            Announce(AppText.Get("DetailVMZoomAdded"), ZoomActivityId, StudioAnnouncementKind.Completed);
         }
         else
         {
             Announce(
-                result.Index is null ? StudioEditorText.NoRoomForZoomMessage : StudioEditorText.ZoomAlreadyThereMessage,
+                result.Index is null ? AppText.Get("DetailVMZoomNoRoom") : AppText.Get("DetailVMZoomExists"),
                 ZoomActivityId,
                 StudioAnnouncementKind.Information);
         }
@@ -409,7 +417,7 @@ public sealed partial class StudioViewModel
     {
         if (_session.RemoveSelectedZoom().Changed)
         {
-            Announce(StudioEditorText.ZoomDeletedMessage, ZoomActivityId, StudioAnnouncementKind.Completed);
+            Announce(AppText.Get("DetailVMZoomDeleted"), ZoomActivityId, StudioAnnouncementKind.Completed);
         }
     }
 
@@ -422,14 +430,16 @@ public sealed partial class StudioViewModel
         }
 
         _session.ApplyZoomSuggestions();
-        Announce(StudioEditorText.GetZoomSuggestionsText(model.SuggestedZoomCount), ZoomActivityId, StudioAnnouncementKind.Completed);
+        var count = model.SuggestedZoomCount;
+        Announce(count <= 0 ? AppText.Get("DetailVMNoSuggestions") : AppText.Count("DetailVMZoomSuggestions", count),
+            ZoomActivityId, StudioAnnouncementKind.Completed);
     }
 
     public void RemoveZoomSuggestions()
     {
         if (_session.RemoveZoomSuggestions())
         {
-            Announce(StudioEditorText.ZoomSuggestionsRemovedMessage, ZoomActivityId, StudioAnnouncementKind.Completed);
+            Announce(AppText.Get("DetailVMSuggestionsRemoved"), ZoomActivityId, StudioAnnouncementKind.Completed);
         }
     }
 
@@ -529,9 +539,10 @@ public sealed partial class StudioViewModel
     // of its items is now the selected one.
     private void AnnounceSelectedZoom()
     {
-        if (SelectedZoomIndex is { } index && SelectedZoom is { } zoom)
+        if (HasSelectedZoom && SelectedZoom is { } zoom)
         {
-            Announce(StudioEditorText.GetZoomStepText(index, Zooms.Count, zoom), "StudioZoomSelection", StudioAnnouncementKind.Information);
+            Announce(AppText.Format("MenuCardDescription", ZoomSelectionTitle, ZoomScaleText, ZoomRangeText(zoom, includeFocus: true)),
+                "StudioZoomSelection", StudioAnnouncementKind.Information);
         }
     }
 
@@ -541,7 +552,8 @@ public sealed partial class StudioViewModel
     private void AnnounceZoomTime(string text) =>
         Announce(text, "StudioZoomTime", StudioAnnouncementKind.Information);
 
-    private static string GetCropHeaderToolTip(bool isOpen) => isOpen ? "Hide the crop controls" : "Show the crop controls";
+    private static string GetCropHeaderToolTip(bool isOpen) =>
+        isOpen ? AppText.Get("DetailVMHideCrop") : AppText.Get("DetailVMShowCrop");
 
     private void SetScreenCrop(StudioCropEdge edge, double value, [CallerMemberName] string? propertyName = null)
     {

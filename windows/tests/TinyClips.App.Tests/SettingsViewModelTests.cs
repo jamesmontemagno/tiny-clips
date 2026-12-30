@@ -10,6 +10,43 @@ namespace TinyClips.App.Tests;
 public sealed class SettingsViewModelTests
 {
     [Fact]
+    public void LanguageOnlyChangesAtLaunchAndRevertingCancelsRestart()
+    {
+        string? saved = null;
+        var changes = new List<string>();
+        var preference = new AppLanguage(tag => saved = tag);
+        preference.ApplyAtLaunch(saved, "", changes.Add);
+        Assert.True(preference.TrySave("ja"));
+        Assert.True(preference.RequiresRestart);
+        Assert.Empty(preference.Active);
+        Assert.True(preference.TrySave(""));
+        Assert.False(preference.RequiresRestart);
+        Assert.True(preference.TrySave("de"));
+        Assert.Empty(changes);
+
+        var relaunched = new AppLanguage(tag => saved = tag);
+        relaunched.ApplyAtLaunch(saved, "", changes.Add);
+        Assert.Equal("de", relaunched.Active);
+        Assert.False(relaunched.RequiresRestart);
+        Assert.True(relaunched.TrySave(""));
+        Assert.Equal("de", relaunched.Active);
+        relaunched.ApplyAtLaunch(saved, "de", changes.Add);
+        Assert.Equal(["de", ""], changes);
+    }
+
+    [Fact]
+    public void RetiredLanguageClearsOverrideAndFailedWriteKeepsPreviousChoice()
+    {
+        var preference = new AppLanguage(_ => throw new UnauthorizedAccessException());
+        var changes = new List<string>();
+        preference.ApplyAtLaunch("retired", "fr", changes.Add);
+        Assert.Equal([""], changes);
+        Assert.False(preference.TrySave("ko"));
+        Assert.Empty(preference.Requested);
+        Assert.False(preference.RequiresRestart);
+    }
+
+    [Fact]
     public void SaveLocationsAndResetDoNotRequireTemporaryScreenshotChecks()
     {
         var fixture = new Fixture();

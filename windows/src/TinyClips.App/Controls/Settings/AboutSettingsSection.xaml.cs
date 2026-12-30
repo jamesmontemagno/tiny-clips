@@ -34,7 +34,7 @@ public sealed partial class AboutSettingsSection : UserControl
 
     public bool IsStoreBuild => BuildFlavor.IsStoreBuild;
     public bool IsDirectBuild => BuildFlavor.IsDirectBuild && !BuildFlavor.IsNightlyBuild;
-    public string AppHeading => BuildFlavor.IsNightlyBuild ? BuildFlavor.DisplayName : "Tiny Clips for Windows";
+    public string AppHeading => BuildFlavor.IsNightlyBuild ? BuildFlavor.DisplayName : AppText.Get("ExtraPrefAppHeading");
 
     public AboutSettingsSection(SettingsViewModel viewModel)
     {
@@ -77,7 +77,7 @@ public sealed partial class AboutSettingsSection : UserControl
             catch (Exception ex)
             {
                 Debug.WriteLine($"Reading the third-party notices failed: {ex}");
-                notices = $"The notices could not be read: {ex.Message}";
+                notices = AppText.Format("ExtraPrefNoticesError", ex.Message);
             }
 
             // The section may have left the window while the file was read.
@@ -99,12 +99,13 @@ public sealed partial class AboutSettingsSection : UserControl
                     IsTextSelectionEnabled = true,
                 },
             };
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(text, "Third-party notices");
+            var heading = AppText.Get("ExtraPrefNotices.Header");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(text, heading);
             var dialog = new ContentDialog
             {
-                Title = "Third-party notices",
+                Title = heading,
                 Content = text,
-                CloseButtonText = "Close",
+                CloseButtonText = AppText.Get("ExtraPrefClose"),
             };
 
             // Another dialog of Settings may have opened while the file was read. The notices
@@ -128,7 +129,7 @@ public sealed partial class AboutSettingsSection : UserControl
             ? QuickBugReport.GetNightlyVersionLabel(QuickBugReport.GetAppVersion())
             : QuickBugReport.GetAppVersion();
 
-        AboutVersionText.Text = $"Version {_appVersion}";
+        AboutVersionText.Text = AppText.Format("ExtraPrefVersion", _appVersion);
         _detailedIssueUri = QuickBugReport.BuildDetailedIssueRequestUri(_appVersion);
         AboutCopyrightText.Text = $"© {DateTime.Now.Year} Refractored LLC";
     }
@@ -142,7 +143,7 @@ public sealed partial class AboutSettingsSection : UserControl
 
         if (result is null)
         {
-            UpdateStatusText.Text = "Check for updates to see whether a newer version is available.";
+            UpdateStatusText.Text = AppText.Get("ExtraPrefCheckStatus");
             CopyWingetCommandButton.Visibility = Visibility.Collapsed;
             OpenLatestReleaseButton.Visibility = Visibility.Collapsed;
             InstallUpdateButton.Visibility = Visibility.Collapsed;
@@ -155,18 +156,18 @@ public sealed partial class AboutSettingsSection : UserControl
         switch (result.Status)
         {
             case AppUpdateStatus.UpToDate:
-                UpdateStatusText.Text = $"You're up to date (v{result.CurrentVersion}).";
+                UpdateStatusText.Text = AppText.Format("ExtraPrefCurrent", result.CurrentVersion);
                 CopyWingetCommandButton.Visibility = Visibility.Collapsed;
                 OpenLatestReleaseButton.Visibility = Visibility.Collapsed;
                 break;
             case AppUpdateStatus.UpdateAvailable:
-                UpdateStatusText.Text = $"Update available: v{result.LatestVersion} (current v{result.CurrentVersion}).";
+                UpdateStatusText.Text = AppText.Format("ExtraPrefAvailable", result.LatestVersion!, result.CurrentVersion);
                 CopyWingetCommandButton.Visibility = Visibility.Visible;
                 OpenLatestReleaseButton.Visibility = result.ReleaseUri is not null ? Visibility.Visible : Visibility.Collapsed;
                 InstallUpdateButton.Visibility = TryGetAppInstallerFeed() is not null ? Visibility.Visible : Visibility.Collapsed;
                 break;
             default:
-                UpdateStatusText.Text = $"Couldn't check for updates: {result.Message ?? "Unknown error."}";
+                UpdateStatusText.Text = AppText.Format("ExtraPrefCheckFailed", result.Message ?? AppText.Get("ExtraPrefUnknown"));
                 CopyWingetCommandButton.Visibility = Visibility.Collapsed;
                 OpenLatestReleaseButton.Visibility = Visibility.Collapsed;
                 break;
@@ -186,7 +187,7 @@ public sealed partial class AboutSettingsSection : UserControl
         try
         {
             CheckForUpdatesButton.IsEnabled = false;
-            UpdateStatusText.Text = "Checking for updates...";
+            UpdateStatusText.Text = AppText.Get("ExtraPrefChecking");
 
             var result = await _updateService.CheckForUpdatesAsync(AppVersionInfo.GetCurrentVersion(), cancellationToken);
             ApplyUpdateCheckResult(result);
@@ -199,7 +200,7 @@ public sealed partial class AboutSettingsSection : UserControl
         catch (Exception ex)
         {
             Debug.WriteLine($"Check for updates failed unexpectedly: {ex}");
-            ApplyUpdateCheckResult(AppUpdateCheckResult.Failed(AppVersionInfo.GetCurrentVersion(), "Unexpected error while checking for updates."));
+            ApplyUpdateCheckResult(AppUpdateCheckResult.Failed(AppVersionInfo.GetCurrentVersion(), AppText.Get("ExtraPrefUnexpected")));
         }
         finally
         {
@@ -212,7 +213,7 @@ public sealed partial class AboutSettingsSection : UserControl
         if (TryGetAppInstallerFeed() is not { } feed)
         {
             InstallUpdateButton.Visibility = Visibility.Collapsed;
-            SetStatus(UpdateStatusText, "This install has no App Installer update feed. Use winget or the latest release instead.");
+            SetStatus(UpdateStatusText, AppText.Get("ExtraPrefNoFeed"));
             return;
         }
 
@@ -230,12 +231,12 @@ public sealed partial class AboutSettingsSection : UserControl
         CheckForNightlyUpdatesButton.IsEnabled = false;
         try
         {
-            SetNightlyUpdateStatus("Checking for Nightly updates...");
+            SetNightlyUpdateStatus(AppText.Get("ExtraPrefNightlyChecking"));
 
             var package = App.FindAppInstallerPackage();
             if (package is null)
             {
-                SetNightlyUpdateStatus("No App Installer update feed is registered. Use the Nightly installer to enable updates.");
+                SetNightlyUpdateStatus(AppText.Get("ExtraPrefNightlyNoFeed"));
                 return;
             }
 
@@ -245,14 +246,14 @@ public sealed partial class AboutSettingsSection : UserControl
                 case PackageUpdateAvailability.Available:
                 case PackageUpdateAvailability.Required:
                     InstallNightlyUpdateButton.Visibility = Visibility.Visible;
-                    SetNightlyUpdateStatus("A Nightly update is available. Update now to install it; Tiny Clips closes and reopens.");
+                    SetNightlyUpdateStatus(AppText.Get("ExtraPrefNightlyAvailable"));
                     break;
                 case PackageUpdateAvailability.NoUpdates:
-                    SetNightlyUpdateStatus("You're on the latest Nightly build.");
+                    SetNightlyUpdateStatus(AppText.Get("ExtraPrefNightlyCurrent"));
                     break;
                 default:
                     Debug.WriteLine($"Nightly update check returned {result.Availability}: {result.ExtendedError}");
-                    SetNightlyUpdateStatus("Couldn't check for Nightly updates. Try again or get the latest Nightly installer.");
+                    SetNightlyUpdateStatus(AppText.Get("ExtraPrefNightlyFailed"));
                     break;
             }
         }
@@ -263,7 +264,7 @@ public sealed partial class AboutSettingsSection : UserControl
         catch (Exception ex)
         {
             Debug.WriteLine($"Nightly update check failed: {ex}");
-            SetNightlyUpdateStatus("Couldn't check for Nightly updates. Try again or get the latest Nightly installer.");
+            SetNightlyUpdateStatus(AppText.Get("ExtraPrefNightlyFailed"));
         }
         finally
         {
@@ -276,7 +277,7 @@ public sealed partial class AboutSettingsSection : UserControl
         if (TryGetAppInstallerFeed() is not { } feed)
         {
             InstallNightlyUpdateButton.Visibility = Visibility.Collapsed;
-            SetNightlyUpdateStatus("No App Installer update feed is registered. Use the Nightly installer to enable updates.");
+            SetNightlyUpdateStatus(AppText.Get("ExtraPrefNightlyNoFeed"));
             return;
         }
 
@@ -295,7 +296,7 @@ public sealed partial class AboutSettingsSection : UserControl
         checkButton.IsEnabled = false;
         try
         {
-            SetStatus(status, "Downloading the update... Tiny Clips closes and reopens when it's installed.");
+            SetStatus(status, AppText.Get("ExtraPrefDownloading"));
             var lastReported = -1;
             var progress = new Progress<double>(percent =>
             {
@@ -304,7 +305,7 @@ public sealed partial class AboutSettingsSection : UserControl
                 if (step > lastReported)
                 {
                     lastReported = step;
-                    SetStatus(status, $"Installing the update ({step}%)... Tiny Clips closes and reopens when it's done.");
+                    SetStatus(status, AppText.Format("ExtraPrefInstalling", step / 100.0));
                 }
             });
 
@@ -313,17 +314,17 @@ public sealed partial class AboutSettingsSection : UserControl
             {
                 case PackageUpdateInstallStatus.Installed:
                     installButton.Visibility = Visibility.Collapsed;
-                    SetStatus(status, "The update is installed. Restart Tiny Clips to finish.");
+                    SetStatus(status, AppText.Get("ExtraPrefInstalled"));
                     break;
                 case PackageUpdateInstallStatus.UpToDate:
                     installButton.Visibility = Visibility.Collapsed;
-                    SetStatus(status, "The update feed has nothing newer yet. Try again later, or use winget or the latest release.");
+                    SetStatus(status, AppText.Get("ExtraPrefFeedCurrent"));
                     break;
                 case PackageUpdateInstallStatus.Blocked:
-                    SetStatus(status, result.Message ?? "The update can't be installed right now.");
+                    SetStatus(status, result.Message ?? AppText.Get("ExtraPrefBlocked"));
                     break;
                 default:
-                    SetStatus(status, $"Couldn't install the update: {result.Message ?? "Unknown error."}");
+                    SetStatus(status, AppText.Format("ExtraPrefInstallFailed", result.Message ?? AppText.Get("ExtraPrefUnknown")));
                     break;
             }
         }
@@ -331,7 +332,7 @@ public sealed partial class AboutSettingsSection : UserControl
         {
             // An async void caller: an exception that got out would end the app.
             Debug.WriteLine($"Installing the update failed unexpectedly: {ex}");
-            SetStatus(status, "Couldn't install the update. Try again later.");
+            SetStatus(status, AppText.Get("ExtraPrefInstallRetry"));
         }
         finally
         {
@@ -342,7 +343,7 @@ public sealed partial class AboutSettingsSection : UserControl
 
     private static App? AppInstance => Application.Current as App;
 
-    private const string CheckStoppedByCaptureMessage = "A capture started, so the update check stopped. Check again when it's finished.";
+    private static string CheckStoppedByCaptureMessage => AppText.Get("ExtraPrefCheckStopped");
 
     /// <summary>
     /// Starts a check that a capture starting meanwhile cancels, or shows why it can't run now.
@@ -357,7 +358,7 @@ public sealed partial class AboutSettingsSection : UserControl
 
         if (app.BeginUpdateCheck(out var reason) is not { } token)
         {
-            SetStatus(status, reason ?? "Try again later.");
+            SetStatus(status, reason ?? AppText.Get("ExtraPrefRetryLater"));
             return false;
         }
 
@@ -393,13 +394,13 @@ public sealed partial class AboutSettingsSection : UserControl
         try
         {
             await ClipboardService.CopyTextAsync(WingetUpgradeCommand);
-            UpdateStatusText.Text = "Copied: winget upgrade command. Run it in Terminal to update.";
+            UpdateStatusText.Text = AppText.Get("ExtraPrefWingetCopied");
             CopyFeedback.Show(CopyWingetCommandButton);
         }
         catch (Exception ex)
         {
             Debug.WriteLine($"Copy winget command failed: {ex}");
-            UpdateStatusText.Text = "Couldn't copy the winget command.";
+            UpdateStatusText.Text = AppText.Get("ExtraPrefWingetError");
         }
     }
 
@@ -416,7 +417,7 @@ public sealed partial class AboutSettingsSection : UserControl
         catch (Exception ex)
         {
             Debug.WriteLine($"Open latest release failed: {ex}");
-            UpdateStatusText.Text = "Couldn't open the latest release page.";
+            UpdateStatusText.Text = AppText.Get("ExtraPrefReleaseError");
         }
     }
 

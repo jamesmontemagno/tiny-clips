@@ -20,18 +20,23 @@ struct SettingsSearchEntry: Identifiable, Hashable {
     /// True when the row carries a search anchor (`SettingsToggleRow`, `SettingsSliderRow`,
     /// `SettingsActionRow`, or `.settingsSearchAnchor`). Other rows scroll to their group.
     let anchorsRow: Bool
+    var groupID: String?
+    var rowID: String?
+
+    var groupAnchor: String? { groupID ?? group }
+    var rowAnchor: String { rowID ?? title }
 
     var id: String {
-        "\(destinationName)|\(group ?? "")|\(title)"
+        "\(destinationName)|\(groupAnchor ?? "")|\(isTab ? destinationName : rowAnchor)"
     }
 
     var isTab: Bool { group == nil && destination != .clipsLibrary }
-    var isGroup: Bool { group == title }
+    var isGroup: Bool { groupAnchor == rowAnchor }
 
     var tabTitle: String {
         switch destination {
-        case .tab(let tab): return tab.rawValue
-        case .clipsLibrary: return "Clips Library"
+        case .tab(let tab): return tab.displayTitle
+        case .clipsLibrary: return L10n.text("LibraryTitle")
         }
     }
 
@@ -44,8 +49,8 @@ struct SettingsSearchEntry: Identifiable, Hashable {
 
     /// Where the setting is, for example "Video › Audio".
     var location: String {
-        if isTab { return "Settings tab" }
-        guard let group, group != title, group != tabTitle else { return tabTitle }
+        if isTab { return L10n.text("SettingsTabLabel") }
+        guard let group, !isGroup, group != tabTitle else { return tabTitle }
         return "\(tabTitle) › \(group)"
     }
 
@@ -206,7 +211,7 @@ struct SettingsSearchIndex {
     init(entries: [SettingsSearchEntry]) {
         indexed = entries.map { entry in
             let titleWords = Self.tokenize(entry.title)
-            let groupWords = Self.tokenize(entry.group == entry.title ? nil : entry.group)
+            let groupWords = Self.tokenize(entry.isGroup ? nil : entry.group)
             let sectionWords = Self.tokenize(entry.tabTitle)
             let detailWords = Self.tokenize([entry.detail, entry.keywords.joined(separator: " ")]
                 .compactMap { $0 }
@@ -319,13 +324,17 @@ struct SettingsSearchIndex {
     /// Outside the title, a short word must match a whole word, so "mic" does not find every
     /// description that mentions Microsoft.
     private static func fieldScore(_ words: [String], _ token: String, prefix: Int, contains: Int, strict: Bool) -> Int {
-        let shortToken = strict && token.count < 4
+        let unspaced = token.unicodeScalars.contains { scalar in
+            (0x3040...0x30FF).contains(scalar.value) || (0x3400...0x9FFF).contains(scalar.value)
+                || (0xAC00...0xD7A3).contains(scalar.value)
+        }
+        let shortToken = strict && token.count < 4 && !unspaced
         var best = 0
         for word in words {
             if shortToken ? word == token : word.hasPrefix(token) {
                 return prefix
             }
-            if !shortToken, token.count >= 3, word.contains(token) {
+            if !shortToken, token.count >= 3 || (token.count == 2 && unspaced), word.contains(token) {
                 best = contains
             }
         }
@@ -395,19 +404,11 @@ enum SettingsSearchCatalog {
     static var entries: [SettingsSearchEntry] {
         var all: [SettingsSearchEntry] = []
         for tab in SettingsTab.displayCases {
-            all.append(SettingsSearchEntry(destination: .tab(tab), group: nil, title: tab.rawValue, detail: nil, keywords: tabKeywords(tab), anchorsRow: false))
+            all.append(SettingsSearchEntry(destination: .tab(tab), group: nil, title: tab.displayTitle, detail: nil, keywords: tabKeywords(tab) + [tab.rawValue], anchorsRow: false))
             all.append(contentsOf: settings(on: tab))
         }
         all.append(contentsOf: clipsLibrary)
         return all
-    }
-
-    private static func row(_ tab: SettingsTab, _ group: String, _ title: String, _ detail: String? = nil, keywords: [String] = [], anchored: Bool = true) -> SettingsSearchEntry {
-        SettingsSearchEntry(destination: .tab(tab), group: group, title: title, detail: detail, keywords: keywords, anchorsRow: anchored)
-    }
-
-    private static func group(_ tab: SettingsTab, _ title: String, _ detail: String? = nil, keywords: [String] = []) -> SettingsSearchEntry {
-        SettingsSearchEntry(destination: .tab(tab), group: title, title: title, detail: detail, keywords: keywords, anchorsRow: false)
     }
 
     private static func tabKeywords(_ tab: SettingsTab) -> [String] {
@@ -420,213 +421,225 @@ enum SettingsSearchCatalog {
         }
     }
 
+    private static func localized(_ tab: SettingsTab, _ group: String, _ key: String, _ detail: String? = nil, keywords: [String] = []) -> SettingsSearchEntry {
+        SettingsSearchEntry(destination: .tab(tab), group: L10n.text(group), title: L10n.text(key),
+                            detail: detail.map(L10n.text), keywords: keywords, anchorsRow: group != key,
+                            groupID: group, rowID: key)
+    }
+
     private static func settings(on tab: SettingsTab) -> [SettingsSearchEntry] {
         switch tab {
         case .general:
             return [
-                row(.general, "Startup", "Launch at login", "Start TinyClips when you log in."),
-                row(.general, "App Behavior", "Show TinyClips in Dock", "Also adds TinyClips to the ⌘⇥ app switcher.", keywords: ["menu bar", "command tab"]),
-                row(.general, "App Behavior", "Recent captures to show", "How many captures appear in the menu bar’s Recent Captures popover."),
-                row(.general, "App Behavior", "Confirm before closing editors with Esc", "Ask before Esc closes an editor with unsaved work.", keywords: ["escape", "unsaved"]),
-                row(.general, "Notifications", "System notifications", "Allow notifications for saved captures and background tasks."),
-                row(.general, "Maintenance", "Reset all settings", "Return every setting to its default.", keywords: ["defaults", "restore"]),
+                localized(.general, "GeneralStartup", "GeneralLogin", "GeneralLoginDetail"),
+                localized(.general, "GeneralBehavior", "GeneralLanguage", "GeneralRestart", keywords: ["language", L10n.text("GeneralSystem")] + L10n.languages.map(L10n.name)),
+                localized(.general, "GeneralBehavior", "GeneralDock", "GeneralDockDetail", keywords: ["menu bar", "command tab"]),
+                localized(.general, "GeneralBehavior", "GeneralRecent", "GeneralRecentHelp"),
+                localized(.general, "GeneralBehavior", "GeneralEscape", "GeneralEscapeDetail", keywords: ["escape", "unsaved"]),
+                localized(.general, "GeneralNotifications", "GeneralSystemNotifications", "GeneralNotificationFooter"),
+                localized(.general, "GeneralMaintenance", "GeneralResetAll", "GeneralResetDetail", keywords: ["defaults", "restore"]),
             ]
         case .captureBehavior:
             return [
-                row(.captureBehavior, "Capture Behavior", "When capturing a display", "Ask for a display or capture one automatically.", keywords: ["multi-monitor", "monitors", "displays", "screens"]),
-                row(.captureBehavior, "Capture Behavior", "Show region capture instructions", "Show keyboard hints, coordinates, and dimensions while selecting a region."),
-                row(.captureBehavior, "Capture Behavior", "Confirm region selection", "Review the selected region and press Return to capture it."),
-                row(.captureBehavior, "Capture Behavior", "Include TinyClips in captures", "For demos and development. TinyClips windows can appear in captures and in window selection."),
-                row(.captureBehavior, "Capture Behavior", "Show watermark", "Adds 'Captured on Tiny Clips' to the bottom-right corner of screenshots, recordings, and GIFs.", keywords: ["branding", "overlay", "logo"]),
+                localized(.captureBehavior, "NavBehavior", "CapDisplay", "CapDisplayHelp", keywords: ["multi-monitor", "monitors", "displays", "screens"]),
+                localized(.captureBehavior, "NavBehavior", "CapHints", "CapHintsDetail"),
+                localized(.captureBehavior, "NavBehavior", "CapConfirm", "CapConfirmDetail"),
+                localized(.captureBehavior, "NavBehavior", "CapSlow", "CapSlowHelp"),
+                localized(.captureBehavior, "NavBehavior", "CapInclude", "CapIncludeDetail"),
+                localized(.captureBehavior, "NavBehavior", "CapWatermark", "CapWatermarkDetail", keywords: ["branding", "overlay", "logo"]),
             ]
         case .filesAndSaving:
             return [
-                row(.filesAndSaving, "Save Location", "Use default folders", "Screenshots go to Pictures/TinyClips. Videos and GIFs go to Movies/TinyClips.", keywords: ["save folder", "output"]),
-                row(.filesAndSaving, "Save Location", "Warn when saving to cloud-synced folders", keywords: ["icloud", "onedrive", "dropbox"]),
-                group(.filesAndSaving, "File Names", "Choose a file name template.", keywords: ["filename", "naming", "template", "presets"]),
-                row(.filesAndSaving, "After Saving", "Show in Finder after save"),
-                row(.filesAndSaving, "After Saving", "Show notification after save"),
-                row(.filesAndSaving, "Maintenance", "Temporary files", "Open or purge temporary capture files.", keywords: ["purge", "cache", "cleanup"]),
-                row(.filesAndSaving, "Maintenance", "Studio projects folder", "Where new Studio projects are saved."),
+                localized(.filesAndSaving, "ExtraPrefSaveLocation", "ExtraPrefDefaultFolders", "ExtraPrefDefaultFoldersDetail", keywords: ["save folder", "output"]),
+                localized(.filesAndSaving, "ExtraPrefSaveLocation", "ExtraPrefProjectsFolder", "ExtraPrefProjectsDetail"),
+                localized(.filesAndSaving, "ExtraPrefSaveLocation", "ExtraPrefCloud", "ExtraPrefCloudHelp", keywords: ["icloud", "onedrive", "dropbox"]),
+                localized(.filesAndSaving, "ExtraPrefFileNames", "ExtraPrefFileNames", "ExtraPrefTemplate", keywords: ["filename", "naming", "template", "presets"]),
+                localized(.filesAndSaving, "ExtraPrefAfterSave", "ExtraPrefFinder"),
+                localized(.filesAndSaving, "ExtraPrefAfterSave", "ExtraPrefSaveNotice", "ExtraPrefSaveNoticeHelp"),
+                localized(.filesAndSaving, "ExtraPrefMaintenance", "ExtraPrefTemp", "ExtraPrefTempHelp", keywords: ["purge", "cache", "cleanup"]),
             ]
         case .analytics:
             return [
-                row(.analytics, "Capture Stats", "Time range"),
-                row(.analytics, "Capture Stats", "Reset stats", "Clears all local counts, including lifetime totals."),
-                group(.analytics, "Lifetime Totals", keywords: ["statistics", "stats", "counts"]),
-                group(.analytics, "Insights", keywords: ["statistics", "stats"]),
-                row(.analytics, "Share", "Share a summary", "A quick text summary of your capture activity for the selected range."),
+                localized(.analytics, "ExtraPrefStats", "ExtraPrefRange"),
+                localized(.analytics, "ExtraPrefStats", "ExtraPrefResetStats", "ExtraPrefResetStatsDetail"),
+                localized(.analytics, "ExtraPrefLifetime", "ExtraPrefLifetime", keywords: ["statistics", "stats", "counts"]),
+                localized(.analytics, "ExtraPrefInsights", "ExtraPrefInsights", keywords: ["statistics", "stats"]),
+                localized(.analytics, "ExtraPrefShare", "ExtraPrefShareSummary", "ExtraPrefShareSummaryDetail"),
             ]
         case .screenshot:
             return [
-                row(.screenshot, "Format", "Default format", "The file format for screenshots.", keywords: ["png", "jpeg", "jpg", "webp", "heic", "image"]),
-                group(.screenshot, "Format", "Image format, JPEG and WebP quality, and scale.", keywords: ["quality", "compression"]),
-                row(.screenshot, "Format", "Default scale", "Resize the saved screenshot relative to captured pixels.", keywords: ["resolution", "retina", "size"]),
-                row(.screenshot, "Before Capture", "Show capture picker before screenshot"),
-                row(.screenshot, "Before Capture", "Countdown before screenshot"),
-                row(.screenshot, "Before Capture", "Freeze before selecting", "Freeze the displays before choosing an area.", keywords: ["menus", "tooltips"]),
-                row(.screenshot, "Before Capture", "Countdown duration", "Shown while the countdown is on."),
-                row(.screenshot, "After Capture", "Show capture picker after screenshot"),
-                row(.screenshot, "After Capture", "Open editor after capture", "Annotate or crop after capture.", keywords: ["annotate", "markup"]),
-                row(.screenshot, "After Capture", "Save file to disk"),
-                row(.screenshot, "After Capture", "Default editor tool", "The tool selected when the screenshot editor opens."),
-                row(.screenshot, "After Capture", "Copy to clipboard", "Copy screenshots to the clipboard as an image."),
-                row(.screenshot, "Floating Preview", "Show floating preview", "A thumbnail you can drag to share.", keywords: ["thumbnail"]),
-                row(.screenshot, "Floating Preview", "Dismiss after", "Shown while the floating preview is on.", keywords: ["timeout"]),
-                row(.screenshot, "Styles", "Screenshot styles", "Create, edit, and delete the styles you choose in the screenshot editor."),
-                row(.screenshot, "Advanced", "Exclude ClickLight overlays", "Keeps ClickLight overlays out of screenshots."),
+                localized(.screenshot, "ShotPrefFormat", "ShotPrefDefaultFormat", "ShotPrefDefaultFormatHelp", keywords: ["png", "jpeg", "jpg", "webp", "heic", "image"]),
+                localized(.screenshot, "ShotPrefFormat", "ShotPrefFormat", "ShotPrefQualityHelp", keywords: ["quality", "compression"]),
+                localized(.screenshot, "ShotPrefFormat", "ShotPrefDefaultScale", "ShotPrefDefaultScaleHelp", keywords: ["resolution", "retina", "size"]),
+                localized(.screenshot, "ShotPrefBefore", "ShotPrefPickerBefore", "ShotPrefPickerBeforeHelp"),
+                localized(.screenshot, "ShotPrefBefore", "ShotPrefCountdown", "ShotPrefCountdownHelp"),
+                localized(.screenshot, "ShotPrefBefore", "ShotPrefFreeze", "ShotPrefFreezeHelp", keywords: ["menus", "tooltips"]),
+                localized(.screenshot, "ShotPrefBefore", "ShotPrefCountdownDuration", "ShotPrefCountdownDurationHelp"),
+                localized(.screenshot, "ShotPrefAfter", "ShotPrefPickerAfter", "ShotPrefPickerAfterHelp"),
+                localized(.screenshot, "ShotPrefAfter", "ShotPrefOpenEditor", "ShotPrefOpenEditorHelp", keywords: ["annotate", "markup"]),
+                localized(.screenshot, "ShotPrefAfter", "ShotPrefSave", "ShotPrefSaveHelp"),
+                localized(.screenshot, "ShotPrefAfter", "ShotPrefDefaultTool", "ShotPrefDefaultToolHelp"),
+                localized(.screenshot, "ShotPrefAfter", "ShotPrefCopy", "ShotPrefCopyHelp"),
+                localized(.screenshot, "ShotPrefPreview", "ShotPrefShowPreview", "ShotPrefPreviewFooter", keywords: ["thumbnail"]),
+                localized(.screenshot, "ShotPrefPreview", "ShotPrefDismiss", "ShotPrefDismissHelp", keywords: ["timeout"]),
+                localized(.screenshot, "ShotPrefStyles", "ShotPrefScreenshotStyles", "ShotPrefScreenshotStylesDetail"),
+                localized(.screenshot, "SettingsAdvanced", "ShotPrefExcludeClickLight", "ShotPrefExcludeClickLightDetail"),
             ]
         case .styles:
             return [
-                group(.styles, "Screenshot styles", "Defaults for the canvas and each screenshot editor tool.", keywords: ["background", "padding", "shadow"]),
-                group(.styles, "Studio styles", "The look of a Studio project: background, frame, camera, pointer and captions.", keywords: ["background", "padding", "captions"]),
+                localized(.styles, "SearchScreenshotStyles", "SearchScreenshotStyles", "SearchScreenshotDetail", keywords: ["background", "padding", "shadow"]),
+                localized(.styles, "SearchStudioStyles", "SearchStudioStyles", "SearchStudioDetail", keywords: ["background", "padding", "captions"]),
             ]
         case .video:
             return [
-                row(.video, "Video Quality", "Frame rate", "24, 30, or 60 fps."),
-                row(.video, "Video Quality", "Video codec", "H.264 or H.265 / HEVC.", keywords: ["hevc", "h264", "h265", "encoder"]),
-                row(.video, "Audio", "Record output audio", "Records the current system mix.", keywords: ["system audio"]),
-                row(.video, "Audio", "Record microphone"),
-                row(.video, "Audio", "Microphone input", "Which microphone to record.", keywords: ["device", "input"]),
-                row(.video, "Audio", "Limit microphone peaks", "Softens loud peaks before encoding to prevent distortion.", keywords: ["limiter", "clipping"]),
-                row(.video, "Audio", "Reduce background and wind noise", "Uses macOS noise removal when the microphone supports it.", keywords: ["noise", "suppression"]),
-                row(.video, "Webcam Overlay", "Enable webcam overlay by default", keywords: ["picture in picture", "pip"]),
-                row(.video, "Webcam Overlay", "Camera", "Which camera the webcam overlay uses."),
-                row(.video, "Webcam Overlay", "Shape", "Webcam overlay shape: circle or rectangle."),
-                row(.video, "Webcam Overlay", "Corner", "Where the webcam overlay sits."),
-                row(.video, "Webcam Overlay", "Size", "Webcam overlay size."),
-                row(.video, "Before Recording", "Show capture picker before recording"),
-                row(.video, "Before Recording", "Countdown before recording"),
-                row(.video, "Before Recording", "Countdown duration", "Shown while the countdown is on."),
-                row(.video, "During Recording", "Show capture region during recording", keywords: ["border", "outline"]),
-                row(.video, "During Recording", "Prevent display sleep while recording", keywords: ["screen saver", "awake"]),
-                row(.video, "During Recording", "Show mouse clicks in recording", keywords: ["click", "highlight"]),
-                row(.video, "During Recording", "Mouse click effect", keywords: ["click", "customize"]),
-                row(.video, "After Recording", "Show capture picker after recording"),
-                row(.video, "After Recording", "Open trimmer after recording", keywords: ["trim", "cut"]),
-                row(.video, "After Recording", "Save immediately"),
-                row(.video, "After Recording", "Copy to clipboard", "Copy saved videos to the clipboard."),
-                row(.video, "Advanced", "Audio offset", "Delay recorded audio or play it earlier.", keywords: ["sync", "latency", "lip sync"]),
+                localized(.video, "VidPrefQuality", "VidPrefFrameRate", "VidPrefFrameRateHelp"),
+                localized(.video, "VidPrefQuality", "VidPrefCodec", "VidPrefCodecHelp", keywords: ["hevc", "h264", "h265", "encoder"]),
+                localized(.video, "VidPrefAudio", "VidPrefOutputAudio", "VidPrefOutputAudioDetail", keywords: ["system audio"]),
+                localized(.video, "VidPrefAudio", "VidPrefRecordMic", "VidPrefRecordMicHelp"),
+                localized(.video, "VidPrefAudio", "VidPrefMicInput", "VidPrefMicInputHelp", keywords: ["device", "input"]),
+                localized(.video, "VidPrefAudio", "VidPrefMicLimiter", "VidPrefMicLimiterDetail", keywords: ["limiter", "clipping"]),
+                localized(.video, "VidPrefAudio", "VidPrefNoise", "VidPrefNoiseDetail", keywords: ["noise", "suppression"]),
+                localized(.video, "VidPrefWebcam", "VidPrefEnableWebcam", "VidPrefEnableWebcamHelp", keywords: ["picture in picture", "pip"]),
+                localized(.video, "VidPrefWebcam", "VidPrefCamera", "VidPrefCameraHelp"),
+                localized(.video, "VidPrefWebcam", "VidPrefShape", "VidPrefShapeHelp"),
+                localized(.video, "VidPrefWebcam", "VidPrefCorner", "VidPrefCornerHelp"),
+                localized(.video, "VidPrefWebcam", "VidPrefSize", "VidPrefSizeHelp"),
+                localized(.video, "VidPrefBefore", "VidPrefPickerBefore", "VidPrefPickerBeforeHelp"),
+                localized(.video, "VidPrefBefore", "VidPrefCountdown", "VidPrefCountdownHelp"),
+                localized(.video, "VidPrefBefore", "VidPrefCountdownDuration", "VidPrefCountdownDurationHelp"),
+                localized(.video, "VidPrefDuring", "VidPrefRegion", "VidPrefRegionHelp", keywords: ["border", "outline"]),
+                localized(.video, "VidPrefDuring", "VidPrefAwake", "VidPrefAwakeHelp", keywords: ["screen saver", "awake"]),
+                localized(.video, "VidPrefDuring", "VidPrefClicks", "VidPrefClicksHelp", keywords: ["click", "highlight"]),
+                localized(.video, "VidPrefDuring", "VidPrefClickEffect", keywords: ["click", "customize"]),
+                localized(.video, "VidPrefAfter", "VidPrefPickerAfter", "VidPrefPickerAfterHelp"),
+                localized(.video, "VidPrefAfter", "VidPrefTrimmer", "VidPrefTrimmerHelp", keywords: ["trim", "cut"]),
+                localized(.video, "VidPrefAfter", "VidPrefSave", "VidPrefSaveHelp"),
+                localized(.video, "VidPrefAfter", "VidPrefCopy", "VidPrefCopyVideoHelp"),
+                localized(.video, "SettingsAdvanced", "VidPrefOffset", "VidPrefOffsetDetail", keywords: ["sync", "latency", "lip sync"]),
             ]
         case .studio:
             return [
-                row(.studio, "Recording", "Ask how to start Studio", "Record now, plan a video, or start from a template.", keywords: ["template", "plan"]),
-                row(.studio, "Projects", "Open a saved project", "Opens a project saved with Save Project, from its .tinyclips file."),
-                row(.studio, "Projects", "Show project in Finder after first save"),
-                row(.studio, "Storage", "Keep exported projects for", "How long a project stays editable after you last opened it.", keywords: ["retention", "cleanup"]),
-                row(.studio, "Storage", "Storage limit", "Controls automatic cleanup of Studio projects.", keywords: ["disk", "space", "gb"]),
-                row(.studio, "Storage", "Clean up", "Remove old Studio projects now.", keywords: ["disk", "space"]),
-                group(.studio, "Drafts", "Recordings kept as drafts.", keywords: ["unsaved"]),
+                localized(.studio, "ExtraPrefRecording", "ExtraPrefAskStudio", "ExtraPrefAskStudioHelp", keywords: ["template", "plan"]),
+                localized(.studio, "ExtraPrefProjects", "ExtraPrefOpenProject", "ExtraPrefOpenProjectDetail"),
+                localized(.studio, "ExtraPrefProjects", "ExtraPrefShowProject"),
+                localized(.studio, "ExtraPrefStorage", "ExtraPrefRetention", "ExtraPrefRetentionHelp", keywords: ["retention", "cleanup"]),
+                localized(.studio, "ExtraPrefStorage", "ExtraPrefLimit", "ExtraPrefLimitHelp", keywords: ["disk", "space", "gb"]),
+                localized(.studio, "ExtraPrefStorage", "ExtraPrefClean", "ExtraPrefCleanDetail", keywords: ["disk", "space"]),
+                localized(.studio, "ExtraPrefDrafts", "ExtraPrefDrafts", "ExtraPrefProjectsFooter", keywords: ["unsaved"]),
             ]
         case .teleprompter:
             return [
-                row(.teleprompter, "Teleprompter", "Enable teleprompter", "Show an auto-scrolling script while recording video.", keywords: ["script", "notes"]),
-                row(.teleprompter, "Transcript", "Load from a file", "Replaces the transcript with a plain-text file.", keywords: ["script", "import"]),
-                row(.teleprompter, "Scrolling & Text", "Scroll speed"),
-                row(.teleprompter, "Scrolling & Text", "Text size", keywords: ["font"]),
-                row(.teleprompter, "Scrolling & Text", "Panel height"),
-                group(.teleprompter, "Preview"),
+                localized(.teleprompter, "NavTeleprompter", "PromptEnable", "PromptEnableDetail", keywords: ["script", "notes"]),
+                localized(.teleprompter, "PromptTranscript", "PromptLoad", "PromptLoadDetail", keywords: ["script", "import"]),
+                localized(.teleprompter, "PromptStyle", "PromptSpeed", "PromptSpeedHelp"),
+                localized(.teleprompter, "PromptStyle", "PromptSize", "PromptSizeHelp", keywords: ["font"]),
+                localized(.teleprompter, "PromptStyle", "PromptHeight", "PromptHeightHelp"),
+                localized(.teleprompter, "StudioLabelPreview", "StudioLabelPreview"),
             ]
         case .gif:
             return [
-                row(.gif, "GIF Quality", "Frame rate", keywords: ["animation"]),
-                row(.gif, "GIF Quality", "Max width", keywords: ["size", "resolution"]),
-                row(.gif, "Before Recording", "Show capture picker before recording"),
-                row(.gif, "Before Recording", "Countdown before recording"),
-                row(.gif, "Before Recording", "Countdown duration", "Shown while the countdown is on."),
-                row(.gif, "During Recording", "Show capture region during recording", keywords: ["border", "outline"]),
-                row(.gif, "During Recording", "Prevent display sleep while recording", keywords: ["screen saver", "awake"]),
-                row(.gif, "During Recording", "Show mouse clicks in recording", keywords: ["click", "highlight"]),
-                row(.gif, "During Recording", "Mouse click effect", keywords: ["click", "customize"]),
-                row(.gif, "After Recording", "Show capture picker after recording"),
-                row(.gif, "After Recording", "Open trimmer after recording", keywords: ["trim", "cut"]),
-                row(.gif, "After Recording", "Save immediately"),
-                row(.gif, "After Recording", "Copy to clipboard", "Copy saved GIFs to the clipboard."),
+                localized(.gif, "VidPrefGifQuality", "VidPrefFrameRate", "VidPrefGifFrameRateHelp", keywords: ["animation"]),
+                localized(.gif, "VidPrefGifQuality", "VidPrefMaxWidth", "VidPrefMaxWidthHelp", keywords: ["size", "resolution"]),
+                localized(.gif, "VidPrefBefore", "VidPrefPickerBefore", "VidPrefGifPickerHelp"),
+                localized(.gif, "VidPrefBefore", "VidPrefCountdown", "VidPrefCountdownHelp"),
+                localized(.gif, "VidPrefBefore", "VidPrefCountdownDuration", "VidPrefCountdownDurationHelp"),
+                localized(.gif, "VidPrefDuring", "VidPrefRegion", "VidPrefRegionHelp", keywords: ["border", "outline"]),
+                localized(.gif, "VidPrefDuring", "VidPrefAwake", "VidPrefAwakeHelp", keywords: ["screen saver", "awake"]),
+                localized(.gif, "VidPrefDuring", "VidPrefClicks", "VidPrefGifClicksHelp", keywords: ["click", "highlight"]),
+                localized(.gif, "VidPrefDuring", "VidPrefClickEffect", keywords: ["click", "customize"]),
+                localized(.gif, "VidPrefAfter", "VidPrefPickerAfter", "VidPrefPickerAfterHelp"),
+                localized(.gif, "VidPrefAfter", "VidPrefTrimmer", "VidPrefTrimmerHelp", keywords: ["trim", "cut"]),
+                localized(.gif, "VidPrefAfter", "VidPrefSave", "VidPrefSaveHelp"),
+                localized(.gif, "VidPrefAfter", "VidPrefCopy", "VidPrefCopyGifHelp"),
             ]
         case .mouseClicks:
             return [
-                group(.mouseClicks, "Video", "The click effect in video recordings.", keywords: ["click", "highlight", "ring"]),
-                row(.mouseClicks, "Video", "Size", "Click effect size."),
-                row(.mouseClicks, "Video", "Stroke width", "Click effect ring width."),
-                row(.mouseClicks, "Video", "Opacity", "Click effect opacity."),
-                row(.mouseClicks, "Video", "Duration", "How long each click effect shows."),
-                group(.mouseClicks, "GIF", "The click effect in GIF recordings.", keywords: ["click", "highlight", "ring"]),
-                row(.mouseClicks, "GIF", "Use Video click settings", "GIF recordings use the same click effect as Video."),
-                row(.mouseClicks, "Live Click Animations", "ClickLight", "For the best live click animations while you record, install ClickLight."),
+                localized(.mouseClicks, "NavVideo", "NavVideo", "ClicksFooter", keywords: ["click", "highlight", "ring"]),
+                localized(.mouseClicks, "NavVideo", "SetupSize"),
+                localized(.mouseClicks, "NavVideo", "ClicksStroke"),
+                localized(.mouseClicks, "NavVideo", "PinOpacity"),
+                localized(.mouseClicks, "NavVideo", "StudioLabelDuration"),
+                localized(.mouseClicks, "MenuGif", "MenuGif", keywords: ["click", "highlight", "ring"]),
+                localized(.mouseClicks, "MenuGif", "ClicksMatch", "ClicksMatchDetail"),
+                localized(.mouseClicks, "ClicksLive", "ClicksApp", "ClicksAppDetail"),
             ]
         case .shortcuts:
             return shortcutEntries
         case .agentControl:
             return [
-                row(.agentControl, "Agent Control", "Allow agents to control Tiny Clips", "Lets AI agents and scripts use Tiny Clips through the Agent Plugin, MCP server, or command-line tool.", keywords: ["mcp", "cli", "ai"]),
-                group(.agentControl, "Paired Agents", "Agents that can use Tiny Clips.", keywords: ["revoke", "permissions", "pairing"]),
-                row(.agentControl, "Activity", "Audit log", "Every agent request is recorded in a local audit log."),
-                group(.agentControl, "Get Started", "Set up the Agent Plugin.", keywords: ["plugin", "install"]),
-                group(.agentControl, "Set Up Without a Plugin", "Use the command-line tool or MCP server directly.", keywords: ["cli", "mcp", "endpoint"]),
+                localized(.agentControl, "AgentPrefControl", "AgentPrefAllow", "AgentPrefAllowDetail", keywords: ["mcp", "cli", "ai"]),
+                localized(.agentControl, "AgentPrefPaired", "AgentPrefPaired", "AgentPrefPairedDetail", keywords: ["revoke", "permissions", "pairing"]),
+                localized(.agentControl, "AgentPrefActivity", "AgentPrefAudit", "AgentPrefAuditDetail"),
+                localized(.agentControl, "AgentPrefGetStarted", "AgentPrefGetStarted", "AgentPrefGetStartedDetail", keywords: ["plugin", "install"]),
+                localized(.agentControl, "AgentPrefManual", "AgentPrefManual", "AgentPrefManualDetail", keywords: ["cli", "mcp", "endpoint"]),
             ]
         case .pro:
             return [
-                row(.pro, "Supporter", "Subscription", "Manage or restore your Tiny Clips Pro purchase.", keywords: ["restore purchases", "pro"]),
+                localized(.pro, "StoreSupporter", "StoreSubscription", "StoreSubscriptionDetail", keywords: [L10n.text("StoreRestorePurchases"), "pro"]),
             ]
         case .about:
             let resources = [
-                row(.about, "Resources", "Feedback", "Report a bug or request a feature.", keywords: ["bug", "issue", "github"]),
+                localized(.about, "ExtraPrefResources", "ExtraPrefFeedback", "ExtraPrefFeedbackDetail", keywords: ["bug", "issue", "github"]),
             ]
 #if APPSTORE
             return resources
 #else
             return resources + [
-                row(.about, "Updates", "Automatically check for updates", keywords: ["sparkle"]),
-                row(.about, "Updates", "Check for updates", keywords: ["version", "upgrade"]),
+                localized(.about, "ExtraPrefUpdates", "ExtraPrefAutoUpdates", "ExtraPrefAutoUpdatesHelp", keywords: ["sparkle"]),
+                localized(.about, "ExtraPrefUpdates", "ExtraPrefCheckUpdates", "ExtraPrefCheckHelp", keywords: ["version", "upgrade"]),
             ]
 #endif
         }
     }
 
     /// The global shortcuts, grouped as the Keyboard Shortcuts tab shows them, plus its reference groups.
-    static let shortcutGroups: [(title: String, actions: [HotKeyAction])] = [
-        ("Screenshots", [.screenshot, .screenshotRegion, .screenshotScreen, .screenshotWindow]),
-        ("Recording", [.recordVideo, .studioRecording, .recordGif, .stopRecording]),
-        ("Precision tools and text recognition", [.copyTextFromRegion, .pickScreenColor]),
+    static let shortcutGroups: [(key: String, actions: [HotKeyAction])] = [
+        ("KeyPrefScreenshots", [.screenshot, .screenshotRegion, .screenshotScreen, .screenshotWindow]),
+        ("KeyPrefRecording", [.recordVideo, .studioRecording, .recordGif, .stopRecording]),
+        ("KeyPrefPrecision", [.copyTextFromRegion, .pickScreenColor]),
     ]
 
     private static var shortcutEntries: [SettingsSearchEntry] {
         var entries: [SettingsSearchEntry] = []
-        for (title, actions) in shortcutGroups {
+        for (key, actions) in shortcutGroups {
             entries += actions.map { action in
-                row(.shortcuts, title, action.displayName, "Global keyboard shortcut.", keywords: ["hotkey", "shortcut"])
+                SettingsSearchEntry(destination: .tab(.shortcuts), group: L10n.text(key),
+                                    title: action.displayName, detail: L10n.text("KeyPrefGlobalShortcut"),
+                                    keywords: ["hotkey", "shortcut"], anchorsRow: true, groupID: key,
+                                    rowID: "KeyPrefAction\(action.rawValue)")
             }
         }
         entries += [
-            group(.shortcuts, "Screenshot editor", "Fixed shortcuts in the screenshot editor.", keywords: ["undo", "zoom", "crop"]),
-            group(.shortcuts, "Studio playback", "Fixed shortcuts for Studio playback.", keywords: ["play", "pause", "trim"]),
-            group(.shortcuts, "Studio editing & projects", "Fixed shortcuts for Studio editing.", keywords: ["annotation", "layouts", "export"]),
-            group(.shortcuts, "Video & GIF trimmers", "Fixed shortcuts in the trimmers.", keywords: ["frame"]),
-            group(.shortcuts, "Clips Library", "Fixed shortcuts in the Clips Library.", keywords: ["trash", "details"]),
-            group(.shortcuts, "Navigation & application", "Fixed shortcuts for pickers, panels, and the app menu.", keywords: ["escape", "quit"]),
+            localized(.shortcuts, "KeyPrefEditor", "KeyPrefEditor", "KeyPrefEditorFooter", keywords: ["undo", "zoom", "crop"]),
+            localized(.shortcuts, "KeyPrefPlayback", "KeyPrefPlayback", "KeyPrefPlaybackFooter", keywords: ["play", "pause", "trim"]),
+            localized(.shortcuts, "KeyPrefProjects", "KeyPrefProjects", "KeyPrefProjectsFooter", keywords: ["annotation", "layouts", "export"]),
+            localized(.shortcuts, "KeyPrefTrimmers", "KeyPrefTrimmers", "KeyPrefTrimmersFooter", keywords: ["frame"]),
+            localized(.shortcuts, "KeyPrefLibrary", "KeyPrefLibrary", "KeyPrefLibraryFooter", keywords: ["trash", "details"]),
+            localized(.shortcuts, "KeyPrefNavigation", "KeyPrefNavigation", "KeyPrefNavigationFooter", keywords: ["escape", "quit"]),
         ]
         return entries
     }
 
     private static func library(_ group: String, _ title: String, _ detail: String? = nil, keywords: [String] = []) -> SettingsSearchEntry {
-        SettingsSearchEntry(destination: .clipsLibrary, group: group, title: title, detail: detail, keywords: keywords, anchorsRow: false)
+        SettingsSearchEntry(destination: .clipsLibrary, group: L10n.text(group), title: L10n.text(title),
+                            detail: detail.map(L10n.text), keywords: keywords, anchorsRow: false, groupID: group, rowID: title)
     }
 
     /// The Clips Library keeps its own settings in a sheet of its window.
     static let clipsLibrary: [SettingsSearchEntry] = [
-        library("Display", "Show auto-tags in clips", keywords: ["tags"]),
-        library("Display", "Show notes preview in clips", keywords: ["notes"]),
-        library("Display", "Show quick action buttons in list view"),
-        library("Display", "Use compact list density", keywords: ["compact"]),
-        library("Behavior", "Always confirm delete", "Ask before clips are moved to the Trash.", keywords: ["trash", "remove"]),
-        library("Behavior", "Row tap selects in selection mode"),
-        library("Behavior", "Ignore non-TinyClips files", "Hide files in your save folder that TinyClips did not capture."),
-        library("Defaults", "Remember last used manager settings", keywords: ["restore", "state"]),
-        library("Defaults", "Default view", "Grid or list.", keywords: ["grid", "list"]),
-        library("Defaults", "Default sort"),
-        library("Defaults", "Default type filter"),
-        library("Defaults", "Default date filter"),
-        library("Automation", "Auto-refresh interval", keywords: ["refresh"]),
-        library("Automation", "Archive old clips automatically", keywords: ["archive", "cleanup"]),
+        library("LibPrefsDisplay", "LibPrefsTags", keywords: ["tags"]),
+        library("LibPrefsDisplay", "LibPrefsNotes", keywords: ["notes"]),
+        library("LibPrefsDisplay", "LibPrefsButtons"),
+        library("LibPrefsDisplay", "LibPrefsCompact", keywords: ["compact"]),
+        library("LibPrefsBehavior", "LibPrefsDelete", "LibPrefsDeleteDetail", keywords: ["trash", "remove"]),
+        library("LibPrefsBehavior", "LibPrefsSelect"),
+        library("LibPrefsBehavior", "LibPrefsIgnore", "LibPrefsIgnoreDetail"),
+        library("LibPrefsDefaults", "LibPrefsRemember", keywords: ["restore", "state"]),
+        library("LibPrefsDefaults", "LibPrefsView", "LibPrefsViewDetail", keywords: ["grid", "list"]),
+        library("LibPrefsDefaults", "LibPrefsSort"),
+        library("LibPrefsDefaults", "LibPrefsType"),
+        library("LibPrefsDefaults", "LibPrefsDate"),
+        library("LibPrefsAutomation", "LibPrefsInterval", keywords: ["refresh"]),
+        library("LibPrefsAutomation", "LibPrefsArchive", keywords: ["archive", "cleanup"]),
     ]
 }

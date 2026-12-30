@@ -32,6 +32,12 @@ public sealed class MediaDevicePermissionService : IMediaDevicePermissionService
     public bool HasMicrophoneAccess =>
         DeviceAccessInformation.CreateFromDeviceClass(DeviceClass.AudioCapture).CurrentStatus == DeviceAccessStatus.Allowed;
 
+    // The Core event carries only a diagnostic string. Preserve all other device and driver details.
+    internal static string WebcamFailureText(string reason) =>
+        reason == "Camera access is blocked. Enable it in Settings > Privacy & security > Camera, then record again. The screen recording continued without the webcam."
+            ? AppText.Get("NoticeCameraAccessBlocked")
+            : reason;
+
     private async Task<bool> RequestAccessAsync(
         DeviceClass deviceClass,
         StreamingCaptureMode captureMode,

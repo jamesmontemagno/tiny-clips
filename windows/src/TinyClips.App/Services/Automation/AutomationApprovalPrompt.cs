@@ -26,17 +26,17 @@ internal sealed class AutomationApprovalPrompt : IAutomationApprovalPrompt
         var choices = contract.Scopes
             .Select(s => new AutomationScopeChoice(
                 s.Key,
-                s.Value,
+                AutomationScopeChoice.Describe(s.Key, s.Value),
                 contract.IsSensitiveScope(s.Key),
                 request.Scopes.Contains(s.Key, StringComparer.Ordinal)))
             .ToArray();
         var content = new AutomationApprovalContent(
-            Title: "Allow an agent to control Tiny Clips?",
-            Message: $"“{request.ClientName}” wants to pair with Tiny Clips. Only allow agents you started yourself.",
-            ListHeader: "Permissions (the agent's request is checked):",
+            Title: AppText.Get("ApprovalPairTitle"),
+            Message: AppText.Format("ApprovalPairMessage", request.ClientName),
+            ListHeader: AppText.Get("ApprovalPairOptions"),
             Items: [],
-            Footnote: "Deleting, uploading, and discarding always ask again. You can change permissions or revoke access in Settings → Agent control.",
-            AllowText: "Allow",
+            Footnote: AppText.Get("ApprovalPairNote"),
+            AllowText: AppText.Get("ApprovalAllow"),
             ScopeChoices: choices);
         return await ShowAsync(content, cancellationToken);
     }
@@ -53,30 +53,40 @@ internal sealed class AutomationApprovalPrompt : IAutomationApprovalPrompt
                 ? App.Services.GetRequiredService<ScreenshotLookCatalog>().Looks
                     .FirstOrDefault(style => style.Id == screenshotStyleId)?.Name
                 : null;
-        var target = context.GetString(deletingProject ? "projectId" : "path");
-        var action = context.Command.Name switch
+        var target = context.Command.Name switch
         {
-            "library.delete" => ("Delete a capture?", "move this capture to the Recycle Bin", "Delete"),
-            "studio.project.delete" => ("Delete a Studio project?", "permanently delete this Library copy, including its recordings and edits. Separately saved projects and exports are kept", "Delete Project"),
-            "studio.style.delete" => ("Delete Studio style?", $"delete the saved Studio style “{styleName ?? "unknown style"}”", "Delete Style"),
-            "screenshot.style.delete" => ("Delete screenshot style?", $"delete the saved screenshot style “{styleName ?? "unknown style"}”", "Delete Style"),
-            "recording.discard" => ("Discard the recording?", "stop and throw away the recording in progress", "Discard"),
-            "recording.restart" => ("Restart the recording?", "throw away the current take and start recording again", "Restart"),
-            _ => ("Allow this action?", context.Command.Description.TrimEnd('.').ToLowerInvariant(), "Allow"),
+            "studio.project.delete" => context.GetString("projectId"),
+            "studio.plan.take.delete" => context.GetString("takeId"),
+            "studio.plan.template.delete" => context.GetString("templateId"),
+            _ => context.GetString("path"),
+        };
+        var (description, allow) = context.Command.Name switch
+        {
+            "library.delete" => (AppText.Get("ApprovalRemoveCapture"), AppText.Get("ApprovalDelete")),
+            "studio.project.delete" => (AppText.Get("ApprovalRemoveProject"), AppText.Get("ApprovalDeleteProject")),
+            "studio.plan.take.delete" => (AppText.Get("ApprovalRemoveTake"), AppText.Get("ApprovalDelete")),
+            "studio.plan.template.delete" => (AppText.Get("ApprovalRemoveTemplate"), AppText.Get("ApprovalDelete")),
+            "studio.style.delete" => (AppText.Get("ApprovalRemoveStudioStyle"), AppText.Get("ApprovalDeleteStyle")),
+            "screenshot.style.delete" => (AppText.Get("ApprovalRemoveShotStyle"), AppText.Get("ApprovalDeleteStyle")),
+            "recording.discard" => (AppText.Get("ApprovalRecordingDiscard"), AppText.Get("ApprovalDiscard")),
+            "recording.restart" => (AppText.Get("ApprovalRecordingRestart"), AppText.Get("ApprovalRestart")),
+            "capture.scrolling.cancel" => (AppText.Get("ApprovalCancelScroll"), AppText.Get("ApprovalDiscard")),
+            _ => (context.Command.Description, AppText.Get("ApprovalAllow")),
         };
         var targetHeader = styleId is not null
-            ? "Style name and ID:"
-            : target is null ? null : deletingProject ? "Studio project ID:" : "File:";
+            ? AppText.Get("ApprovalStyleHeader")
+            : target is null ? null : deletingProject ? AppText.Get("ApprovalProjectHeader")
+            : context.Command.Name is "studio.plan.take.delete" or "studio.plan.template.delete" ? "ID:" : AppText.Get("ApprovalFile");
         var items = styleId is not null
-            ? new[] { $"Name: {styleName ?? "Unavailable"}", $"ID: {styleId}" }
+            ? new[] { AppText.Format("ApprovalStyleName", styleName ?? AppText.Get("ApprovalMissing")), $"ID: {styleId}" }
             : target is null ? Array.Empty<string>() : new[] { target };
         var content = new AutomationApprovalContent(
-            Title: action.Item1,
-            Message: $"“{context.Client.Name}” wants to {action.Item2}.",
+            Title: AppText.Get("ApprovalQuestion"),
+            Message: AppText.Format("ApprovalRequest", context.Client.Name, description),
             ListHeader: targetHeader,
             Items: items,
-            Footnote: $"Command: {context.Command.Name}",
-            AllowText: action.Item3);
+            Footnote: AppText.Format("ApprovalCommand", context.Command.Name),
+            AllowText: allow);
         return await ShowAsync(content, cancellationToken) is not null;
     }
 
@@ -131,4 +141,18 @@ internal sealed record AutomationApprovalContent(
     string AllowText,
     IReadOnlyList<AutomationScopeChoice>? ScopeChoices = null);
 
-internal sealed record AutomationScopeChoice(string Name, string Description, bool IsSensitive, bool IsRequested);
+internal sealed record AutomationScopeChoice(string Name, string Description, bool IsSensitive, bool IsRequested)
+{
+    internal static string Describe(string name, string fallback) => name switch
+    {
+        "read" => AppText.Get("AgentPrefScopeRead"),
+        "capture" => AppText.Get("AgentPrefScopeCapture"),
+        "record" => AppText.Get("AgentPrefScopeRecord"),
+        "edit" => AppText.Get("AgentPrefScopeEdit"),
+        "export" => AppText.Get("AgentPrefScopeExport"),
+        "settings" => AppText.Get("AgentPrefScopeSettings"),
+        "delete" => AppText.Get("AgentPrefScopeDelete"),
+        "discard" => AppText.Get("AgentPrefScopeDiscard"),
+        _ => fallback,
+    };
+}

@@ -24,7 +24,7 @@ struct AppChannel: Equatable {
     }
 
     var displayName: String { isNightly ? "Tiny Clips - Nightly" : "Tiny Clips" }
-    var settingsWindowTitle: String { "\(displayName) Settings" }
+    var settingsWindowTitle: String { L10n.format("SettingsWindowTitle", displayName) }
 
     /// The folder this app uses under Application Support, Pictures and Movies.
     var folderName: String { isNightly ? "TinyClips Nightly" : "TinyClips" }

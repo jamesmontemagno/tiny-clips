@@ -14,7 +14,7 @@ namespace TinyClips.App.Controls;
 /// </summary>
 public static class CopyFeedback
 {
-    public const string CopiedText = "Copied";
+    public static string CopiedText => AppText.Get("LibraryCopied");
     public const string CheckGlyph = "\uE73E";
     public static readonly TimeSpan Duration = TimeSpan.FromSeconds(1.5);
 
@@ -39,7 +39,7 @@ public static class CopyFeedback
     /// Confirms a copy made in <paramref name="scope"/>'s window: on the marked button that asked
     /// for it, or in <paramref name="toast"/> when it came from a menu or a shortcut.
     /// </summary>
-    public static void Confirm(UIElement scope, CopiedToast toast, string message = CopiedText)
+    public static void Confirm(UIElement scope, CopiedToast toast, string? message = null)
     {
         if (TakeSource(scope) is { } button)
             Show(button);

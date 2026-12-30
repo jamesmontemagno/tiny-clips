@@ -1,10 +1,12 @@
 using System.Collections.Specialized;
 using System.Diagnostics;
+using System.IO;
 using System.Runtime.Versioning;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
+using Microsoft.UI.Xaml.Automation.Peers;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
@@ -19,7 +21,6 @@ using TinyClips.Core.Models.ClipsLibrary;
 using TinyClips.Core.Services;
 using TinyClips.Core.Services.ClipsLibrary;
 using TinyClips.Core.Studio;
-using TinyClips.Core.Studio.Editing;
 
 namespace TinyClips.App.Views.ClipsLibrary;
 
@@ -85,6 +86,7 @@ public sealed partial class ClipsLibraryWindow : Window, IClipsLibraryInteractio
         using (_openTrace?.Measure(WindowOpenPhase.Xaml))
         {
             InitializeComponent();
+            Title = AppText.Get("LibraryWindowTitle");
             WindowCaptureVisibility.Register(this);
         }
 
@@ -233,16 +235,16 @@ public sealed partial class ClipsLibraryWindow : Window, IClipsLibraryInteractio
         try
         {
             NavView.MenuItems.Clear();
-            NavView.MenuItems.Add(new NavigationViewItemHeader { Content = "Smart Collections" });
+            NavView.MenuItems.Add(new NavigationViewItemHeader { Content = AppText.Get("LibrarySmartCollections") });
             foreach (var entry in ViewModel.SmartCollections)
             {
                 NavView.MenuItems.Add(CreateNavigationItem(entry));
             }
 
-            NavView.MenuItems.Add(new NavigationViewItemHeader { Content = "Studio" });
+            NavView.MenuItems.Add(new NavigationViewItemHeader { Content = AppText.Get("PickerStudio") });
             var studioItem = new NavigationViewItem
             {
-                Content = "Projects",
+                Content = AppText.Get("LibraryProjects"),
                 Icon = new FontIcon { Glyph = "\uE8B7" },
                 Tag = _studioNavigationTag,
             };
@@ -251,7 +253,7 @@ public sealed partial class ClipsLibraryWindow : Window, IClipsLibraryInteractio
 
             if (ViewModel.Collections.Count > 0)
             {
-                NavView.MenuItems.Add(new NavigationViewItemHeader { Content = "Collections" });
+                NavView.MenuItems.Add(new NavigationViewItemHeader { Content = AppText.Get("LibraryCollections") });
                 foreach (var entry in ViewModel.Collections)
                 {
                     NavView.MenuItems.Add(CreateNavigationItem(entry));
@@ -260,7 +262,7 @@ public sealed partial class ClipsLibraryWindow : Window, IClipsLibraryInteractio
 
             if (ViewModel.TagEntries.Count > 0)
             {
-                NavView.MenuItems.Add(new NavigationViewItemHeader { Content = "Tags" });
+                NavView.MenuItems.Add(new NavigationViewItemHeader { Content = AppText.Get("LibraryTags") });
                 foreach (var entry in ViewModel.TagEntries)
                 {
                     NavView.MenuItems.Add(CreateNavigationItem(entry));
@@ -371,7 +373,7 @@ public sealed partial class ClipsLibraryWindow : Window, IClipsLibraryInteractio
 
     private void OnPaneToggleRequested(TitleBar sender, object args) => NavView.IsPaneOpen = !NavView.IsPaneOpen;
 
-    private void UpdateSubtitle() => AppTitleBar.Subtitle = _showStudio ? "Studio" : ViewModel.CountSubtitle;
+    private void UpdateSubtitle() => AppTitleBar.Subtitle = _showStudio ? AppText.Get("PickerStudio") : ViewModel.CountSubtitle;
 
     private void OnActivated(object sender, WindowActivatedEventArgs e)
     {
@@ -405,7 +407,7 @@ public sealed partial class ClipsLibraryWindow : Window, IClipsLibraryInteractio
         if (_closed) return;
         if (_studioRows is null)
         {
-            StudioStatus.Text = "Loading Studio projects…";
+            SetStudioStatus(AppText.Get("ProjectListLoading"));
         }
         _studioRefresh.Request(invalidate);
     }
@@ -441,7 +443,19 @@ public sealed partial class ClipsLibraryWindow : Window, IClipsLibraryInteractio
         Debug.WriteLine($"Clips Library Studio projects failed: {ex}");
         _studioRows = null;
         StudioProjectRows.ItemsSource = null;
-        StudioStatus.Text = $"Couldn't read Studio projects: {ex.Message}";
+        SetStudioStatus(AppText.Format("ProjectListReadError", ex.Message));
+    }
+
+    private void SetStudioStatus(string message)
+    {
+        if (StudioStatus.Text == message) return;
+        StudioStatus.Text = message;
+        if (_showStudio && message.Length > 0)
+        {
+            var peer = FrameworkElementAutomationPeer.FromElement(StudioStatus)
+                ?? FrameworkElementAutomationPeer.CreatePeerForElement(StudioStatus);
+            peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        }
     }
 
     private void FilterStudioProjects(StudioLibraryRow[] rows)
@@ -449,9 +463,9 @@ public sealed partial class ClipsLibraryWindow : Window, IClipsLibraryInteractio
         var query = StudioSearch.Text.Trim();
         var matches = StudioLibraryRow.Matching(rows, query);
         StudioProjectRows.ItemsSource = matches;
-        StudioStatus.Text = matches.Length > 0 ? "" : query.Length == 0
-            ? "No Studio projects yet."
-            : "No Studio projects match your search.";
+        SetStudioStatus(matches.Length > 0 ? "" : query.Length == 0
+            ? AppText.Get("ProjectListEmpty")
+            : AppText.Get("ProjectListNoMatches"));
         FocusPendingStudioProject(matches);
     }
 
@@ -484,7 +498,7 @@ public sealed partial class ClipsLibraryWindow : Window, IClipsLibraryInteractio
     {
         if (sender is Button { Tag: string id } && (Application.Current as App)?.OpenStudioWindow(id) is null)
         {
-            StudioStatus.Text = "Couldn't open this project. Check that the project still exists.";
+            SetStudioStatus(AppText.Get("ProjectListOpenError"));
         }
     }
 
@@ -497,7 +511,14 @@ public sealed partial class ClipsLibraryWindow : Window, IClipsLibraryInteractio
         }
         catch (Exception ex)
         {
-            if (!_closed) StudioStatus.Text = $"Couldn't open the project folder: {ex.Message}";
+            if (_closed) return;
+            var reason = ex switch
+            {
+                DirectoryNotFoundException => AppText.Get("ProjectListGone"),
+                IOException when ex.GetType() == typeof(IOException) => AppText.Get("ProjectListExplorerError"),
+                _ => ex.Message,
+            };
+            SetStudioStatus(AppText.Format("ProjectListFolderError", reason));
         }
     }
 
@@ -507,10 +528,11 @@ public sealed partial class ClipsLibraryWindow : Window, IClipsLibraryInteractio
         try
         {
             // A Studio project's recording and edits are deleted for good, so this always asks.
+            var message = AppText.Get("ProjectListDeleteDescription");
             if (!await ConfirmAsync(
-                    StudioProjectFolderText.GetDeleteTitle(row.Name),
-                    row.DeleteNote is { } note ? $"{StudioProjectFolderText.DeleteMessage} {note}" : StudioProjectFolderText.DeleteMessage,
-                    "Delete",
+                    AppText.Format("ProjectListDeleteTitle", row.Name),
+                    row.DeleteNote is { } note ? $"{message} {note}" : message,
+                    AppText.Get("LibraryDelete"),
                     destructive: true) ||
                 _closed)
             {
@@ -518,11 +540,12 @@ public sealed partial class ClipsLibraryWindow : Window, IClipsLibraryInteractio
             }
 
             if (!await App.Services.GetRequiredService<StudioWindowService>().TryDeleteLibraryProjectAsync(row.ProjectId) && !_closed)
-                StudioStatus.Text = "This project is in use. Finish recording or exporting it, or close its Studio editor, before deleting it.";
+                SetStudioStatus(AppText.Get("ProjectListInUse"));
         }
         catch (Exception ex)
         {
-            if (!_closed) StudioStatus.Text = $"Couldn't delete the project: {ex.Message}";
+            if (!_closed)
+                SetStudioStatus(AppText.Format("ProjectListDeleteError", ex is DirectoryNotFoundException ? AppText.Get("ProjectListGone") : ex.Message));
         }
     }
 
@@ -792,7 +815,7 @@ public sealed partial class ClipsLibraryWindow : Window, IClipsLibraryInteractio
             Title = title,
             Content = message,
             PrimaryButtonText = primaryButtonText,
-            CloseButtonText = "Cancel",
+            CloseButtonText = AppText.Get("LibraryCancel"),
             DefaultButton = destructive ? ContentDialogButton.Close : ContentDialogButton.Primary,
             XamlRoot = RootGrid.XamlRoot,
             RequestedTheme = RootGrid.RequestedTheme,
@@ -816,14 +839,14 @@ public sealed partial class ClipsLibraryWindow : Window, IClipsLibraryInteractio
 
     public void CopyFailed() => CopyFeedback.ForgetSource();
 
-    public async Task<string?> PromptTextAsync(string title, string label, string? initialValue, string primaryButtonText, string? placeholder = null)
+    public async Task<string?> PromptTextAsync(string title, string label, string? initialValue, string primaryButtonText, string? placeholder = null, bool multiline = false)
     {
         var box = new TextBox
         {
             Header = label,
             Text = initialValue ?? string.Empty,
             PlaceholderText = placeholder ?? string.Empty,
-            AcceptsReturn = string.Equals(label, "Notes", StringComparison.OrdinalIgnoreCase),
+            AcceptsReturn = multiline,
             TextWrapping = TextWrapping.Wrap,
             MinWidth = 360,
         };
@@ -838,7 +861,7 @@ public sealed partial class ClipsLibraryWindow : Window, IClipsLibraryInteractio
             Title = title,
             Content = box,
             PrimaryButtonText = primaryButtonText,
-            CloseButtonText = "Cancel",
+            CloseButtonText = AppText.Get("LibraryCancel"),
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = RootGrid.XamlRoot,
             RequestedTheme = RootGrid.RequestedTheme,
@@ -860,7 +883,7 @@ public sealed partial class ClipsLibraryWindow : Window, IClipsLibraryInteractio
             Header = label,
             IsEditable = allowNew,
             ItemsSource = choices,
-            PlaceholderText = allowNew ? "Type a new collection or pick one" : string.Empty,
+            PlaceholderText = allowNew ? AppText.Get("LibraryCollectionPrompt") : string.Empty,
             MinWidth = 360,
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
@@ -879,8 +902,8 @@ public sealed partial class ClipsLibraryWindow : Window, IClipsLibraryInteractio
             Title = title,
             Content = combo,
             PrimaryButtonText = primaryButtonText,
-            SecondaryButtonText = current is null ? string.Empty : "Remove",
-            CloseButtonText = "Cancel",
+            SecondaryButtonText = current is null ? string.Empty : AppText.Get("LibraryRemove"),
+            CloseButtonText = AppText.Get("LibraryCancel"),
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = RootGrid.XamlRoot,
             RequestedTheme = RootGrid.RequestedTheme,
@@ -926,9 +949,9 @@ public sealed partial class ClipsLibraryWindow : Window, IClipsLibraryInteractio
     public static ListViewSelectionMode SelectionModeFor(bool isSelectionMode) =>
         isSelectionMode ? ListViewSelectionMode.Multiple : ListViewSelectionMode.Single;
 
-    public static string SelectLabel(bool isSelectionMode) => isSelectionMode ? "Done" : "Select";
+    public static string SelectLabel(bool isSelectionMode) => isSelectionMode ? AppText.Get("LibraryDone") : AppText.Get("LibrarySelect");
 
-    public static string FilterButtonName(string summary) => $"Sort and filter clips. Current: {summary}";
+    public static string FilterButtonName(string summary) => AppText.Format("LibraryFilterSummary", summary);
 
     public static InfoBarSeverity SeverityFor(bool isError) => isError ? InfoBarSeverity.Error : InfoBarSeverity.Success;
 }

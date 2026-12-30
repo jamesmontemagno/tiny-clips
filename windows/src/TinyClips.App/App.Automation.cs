@@ -108,7 +108,7 @@ public partial class App : IAutomationAppActions
         });
 
     private static string TrayToolTipWithAgentState(string toolTip) =>
-        Services.GetRequiredService<AgentControlService>().IsEnabled ? toolTip + " — Agent control on" : toolTip;
+        Services.GetRequiredService<AgentControlService>().IsEnabled ? AppText.Format("MenuAgentStatusTip", toolTip) : toolTip;
 
     /// <summary>The tray popup's title row, with a button that shows agent control state and toggles it.</summary>
     private Grid BuildTrayHeader(TextBlock title)
@@ -117,8 +117,8 @@ public partial class App : IAutomationAppActions
         var header = new Grid { Margin = title.Margin, ColumnSpacing = 8, MinHeight = TrayPopupFooterButtonSize };
         title.Margin = new Thickness(0);
         title.VerticalAlignment = VerticalAlignment.Center;
-        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         var titleActions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
         titleActions.Children.Add(title);
         _pinnedScreenshotsButton = CreatePinnedScreenshotsButton(() => _trayPopup?.Hide());
@@ -129,9 +129,17 @@ public partial class App : IAutomationAppActions
         titleActions.Children.Add(titleButtons);
         header.Children.Add(titleActions);
 
-        var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var label = new Grid { ColumnSpacing = 6 };
+        label.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        label.ColumnDefinitions.Add(new ColumnDefinition());
         label.Children.Add(new FontIcon { Glyph = GlyphAgent, FontFamily = FluentIconFont, FontSize = 14 });
-        var labelText = new TextBlock { Style = ResourceStyle("CaptionTextBlockStyle"), VerticalAlignment = VerticalAlignment.Center };
+        var labelText = new TextBlock
+        {
+            Style = ResourceStyle("CaptionTextBlockStyle"),
+            VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+        };
+        Grid.SetColumn(labelText, 1);
         label.Children.Add(labelText);
 
         var status = new MenuFlyoutItem { IsEnabled = false };
@@ -149,7 +157,7 @@ public partial class App : IAutomationAppActions
 
         var openSettings = new MenuFlyoutItem
         {
-            Text = "Agent control settings",
+            Text = AppText.Get("MenuAgentSettings"),
             Icon = new FontIcon { Glyph = GlyphSettings, FontFamily = FluentIconFont },
         };
         openSettings.Click += (_, _) =>
@@ -171,6 +179,7 @@ public partial class App : IAutomationAppActions
             Style = ResourceStyle("SubtleButtonStyle"),
             Padding = new Thickness(8, 4, 8, 4),
             VerticalAlignment = VerticalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Right,
         };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(indicator, "TrayAgentControlIndicator");
         Grid.SetColumn(indicator, 1);
@@ -189,26 +198,26 @@ public partial class App : IAutomationAppActions
         }
 
         var enabled = AgentControl.IsEnabled;
-        parts.Label.Text = enabled ? "Agent control on" : "Agent control off";
+        parts.Label.Text = enabled ? AppText.Get("MenuAgentActive") : AppText.Get("MenuAgentInactive");
         parts.Content.Opacity = enabled ? 1.0 : 0.6;
-        parts.Status.Text = enabled ? "Agents can control Tiny Clips" : "Agents can't control Tiny Clips";
-        parts.Toggle.Text = enabled ? "Turn off agent control" : "Turn on agent control";
+        parts.Status.Text = enabled ? AppText.Get("MenuAgentAllowed") : AppText.Get("MenuAgentDenied");
+        parts.Toggle.Text = enabled ? AppText.Get("MenuTurnAgentOff") : AppText.Get("MenuTurnAgentOn");
         parts.Toggle.Icon = new FontIcon { Glyph = enabled ? "\uE711" : GlyphAgent, FontFamily = FluentIconFont };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(
-            parts.Button, enabled ? "Agent control is on" : "Agent control is off");
+            parts.Button, enabled ? AppText.Get("MenuAgentOnLabel") : AppText.Get("MenuAgentOffLabel"));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(
             parts.Toggle,
             enabled
-                ? "Stops AI agents from controlling Tiny Clips."
-                : "Allows paired agents to control Tiny Clips and opens settings the first time.");
+                ? AppText.Get("MenuTurnAgentOffHint")
+                : AppText.Get("MenuTurnAgentOnHint"));
         ToolTipService.SetToolTip(
             parts.Button,
-            enabled ? "Agents can control Tiny Clips. Select to turn it off." : "Agent control is off. Select to turn it on.");
+            enabled ? AppText.Get("MenuAgentActiveTip") : AppText.Get("MenuAgentInactiveTip"));
     }
 
     private sealed record TrayAgentIndicator(
         Button Button,
-        StackPanel Content,
+        Grid Content,
         TextBlock Label,
         MenuFlyoutItem Status,
         MenuFlyoutItem Toggle);
@@ -429,7 +438,7 @@ public partial class App : IAutomationAppActions
             }
             else
             {
-                ShowSaveFailureNotification("the scrolling capture");
+                ShowSaveFailureNotification(AppText.Get("NoticeScrollingCapture"));
             }
 
             throw new AutomationException(AutomationErrorCodes.Internal,

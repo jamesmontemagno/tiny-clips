@@ -174,12 +174,12 @@ public sealed partial class StudioWindow
         var row = GetCanvasSizeRow();
 
         // A size that no row names is the Custom row's, and the row says what it is.
-        var label = "Custom…";
-        var name = "Custom size";
+        var label = AppText.Get("StudioCustomSize.Text");
+        var name = AppText.Get("StudioCustomSizeName");
         if (!_canvasCustomChosen && row == CanvasCustomRow && ViewModel.BaseCanvasSize is { } size)
         {
-            label = $"Custom · {size.Width} × {size.Height}";
-            name = $"Custom size, {size.Width} × {size.Height}";
+            label = AppText.Format("StudioCustomDimensions", size.Width, size.Height);
+            name = AppText.Format("StudioCustomDimensionsName", size.Width, size.Height);
         }
 
         CanvasCustomLabel.Text = label;

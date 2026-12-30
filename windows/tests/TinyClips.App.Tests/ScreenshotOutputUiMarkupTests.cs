@@ -25,7 +25,8 @@ public sealed class ScreenshotOutputUiMarkupTests
         Assert.Contains("InitializeWithWindow.Initialize(picker", source);
         Assert.Contains("await picker.PickSaveFileAsync()", source);
         Assert.Contains("file is not null && await _saveAs(file.Path)", source);
-        Assert.Contains("Your screenshot is still available", source);
+        Assert.Contains("SetStatus(AppText.Get(\"OverlayUIRetrySave\"))", source);
+        Assert.Contains("Your screenshot is still available", AppText.Get("OverlayUIRetrySave"));
     }
 
     [Fact]
@@ -121,5 +122,5 @@ public sealed class ScreenshotOutputUiMarkupTests
     }
 
     private static string? Attribute(XElement element, string name) =>
-        element.Attributes().FirstOrDefault(attribute => attribute.Name.LocalName == name)?.Value;
+        element.Attr(name);
 }

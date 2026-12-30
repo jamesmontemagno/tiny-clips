@@ -41,7 +41,7 @@ final class CameraTakeStopPanel: CaptureBarPanel {
         self.onStop = onStop
         self.onDiscard = onDiscard
         self.onRestart = onRestart
-        self.title = "Camera take recording"
+        self.title = L10n.text("DeviceSetupRecordingTitle")
         self.isReleasedWhenClosed = false
         self.level = .floating
         self.isOpaque = false
@@ -126,18 +126,18 @@ private struct CameraTakeStopView: View {
                 Group {
                     if let session = model.previewSession {
                         CameraTakeRecordingPreview(session: session)
-                            .accessibilityLabel("Live camera preview")
+                            .accessibilityLabel(L10n.text("DeviceSetupLiveCamera"))
                     } else {
                         VStack(spacing: 8) {
                             ProgressView()
                                 .controlSize(.small)
-                            Text("Starting camera…")
+                            Text(L10n.text("DeviceSetupCameraStarting"))
                                 .font(.system(size: 12, weight: .medium))
                                 .foregroundStyle(.white.opacity(0.85))
                         }
                         .environment(\.colorScheme, .dark)
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("Starting camera")
+                        .accessibilityLabel(L10n.text("DeviceSetupCameraStartingLabel"))
                     }
                 }
                 .frame(width: 320, height: 180)
@@ -145,7 +145,7 @@ private struct CameraTakeStopView: View {
                 .clipShape(RoundedRectangle(cornerRadius: 8))
 
                 if let countdownRemaining = model.countdownRemaining {
-                    Text("\(countdownRemaining)")
+                    Text(countdownRemaining.formatted())
                         .font(.system(size: 48, weight: .bold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(.white)
@@ -155,8 +155,8 @@ private struct CameraTakeStopView: View {
                             Circle().strokeBorder(.white.opacity(0.35), lineWidth: 2)
                         }
                         .accessibilityElement()
-                        .accessibilityLabel("Recording countdown")
-                        .accessibilityValue("\(countdownRemaining) seconds")
+                        .accessibilityLabel(L10n.text("DeviceSetupRecordingCountdown"))
+                        .accessibilityValue(L10n.count("PickerSeconds", countdownRemaining))
                         .accessibilityAddTraits(.updatesFrequently)
                 }
             }
@@ -169,7 +169,7 @@ private struct CameraTakeStopView: View {
                     .truncationMode(.tail)
                     .frame(width: 320, alignment: .leading)
                     .help(cue)
-                    .accessibilityLabel("Recording \(cue)")
+                    .accessibilityLabel(L10n.format("SetupRecordingCue", cue))
             }
         }
         .padding(14)
@@ -202,18 +202,18 @@ private struct CameraTakeStopView: View {
                 .monospacedDigit()
                 .foregroundStyle(.primary)
                 .font(.system(size: 13, weight: .medium))
-                .accessibilityLabel("Elapsed recording time")
-                .accessibilityValue(isRecording ? formattedTime : "Recording starts after the countdown")
+                .accessibilityLabel(L10n.text("SetupElapsedTime"))
+                .accessibilityValue(isRecording ? formattedTime : L10n.text("DeviceSetupStartsAfterCountdown"))
 
             Spacer(minLength: 0)
 
             Image(systemName: recordsMicrophone ? "mic.fill" : "mic.slash.fill")
                 .font(.system(size: 12))
                 .foregroundStyle(.primary.opacity(recordsMicrophone ? 0.8 : 0.45))
-                .help(recordsMicrophone ? "Recording the microphone" : "Not recording the microphone")
-                .accessibilityLabel(recordsMicrophone ? "Microphone is recording" : "Microphone is off")
+                .help(recordsMicrophone ? L10n.text("DeviceSetupRecordingMic") : L10n.text("DeviceSetupNotRecordingMic"))
+                .accessibilityLabel(recordsMicrophone ? L10n.text("DeviceSetupMicRecording") : L10n.text("DeviceSetupMicOff"))
 
-            Button(pausedAt == nil ? "Pause" : "Resume") {
+            Button(pausedAt == nil ? L10n.text("SetupPause") : L10n.text("SetupResume")) {
                 guard let startedAt = model.startedAt else { return }
                 let now = Date()
                 if let pausedAt {
@@ -226,16 +226,16 @@ private struct CameraTakeStopView: View {
                 }
                 elapsed = now.timeIntervalSince(startedAt) - pausedDuration
             }
-            .accessibilityLabel(pausedAt == nil ? "Pause recording" : "Resume recording")
+            .accessibilityLabel(pausedAt == nil ? L10n.text("DeviceSetupPauseRecording") : L10n.text("DeviceSetupResumeRecording"))
             .disabled(!isRecording)
 
-            controlButton(title: "Start over", systemName: "arrow.counterclockwise", tint: .gray, action: onRestart)
-                .accessibilityHint("Discards this unsaved camera take and repeats the countdown with the same devices.")
+            controlButton(title: L10n.text("DeviceSetupStartOver"), systemName: "arrow.counterclockwise", tint: .gray, action: onRestart)
+                .accessibilityHint(L10n.text("DeviceSetupStartOverHint"))
                 .disabled(!isRecording)
 
-            controlButton(title: "Discard", systemName: "trash.fill", tint: .gray, action: onDiscard)
+            controlButton(title: L10n.text("SetupDiscard"), systemName: "trash.fill", tint: .gray, action: onDiscard)
                 .keyboardShortcut(.delete, modifiers: [])
-                .accessibilityHint("Deletes this take without starting another recording.")
+                .accessibilityHint(L10n.text("DeviceSetupDiscardHint"))
 
             Button(action: onStop) {
                 Image(systemName: "stop.fill")
@@ -248,10 +248,10 @@ private struct CameraTakeStopView: View {
             .buttonStyle(.plain)
             .keyboardShortcut(settings.hotKeyBinding(for: .stopRecording).swiftUIShortcut)
             .help(settings.hotKeyBinding(for: .stopRecording).isUnbound
-                ? "Stop recording"
-                : "Stop recording (\(settings.hotKeyBinding(for: .stopRecording).displayString))")
-            .accessibilityLabel("Stop recording")
-            .accessibilityHint("Stops recording and adds the take to the segment.")
+                ? L10n.text("SetupStop")
+                : L10n.format("SetupStopShortcut", settings.hotKeyBinding(for: .stopRecording).displayString))
+            .accessibilityLabel(L10n.text("SetupStop"))
+            .accessibilityHint(L10n.text("DeviceSetupStopHint"))
             .disabled(!isRecording)
         }
         .frame(width: 320)

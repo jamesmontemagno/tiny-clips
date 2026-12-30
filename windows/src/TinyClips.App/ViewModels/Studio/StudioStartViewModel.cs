@@ -61,8 +61,8 @@ public sealed partial class StudioStartViewModel : ObservableObject
     public string ContinueSummary => Plans.Count switch
     {
         0 => string.Empty,
-        1 => $"Pick up “{Plans[0].Name}” where you left off.",
-        var count => $"{count} planned projects still have segments to record.",
+        1 => AppText.Format("StudioContinueOne", Plans[0].Name),
+        var count => AppText.Format("StudioContinueMany", count),
     };
 
     /// <summary>
@@ -77,7 +77,7 @@ public sealed partial class StudioStartViewModel : ObservableObject
         Templates.Clear();
         foreach (var template in templates.Where(info => info.Error is null && !info.IsHidden))
         {
-            Templates.Add(new StudioStartTemplateItem(template.Id, template.Name, template.Description, template.SegmentCount, template.IsBuiltIn));
+            Templates.Add(new StudioStartTemplateItem(template.Id, template.DisplayName(), template.DisplayDescription(), template.SegmentCount, template.IsBuiltIn));
         }
 
         Plans.Clear();
@@ -97,28 +97,33 @@ public sealed partial class StudioStartViewModel : ObservableObject
     {
         try
         {
-            return await Task.Run(() =>
+            var (templateId, templateName, count) = await Task.Run(() =>
             {
                 var (id, warnings) = _templates.Import(path, replace);
-                var name = _templates.Get(id).Template.Name;
-                return new StudioStartImportOutcome(
-                    StudioStartImportStatus.Imported, id, StudioPlanTemplateReadResult.DescribeWarnings(name, warnings.Count));
+                return (id, _templates.Get(id).Template.Name, warnings.Count);
             });
+            var notice = count switch
+            {
+                0 => null,
+                1 => AppText.Format("StudioTemplateWarning", templateName),
+                _ => AppText.Format("StudioTemplateWarnings", count, templateName),
+            };
+            return new StudioStartImportOutcome(StudioStartImportStatus.Imported, templateId, notice);
         }
         catch (StudioPlanTemplateExistsException ex)
         {
             return new StudioStartImportOutcome(
-                StudioStartImportStatus.Exists, null, $"You already have a template named “{ex.Id}”. Replace it with this one?");
+                StudioStartImportStatus.Exists, null, AppText.Format("StudioConfirmReplace", ex.Id));
         }
         catch (StudioPlanTemplateInvalidException ex)
         {
             return new StudioStartImportOutcome(
-                StudioStartImportStatus.Failed, null, $"This file can't be used as a template. {ex.Message}");
+                StudioStartImportStatus.Failed, null, AppText.Format("StudioInvalidTemplate", ex.Message));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or StudioPlanTemplateNotFoundException)
         {
             return new StudioStartImportOutcome(
-                StudioStartImportStatus.Failed, null, $"Tiny Clips couldn't import the template. {ex.Message}");
+                StudioStartImportStatus.Failed, null, AppText.Format("StudioImportFailed", ex.Message));
         }
     }
 
@@ -128,12 +133,12 @@ public sealed partial class StudioStartViewModel : ObservableObject
         {
             await Task.Run(() => _templates.SetHidden(id, hidden));
             await LoadAsync();
-            return StudioPlanTemplateOutcome.Done(hidden ? "Template hidden." : "Template restored.", id);
+            return StudioPlanTemplateOutcome.Done(hidden ? AppText.Get("StudioTemplateHidden") : AppText.Get("StudioTemplateRestored"), id);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
             or InvalidOperationException or StudioPlanTemplateNotFoundException)
         {
-            return StudioPlanTemplateOutcome.Failed($"Tiny Clips couldn't change template visibility. {ex.Message}");
+            return StudioPlanTemplateOutcome.Failed(AppText.Format("StudioVisibilityFailed", ex.Message));
         }
     }
 

@@ -28,9 +28,10 @@ public sealed partial class RecordingIndicatorWindow : Window
     private const int TopOffsetDip = 24;
     private const int RegionOutsideOffsetDip = 12;
     private const int MarkMomentWidthDip = 64;
+    private const int ActionLabelBudgetDip = 168;
 
     private bool _finishRequested;
-    private string _stopHintText = "Stop from tray";
+    private string _stopHintText = string.Empty;
     private bool _closed;
     private bool _paused;
     private bool _hasSegmentCue;
@@ -71,6 +72,7 @@ public sealed partial class RecordingIndicatorWindow : Window
         }
 
         UpdateStopHint(stopHint);
+        UpdateMarkToolTip();
 
         ConfigurePresenter();
         _dragger = new FloatingWindowDragger(AppWindow);
@@ -215,7 +217,7 @@ public sealed partial class RecordingIndicatorWindow : Window
     public void SetWaitingToRecord(bool waiting)
     {
         _waitingToRecord = waiting;
-        HotKeyText.Text = waiting ? "Get ready…" : _paused ? "Paused" : _stopHintText;
+        UpdateHintText();
         UpdateControlsEnabled();
     }
 
@@ -258,11 +260,12 @@ public sealed partial class RecordingIndicatorWindow : Window
         SegmentCueText.Text = _hasSegmentCue ? cue : string.Empty;
         SegmentCueText.Visibility = _hasSegmentCue && _cameraMonitor is null ? Visibility.Visible : Visibility.Collapsed;
         ToolTipService.SetToolTip(SegmentCueText, _hasSegmentCue ? cue : null);
-        AutomationProperties.SetName(SegmentCueText, _hasSegmentCue ? $"Recording {cue}" : string.Empty);
+        var recordingCue = !string.IsNullOrWhiteSpace(cue) ? AppText.Format("SetupIndicatorCue", cue) : string.Empty;
+        AutomationProperties.SetName(SegmentCueText, recordingCue);
         CameraSegmentCueText.Text = SegmentCueText.Text;
         CameraSegmentCueText.Visibility = _hasSegmentCue && _cameraMonitor is not null ? Visibility.Visible : Visibility.Collapsed;
         ToolTipService.SetToolTip(CameraSegmentCueText, _hasSegmentCue ? cue : null);
-        AutomationProperties.SetName(CameraSegmentCueText, _hasSegmentCue ? $"Recording {cue}" : string.Empty);
+        AutomationProperties.SetName(CameraSegmentCueText, recordingCue);
     }
 
     /// <summary>
@@ -316,12 +319,7 @@ public sealed partial class RecordingIndicatorWindow : Window
     {
         MarkMomentCount.Text = count > 0 ? count.ToString(System.Globalization.CultureInfo.CurrentCulture) : string.Empty;
         MarkMomentCount.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        AutomationProperties.SetItemStatus(MarkMomentButton, count switch
-        {
-            0 => string.Empty,
-            1 => "1 marked",
-            _ => $"{count} marked",
-        });
+        AutomationProperties.SetItemStatus(MarkMomentButton, count == 0 ? string.Empty : AppText.Format("SetupIndicatorMarked", count));
     }
 
     /// <summary>Hides Restart for a recording that cannot start over in place. Set before it is shown.</summary>
@@ -335,11 +333,14 @@ public sealed partial class RecordingIndicatorWindow : Window
         _paused = paused;
         PauseButton.Visibility = paused ? Visibility.Collapsed : Visibility.Visible;
         ResumeButton.Visibility = paused ? Visibility.Visible : Visibility.Collapsed;
-        HotKeyText.Text = _waitingToRecord ? "Get ready…" : paused ? "Paused" : _stopHintText;
+        UpdateHintText();
         UpdateControlsEnabled();
-        ToolTipService.SetToolTip(MarkMomentButton, paused
-            ? "Resume to mark a moment."
-            : "Mark moment (M). Jump here later in Studio or the trimmer.");
+        UpdateMarkToolTip();
+    }
+
+    private void UpdateMarkToolTip()
+    {
+        ToolTipService.SetToolTip(MarkMomentButton, _paused ? AppText.Get("SetupMarkPaused") : AppText.Get("SetupMarkHelp"));
     }
 
     public void RestoreAfterFailedDiscard(bool paused)
@@ -351,12 +352,15 @@ public sealed partial class RecordingIndicatorWindow : Window
     public void UpdateStopHint(string stopHint)
     {
         _stopHintText = string.IsNullOrWhiteSpace(stopHint)
-            ? "Stop with button or tray"
-            : $"Stop: {stopHint}";
-        if (!_paused && !_waitingToRecord)
-        {
-            HotKeyText.Text = _stopHintText;
-        }
+            ? AppText.Get("SetupStopButtonOrTray")
+            : AppText.Format("SetupIndicatorStopShortcut", stopHint);
+        UpdateHintText();
+    }
+
+    private void UpdateHintText()
+    {
+        HotKeyText.Text = _waitingToRecord ? AppText.Get("SetupReady") : _paused ? AppText.Get("SetupPaused") : _stopHintText;
+        ToolTipService.SetToolTip(HotKeyText, HotKeyText.Text);
     }
 
     public void ConfigureAudioControls(
@@ -503,14 +507,14 @@ public sealed partial class RecordingIndicatorWindow : Window
     private void UpdateAudioControlVisuals()
     {
         SystemAudioIcon.Glyph = _systemAudioMuted ? "\uE74F" : "\uE767";
-        var systemAudioState = _systemAudioMuted ? "muted" : "recording";
-        ToolTipService.SetToolTip(SystemAudioButton, $"System audio {systemAudioState}");
-        AutomationProperties.SetName(SystemAudioButton, $"System audio {systemAudioState}");
+        var systemAudioState = _systemAudioMuted ? AppText.Get("SetupSystemMuted") : AppText.Get("SetupSystemRecording");
+        ToolTipService.SetToolTip(SystemAudioButton, systemAudioState);
+        AutomationProperties.SetName(SystemAudioButton, systemAudioState);
 
         MicrophoneIcon.Glyph = _microphoneMuted ? "\uE74F" : "\uE720";
-        var microphoneState = _microphoneMuted ? "muted" : "recording";
-        ToolTipService.SetToolTip(MicrophoneButton, $"Microphone {microphoneState}");
-        AutomationProperties.SetName(MicrophoneButton, $"Microphone {microphoneState}");
+        var microphoneState = _microphoneMuted ? AppText.Get("SetupMicMuted") : AppText.Get("SetupMicRecording");
+        ToolTipService.SetToolTip(MicrophoneButton, microphoneState);
+        AutomationProperties.SetName(MicrophoneButton, microphoneState);
     }
 
     // Drag-anywhere support: pressing the Stop button is handled by the Button itself
@@ -616,10 +620,23 @@ public sealed partial class RecordingIndicatorWindow : Window
 
     private (int Width, int Height) PanelSize(double scale)
     {
+        // Reserve the wider of Pause and Resume so switching states never moves the controls.
+        var label = new TextBlock { FontFamily = PauseButton.FontFamily, FontSize = PauseButton.FontSize };
+        double LabelWidth(Button button)
+        {
+            label.Text = button.Content as string ?? string.Empty;
+            label.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            return label.DesiredSize.Width;
+        }
+
+        var labels = Math.Max(LabelWidth(PauseButton), LabelWidth(ResumeButton))
+            + LabelWidth(RestartButton) + LabelWidth(DiscardButton) + LabelWidth(StopButton);
+        var expansion = Math.Max(0, labels - ActionLabelBudgetDip);
+
         // The camera take adds its preview above the controls, so it is much taller.
         var cameraTake = CameraMonitorHost.Content is CameraTakeMonitor;
         var width = AppWindowPlacement.DipToPixels(
-            (_hasSegmentCue || cameraTake ? SegmentWidthDip : WidthDip) + (_canMarkMoments ? MarkMomentWidthDip : 0), scale);
+            (_hasSegmentCue || cameraTake ? SegmentWidthDip : WidthDip) + expansion + (_canMarkMoments ? MarkMomentWidthDip : 0), scale);
         var height = AppWindowPlacement.DipToPixels(HeightDip + (cameraTake ? 210 + (_hasSegmentCue ? 28 : 0) : 0), scale);
         return (width, height);
     }

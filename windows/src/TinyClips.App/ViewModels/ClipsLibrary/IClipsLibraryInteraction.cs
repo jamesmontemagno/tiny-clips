@@ -14,7 +14,7 @@ public interface IClipsLibraryInteraction
     /// <summary>Asks before clips go to the Recycle Bin, offering "Don't ask again".</summary>
     Task<ClipDeleteAnswer> ConfirmDeleteAsync(string title, string message);
 
-    Task<string?> PromptTextAsync(string title, string label, string? initialValue, string primaryButtonText, string? placeholder = null);
+    Task<string?> PromptTextAsync(string title, string label, string? initialValue, string primaryButtonText, string? placeholder = null, bool multiline = false);
 
     Task<string?> PromptChoiceAsync(string title, string label, IReadOnlyList<string> choices, string? current, string primaryButtonText, bool allowNew);
 

@@ -5,23 +5,24 @@ import UniformTypeIdentifiers
 
 /// The words the plan shows and says, so the sidebar, the canvas and VoiceOver agree.
 enum StudioPlanText {
-    static func count(_ value: Int, _ noun: String) -> String {
-        value == 1 ? "1 \(noun)" : "\(value) \(noun)s"
+    static func title(_ segment: StudioPlanSegment) -> String {
+        segment.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? L10n.text("PlanUIUntitled") : segment.title
     }
 
     static func summary(_ segments: [StudioPlanSegment]) -> String {
-        guard !segments.isEmpty else { return "No segments yet" }
+        guard !segments.isEmpty else { return L10n.text("PlanUIEmpty") }
         let open = segments.filter { $0.status == .notRecorded }.count
-        let total = count(segments.count, "segment")
-        return open == 0 ? "\(total) · nothing left to record" : "\(total) · \(open) to record"
+        let total = L10n.count("StudioSegments", segments.count)
+        return open == 0 ? L10n.format("PlanUIComplete", total) : L10n.format("PlanUIRemaining", total, open)
     }
 
     static func status(_ status: StudioSegmentStatus) -> String {
         switch status {
-        case .notRecorded: return "To record"
-        case .recorded: return "Recorded"
-        case .skipped: return "Skipped"
-        case .excluded: return "Excluded"
+        case .notRecorded: return L10n.text("PlanUIToRecord")
+        case .recorded: return L10n.text("PlanUIRecorded")
+        case .skipped: return L10n.text("PlanUISkipped")
+        case .excluded: return L10n.text("PlanUIExcluded")
         }
     }
 
@@ -35,7 +36,10 @@ enum StudioPlanText {
     }
 
     static func takes(_ value: Int) -> String {
-        value == 0 ? "No takes" : count(value, "take")
+        switch value {
+        case 0: return L10n.text("PlanUINoTakes")
+        default: return L10n.count("PlanUITakes", value)
+        }
     }
 
     static func detail(_ segment: StudioPlanSegment) -> String {
@@ -43,8 +47,8 @@ enum StudioPlanText {
     }
 
     static func rowLabel(_ segment: StudioPlanSegment, number: Int, total: Int) -> String {
-        "Segment \(number) of \(total): \(segment.displayTitle), \(status(segment.status).lowercased()), "
-            + takes(segment.takes.count).lowercased()
+        L10n.format("PlanUIRow", number, total, title(segment),
+                    status(segment.status).lowercased(with: L10n.locale), takes(segment.takes.count).lowercased(with: L10n.locale))
     }
 
     /// A segment's takes, the newest first. Takes made at the same moment keep their order.
@@ -58,34 +62,75 @@ enum StudioPlanText {
 
     static func takeDetail(_ take: StudioPlanTake) -> String {
         let when = take.createdAt.formatted(date: .numeric, time: .shortened)
-        return take.origin == .recorded ? "Recorded \(when)" : "Imported \(when)"
+        return take.origin == .recorded ? L10n.format("PlanUIRecordedAt", when) : L10n.format("PlanUIImportedAt", when)
     }
 
     static func takeLabel(_ take: StudioPlanTake, isActive: Bool) -> String {
-        let when = take.createdAt.formatted(date: .numeric, time: .shortened)
-        let label = "\(take.name), \(take.origin == .recorded ? "recorded" : "imported") \(when)"
-        return isActive ? label + ", playing" : label
+        let detail = takeDetail(take)
+        return isActive ? L10n.format("PlanUIPlaying", take.name, detail) : L10n.format("PlanUITakeName", take.name, detail)
     }
 
     static func inclusionMessage(_ inclusion: StudioSegmentInclusion, status: StudioSegmentStatus?) -> String {
         switch inclusion {
-        case .skip: return "Segment skipped."
-        case .exclude: return "Segment left out of the video."
+        case .skip: return L10n.text("PlanUISkippedMessage")
+        case .exclude: return L10n.text("PlanUIExcludedMessage")
         case .include:
-            return status == .recorded ? "Segment included again." : "Segment included again, and still to record."
+            return status == .recorded ? L10n.text("PlanUIIncluded") : L10n.text("PlanUIIncludedPending")
         }
     }
 
     static func canvasHeading(number: Int?, hasSegments: Bool) -> String {
-        if let number { return "Record or import Segment \(number)" }
-        return hasSegments ? "Nothing left to record" : "Add a segment to start"
+        if let number { return L10n.format("PlanUIRecordOrImport", number) }
+        return hasSegments ? L10n.text("PlanUINothingLeft") : L10n.text("PlanUIAddToStart")
     }
 
     static func canvasMessage(target: StudioPlanSegment?, hasSegments: Bool) -> String {
-        if let target { return target.displayTitle }
+        if let target { return title(target) }
         return hasSegments
-            ? "Every segment is skipped or excluded. Include one, or add another, to record it."
-            : "Add segments to the plan, or add them from a template, then record or import each one."
+            ? L10n.text("PlanUIAllSkipped")
+            : L10n.text("PlanUIAddInstructions")
+    }
+
+    static func chapterMessage(_ message: String, exporting: Bool) -> String {
+        switch message {
+        case "Replace blank or file-like titles, or leave them out.":
+            return L10n.text("PlanUIBlankTitles")
+        case "Some times display the same. Combine the titles and leave out one of those labels.":
+            return L10n.text("PlanUIDuplicateTimes")
+        case "Include at least one label to copy.":
+            return exporting ? L10n.text("PlanUIIncludeExport") : L10n.text("PlanUIIncludeCopy")
+        default: return message
+        }
+    }
+
+    static func templateMessage(_ message: String) -> String {
+        switch message {
+        case "Give the template a name with at least one letter or number.":
+            return L10n.text("PlanUIValidName")
+        case "A template name can be at most \(StudioPlanTemplate.maxNameLength) characters.":
+            return L10n.format("PlanUINameLimit", StudioPlanTemplate.maxNameLength)
+        case "A template description can be at most \(StudioPlanTemplate.maxDescriptionLength) characters.":
+            return L10n.format("PlanUIDescriptionLimit", StudioPlanTemplate.maxDescriptionLength)
+        default: return message
+        }
+    }
+
+    static func layout(_ layout: StudioLayout) -> String {
+        switch layout {
+        case .screen: return L10n.text("PlanUIScreenOnly")
+        case .bubble: return L10n.text("PlanUIBubble")
+        case .sideBySide: return L10n.text("PlanUISideBySide")
+        case .camera: return L10n.text("PlanUICameraOnly")
+        }
+    }
+
+    static func quality(_ quality: StudioExportQuality) -> String {
+        switch quality {
+        case .best: return L10n.text("PlanUIBest")
+        case .high: return L10n.text("PlanUIHigh")
+        case .standard: return L10n.text("PlanUIStandard")
+        case .small: return L10n.text("PlanUISmallFile")
+        }
     }
 
     /// Whether recording the segment adds another take rather than its first.
@@ -118,10 +163,10 @@ final class StudioPlanTemplatesModel: ObservableObject {
                 do {
                     try store.setHidden(info.id, hidden: hidden)
                     return StudioPlanTemplateOutcome.done(
-                        hidden ? "Template hidden. Restore it from Manage Templates." : "Template restored.",
+                        hidden ? L10n.text("PlanUIHiddenNotice") : L10n.text("PlanUIRestored"),
                         id: info.id)
                 } catch {
-                    return StudioPlanTemplateOutcome.failed("Tiny Clips couldn't change template visibility. \(error.localizedDescription)")
+                    return StudioPlanTemplateOutcome.failed(L10n.format("PlanUIVisibilityError", error.studioDisplayMessage))
                 }
             }
             self.report(outcome)
@@ -149,7 +194,7 @@ final class StudioPlanTemplatesModel: ObservableObject {
             case .success(let read):
                 if let message = viewModel.applyTemplate(read) { self.message = message }
             case .failure(let error):
-                self.report(.failed("Tiny Clips couldn't read the template. \(error.localizedDescription)"))
+                self.report(.failed(L10n.format("PlanUIReadError", error.studioDisplayMessage)))
             }
         }
     }
@@ -160,7 +205,7 @@ final class StudioPlanTemplatesModel: ObservableObject {
         let detail: String? = trimmed.isEmpty ? nil : trimmed
         var outcome = await run { $0.saveAsTemplate(plan, name: name, description: detail, replace: false) }
         if case .exists(let question) = outcome {
-            guard confirm(question, button: "Replace") else { return outcome }
+            guard confirm(question, button: L10n.text("StudioReplace")) else { return outcome }
             outcome = await run { $0.saveAsTemplate(plan, name: name, description: detail, replace: true) }
         }
         report(outcome)
@@ -169,9 +214,9 @@ final class StudioPlanTemplatesModel: ObservableObject {
 
     func importFile() {
         let panel = NSOpenPanel()
-        panel.title = "Import Template"
-        panel.message = "Choose a Tiny Clips plan template file to add to your templates."
-        panel.prompt = "Import"
+        panel.title = L10n.text("StudioImportTitle")
+        panel.message = L10n.text("PlanUIChooseTemplate")
+        panel.prompt = L10n.text("StudioImport")
         panel.allowedContentTypes = [.json]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
@@ -182,7 +227,7 @@ final class StudioPlanTemplatesModel: ObservableObject {
     private func importTemplate(_ url: URL, replace: Bool) async {
         let outcome = await run { $0.importTemplateFile(url, replace: replace) }
         if case .exists(let question) = outcome {
-            if confirm(question, button: "Replace") { await importTemplate(url, replace: true) }
+            if confirm(question, button: L10n.text("StudioReplace")) { await importTemplate(url, replace: true) }
             return
         }
         report(outcome)
@@ -192,7 +237,7 @@ final class StudioPlanTemplatesModel: ObservableObject {
     func exportPlan(_ plan: StudioPlan?, clipName: String) {
         let stem = StudioPlanTemplateStore.keptStem(clipName)
         let fallback = stem.isEmpty ? "Plan" : stem
-        guard let url = chooseExportFile(title: "Export Plan", stem: fallback) else { return }
+        guard let url = chooseExportFile(title: L10n.text("PlanUIExportPlan"), stem: fallback) else { return }
         Task { [weak self] in
             guard let self else { return }
             let outcome = await self.run { _ in StudioPlanTemplateStore.exportPlan(plan, to: url, fallbackName: fallback) }
@@ -201,7 +246,7 @@ final class StudioPlanTemplatesModel: ObservableObject {
     }
 
     func exportTemplate(_ info: StudioPlanTemplateInfo) {
-        guard let url = chooseExportFile(title: "Export Template", stem: StudioPlanTemplateStore.fileStem(info.name)) else {
+        guard let url = chooseExportFile(title: L10n.text("PlanUIExportTemplate"), stem: StudioPlanTemplateStore.fileStem(info.name)) else {
             return
         }
         let id = info.id
@@ -214,9 +259,9 @@ final class StudioPlanTemplatesModel: ObservableObject {
 
     func delete(_ info: StudioPlanTemplateInfo) {
         guard confirm(
-            "Delete the template “\(info.name)”?",
-            informative: "This can't be undone. Plans made from it keep their segments.",
-            button: "Delete Template",
+            L10n.format("PlanUIDeleteTemplateQuestion", info.name),
+            informative: L10n.text("PlanUIDeleteTemplateWarning"),
+            button: L10n.text("PlanUIDeleteTemplate"),
             destructive: true
         ) else { return }
         let id = info.id
@@ -239,14 +284,14 @@ final class StudioPlanTemplatesModel: ObservableObject {
 
     func rename(_ info: StudioPlanTemplateInfo) {
         let alert = NSAlert()
-        alert.messageText = "Rename “\(info.name)”"
-        alert.informativeText = "Plans made from it keep their segments."
+        alert.messageText = L10n.format("PlanUIRenameTemplate", info.name)
+        alert.informativeText = L10n.text("PlanUIKeepSegments")
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
         field.stringValue = info.name
-        field.setAccessibilityLabel("Template name")
+        field.setAccessibilityLabel(L10n.text("PlanUITemplateName"))
         alert.accessoryView = field
-        alert.addButton(withTitle: "Rename")
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: L10n.text("PlanUIRename"))
+        alert.addButton(withTitle: L10n.text("StudioCancel"))
         alert.window.initialFirstResponder = field
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         let name = field.stringValue
@@ -270,10 +315,11 @@ final class StudioPlanTemplatesModel: ObservableObject {
     }
 
     private func report(_ outcome: StudioPlanTemplateOutcome) {
-        message = outcome.message
+        let notice = StudioPlanText.templateMessage(outcome.message)
+        message = notice
         var isFailure = false
         if case .failed = outcome { isFailure = true }
-        AccessibilityAnnouncementService.shared.announce(outcome.message, priority: isFailure ? .high : .medium)
+        AccessibilityAnnouncementService.shared.announce(notice, priority: isFailure ? .high : .medium)
     }
 
     private func confirm(_ message: String, informative: String? = nil, button: String, destructive: Bool = false) -> Bool {
@@ -281,7 +327,7 @@ final class StudioPlanTemplatesModel: ObservableObject {
         alert.alertStyle = .warning
         alert.messageText = message
         if let informative { alert.informativeText = informative }
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: L10n.text("StudioCancel"))
         let action = alert.addButton(withTitle: button)
         action.hasDestructiveAction = destructive
         return alert.runModal() == .alertSecondButtonReturn
@@ -290,7 +336,7 @@ final class StudioPlanTemplatesModel: ObservableObject {
     private func chooseExportFile(title: String, stem: String) -> URL? {
         let panel = NSSavePanel()
         panel.title = title
-        panel.prompt = "Export"
+        panel.prompt = L10n.text("StudioExport")
         panel.allowedContentTypes = [.json]
         panel.canCreateDirectories = true
         panel.isExtensionHidden = false
@@ -352,10 +398,10 @@ struct StudioPlanPaneHandle: View {
                     }
                     .onEnded { _ in dragStartWidth = nil }
             )
-            .help("Drag to change the width of the plan")
+            .help(L10n.text("PlanUIDragWidth"))
             .accessibilityElement()
-            .accessibilityLabel("Resize plan pane")
-            .accessibilityValue("\(Int(shownWidth)) points")
+            .accessibilityLabel(L10n.text("PlanUIResize"))
+            .accessibilityValue(L10n.format("PlanUIPoints", Int(shownWidth)))
             .focusable()
             .onMoveCommand { direction in
                 switch direction {
@@ -405,7 +451,7 @@ struct StudioPlanSidebar: View {
                 }
                 Divider()
                 if segments.isEmpty {
-                    Text("No segments yet. Add one, or add a template's segments from Templates.")
+                    Text(L10n.text("PlanUIEmptyHint"))
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -421,7 +467,7 @@ struct StudioPlanSidebar: View {
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     } else {
-                        Text("Choose a segment to see its notes, script and capture.")
+                        Text(L10n.text("PlanUISelectHint"))
                             .font(.callout)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -436,7 +482,7 @@ struct StudioPlanSidebar: View {
         .frame(maxHeight: .infinity, alignment: .top)
         .background(Color(nsColor: .windowBackgroundColor))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Plan")
+        .accessibilityLabel(L10n.text("StudioPlan"))
         .onAppear { templates.refresh() }
         .sheet(isPresented: $isSavingTemplate) {
             StudioPlanSaveTemplateSheet(
@@ -450,18 +496,18 @@ struct StudioPlanSidebar: View {
     private func header(_ segments: [StudioPlanSegment]) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 8) {
-                Text("Plan")
+                Text(L10n.text("StudioPlan"))
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 4)
-                Button("Chapters", systemImage: "list.bullet.rectangle") {
+                Button(L10n.text("PlanUIChapters"), systemImage: "list.bullet.rectangle") {
                     viewModel.beginChapterReview()
                     isReviewingChapters = true
                 }
                 .buttonStyle(.borderless)
-                .help("Review and copy chapter timestamps")
-                .accessibilityLabel("Review chapters")
-                .accessibilityHint("Review and copy timestamps. Chapters are not embedded in the video.")
+                .help(L10n.text("PlanUIChaptersHelp"))
+                .accessibilityLabel(L10n.text("StudioLabelReviewChapters"))
+                .accessibilityHint(L10n.text("PlanUIChaptersHint"))
                 .popover(isPresented: $isReviewingChapters) {
                     StudioChapterReviewPopover(viewModel: viewModel)
                         .onDisappear { viewModel.endChapterReview() }
@@ -472,8 +518,8 @@ struct StudioPlanSidebar: View {
                     Image(systemName: "plus")
                 }
                 .buttonStyle(.borderless)
-                .help("Add Segment")
-                .accessibilityLabel("Add Segment")
+                .help(L10n.text("StudioLabelAddSegment"))
+                .accessibilityLabel(L10n.text("StudioLabelAddSegment"))
                 .disabled(!viewModel.canEditPlan || segments.count >= StudioPlanTemplate.maxSegments)
                 templatesMenu
             }
@@ -498,7 +544,7 @@ struct StudioPlanSidebar: View {
                 Image(systemName: "xmark")
             }
             .buttonStyle(.borderless)
-            .accessibilityLabel("Dismiss")
+            .accessibilityLabel(L10n.text("StudioLabelDismiss"))
         }
         .padding(.horizontal, 12)
         .padding(.bottom, 8)
@@ -506,37 +552,37 @@ struct StudioPlanSidebar: View {
 
     private var templatesMenu: some View {
         Menu {
-            Menu("Add from Template") {
-                Section("Built-in") {
+            Menu(L10n.text("PlanUIAddFromTemplate")) {
+                Section(L10n.text("PlanUIBuiltIn")) {
                     templateButtons(templates.builtIns)
                 }
-                Section("Your Templates") {
+                Section(L10n.text("PlanUIYourTemplates")) {
                     templateButtons(templates.localTemplates)
                 }
             }
             .disabled(!viewModel.canEditPlan)
             Divider()
-            Button("Save Plan as Template…") { isSavingTemplate = true }
+            Button(L10n.text("PlanUISaveTemplateMenu")) { isSavingTemplate = true }
                 .disabled(viewModel.planSegments.isEmpty)
-            Button("Export Plan as File…") { templates.exportPlan(viewModel.plan, clipName: viewModel.clipName) }
+            Button(L10n.text("PlanUIExportFile")) { templates.exportPlan(viewModel.plan, clipName: viewModel.clipName) }
                 .disabled(viewModel.planSegments.isEmpty)
-            Button("Import Template File…") { templates.importFile() }
+            Button(L10n.text("StudioImportFile")) { templates.importFile() }
             Divider()
-            Menu("Manage Templates") {
+            Menu(L10n.text("PlanUIManageTemplates")) {
                 ForEach(templates.templates) { info in
-                    Menu(info.isHidden ? "\(info.name) (Hidden)" : info.isBuiltIn ? "\(info.name) (Built-in)" : info.name) {
-                        Button("Duplicate") { templates.duplicate(info) }
+                    Menu(info.isHidden ? L10n.format("PlanUIHiddenName", info.displayName) : info.isBuiltIn ? L10n.format("PlanUIBuiltInName", info.displayName) : info.displayName) {
+                        Button(L10n.text("StudioLabelDuplicate")) { templates.duplicate(info) }
                             .disabled(info.error != nil)
-                        Button("Export…") { templates.exportTemplate(info) }
+                        Button(L10n.text("StudioLabelExport")) { templates.exportTemplate(info) }
                             .disabled(info.error != nil)
                         if info.isBuiltIn {
-                            Button(info.isHidden ? "Restore Template" : "Hide Template") {
+                            Button(info.isHidden ? L10n.text("PlanUIRestore") : L10n.text("PlanUIHide")) {
                                 templates.setHidden(info, hidden: !info.isHidden)
                             }
                         } else {
-                            Button("Rename…") { templates.rename(info) }
+                            Button(L10n.text("StudioLabelRename")) { templates.rename(info) }
                                 .disabled(info.error != nil)
-                            Button("Delete…", role: .destructive) { templates.delete(info) }
+                            Button(L10n.text("StudioLabelDeleteMore"), role: .destructive) { templates.delete(info) }
                         }
                     }
                 }
@@ -548,21 +594,21 @@ struct StudioPlanSidebar: View {
         .menuStyle(.borderlessButton)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("Templates")
-        .accessibilityLabel("Templates")
+        .help(L10n.text("StudioTemplates"))
+        .accessibilityLabel(L10n.text("StudioTemplates"))
     }
 
     @ViewBuilder
     private func templateButtons(_ list: [StudioPlanTemplateInfo]) -> some View {
         if list.isEmpty {
-            Text("No Templates")
+            Text(L10n.text("PlanUINoTemplates"))
         } else {
             ForEach(list) { info in
                 if info.error != nil {
-                    Button("\(info.name) (Can't Be Read)") {}
+                    Button(L10n.format("PlanUIUnreadableName", info.displayName)) {}
                         .disabled(true)
                 } else {
-                    Button("\(info.name) — \(StudioPlanText.count(info.segmentCount, "segment"))") {
+                    Button("\(info.displayName) — \(L10n.count("StudioSegments", info.segmentCount))") {
                         templates.apply(info, to: viewModel)
                     }
                 }
@@ -601,7 +647,7 @@ struct StudioPlanSidebar: View {
             if viewModel.canEditPlan, let id = viewModel.selectedSegmentID { viewModel.removeSegment(id) }
         }
         .frame(height: height)
-        .accessibilityLabel("Segments")
+        .accessibilityLabel(L10n.text("PlanUISegments"))
     }
 
     private var rowMover: ((IndexSet, Int) -> Void)? {
@@ -630,7 +676,7 @@ private struct StudioPlanSegmentRow: View {
                 .foregroundStyle(.secondary)
                 .frame(minWidth: 18, alignment: .trailing)
             VStack(alignment: .leading, spacing: 3) {
-                Text(segment.displayTitle)
+                Text(StudioPlanText.title(segment))
                     .lineLimit(1)
                     .truncationMode(.tail)
                 HStack(spacing: 6) {
@@ -678,27 +724,27 @@ private struct StudioPlanSegmentActions: View {
 
     var body: some View {
         if includesRecording {
-            Button(StudioPlanText.isRecordAgain(segment) ? "Record Again…" : "Record…") {
+            Button(StudioPlanText.isRecordAgain(segment) ? L10n.text("PlanUIRecordAgainMenu") : L10n.text("PlanUIRecordMenu")) {
                 viewModel.recordSegment(segment.id)
             }
             .disabled(!viewModel.canAssemble)
-            Button("Import Video File…") { viewModel.importIntoSegment(segment.id, from: .file) }
+            Button(L10n.text("PlanUIImportVideo")) { viewModel.importIntoSegment(segment.id, from: .file) }
                 .disabled(!viewModel.canAssemble)
-            Button("Import from Clips Library…") { viewModel.importIntoSegment(segment.id, from: .library) }
+            Button(L10n.text("PlanUIImportLibrary")) { viewModel.importIntoSegment(segment.id, from: .library) }
                 .disabled(!viewModel.canAssemble)
             Divider()
         }
-        Button("Export Step…") { viewModel.beginSegmentExport(segment.id) }
+        Button(L10n.text("PlanUIExportStepMenu")) { viewModel.beginSegmentExport(segment.id) }
             .disabled(!viewModel.canExportSegment(segment.id))
-            .help("Preview and export this step as its own video")
-        Menu("Highlights") {
-            Button("New Highlight") { viewModel.addStepHighlight(segment.id) }
+            .help(L10n.text("PlanUIExportStepHelp"))
+        Menu(L10n.text("StudioLabelHighlights")) {
+            Button(L10n.text("PlanUINewHighlight")) { viewModel.addStepHighlight(segment.id) }
                 .disabled(!viewModel.canEditPlan || !viewModel.canExportSegment(segment.id))
-                .help("Add a highlight at the start of this step, then adjust it on the timeline")
+                .help(L10n.text("PlanUINewHighlightHelp"))
             if !segment.highlights.isEmpty {
                 Divider()
                 ForEach(viewModel.highlightItems.filter { $0.key.segmentID == segment.id }) { item in
-                    Button(item.needsReview ? "\(item.name) — Needs review" : item.name) {
+                    Button(item.needsReview ? L10n.format("PlanUIReviewName", item.name) : item.name) {
                         viewModel.selectHighlight(item.key, revealing: true)
                     }
                 }
@@ -708,17 +754,17 @@ private struct StudioPlanSegmentActions: View {
         Group {
             switch segment.status {
             case .skipped:
-                Button("Include") { viewModel.setSegmentInclusion(segment.id, .include) }
-                Button("Leave Out of Video") { viewModel.setSegmentInclusion(segment.id, .exclude) }
+                Button(L10n.text("StudioLabelInclude")) { viewModel.setSegmentInclusion(segment.id, .include) }
+                Button(L10n.text("PlanUILeaveOut")) { viewModel.setSegmentInclusion(segment.id, .exclude) }
             case .excluded:
-                Button("Include") { viewModel.setSegmentInclusion(segment.id, .include) }
-                Button("Skip") { viewModel.setSegmentInclusion(segment.id, .skip) }
+                Button(L10n.text("StudioLabelInclude")) { viewModel.setSegmentInclusion(segment.id, .include) }
+                Button(L10n.text("StudioLabelSkip")) { viewModel.setSegmentInclusion(segment.id, .skip) }
             case .notRecorded, .recorded:
-                Button("Skip") { viewModel.setSegmentInclusion(segment.id, .skip) }
-                Button("Leave Out of Video") { viewModel.setSegmentInclusion(segment.id, .exclude) }
+                Button(L10n.text("StudioLabelSkip")) { viewModel.setSegmentInclusion(segment.id, .skip) }
+                Button(L10n.text("PlanUILeaveOut")) { viewModel.setSegmentInclusion(segment.id, .exclude) }
             }
             if segment.takes.count > 1 {
-                Menu("Use Take") {
+                Menu(L10n.text("PlanUIUseTake")) {
                     ForEach(StudioPlanText.takesNewestFirst(segment)) { take in
                         Toggle(take.name, isOn: Binding(
                             get: { segment.activeTakeId == take.id },
@@ -726,21 +772,21 @@ private struct StudioPlanSegmentActions: View {
                         ))
                     }
                 }
-                Menu("Delete Take") {
+                Menu(L10n.text("PlanUIDeleteTake")) {
                     ForEach(StudioPlanText.takesNewestFirst(segment)) { take in
                         Button("\(take.name)…", role: .destructive) { confirmDelete(take) }
                     }
                 }
             } else if let take = segment.takes.first {
-                Button("Delete “\(take.name)”…", role: .destructive) { confirmDelete(take) }
+                Button(L10n.format("PlanUIDeleteTakeMenu", take.name), role: .destructive) { confirmDelete(take) }
             }
             Divider()
-            Button("Move Up") { viewModel.moveSegment(segment.id, by: -1) }
+            Button(L10n.text("StudioLabelMoveUp")) { viewModel.moveSegment(segment.id, by: -1) }
                 .disabled(!viewModel.canMoveSegment(segment.id, by: -1))
-            Button("Move Down") { viewModel.moveSegment(segment.id, by: 1) }
+            Button(L10n.text("StudioLabelMoveDown")) { viewModel.moveSegment(segment.id, by: 1) }
                 .disabled(!viewModel.canMoveSegment(segment.id, by: 1))
             Divider()
-            Button("Remove Segment", role: .destructive) { viewModel.removeSegment(segment.id) }
+            Button(L10n.text("PlanUIRemoveSegment"), role: .destructive) { viewModel.removeSegment(segment.id) }
         }
         .disabled(!viewModel.canEditPlan)
     }
@@ -748,11 +794,10 @@ private struct StudioPlanSegmentActions: View {
     private func confirmDelete(_ take: StudioPlanTake) {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Delete “\(take.name)”?"
-        alert.informativeText = "Its recordings are deleted for good. This can't be undone, "
-            + "and earlier edits can no longer be undone either."
-        alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: "Delete Take").hasDestructiveAction = true
+        alert.messageText = L10n.format("PlanUIDeleteTakeQuestion", take.name)
+        alert.informativeText = L10n.text("PlanUIDeleteTakeWarning")
+        alert.addButton(withTitle: L10n.text("StudioCancel"))
+        alert.addButton(withTitle: L10n.text("PlanUIDeleteTake")).hasDestructiveAction = true
         guard alert.runModal() == .alertSecondButtonReturn else { return }
         viewModel.deleteTakeMedia(segment.id, takeID: take.id)
     }
@@ -797,14 +842,14 @@ private struct StudioSegmentExportPopover: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text("Export Step").font(.headline).accessibilityAddTraits(.isHeader)
+                Text(L10n.text("PlanUIExportStep")).font(.headline).accessibilityAddTraits(.isHeader)
                 if let step {
                     content(step)
                 } else {
-                    Text("Include and record this segment to export it on its own.")
+                    Text(L10n.text("PlanUIRecordBeforeExport"))
                     HStack {
                         Spacer()
-                        Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+                        Button(L10n.text("StudioLabelClose")) { dismiss() }.keyboardShortcut(.cancelAction)
                     }
                 }
             }
@@ -844,7 +889,7 @@ private struct StudioSegmentExportPopover: View {
 
     @ViewBuilder
     private func content(_ step: StudioSegmentStep) -> some View {
-        Text("\(step.title.isEmpty ? StudioPlanTemplate.untitledSegment : step.title) · \(StudioPlanChapters.formatTime(step.duration))")
+        Text("\(step.title.isEmpty ? L10n.text("PlanUIUntitled") : step.title) · \(StudioPlanChapters.formatTime(step.duration))")
             .foregroundStyle(.secondary)
         Group {
             if let playback {
@@ -862,56 +907,56 @@ private struct StudioSegmentExportPopover: View {
         }
         .frame(height: 200)
         .background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 6))
-        .accessibilityLabel("Step preview")
-        Text("Only this step’s clips, with their own transitions. Transitions into and out of other steps are left out.")
+        .accessibilityLabel(L10n.text("PlanUIStepPreview"))
+        Text(L10n.text("PlanUIStepTransitions"))
             .font(.caption)
             .foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true)
 
-        Picker("Range", selection: $highlightID) {
-            Text("Entire Step").tag(String?.none)
+        Picker(L10n.text("PlanUIRange"), selection: $highlightID) {
+            Text(L10n.text("PlanUIEntireStep")).tag(String?.none)
             if !highlights.isEmpty { Divider() }
             ForEach(highlights) { highlight in
                 let needsReview = StudioSegmentExport.highlightRange(step, highlight: highlight) == nil
-                Text(needsReview ? "\(highlight.name) — Needs review" : highlight.name)
+                Text(needsReview ? L10n.format("PlanUIReviewName", highlight.name) : highlight.name)
                     .tag(Optional(highlight.id))
             }
         }
-        .help("Export the whole step, or one of its highlights. Mark highlights on the Highlights lane.")
+        .help(L10n.text("PlanUIRangeHelp"))
         if highlightID != nil && savedRange(in: step) == nil {
-            Label("This highlight needs review. Fix it on the Highlights lane before exporting it.",
+            Label(L10n.text("PlanUIFixHighlight"),
                   systemImage: "exclamationmark.triangle")
                 .font(.caption)
                 .fixedSize(horizontal: false, vertical: true)
         } else if let range = savedRange(in: step) {
-            Text("\(StudioPlanChapters.formatTime(range.lowerBound)) – \(StudioPlanChapters.formatTime(range.upperBound)) of this step")
+            Text(L10n.format("PlanUIRangeOfStep", StudioPlanChapters.formatTime(range.lowerBound), StudioPlanChapters.formatTime(range.upperBound)))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
 
         if !step.overlappingNarration.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Narration").font(.subheadline).accessibilityAddTraits(.isHeader)
-                Text("Narration that overlaps this step is left out unless you include it.")
+                Text(L10n.text("StudioLabelNarration")).font(.subheadline).accessibilityAddTraits(.isHeader)
+                Text(L10n.text("PlanUIOverlappingNarration"))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                 ForEach(step.overlappingNarration) { clip in
-                    let name = clip.name.isEmpty ? "Narration" : clip.name
+                    let name = clip.name.isEmpty ? L10n.text("StudioLabelNarration") : clip.name
                     HStack {
-                        Toggle(clip.muted ? "\(name) (muted)" : name, isOn: Binding(
+                        Toggle(clip.muted ? L10n.format("PlanUIMuted", name) : name, isOn: Binding(
                             get: { narrationIDs.contains(clip.id) },
                             set: { isOn in
                                 if isOn { narrationIDs.insert(clip.id) } else { narrationIDs.remove(clip.id) }
                             }
                         ))
                         .toggleStyle(.checkbox)
-                        .accessibilityLabel(clip.muted ? "Include \(name), muted" : "Include \(name)")
+                        .accessibilityLabel(clip.muted ? L10n.format("PlanUIIncludeMuted", name) : L10n.format("PlanUIIncludeName", name))
                         Spacer()
-                        Button("Preview", systemImage: "play.fill") { preview(clip, in: step) }
+                        Button(L10n.text("StudioLabelPreview"), systemImage: "play.fill") { preview(clip, in: step) }
                             .labelStyle(.iconOnly)
                             .buttonStyle(.borderless)
-                            .help("Play this step from where \(name) starts, with it included")
-                            .accessibilityLabel("Preview \(name)")
+                            .help(L10n.format("PlanUIPlayWith", name))
+                            .accessibilityLabel(L10n.format("PlanUIPreviewName", name))
                     }
                 }
             }
@@ -919,14 +964,14 @@ private struct StudioSegmentExportPopover: View {
 
         if needsCaptionReview {
             VStack(alignment: .leading, spacing: 6) {
-                Label(highlightID == nil ? "Review captions for this step" : "Review captions for this highlight",
+                Label(highlightID == nil ? L10n.text("PlanUIReviewStep") : L10n.text("PlanUIReviewHighlight"),
                       systemImage: "exclamationmark.triangle.fill")
                     .font(.callout.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
-                Text("Watch the selected range with its sound, then mark the captions reviewed to include them, or export without captions.")
+                Text(L10n.text("PlanUIWatchRange"))
                     .font(.caption)
                     .fixedSize(horizontal: false, vertical: true)
-                Toggle("Captions reviewed", isOn: Binding(
+                Toggle(L10n.text("PlanUICaptionsReviewed"), isOn: Binding(
                     get: { reviewedMix != nil },
                     set: { isOn in markReviewed(isOn, step: step) }
                 ))
@@ -940,32 +985,32 @@ private struct StudioSegmentExportPopover: View {
         }
 
         if let binding = Binding($options) {
-            Picker("Resolution", selection: binding.choice.resolution) {
+            Picker(L10n.text("StudioLabelResolution"), selection: binding.choice.resolution) {
                 ForEach(binding.wrappedValue.resolutions, id: \.resolution) { option in
-                    Text("\(option.resolution.label) – \(Int(option.width)) × \(Int(option.height))").tag(option.resolution)
+                    Text("\(option.resolution == .source ? L10n.text("PlanUISource") : option.resolution.label) – \(Int(option.width)) × \(Int(option.height))").tag(option.resolution)
                 }
             }
-            Picker("Quality", selection: binding.choice.quality) {
+            Picker(L10n.text("StudioLabelQuality"), selection: binding.choice.quality) {
                 ForEach(StudioExportQuality.allCases, id: \.self) { quality in
-                    Text(quality.label).tag(quality)
+                    Text(StudioPlanText.quality(quality)).tag(quality)
                 }
             }
-            Text("About \(ByteCountFormatter.string(fromByteCount: binding.wrappedValue.estimatedBytes, countStyle: .file)) · \(binding.wrappedValue.detailsText)")
+            Text(L10n.format("PlanUIEstimate", ByteCountFormatter.string(fromByteCount: binding.wrappedValue.estimatedBytes, countStyle: .file), binding.wrappedValue.detailsText))
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
 
         HStack {
-            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+            Button(L10n.text("StudioCancel")) { dismiss() }.keyboardShortcut(.cancelAction)
             Spacer()
             if needsCaptionReview && reviewedMix == nil {
-                Button(highlightID == nil ? "Export Step Without Captions…" : "Export Highlight Without Captions…") {
+                Button(highlightID == nil ? L10n.text("PlanUIExportStepNoCaptions") : L10n.text("PlanUIExportHighlightNoCaptions")) {
                     export(omittingCaptions: true)
                 }
-                .accessibilityHint("Leaves captions out of this movie only")
+                .accessibilityHint(L10n.text("PlanUIOmitHint"))
                 .disabled(!canExportRange(in: step))
             } else {
-                Button(highlightID == nil ? "Export Step…" : "Export Highlight…") { export(omittingCaptions: false) }
+                Button(highlightID == nil ? L10n.text("PlanUIExportStepMenu") : L10n.text("PlanUIExportHighlightMenu")) { export(omittingCaptions: false) }
                     .keyboardShortcut(.defaultAction)
                     .disabled(!canExportRange(in: step))
             }
@@ -1009,7 +1054,7 @@ private struct StudioSegmentExportPopover: View {
                 guard !Task.isCancelled, generation == previewGeneration else { return }
                 playback?.player.pause()
                 playback = nil
-                previewError = "The step can’t be previewed: \(error.localizedDescription)"
+                previewError = L10n.format("PlanUIStepPreviewError", error.studioDisplayMessage)
             }
         }
     }
@@ -1036,7 +1081,7 @@ private struct StudioSegmentExportPopover: View {
         // go back to the chosen mix and ask again once it has been heard.
         if previewNarrationID != nil {
             previewNarrationID = nil
-            reviewNote = "Play the step with the narration you chose, then mark the captions reviewed."
+            reviewNote = L10n.text("PlanUIPlayNarration")
             refreshPreview(step, then: nil)
             return
         }
@@ -1078,13 +1123,13 @@ private struct StudioChapterReviewPopover: View {
         let rows = draft.map { (chapter: $0.chapter, title: $0.title, included: $0.included) }
         let preview = StudioPlanChapters.preview(rows)
         VStack(alignment: .leading, spacing: 12) {
-            Text("Review chapters").font(.headline).accessibilityAddTraits(.isHeader)
-            Text("Review and copy timestamps and public titles. Chapters are not embedded in the video.")
+            Text(L10n.text("StudioLabelReviewChapters")).font(.headline).accessibilityAddTraits(.isHeader)
+            Text(L10n.text("PlanUIReviewChaptersHint"))
                 .foregroundStyle(.secondary)
             if review == nil {
-                Text("Chapter times are unavailable. Reopen the project and try again.")
+                Text(L10n.text("PlanUINoTimes"))
             } else if draft.isEmpty {
-                Text("Include a recorded step to review chapters.")
+                Text(L10n.text("PlanUIRecordForChapters"))
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
@@ -1092,16 +1137,16 @@ private struct StudioChapterReviewPopover: View {
                             HStack {
                                 Button(row.chapter.timeText) {
                                     if let review, viewModel.jumpToChapter(row.chapter, in: review) { return }
-                                    status = "Could not jump to that chapter."
+                                    status = L10n.text("PlanUIJumpError")
                                 }
                                 .monospacedDigit()
-                                .accessibilityLabel("Jump to chapter \(row.number) at \(row.chapter.timeText)")
-                                TextField("Public title", text: $row.title)
-                                    .accessibilityLabel("Public title for chapter \(row.number)")
+                                .accessibilityLabel(L10n.format("PlanUIJump", row.number, row.chapter.timeText))
+                                TextField(L10n.text("PlanUIPublicTitle"), text: $row.title)
+                                    .accessibilityLabel(L10n.format("PlanUITitleFor", row.number))
                                     .onChange(of: row.title) { status = nil }
-                                Toggle("Include in copy", isOn: $row.included)
+                                Toggle(L10n.text("PlanUIInCopy"), isOn: $row.included)
                                     .toggleStyle(.checkbox)
-                                    .accessibilityLabel("Include chapter \(row.number) in copy")
+                                    .accessibilityLabel(L10n.format("PlanUIChapterInCopy", row.number))
                                     .onChange(of: row.included) { status = nil }
                             }
                         }
@@ -1109,7 +1154,7 @@ private struct StudioChapterReviewPopover: View {
                     .padding(3)
                 }
                 .frame(height: min(220, CGFloat(draft.count) * 32 + 6))
-                Text("Clipboard preview").font(.subheadline).accessibilityAddTraits(.isHeader)
+                Text(L10n.text("PlanUIClipboardPreview")).font(.subheadline).accessibilityAddTraits(.isHeader)
                 ScrollView {
                     Text(verbatim: preview.text)
                         .monospaced()
@@ -1117,11 +1162,11 @@ private struct StudioChapterReviewPopover: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .frame(height: 76)
-                if let message = preview.message { Text(message).foregroundStyle(.secondary) }
+                if let message = preview.message { Text(StudioPlanText.chapterMessage(message, exporting: false)).foregroundStyle(.secondary) }
             }
             if let status { Text(status) }
             HStack {
-                Button("Close") { dismiss() }
+                Button(L10n.text("StudioLabelClose")) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 Spacer()
                 Button {
@@ -1132,7 +1177,7 @@ private struct StudioChapterReviewPopover: View {
                         copyFeedback.didCopy(announcement: nil)
                     }
                 } label: {
-                    CopyFeedbackText("Copy chapters", isCopied: copyFeedback.isCopied())
+                    CopyFeedbackText(verbatim: L10n.text("PlanUICopyChapters"), isCopied: copyFeedback.isCopied())
                 }
                 .disabled(preview.message != nil || !viewModel.isEditable || review != viewModel.chapterReview)
             }
@@ -1142,7 +1187,7 @@ private struct StudioChapterReviewPopover: View {
         .onAppear { reload(viewModel.chapterReview) }
         .onChange(of: viewModel.chapterReview) { _, updated in
             reload(updated)
-            status = "The cut or plan changed. Review the refreshed chapters before copying."
+            status = L10n.text("PlanUIReviewAgain")
         }
     }
 
@@ -1176,7 +1221,7 @@ private struct StudioPlanSegmentDetail: View {
         let number = viewModel.segmentNumber(segment.id) ?? 1
         VStack(alignment: .leading, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Segment \(number) of \(viewModel.planSegments.count)")
+                Text(L10n.format("PlanUIPosition", number, viewModel.planSegments.count))
                     .font(.subheadline.weight(.semibold))
                     .accessibilityAddTraits(.isHeader)
                 Text(StudioPlanText.detail(segment))
@@ -1189,33 +1234,33 @@ private struct StudioPlanSegmentDetail: View {
             }
             if !segment.highlights.isEmpty, let step = viewModel.segmentStep(segment.id, narrationIDs: []),
                segment.highlights.contains(where: { StudioSegmentExport.highlightRange(step, highlight: $0) == nil }) {
-                Button("Review Highlights", systemImage: "exclamationmark.triangle") {
+                Button(L10n.text("PlanUIReviewHighlights"), systemImage: "exclamationmark.triangle") {
                     viewModel.beginSegmentExport(segment.id)
                 }
-                .help("One or more highlights need new bounds before export")
+                .help(L10n.text("PlanUIHighlightBounds"))
                 .disabled(!viewModel.canExportSegment(segment.id))
             }
-            labeled("Title") {
+            labeled(L10n.text("PlanUITitle")) {
                 StudioPlanTextBox(
-                    label: "Title", prompt: StudioPlanTemplate.untitledSegment, value: segment.title,
+                    label: L10n.text("PlanUITitle"), prompt: L10n.text("PlanUIUntitled"), value: segment.title,
                     limit: StudioPlanTemplate.maxTitleLength,
                     onType: { text in viewModel.typeSegmentDetails(segment.id) { $0.title = text } },
                     onCommit: { viewModel.commitSegmentText() }
                 )
             }
-            labeled("Notes") {
+            labeled(L10n.text("LibraryNotes")) {
                 StudioPlanTextBox(
-                    label: "Notes", prompt: "What to show or say", value: segment.notes ?? "",
+                    label: L10n.text("LibraryNotes"), prompt: L10n.text("PlanUINotesPrompt"), value: segment.notes ?? "",
                     limit: StudioPlanTemplate.maxNotesLength, isMultiline: true, height: 60,
                     onType: { text in viewModel.typeSegmentDetails(segment.id) { $0.notes = text } },
                     onCommit: { viewModel.commitSegmentText() }
                 )
             }
-            DisclosureGroup("Script, capture and layout", isExpanded: $showsMore) {
+            DisclosureGroup(L10n.text("PlanUIDetails"), isExpanded: $showsMore) {
                 VStack(alignment: .leading, spacing: 10) {
-                    labeled("Script") {
+                    labeled(L10n.text("PlanUIScript")) {
                         StudioPlanTextBox(
-                            label: "Script", prompt: "Words to read while recording", value: segment.script ?? "",
+                            label: L10n.text("PlanUIScript"), prompt: L10n.text("PlanUIScriptPrompt"), value: segment.script ?? "",
                             limit: StudioPlanTemplate.maxScriptLength, isMultiline: true, height: 100,
                             onType: { text in viewModel.typeSegmentDetails(segment.id) { $0.script = text } },
                             onCommit: { viewModel.commitSegmentText() }
@@ -1223,13 +1268,13 @@ private struct StudioPlanSegmentDetail: View {
                     }
                     captureSection
                     recordingSection
-                    Picker("Layout", selection: Binding<StudioLayout?>(
+                    Picker(L10n.text("StudioLabelLayout"), selection: Binding<StudioLayout?>(
                         get: { segment.layout },
                         set: { layout in viewModel.changeSegment(segment.id) { $0.layout = layout } }
                     )) {
-                        Text("Project Default").tag(StudioLayout?.none)
+                        Text(L10n.text("PlanUIDefault")).tag(StudioLayout?.none)
                         ForEach(Self.layouts, id: \.self) { layout in
-                            Text(StudioEditorModel.layoutName(layout)).tag(StudioLayout?.some(layout))
+                            Text(StudioPlanText.layout(layout)).tag(StudioLayout?.some(layout))
                         }
                     }
                     .pickerStyle(.menu)
@@ -1245,21 +1290,21 @@ private struct StudioPlanSegmentDetail: View {
     private var controls: some View {
         HStack(spacing: 6) {
             Button(
-                StudioPlanText.isRecordAgain(segment) ? "Record Again" : "Record",
+                StudioPlanText.isRecordAgain(segment) ? L10n.text("PlanUIRecordAgain") : L10n.text("SetupRecord"),
                 systemImage: "record.circle"
             ) {
                 viewModel.recordSegment(segment.id)
             }
-            .accessibilityLabel(StudioPlanText.isRecordAgain(segment) ? "Record this segment again" : "Record this segment")
+            .accessibilityLabel(StudioPlanText.isRecordAgain(segment) ? L10n.text("PlanUIRecordSegmentAgain") : L10n.text("PlanUIRecordSegment"))
             .disabled(!viewModel.canAssemble)
             Menu {
-                Button("From Files…") { viewModel.importIntoSegment(segment.id, from: .file) }
-                Button("From Clips Library…") { viewModel.importIntoSegment(segment.id, from: .library) }
+                Button(L10n.text("PlanUIFromFiles")) { viewModel.importIntoSegment(segment.id, from: .file) }
+                Button(L10n.text("StudioLabelFromClipsLibrary")) { viewModel.importIntoSegment(segment.id, from: .library) }
             } label: {
-                Label("Import", systemImage: "square.and.arrow.down")
+                Label(L10n.text("StudioImport"), systemImage: "square.and.arrow.down")
             }
             .fixedSize()
-            .accessibilityLabel("Import a take")
+            .accessibilityLabel(L10n.text("StudioLabelImportATake"))
             .disabled(!viewModel.canAssemble)
             Spacer(minLength: 0)
             Button {
@@ -1268,8 +1313,8 @@ private struct StudioPlanSegmentDetail: View {
                 Image(systemName: "arrow.down.to.line")
             }
             .buttonStyle(.borderless)
-            .help("Next segment to record")
-            .accessibilityLabel("Next segment to record")
+            .help(L10n.text("StudioLabelNextSegmentToRecord"))
+            .accessibilityLabel(L10n.text("StudioLabelNextSegmentToRecord"))
             .disabled(!viewModel.hasOpenSegment)
             Menu {
                 StudioPlanSegmentActions(viewModel: viewModel, segment: segment)
@@ -1279,35 +1324,37 @@ private struct StudioPlanSegmentDetail: View {
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
             .fixedSize()
-            .help("More segment actions")
-            .accessibilityLabel("More segment actions")
+            .help(L10n.text("StudioLabelMoreSegmentActions"))
+            .accessibilityLabel(L10n.text("StudioLabelMoreSegmentActions"))
         }
         .controlSize(.small)
     }
 
     private var takePicker: some View {
-        Picker("Take", selection: Binding(
+        Picker(L10n.text("PlanUITake"), selection: Binding(
             get: { segment.activeTakeId ?? "" },
             set: { id in
                 if !id.isEmpty, id != segment.activeTakeId { viewModel.selectTake(segment.id, takeID: id) }
             }
         )) {
             if segment.activeTakeId == nil {
-                Text("None").tag("")
+                Text(L10n.text("StudioLabelNone")).tag("")
             }
             ForEach(StudioPlanText.takesNewestFirst(segment)) { take in
-                Text("\(take.name) · \(StudioPlanText.takeDetail(take))").tag(take.id)
+                Text("\(take.name) · \(StudioPlanText.takeDetail(take))")
+                    .accessibilityLabel(StudioPlanText.takeLabel(take, isActive: take.id == segment.activeTakeId))
+                    .tag(take.id)
             }
         }
         .pickerStyle(.menu)
-        .help("The take that plays for this segment")
-        .accessibilityLabel("Take that plays for this segment")
+        .help(L10n.text("PlanUIPlayingTake"))
+        .accessibilityLabel(L10n.text("PlanUIPlayingTake"))
     }
 
     @ViewBuilder
     private var captureSection: some View {
         let mode = captureMode
-        Picker("Capture", selection: Binding(
+        Picker(L10n.text("StudioLabelCapture"), selection: Binding(
             get: { mode },
             set: { new in
                 viewModel.changeSegment(segment.id) { details in
@@ -1325,20 +1372,20 @@ private struct StudioPlanSegmentDetail: View {
                 }
             }
         )) {
-            Text("Ask When Recording").tag(StudioCaptureMode.ask)
-            Text("Screen").tag(StudioCaptureMode.screen)
-            Text("Window").tag(StudioCaptureMode.window)
-            Text("Camera only").tag(StudioCaptureMode.camera)
+            Text(L10n.text("PlanUIAsk")).tag(StudioCaptureMode.ask)
+            Text(L10n.text("StudioLabelScreen")).tag(StudioCaptureMode.screen)
+            Text(L10n.text("StudioLabelWindow")).tag(StudioCaptureMode.window)
+            Text(L10n.text("PlanUICameraOnly")).tag(StudioCaptureMode.camera)
             if mode == .region {
-                Text("Region").tag(StudioCaptureMode.region)
+                Text(L10n.text("StudioLabelRegion")).tag(StudioCaptureMode.region)
             }
         }
         .pickerStyle(.menu)
-        .help("What a recording for this segment captures")
+        .help(L10n.text("PlanUICaptureHint"))
         if mode == .screen || mode == .region {
-            labeled("Display") {
+            labeled(L10n.text("PlanUIDisplay")) {
                 StudioPlanTextBox(
-                    label: "Display name", prompt: "Any display", value: segment.capture?.display?.name ?? "",
+                    label: L10n.text("PlanUIDisplayName"), prompt: L10n.text("PlanUIAnyDisplay"), value: segment.capture?.display?.name ?? "",
                     limit: StudioPlanTemplate.maxDeviceLength,
                     onType: { text in
                         viewModel.typeSegmentDetails(segment.id) { details in
@@ -1364,23 +1411,23 @@ private struct StudioPlanSegmentDetail: View {
     @ViewBuilder
     private var recordingSection: some View {
         let recording = segment.recording
-        overridePicker("Microphone", value: recording?.microphone) { $0.microphone = $1 }
+        overridePicker(L10n.text("StudioLabelMicrophone"), value: recording?.microphone) { $0.microphone = $1 }
         if recording?.microphone != false {
-            labeled("Microphone name") {
+            labeled(L10n.text("PlanUIMicName")) {
                 StudioPlanTextBox(
-                    label: "Microphone name", prompt: "As in Settings", value: recording?.microphoneDevice ?? "",
+                    label: L10n.text("PlanUIMicName"), prompt: L10n.text("PlanUIAsSettings"), value: recording?.microphoneDevice ?? "",
                     limit: StudioPlanTemplate.maxDeviceLength,
                     onType: { text in typeRecording { $0.microphoneDevice = text } },
                     onCommit: { viewModel.commitSegmentText() }
                 )
             }
         }
-        overridePicker("System Audio", value: recording?.systemAudio) { $0.systemAudio = $1 }
-        overridePicker("Camera", value: recording?.camera) { $0.camera = $1 }
+        overridePicker(L10n.text("PlanUISystemAudio"), value: recording?.systemAudio) { $0.systemAudio = $1 }
+        overridePicker(L10n.text("VidPrefCamera"), value: recording?.camera) { $0.camera = $1 }
         if recording?.camera != false {
-            labeled("Camera name") {
+            labeled(L10n.text("PlanUICameraName")) {
                 StudioPlanTextBox(
-                    label: "Camera name", prompt: "As in Settings", value: recording?.cameraDevice ?? "",
+                    label: L10n.text("PlanUICameraName"), prompt: L10n.text("PlanUIAsSettings"), value: recording?.cameraDevice ?? "",
                     limit: StudioPlanTemplate.maxDeviceLength,
                     onType: { text in typeRecording { $0.cameraDevice = text } },
                     onCommit: { viewModel.commitSegmentText() }
@@ -1404,12 +1451,12 @@ private struct StudioPlanSegmentDetail: View {
                 }
             }
         )) {
-            Text("As in Settings").tag(Bool?.none)
-            Text("On").tag(Bool?.some(true))
-            Text("Off").tag(Bool?.some(false))
+            Text(L10n.text("PlanUIAsSettings")).tag(Bool?.none)
+            Text(L10n.text("StudioLabelOn")).tag(Bool?.some(true))
+            Text(L10n.text("StudioLabelOff")).tag(Bool?.some(false))
         }
         .pickerStyle(.menu)
-        .help("For this segment only. Settings stay as they are.")
+        .help(L10n.text("PlanUISegmentOnly"))
     }
 
     private func typeRecording(_ change: @escaping (inout StudioPlanRecording) -> Void) {
@@ -1431,9 +1478,8 @@ private struct StudioPlanSegmentDetail: View {
     }
 
     private static func regionText(_ region: StudioPlanRegion) -> String {
-        let percent: (Double) -> String = { "\(Int(($0 * 100).rounded()))%" }
-        return "Region from \(percent(region.x)) across and \(percent(region.y)) down, "
-            + "\(percent(region.width)) wide and \(percent(region.height)) high"
+        let percent: (Double) -> String = { $0.formatted(.percent.precision(.fractionLength(0))) }
+        return L10n.format("PlanUIRegion", percent(region.x), percent(region.y), percent(region.width), percent(region.height))
     }
 }
 
@@ -1560,28 +1606,28 @@ private struct StudioPlanSaveTemplateSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Save Plan as Template")
+            Text(L10n.text("PlanUISaveTemplate"))
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
-            Text("Keeps the segments with their notes, scripts, capture and layout, without any recordings.")
+            Text(L10n.text("PlanUISaveHint"))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             Form {
-                TextField("Name", text: $name)
-                TextField("Description", text: $description, prompt: Text("Optional"))
+                TextField(L10n.text("StudioLabelName"), text: $name)
+                TextField(L10n.text("PlanUIDescription"), text: $description, prompt: Text(L10n.text("PlanUIOptional")))
             }
             if let problem = failure ?? (name.isEmpty ? nil : nameProblem) {
-                Text(problem)
+                Text(StudioPlanText.templateMessage(problem))
                     .font(.callout)
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }
+                Button(L10n.text("StudioCancel"), role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button("Save") { save() }
+                Button(L10n.text("StudioLabelSave")) { save() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(isSaving || nameProblem != nil)
             }
@@ -1631,25 +1677,25 @@ struct StudioPlanOnlyCanvas: View {
                 .frame(maxWidth: 420)
             if let target, let number {
                 HStack(spacing: 10) {
-                    Button("Record Segment \(number)…", systemImage: "record.circle") {
+                    Button(L10n.format("PlanUIRecordNumber", number), systemImage: "record.circle") {
                         viewModel.recordSegment(target.id)
                     }
                     .keyboardShortcut(.defaultAction)
-                    Menu("Import") {
-                        Button("Video File…", systemImage: "film") { viewModel.importIntoSegment(target.id, from: .file) }
-                        Button("From Clips Library…", systemImage: "photo.on.rectangle") {
+                    Menu(L10n.text("StudioImport")) {
+                        Button(L10n.text("PlanUIVideoFile"), systemImage: "film") { viewModel.importIntoSegment(target.id, from: .file) }
+                        Button(L10n.text("StudioLabelFromClipsLibrary"), systemImage: "photo.on.rectangle") {
                             viewModel.importIntoSegment(target.id, from: .library)
                         }
                     }
                     .fixedSize()
-                    .accessibilityLabel("Import a video for Segment \(number)")
+                    .accessibilityLabel(L10n.format("PlanUIImportNumber", number))
                 }
                 .disabled(!viewModel.canAssemble)
-                Text("Nothing is recorded yet, so there is nothing to preview or export.")
+                Text(L10n.text("PlanUINothingRecorded"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             } else {
-                Button("Add Segment", systemImage: "plus") { viewModel.addSegment() }
+                Button(L10n.text("StudioLabelAddSegment"), systemImage: "plus") { viewModel.addSegment() }
                     .disabled(!viewModel.canEditPlan || viewModel.planSegments.count >= StudioPlanTemplate.maxSegments)
             }
         }
@@ -1658,7 +1704,7 @@ struct StudioPlanOnlyCanvas: View {
         .background(Color(nsColor: .underPageBackgroundColor))
         .overlay {
             if isDropping, let number {
-                Label("Use as Segment \(number)", systemImage: "plus")
+                Label(L10n.format("PlanUIUseAs", number), systemImage: "plus")
                     .padding(10)
                     .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 6))
                     .allowsHitTesting(false)

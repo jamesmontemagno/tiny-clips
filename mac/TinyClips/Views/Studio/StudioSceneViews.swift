@@ -116,7 +116,7 @@ struct StudioSceneLane: View {
             }
             .overlay {
                 if width >= 52 {
-                    Text(StudioEditorModel.layoutName(shownLayout))
+                    Text(StudioLaneText.layout(shownLayout))
                         .font(.caption2.weight(.semibold))
                         .lineLimit(1)
                         .padding(.horizontal, 8)
@@ -124,10 +124,13 @@ struct StudioSceneLane: View {
                 }
             }
             .contentShape(Rectangle())
-            .help("Press to move the playhead here. Drag the start of a scene to change when it begins.")
+            .help(L10n.text("LaneUISceneHelp"))
             .accessibilityElement()
-            .accessibilityLabel(viewModel.editor?.sceneAccessibilityText(at: index) ?? "")
-            .accessibilityValue(isCurrent ? "Current scene" : "")
+            .accessibilityLabel(viewModel.editor?.sceneRange(at: index).map {
+                L10n.format("LaneUISceneDescription", index + 1, viewModel.scenes.count,
+                            StudioLaneText.layout(shownLayout), StudioLaneText.range($0.start, $0.end))
+            } ?? "")
+            .accessibilityValue(isCurrent ? L10n.text("LaneUICurrentScene") : "")
             .accessibilityAddTraits(.isButton)
             .accessibilityAction {
                 if viewModel.showScene(index) {
@@ -246,7 +249,7 @@ struct StudioSceneInspectorSection: View {
 
     var body: some View {
         navigationRow
-        StudioInspectorSection(title: "Layout") {
+        StudioInspectorSection(title: L10n.text("StudioLabelLayout")) {
             layoutPicker
         }
         VStack(alignment: .leading, spacing: 8) {
@@ -262,13 +265,13 @@ struct StudioSceneInspectorSection: View {
 
     private var layoutPicker: some View {
         StudioChoiceGrid(
-            title: "Layout",
+            title: L10n.text("StudioLabelLayout"),
             choices: Self.layouts,
             selection: viewModel.editor?.effectiveLayout ?? .screen,
             name: Self.layoutTitle,
             help: { layout in
                 let number = (Self.layouts.firstIndex(of: layout) ?? 0) + 1
-                return "\(StudioEditorModel.layoutName(layout)) (\(number))"
+                return L10n.format("LaneUILayoutShortcut", StudioLaneText.layout(layout), number)
             },
             onSelect: { viewModel.setLayout($0) }
         ) { layout, isSelected in
@@ -278,10 +281,10 @@ struct StudioSceneInspectorSection: View {
 
     private static func layoutTitle(_ layout: StudioLayout) -> String {
         switch layout {
-        case .screen: return "Screen"
-        case .bubble: return "Bubble"
-        case .sideBySide: return "Side by Side"
-        case .camera: return "Camera"
+        case .screen: return L10n.text("StudioLabelScreen")
+        case .bubble: return L10n.text("LaneUIBubble")
+        case .sideBySide: return L10n.text("LaneUISideBySide")
+        case .camera: return L10n.text("VidPrefCamera")
         }
     }
 
@@ -293,8 +296,8 @@ struct StudioSceneInspectorSection: View {
                 Image(systemName: "chevron.left")
             }
             .disabled(!canShowPrevious)
-            .accessibilityLabel("Previous scene")
-            .help("Previous scene")
+            .accessibilityLabel(L10n.text("StudioLabelPreviousScene"))
+            .help(L10n.text("StudioLabelPreviousScene"))
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(positionTitle)
@@ -312,17 +315,17 @@ struct StudioSceneInspectorSection: View {
                 Image(systemName: "chevron.right")
             }
             .disabled(!canShowNext)
-            .accessibilityLabel("Next scene")
-            .help("Next scene")
+            .accessibilityLabel(L10n.text("StudioLabelNextScene"))
+            .help(L10n.text("StudioLabelNextScene"))
         }
     }
 
     private var splitButton: some View {
-        Button("Split Scene", systemImage: StudioSymbol.splitScene) {
+        Button(L10n.text("StudioLabelSplitScene"), systemImage: StudioSymbol.splitScene) {
             viewModel.splitSceneAtPlayhead()
         }
         .disabled(!viewModel.canSplitSceneAtPlayhead)
-        .help("Start a new scene at the playhead (S)")
+        .help(L10n.text("StudioLabelStartANewSceneAtThePlayhead"))
     }
 
     /// Why the scene cannot be split here. It is left out while the recording plays: the reason
@@ -339,9 +342,9 @@ struct StudioSceneInspectorSection: View {
     @ViewBuilder
     private var firstSceneExplanation: some View {
         if viewModel.scenes.count == 1 {
-            explanationText("Split the recording at the playhead to change the layout partway through.")
+            explanationText(L10n.text("LaneUISingleScene"))
         } else if viewModel.currentSceneIndex == 0 {
-            explanationText(StudioEditorModel.firstSceneExplanation)
+            explanationText(L10n.text("LaneUIFirstScene"))
         }
     }
 
@@ -350,27 +353,27 @@ struct StudioSceneInspectorSection: View {
     @ViewBuilder
     private var currentSceneControls: some View {
         if viewModel.currentSceneIndex >= 1, let scene = currentScene {
-            StudioInspectorSection(title: "Transition") {
-                Picker("Transition", selection: transitionKindBinding(scene: scene)) {
-                    Text("Instant").tag(StudioTransitionKind.cut)
-                    Text("Animated").tag(StudioTransitionKind.morph)
+            StudioInspectorSection(title: L10n.text("StudioLabelTransition")) {
+                Picker(L10n.text("StudioLabelTransition"), selection: transitionKindBinding(scene: scene)) {
+                    Text(L10n.text("StudioLabelInstant")).tag(StudioTransitionKind.cut)
+                    Text(L10n.text("StudioLabelAnimated")).tag(StudioTransitionKind.morph)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .accessibilityLabel("Transition")
-                .help("Switch to this scene's layout instantly, or animate the screen and camera into place")
+                .accessibilityLabel(L10n.text("StudioLabelTransition"))
+                .help(L10n.text("StudioLabelSwitchToThisSceneSLayoutInstantly"))
                 moveDurationControls(index: viewModel.currentSceneIndex, scene: scene)
             }
-            StudioInspectorSection(title: "Timing") {
+            StudioInspectorSection(title: L10n.text("LaneUITiming")) {
                 timeRow(
-                    title: "Start",
+                    title: L10n.text("LaneUIStart"),
                     time: scene.start,
-                    accessibilityLabel: "Scene start",
+                    accessibilityLabel: L10n.text("LaneUISceneStart"),
                     nudgeForward: { viewModel.nudgeCurrentSceneStart(by: 0.1) },
                     nudgeBackward: { viewModel.nudgeCurrentSceneStart(by: -0.1) },
                     setAtPlayhead: { viewModel.setCurrentSceneStartAtPlayhead() },
-                    buttonTitle: "Start scene at playhead",
-                    help: "Start this scene at the playhead"
+                    buttonTitle: L10n.text("LaneUISceneAtStart"),
+                    help: L10n.text("LaneUISceneAtStart")
                 )
             }
         }
@@ -382,17 +385,17 @@ struct StudioSceneInspectorSection: View {
             let range = StudioEditorModel.sceneTransitionDurationRange
             let value = min(max(scene.transition.duration, range.lowerBound), range.upperBound)
             StudioSliderRow(
-                title: "Duration",
-                accessibilityTitle: "Transition duration",
+                title: L10n.text("StudioLabelDuration"),
+                accessibilityTitle: L10n.text("LaneUITransitionDuration"),
                 value: value,
                 range: range,
                 step: 0.05,
-                valueText: String(format: "%.2f s", value),
+                valueText: L10n.format("LaneUITransitionTime", value),
                 onChange: { viewModel.setCurrentSceneTransitionDuration($0) },
                 onEditingChanged: { gestureChanged($0) }
             )
-            if let text = viewModel.editor?.sceneMoveLimitedText(at: index) {
-                explanationText(text)
+            if let editor = viewModel.editor, editor.sceneMoveLimitedText(at: index) != nil {
+                explanationText(L10n.format("LaneUILimitedMove", editor.sceneTransitionLength(at: index)))
             }
         }
     }
@@ -400,11 +403,11 @@ struct StudioSceneInspectorSection: View {
     @ViewBuilder
     private var deleteButton: some View {
         if viewModel.scenes.count > 1 {
-            Button("Delete Scene", systemImage: StudioSymbol.delete, role: .destructive) {
+            Button(L10n.text("StudioLabelDeleteScene"), systemImage: StudioSymbol.delete, role: .destructive) {
                 viewModel.removeCurrentScene()
             }
             .disabled(!viewModel.canRemoveCurrentScene)
-            .help("Delete this scene. The scene before it then lasts until the next one.")
+            .help(L10n.text("StudioLabelDeleteThisSceneTheSceneBeforeIt"))
         }
     }
 
@@ -421,14 +424,14 @@ struct StudioSceneInspectorSection: View {
         HStack(spacing: 8) {
             Text(title)
             Spacer()
-            Text(StudioEditorModel.secondsText(time))
+            Text(StudioLaneText.seconds(time))
                 .font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary)
             Stepper("", onIncrement: nudgeForward, onDecrement: nudgeBackward)
                 .labelsHidden()
                 .accessibilityLabel(accessibilityLabel)
-                .accessibilityValue(StudioEditorModel.secondsText(time))
-            Button("At Playhead") {
+                .accessibilityValue(StudioLaneText.seconds(time))
+            Button(L10n.text("StudioLabelAtPlayhead")) {
                 setAtPlayhead()
             }
             .controlSize(.small)
@@ -453,11 +456,11 @@ struct StudioSceneInspectorSection: View {
     }
 
     private var positionTitle: String {
-        StudioEditorModel.scenePositionText(index: viewModel.currentSceneIndex, count: viewModel.scenes.count)
+        L10n.format("LaneUIScenePosition", viewModel.currentSceneIndex + 1, viewModel.scenes.count)
     }
 
     private var positionDetail: String? {
-        viewModel.editor?.sceneRangeText(at: viewModel.currentSceneIndex)
+        viewModel.editor?.sceneRange(at: viewModel.currentSceneIndex).map { StudioLaneText.range($0.start, $0.end) }
     }
 
     private var currentScene: StudioScene? {

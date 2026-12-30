@@ -24,6 +24,28 @@ struct StudioStartResult: Equatable {
     var dontAskAgain: Bool
 }
 
+extension StudioPlanTemplateInfo {
+    var displayName: String {
+        guard isBuiltIn else { return name }
+        return switch id {
+        case "builtin:basic-video": L10n.text("BuiltInBasic")
+        case "builtin:tutorial": L10n.text("BuiltInTutorial")
+        case "builtin:feature-announcement": L10n.text("BuiltInAnnouncement")
+        default: name
+        }
+    }
+
+    var displayDescription: String? {
+        guard isBuiltIn else { return description }
+        return switch id {
+        case "builtin:basic-video": L10n.text("BuiltInBasicDetail")
+        case "builtin:tutorial": L10n.text("BuiltInTutorialDetail")
+        case "builtin:feature-announcement": L10n.text("BuiltInAnnouncementDetail")
+        default: description
+        }
+    }
+}
+
 /// A template the chooser offers. Only templates that can be read are offered.
 struct StudioStartTemplateItem: Equatable, Identifiable, Sendable {
     var id: String
@@ -33,22 +55,27 @@ struct StudioStartTemplateItem: Equatable, Identifiable, Sendable {
     var isBuiltIn: Bool
 
     /// "Built-in · 4 segments", or "4 segments" for one of the user's own.
-    var detail: String { isBuiltIn ? "Built-in · \(Self.segments(segmentCount))" : Self.segments(segmentCount) }
+    var detail: String {
+        let count = Self.segments(segmentCount)
+        return isBuiltIn ? L10n.format("StudioBuiltInDetail", count) : count
+    }
 
     var accessibleName: String {
         isBuiltIn
-            ? "\(name), built-in template, \(Self.segments(segmentCount))"
-            : "\(name), your template, \(Self.segments(segmentCount))"
+            ? L10n.format("StudioBuiltInName", name, Self.segments(segmentCount))
+            : L10n.format("StudioOwnName", name, Self.segments(segmentCount))
     }
 
     static func items(from templates: [StudioPlanTemplateInfo]) -> [StudioStartTemplateItem] {
         templates.filter { $0.error == nil && !$0.isHidden }.map {
-            StudioStartTemplateItem(id: $0.id, name: $0.name, description: $0.description,
+            StudioStartTemplateItem(id: $0.id, name: $0.displayName, description: $0.displayDescription,
                                     segmentCount: $0.segmentCount, isBuiltIn: $0.isBuiltIn)
         }
     }
 
-    static func segments(_ count: Int) -> String { count == 1 ? "1 segment" : "\(count) segments" }
+    static func segments(_ count: Int) -> String {
+        L10n.count("StudioSegments", count)
+    }
 }
 
 /// A planned project the chooser offers to continue.
@@ -64,10 +91,10 @@ struct StudioStartPlanItem: Equatable, Identifiable, Sendable {
     /// "2 segments to record · 5/12/2025".
     var detail: String { "\(toRecord) · \(date)" }
 
-    var accessibleName: String { "\(name), \(toRecord), last worked on \(date)" }
+    var accessibleName: String { L10n.format("StudioPlanName", name, toRecord, date) }
 
     private var toRecord: String {
-        openSegmentCount == 1 ? "1 segment to record" : "\(openSegmentCount) segments to record"
+        L10n.count("StudioRecordSegments", openSegmentCount)
     }
 
     private var date: String { lastUsedAt.formatted(date: .numeric, time: .omitted) }
@@ -83,8 +110,8 @@ struct StudioStartPlanItem: Equatable, Identifiable, Sendable {
     static func continueSummary(_ plans: [StudioStartPlanItem]) -> String {
         switch plans.count {
         case 0: return ""
-        case 1: return "Pick up “\(plans[0].name)” where you left off."
-        default: return "\(plans.count) planned projects still have segments to record."
+        case 1: return L10n.format("StudioContinueOne", plans[0].name)
+        default: return L10n.format("StudioContinueMany", plans.count)
         }
     }
 }
@@ -103,13 +130,18 @@ enum StudioStartImportOutcome: Equatable, Sendable {
         do {
             let (id, warnings) = try store.importTemplate(from: url, replace: replace)
             let name = (try? store.get(id).template.name) ?? id
-            return .imported(id: id, notice: StudioPlanTemplateReadResult.describeWarnings(name, count: warnings.count))
+            let notice: String? = switch warnings.count {
+            case 0: nil
+            case 1: L10n.format("StudioTemplateWarning", name)
+            default: L10n.format("StudioTemplateWarnings", warnings.count, name)
+            }
+            return .imported(id: id, notice: notice)
         } catch StudioPlanTemplateStoreError.exists(let id) {
-            return .exists("You already have a template named “\(id)”. Replace it with this one?")
+            return .exists(L10n.format("StudioConfirmReplace", id))
         } catch let error as StudioPlanTemplateInvalid {
-            return .failed("This file can't be used as a template. \(error.localizedDescription)")
+            return .failed(L10n.format("StudioInvalidTemplate", error.localizedDescription))
         } catch {
-            return .failed("Tiny Clips couldn't import the template. \(error.localizedDescription)")
+            return .failed(L10n.format("StudioImportFailed", error.localizedDescription))
         }
     }
 }
@@ -208,7 +240,7 @@ final class StudioStartModel: ObservableObject {
             case .success:
                 self.load()
             case .failure(let error):
-                let message = "Tiny Clips couldn't change template visibility. \(error.localizedDescription)"
+                let message = L10n.format("StudioVisibilityFailed", error.localizedDescription)
                 self.importMessage = message
                 AccessibilityAnnouncementService.shared.announceError(message)
             }
@@ -238,7 +270,7 @@ final class StudioStartPanel: NSWindow, NSWindowDelegate {
         self.onComplete = onComplete
         delegate = self
         isReleasedWhenClosed = false
-        title = "Start a Studio video"
+        title = L10n.text("StudioStartTitle")
         hostController.view = NSHostingView(rootView: StudioStartView(
             model: model,
             onChoose: { [weak self] choice in self?.choose(choice) },
@@ -273,9 +305,9 @@ final class StudioStartPanel: NSWindow, NSWindowDelegate {
     private func chooseTemplateFile() {
         guard attachedSheet == nil, !model.isImporting else { return }
         let panel = NSOpenPanel()
-        panel.title = "Import Template"
-        panel.message = "Choose a Tiny Clips plan template file to add to your templates and start a plan from."
-        panel.prompt = "Import"
+        panel.title = L10n.text("StudioImportTitle")
+        panel.message = L10n.text("StudioImportPrompt")
+        panel.prompt = L10n.text("StudioImport")
         panel.allowedContentTypes = [.json]
         panel.allowsMultipleSelection = false
         panel.canChooseDirectories = false
@@ -340,7 +372,7 @@ private struct StudioStartView: View {
         VStack(alignment: .leading, spacing: 0) {
             Group {
                 switch model.page {
-                case .start: startPage
+                case .start: ScrollView { startPage }
                 case .templates: templatesPage
                 case .plans: plansPage
                 }
@@ -360,18 +392,18 @@ private struct StudioStartView: View {
     private var startPage: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("How do you want to start?")
+                Text(L10n.text("StudioStartHeading"))
                     .font(.title2.bold())
                     .accessibilityAddTraits(.isHeader)
-                Text("Record right away, or plan your video as a storyboard of segments and record them one at a time.")
+                Text(L10n.text("StudioStartDescription"))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             .padding(.bottom, 4)
 
             StudioStartCard(
-                title: "Record now",
-                detail: "Pick what to record and start. Studio opens when you stop.",
+                title: L10n.text("StudioStartRecord"),
+                detail: L10n.text("StudioStartRecordDetail"),
                 systemImage: "record.circle"
             ) {
                 onChoose(.recordNow)
@@ -381,8 +413,8 @@ private struct StudioStartView: View {
             .accessibilityIdentifier("StudioStartRecordNow")
 
             StudioStartCard(
-                title: "Plan a video",
-                detail: "Write a storyboard of segments first, then record each one.",
+                title: L10n.text("StudioStartPlan"),
+                detail: L10n.text("StudioStartPlanDetail"),
                 systemImage: "list.bullet.rectangle"
             ) {
                 onChoose(.planBlank)
@@ -390,10 +422,9 @@ private struct StudioStartView: View {
             .accessibilityIdentifier("StudioStartPlanVideo")
 
             StudioStartCard(
-                title: "Start from a template",
-                detail: "Start with a basic video, tutorial, or feature announcement.",
+                title: L10n.text("StudioStartTemplate"),
+                detail: L10n.text("StudioStartTemplateDetail"),
                 systemImage: "doc.on.doc",
-                hint: "Start with a basic video, tutorial, or feature announcement.",
                 showsChevron: true
             ) {
                 model.page = .templates
@@ -402,7 +433,7 @@ private struct StudioStartView: View {
 
             if !model.plans.isEmpty {
                 StudioStartCard(
-                    title: "Continue a planned project",
+                    title: L10n.text("StudioStartContinue"),
                     detail: model.continueSummary,
                     systemImage: "arrow.uturn.forward",
                     showsChevron: model.plans.count > 1
@@ -417,10 +448,10 @@ private struct StudioStartView: View {
             }
 
             StudioStartCard(
-                title: "Open a Studio project",
-                detail: "Open a project you saved from Studio.",
+                title: L10n.text("StudioStartOpen"),
+                detail: L10n.text("StudioStartOpenDetail"),
                 systemImage: "folder",
-                hint: "Choose a saved Tiny Clips project and open it in Studio."
+                hint: L10n.text("StudioStartOpenHint")
             ) {
                 onOpenProject()
             }
@@ -432,15 +463,15 @@ private struct StudioStartView: View {
 
     private var templatesPage: some View {
         VStack(alignment: .leading, spacing: 12) {
-            pageHeader("Start from a template")
+            pageHeader(L10n.text("StudioStartTemplate"))
             if !model.isLoaded {
-                ProgressView("Loading templates…")
+                ProgressView(L10n.text("StudioLoadingTemplates"))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         if model.templates.isEmpty {
-                            Text("No templates are available. Import a template file to start from it.")
+                            Text(L10n.text("StudioEmptyTemplates"))
                                 .foregroundStyle(.secondary)
                         }
                         ForEach(model.templates) { template in
@@ -449,7 +480,7 @@ private struct StudioStartView: View {
                                 detail: template.detail,
                                 description: template.description,
                                 accessibleName: template.accessibleName,
-                                hint: "Creates a plan from this template and opens it in Studio."
+                                hint: L10n.text("StudioTemplateHint")
                             ) {
                                 onChoose(.template(id: template.id, notice: nil))
                             }
@@ -457,32 +488,32 @@ private struct StudioStartView: View {
                     }
                     .padding(.trailing, 4)
                 }
-                .accessibilityLabel("Templates")
+                .accessibilityLabel(L10n.text("StudioTemplates"))
             }
             if let message = model.importMessage {
                 importMessage(message)
             }
-            Menu("Built-in Templates") {
+            Menu(L10n.text("StudioBuiltInTemplates")) {
                 ForEach(model.builtInTemplates) { template in
-                    Toggle(template.name, isOn: Binding(
+                    Toggle(template.displayName, isOn: Binding(
                         get: { !template.isHidden },
                         set: { model.setTemplateHidden(template.id, hidden: !$0) }
                     ))
                 }
             }
-            .accessibilityLabel("Show or hide built-in templates")
+            .accessibilityLabel(L10n.text("StudioBuiltInHint"))
             Button(action: onImport) {
-                Label("Import Template File…", systemImage: "square.and.arrow.down")
+                Label(L10n.text("StudioImportFile"), systemImage: "square.and.arrow.down")
             }
             .disabled(model.isImporting)
-            .accessibilityHint("Choose a Tiny Clips plan template file, add it to your templates, and start a plan from it.")
+            .accessibilityHint(L10n.text("StudioImportHint"))
             .accessibilityIdentifier("StudioStartImportTemplate")
         }
     }
 
     private var plansPage: some View {
         VStack(alignment: .leading, spacing: 12) {
-            pageHeader("Continue a planned project")
+            pageHeader(L10n.text("StudioStartContinue"))
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(model.plans) { plan in
@@ -491,7 +522,7 @@ private struct StudioStartView: View {
                             detail: plan.detail,
                             description: nil,
                             accessibleName: plan.accessibleName,
-                            hint: "Opens the project in Studio on its next segment to record."
+                            hint: L10n.text("StudioPlanHint")
                         ) {
                             onChoose(.continuePlan(projectID: plan.id))
                         }
@@ -499,7 +530,7 @@ private struct StudioStartView: View {
                 }
                 .padding(.trailing, 4)
             }
-            .accessibilityLabel("Planned projects")
+            .accessibilityLabel(L10n.text("StudioPlans"))
         }
     }
 
@@ -509,10 +540,10 @@ private struct StudioStartView: View {
                 model.clearImportMessage()
                 model.page = .start
             } label: {
-                Label("Back", systemImage: "chevron.left")
+                Label(L10n.text("StudioBack"), systemImage: "chevron.left")
             }
             .keyboardShortcut("[", modifiers: .command)
-            .accessibilityHint("Goes back to the ways to start.")
+            .accessibilityHint(L10n.text("StudioBackHint"))
             Text(title)
                 .font(.title3.bold())
                 .accessibilityAddTraits(.isHeader)
@@ -528,10 +559,10 @@ private struct StudioStartView: View {
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if model.importNeedsReplace {
-                Button("Replace", action: onReplace)
+                Button(L10n.text("StudioReplace"), action: onReplace)
                     .disabled(model.isImporting)
-                    .accessibilityLabel("Replace template")
-                    .accessibilityHint("Replace your template of the same name with the one in this file, and start a plan from it.")
+                    .accessibilityLabel(L10n.text("StudioReplaceName"))
+                    .accessibilityHint(L10n.text("StudioReplaceHint"))
             }
         }
         .padding(10)
@@ -541,15 +572,16 @@ private struct StudioStartView: View {
 
     private var footer: some View {
         HStack(spacing: 12) {
-            Toggle("Don't ask again, always record now", isOn: $model.dontAskAgain)
+            Toggle(L10n.text("StudioDontAsk"), isOn: $model.dontAskAgain)
                 .toggleStyle(.checkbox)
-                .help("Next time, start recording right away. You can turn this question back on in Settings, under Studio.")
-                .accessibilityHint("Next time, start recording right away. You can turn this question back on in Settings, under Studio.")
+                .fixedSize(horizontal: false, vertical: true)
+                .help(L10n.text("StudioDontAskHint"))
+                .accessibilityHint(L10n.text("StudioDontAskHint"))
                 .accessibilityIdentifier("StudioStartDontAskAgain")
             Spacer()
-            Button("Cancel", action: onCancel)
+            Button(L10n.text("StudioCancel"), action: onCancel)
                 .keyboardShortcut(.cancelAction)
-                .accessibilityHint("Close without starting anything.")
+                .accessibilityHint(L10n.text("StudioCancelHint"))
         }
     }
 }

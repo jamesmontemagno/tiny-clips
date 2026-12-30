@@ -50,6 +50,8 @@ Rules:
 
 ## Accessibility and Theming
 
+- Follow [localization](localization.instructions.md) for XAML, C# and package text.
+  Give localized Settings cards and expanders a stable `x:Name` for search navigation.
 - Ensure keyboard access for tray menu actions, dialogs, and editing flows.
 - Add/update automation names and labels for icon-only or custom controls.
 - Preserve light/dark/system theme behavior and do not hardcode colors that break contrast.

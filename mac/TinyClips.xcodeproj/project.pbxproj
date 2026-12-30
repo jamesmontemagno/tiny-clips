@@ -7,6 +7,12 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		B72000000000000000000001 /* L10n.swift in Sources */ = {isa = PBXBuildFile; fileRef = A72000000000000000000001 /* L10n.swift */; };
+		B72000000000000000000002 /* L10n.swift in Sources */ = {isa = PBXBuildFile; fileRef = A72000000000000000000001 /* L10n.swift */; };
+		B72000000000000000000003 /* AppStrings.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = A72000000000000000000002 /* AppStrings.xcstrings */; };
+		B72000000000000000000004 /* AppStrings.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = A72000000000000000000002 /* AppStrings.xcstrings */; };
+		B72000000000000000000005 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = A72000000000000000000003 /* InfoPlist.xcstrings */; };
+		B72000000000000000000006 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = A72000000000000000000003 /* InfoPlist.xcstrings */; };
 		B71300000000000000000001 /* BackgroundGallery.swift in Sources */ = {isa = PBXBuildFile; fileRef = A71300000000000000000001 /* BackgroundGallery.swift */; };
 		B71300000000000000000002 /* BackgroundGallery.swift in Sources */ = {isa = PBXBuildFile; fileRef = A71300000000000000000001 /* BackgroundGallery.swift */; };
 		B71300000000000000000003 /* backgrounds in Resources */ = {isa = PBXBuildFile; fileRef = A71300000000000000000002 /* backgrounds */; };
@@ -472,6 +478,9 @@
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXFileReference section */
+		A72000000000000000000001 /* L10n.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = L10n.swift; sourceTree = "<group>"; };
+		A72000000000000000000002 /* AppStrings.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = AppStrings.xcstrings; sourceTree = "<group>"; };
+		A72000000000000000000003 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		A71300000000000000000001 /* BackgroundGallery.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundGallery.swift; sourceTree = "<group>"; };
 		A71300000000000000000002 /* backgrounds */ = {isa = PBXFileReference; lastKnownFileType = folder; name = backgrounds; path = ../shared/backgrounds; sourceTree = SOURCE_ROOT; };
 		A71400000000000000000001 /* WhatsNew.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = WhatsNew.xcassets; path = ../shared/WhatsNew.xcassets; sourceTree = SOURCE_ROOT; };
@@ -800,6 +809,8 @@
 				A71300000000000000000002 /* backgrounds */,
 				A71400000000000000000001 /* WhatsNew.xcassets */,
 				A10000000000000000000001 /* TinyClipsApp.swift */,
+				A72000000000000000000002 /* AppStrings.xcstrings */,
+				A72000000000000000000003 /* InfoPlist.xcstrings */,
 				A10000000000000000000024 /* CaptureManager.swift */,
 				C10000000000000000000003 /* Models */,
 				C10000000000000000000004 /* Views */,
@@ -950,6 +961,7 @@
 				A1000000000000000000000F /* SparkleController.swift */,
 				A1000000000000000000003A /* SingleInstanceCoordinator.swift */,
 				D8A0C0DE0000000000000001 /* AppChannel.swift */,
+				A72000000000000000000001 /* L10n.swift */,
 				A1000000000000000000003B /* TextRecognitionService.swift */,
 				D51700000000000000000003 /* SensitiveTextDetection.swift */,
 				A10000000000000000000017 /* HotKeyManager.swift */,
@@ -1210,6 +1222,14 @@
 			hasScannedForEncodings = 0;
 			knownRegions = (
 				en,
+				es,
+				fr,
+				de,
+				"pt-BR",
+				it,
+				ja,
+				"zh-Hans",
+				ko,
 				Base,
 			);
 			mainGroup = C10000000000000000000001;
@@ -1235,6 +1255,8 @@
 			files = (
 				B71300000000000000000003 /* backgrounds in Resources */,
 				B71400000000000000000001 /* WhatsNew.xcassets in Resources */,
+				B72000000000000000000003 /* AppStrings.xcstrings in Resources */,
+				B72000000000000000000005 /* InfoPlist.xcstrings in Resources */,
 				AB700000000000000000001E /* commands.json in Resources */,
 				D51700000000000000000011 /* sensitive-text-patterns.json in Resources */,
 				B61550000000000000000005 /* StudioMagnify.hlsl in Resources */,
@@ -1251,6 +1273,8 @@
 			files = (
 				B71300000000000000000004 /* backgrounds in Resources */,
 				B71400000000000000000002 /* WhatsNew.xcassets in Resources */,
+				B72000000000000000000004 /* AppStrings.xcstrings in Resources */,
+				B72000000000000000000006 /* InfoPlist.xcstrings in Resources */,
 				AC700000000000000000001E /* commands.json in Resources */,
 				D51700000000000000000012 /* sensitive-text-patterns.json in Resources */,
 				B61550000000000000000006 /* StudioMagnify.hlsl in Resources */,
@@ -1324,6 +1348,7 @@
 				B10000000000000000000039 /* IdleSleepAssertion.swift in Sources */,
 				B1000000000000000000003A /* SingleInstanceCoordinator.swift in Sources */,
 				D8A0C0DE0000000000000002 /* AppChannel.swift in Sources */,
+				B72000000000000000000001 /* L10n.swift in Sources */,
 				B1000000000000000000003B /* TextRecognitionService.swift in Sources */,
 				D51700000000000000000001 /* SensitiveTextDetection.swift in Sources */,
 				B1000000000000000000000F /* GifTrimmerWindow.swift in Sources */,
@@ -1519,6 +1544,7 @@
 				B20000000000000000000039 /* IdleSleepAssertion.swift in Sources */,
 				B2000000000000000000003A /* SingleInstanceCoordinator.swift in Sources */,
 				D8A0C0DE0000000000000003 /* AppChannel.swift in Sources */,
+				B72000000000000000000002 /* L10n.swift in Sources */,
 				B2000000000000000000003B /* TextRecognitionService.swift in Sources */,
 				D51700000000000000000002 /* SensitiveTextDetection.swift in Sources */,
 				B2000000000000000000000F /* GifTrimmerWindow.swift in Sources */,

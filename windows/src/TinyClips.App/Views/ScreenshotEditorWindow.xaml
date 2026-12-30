@@ -6,7 +6,6 @@
     xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
     xmlns:editor="using:TinyClips.App.ScreenshotEditor"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
-    Title="Tiny Clips — Edit Screenshot"
     mc:Ignorable="d">
     <Window.SystemBackdrop>
         <MicaBackdrop />
@@ -23,10 +22,10 @@
         <!--  Native WinUI TitleBar: icon, title, drag region, and DWM chrome.  -->
         <TitleBar
             x:Name="AppTitleBar"
+            x:Uid="EditorTitleBar"
             Grid.Row="0"
             AutomationProperties.AutomationId="ScreenshotEditorTitleBar"
-            IsPaneToggleButtonVisible="False"
-            Title="Edit Screenshot">
+            IsPaneToggleButtonVisible="False">
             <TitleBar.IconSource>
                 <ImageIconSource ImageSource="/Assets/AppIcon.ico" />
             </TitleBar.IconSource>
@@ -57,22 +56,21 @@
                     <StackPanel MinHeight="{StaticResource EditorCommandRowHeight}" Margin="2,0,0,0" Orientation="Horizontal">
                         <Button
                             x:Name="OutputScaleButton"
+                            x:Uid="EditorOutputScale"
                             Margin="{StaticResource EditorCommandMargin}"
                             MinHeight="{StaticResource EditorCommandHeight}"
                             Padding="8,0"
                             AutomationProperties.AutomationId="EditorOutputScaleButton"
-                            AutomationProperties.Name="Output resolution"
                             Background="Transparent"
-                            BorderThickness="0"
-                            ToolTipService.ToolTip="Choose the resolution used when copying or saving the image">
+                            BorderThickness="0">
                             <Button.Flyout>
                                 <Flyout Placement="Bottom">
                                     <StackPanel Width="280" Padding="16" Spacing="12">
                                         <TextBlock
-                                            Text="Export scale"
+                                            x:Uid="EditorExportScale"
                                             Style="{ThemeResource SubtitleTextBlockStyle}" />
                                         <TextBlock
-                                            Text="Choose the resolution used when copying or saving the image."
+                                            x:Uid="EditorExportScaleHint"
                                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                             TextWrapping="Wrap" />
                                         <Grid ColumnSpacing="12">
@@ -83,7 +81,7 @@
                                             <Slider
                                                 x:Name="OutputScaleSlider"
                                                 AutomationProperties.AutomationId="EditorOutputScaleSlider"
-                                                AutomationProperties.Name="Export output scale"
+                                                x:Uid="EditorScaleSlider"
                                                 LargeChange="10"
                                                 Maximum="100"
                                                 Minimum="10"
@@ -115,71 +113,65 @@
                 </CommandBar.Content>
                 <AppBarButton
                     x:Name="UndoButton"
+                    x:Uid="EditorUndoCommand"
                     AutomationProperties.AutomationId="EditorUndoButton"
                     Click="OnUndo"
                     DynamicOverflowOrder="5"
-                    IsEnabled="False"
-                    Label="Undo"
-                    ToolTipService.ToolTip="Undo (Ctrl+Z)">
+                    IsEnabled="False">
                     <AppBarButton.Icon>
                         <FontIcon Glyph="&#xE7A7;" />
                     </AppBarButton.Icon>
                 </AppBarButton>
                 <AppBarButton
                     x:Name="RedoButton"
+                    x:Uid="EditorRedoCommand"
                     AutomationProperties.AutomationId="EditorRedoButton"
                     Click="OnRedo"
                     DynamicOverflowOrder="4"
-                    IsEnabled="False"
-                    Label="Redo"
-                    ToolTipService.ToolTip="Redo (Ctrl+Y or Ctrl+Shift+Z)">
+                    IsEnabled="False">
                     <AppBarButton.Icon>
                         <FontIcon Glyph="&#xE7A6;" />
                     </AppBarButton.Icon>
                 </AppBarButton>
                 <AppBarButton
                     x:Name="DeleteButton"
+                    x:Uid="EditorDeleteCommand"
                     AutomationProperties.AutomationId="EditorDeleteButton"
                     Click="OnDeleteSelected"
                     DynamicOverflowOrder="2"
                     Icon="Delete"
-                    IsEnabled="False"
-                    Label="Delete"
-                    ToolTipService.ToolTip="Delete selected (Del)" />
+                    IsEnabled="False" />
                 <AppBarButton
                     x:Name="ResetButton"
+                    x:Uid="EditorResetCommand"
                     AutomationProperties.AutomationId="EditorResetButton"
                     Click="OnReset"
                     DynamicOverflowOrder="3"
                     Icon="Refresh"
-                    IsEnabled="False"
-                    Label="Reset"
-                    ToolTipService.ToolTip="Reset all edits" />
+                    IsEnabled="False" />
                 <AppBarButton
                     x:Name="CopyButton"
+                    x:Uid="EditorCopyCommand"
                     AutomationProperties.AutomationId="EditorCopyButton"
                     Click="OnCopy"
                     DynamicOverflowOrder="6"
-                    Icon="Copy"
-                    Label="Copy"
-                    ToolTipService.ToolTip="Copy to clipboard (Ctrl+C)" />
+                    Icon="Copy" />
                 <AppBarElementContainer DynamicOverflowOrder="7">
                     <DropDownButton
                         x:Name="SaveButton"
+                        x:Uid="EditorSaveCommand"
                         AutomationProperties.AutomationId="EditorSaveButton"
-                        AutomationProperties.Name="Save"
-                        Style="{StaticResource EditorCommandDropDownButtonStyle}"
-                        ToolTipService.ToolTip="Save or save as">
+                        Style="{StaticResource EditorCommandDropDownButtonStyle}">
                         <StackPanel Orientation="Horizontal" Spacing="8">
                             <FontIcon FontSize="16" Glyph="&#xE74E;" />
-                            <TextBlock VerticalAlignment="Center" Text="Save" />
+                            <TextBlock VerticalAlignment="Center" x:Uid="EditorSaveLabel" />
                         </StackPanel>
                         <DropDownButton.Flyout>
                             <MenuFlyout Placement="BottomEdgeAlignedLeft">
-                                <MenuFlyoutItem x:Name="SaveItem" Text="Save" Icon="Save" Click="OnSave"
+                                <MenuFlyoutItem x:Name="SaveItem" x:Uid="EditorSaveLabel" Icon="Save" Click="OnSave"
                                                 AutomationProperties.AutomationId="EditorSaveItem"
                                                 KeyboardAcceleratorTextOverride="Ctrl+S" />
-                                <MenuFlyoutItem x:Name="SaveAsButton" Text="Save As…" Icon="SaveLocal" Click="OnSaveCopy"
+                                <MenuFlyoutItem x:Name="SaveAsButton" x:Uid="EditorSaveAsLabel" Icon="SaveLocal" Click="OnSaveCopy"
                                                 AutomationProperties.AutomationId="EditorSaveAsButton"
                                                 KeyboardAcceleratorTextOverride="Ctrl+Shift+S" />
                             </MenuFlyout>
@@ -190,36 +182,33 @@
                 <AppBarButton
                     x:Name="MoreButton"
                     AutomationProperties.AutomationId="EditorMoreButton"
-                    AutomationProperties.Name="More"
+                    x:Uid="EditorControlMoreName"
                     DynamicOverflowOrder="1"
-                    Label="More"
                     LabelPosition="Collapsed"
-                    Width="44"
-                    ToolTipService.ToolTip="More screenshot actions">
+                    Width="44">
                     <AppBarButton.Icon>
                         <FontIcon Glyph="&#xE712;" />
                     </AppBarButton.Icon>
                     <AppBarButton.Flyout>
                         <MenuFlyout Placement="BottomEdgeAlignedRight">
-                            <MenuFlyoutItem x:Name="OpenSaveFolderButton" Text="Open Folder" Icon="Folder"
+                            <MenuFlyoutItem x:Name="OpenSaveFolderButton" x:Uid="EditorFolderItem" Icon="Folder"
                                             AutomationProperties.AutomationId="EditorOpenFolderButton" Click="OnOpenSaveFolder" />
-                            <MenuFlyoutItem x:Name="PinButton" Text="Pin to screen" Icon="Pin" IsEnabled="False"
+                            <MenuFlyoutItem x:Name="PinButton" x:Uid="EditorPinItem" Icon="Pin" IsEnabled="False"
                                             AutomationProperties.AutomationId="EditorPinButton" Click="OnPin" />
-                            <MenuFlyoutSubItem x:Name="ReplaceImageButton" Text="Replace image" Icon="Pictures"
+                            <MenuFlyoutSubItem x:Name="ReplaceImageButton" x:Uid="EditorReplaceItem" Icon="Pictures"
                                                AutomationProperties.AutomationId="EditorReplaceImageButton">
-                                <MenuFlyoutItem Text="Choose file…" Click="OnChooseReplacement"
+                                <MenuFlyoutItem x:Uid="EditorChooseItem" Click="OnChooseReplacement"
                                                 AutomationProperties.AutomationId="EditorReplaceFromFile" />
-                                <MenuFlyoutItem x:Name="CaptureReplacementItem" Text="Capture replacement…" Click="OnCaptureReplacement"
+                                <MenuFlyoutItem x:Name="CaptureReplacementItem" x:Uid="EditorCaptureItem" Click="OnCaptureReplacement"
                                                 AutomationProperties.AutomationId="EditorCaptureReplacement" />
                             </MenuFlyoutSubItem>
                             <MenuFlyoutSeparator />
-                            <MenuFlyoutItem x:Name="DeleteScreenshotButton" Text="Delete screenshot…" Icon="Delete"
+                            <MenuFlyoutItem x:Name="DeleteScreenshotButton" x:Uid="EditorDeleteItem" Icon="Delete"
                                             AutomationProperties.AutomationId="EditorDeleteScreenshotButton"
-                                            AutomationProperties.Name="Delete original screenshot" Click="OnDeleteScreenshot" />
+                                            Click="OnDeleteScreenshot" />
                             <MenuFlyoutSeparator />
-                            <MenuFlyoutItem x:Name="CloseAllEditorsItem" Text="Close all screenshot editors" Icon="Cancel"
+                            <MenuFlyoutItem x:Name="CloseAllEditorsItem" x:Uid="EditorControlCloseAllScreenshotEditorsText" Icon="Cancel"
                                             AutomationProperties.AutomationId="EditorCloseAllEditorsItem"
-                                            AutomationProperties.HelpText="Closes every open screenshot editor. Editors with unsaved work ask first."
                                             KeyboardAcceleratorTextOverride="Ctrl+Shift+W" Click="OnCloseAllEditors" />
                         </MenuFlyout>
                     </AppBarButton.Flyout>
@@ -231,7 +220,7 @@
             <InfoBar x:Name="ScreenshotOutputStatus" Margin="16,0,16,10"
                      AutomationProperties.AutomationId="ScreenshotEditorOutputStatus"
                      AutomationProperties.LiveSetting="Polite" IsOpen="False" Severity="Warning"
-                     Title="Screenshot needs attention" />
+                     x:Uid="EditorWarning" />
             <Grid x:Name="PrivacyBanner" Visibility="Collapsed" Margin="16,0,16,10" Padding="12,8"
                   Background="{ThemeResource CardBackgroundFillColorDefaultBrush}" ColumnSpacing="8"
                   CornerRadius="{ThemeResource ControlCornerRadius}">
@@ -242,9 +231,9 @@
                 </Grid.ColumnDefinitions>
                 <TextBlock x:Name="PrivacyMessage" TextWrapping="Wrap" VerticalAlignment="Center"
                            AutomationProperties.LiveSetting="Polite" AutomationProperties.AutomationId="EditorPrivacyStatus" />
-                <Button x:Name="OutsideButton" Grid.Column="1" Content="Outside frame…" Click="OnOutsideMarks"
+                <Button x:Name="OutsideButton" Grid.Column="1" x:Uid="OverlayUIOutside" Click="OnOutsideMarks"
                         AutomationProperties.AutomationId="EditorOutsideMarks" />
-                <Button x:Name="ReviewButton" Grid.Column="2" Content="Review privacy…" Click="OnReviewPrivacy"
+                <Button x:Name="ReviewButton" Grid.Column="2" x:Uid="OverlayUIReview" Click="OnReviewPrivacy"
                         Style="{ThemeResource AccentButtonStyle}" AutomationProperties.AutomationId="EditorPrivacyReview" />
             </Grid>
         </StackPanel>
@@ -271,21 +260,21 @@
                         <ScrollViewer MaxHeight="520" VerticalScrollBarVisibility="Auto">
                             <StackPanel Width="284" Spacing="10">
                                 <TextBlock x:Name="SensitiveTextTitle" TextWrapping="Wrap" Style="{ThemeResource SubtitleTextBlockStyle}" />
-                                <TextBlock Text="On-device OCR can miss text, including wrapped phrases. Review the entire image before sharing."
+                                <TextBlock x:Uid="OverlayUIOcrWarning"
                                            TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                                 <StackPanel x:Name="PhraseSearchPanel" Spacing="6" Visibility="Collapsed">
                                     <Border x:Name="PhraseInputHost" />
-                                    <TextBlock Text="Matches whole words on one line, ignoring case and extra spaces. Lenses are hidden during review."
+                                    <TextBlock x:Uid="OverlayUIPhraseHint"
                                                TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}" />
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <Button x:Name="SensitiveTextFindAgain" Content="Find again" Click="OnSensitiveTextFindAgain"
+                                    <Button x:Name="SensitiveTextFindAgain" Click="OnSensitiveTextFindAgain"
                                             AutomationProperties.AutomationId="EditorSensitiveTextFindAgain" />
-                                    <Button Content="Cancel" Click="OnSensitiveTextCancel"
+                                    <Button x:Uid="EditorControlCancelContent" Click="OnSensitiveTextCancel"
                                             AutomationProperties.AutomationId="EditorSensitiveTextCancel" />
                                 </StackPanel>
                                 <ProgressBar x:Name="SensitiveTextProgress" IsIndeterminate="True" Visibility="Collapsed"
-                                             AutomationProperties.Name="Finding sensitive text locally" />
+                                             x:Uid="OverlayUIOcrProgress" />
                                 <TextBlock x:Name="SensitiveTextStatus" TextWrapping="Wrap"
                                            AutomationProperties.LiveSetting="Polite" />
                                 <StackPanel x:Name="SensitiveTextReviewPanel" Spacing="12" Visibility="Collapsed">
@@ -294,28 +283,25 @@
                                                AutomationProperties.AutomationId="EditorSensitiveTextValue" />
                                     <TextBlock x:Name="SensitiveTextDecision" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite" />
                                     <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <Button x:Name="SensitiveTextPrevious" Content="Previous" Click="OnSensitiveTextPrevious"
+                                        <Button x:Name="SensitiveTextPrevious" x:Uid="OverlayUIPrevious" Click="OnSensitiveTextPrevious"
                                                 AutomationProperties.AutomationId="EditorSensitiveTextPrevious" />
-                                        <Button x:Name="SensitiveTextNext" Content="Next" Click="OnSensitiveTextNext"
+                                        <Button x:Name="SensitiveTextNext" x:Uid="EditorControlNextContent" Click="OnSensitiveTextNext"
                                                 AutomationProperties.AutomationId="EditorSensitiveTextNext" />
                                     </StackPanel>
                                     <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <Button Content="Approve" Click="OnSensitiveTextApprove"
-                                                AutomationProperties.AutomationId="EditorSensitiveTextApprove"
-                                                AutomationProperties.Name="Approve this suggestion for redaction" />
-                                        <Button Content="Dismiss" Click="OnSensitiveTextDismiss"
-                                                AutomationProperties.AutomationId="EditorSensitiveTextDismiss"
-                                                AutomationProperties.Name="Dismiss this suggestion" />
+                                        <Button x:Uid="OverlayUIApprove" Click="OnSensitiveTextApprove"
+                                                AutomationProperties.AutomationId="EditorSensitiveTextApprove" />
+                                        <Button x:Uid="OverlayUIDismiss" Click="OnSensitiveTextDismiss"
+                                                AutomationProperties.AutomationId="EditorSensitiveTextDismiss" />
                                     </StackPanel>
-                                    <Button x:Name="SensitiveTextApproveAll" Content="Approve all remaining"
+                                    <Button x:Name="SensitiveTextApproveAll" x:Uid="OverlayUIApproveAll"
                                             Click="OnSensitiveTextApproveAll" IsEnabled="False"
-                                            AutomationProperties.AutomationId="EditorSensitiveTextApproveAll"
-                                            AutomationProperties.HelpText="Approves every suggestion you have not dismissed. Nothing changes until you apply." />
+                                            AutomationProperties.AutomationId="EditorSensitiveTextApproveAll" />
                                 </StackPanel>
-                                <Button x:Name="SensitiveTextApply" Content="Apply approved redactions" IsEnabled="False"
+                                <Button x:Name="SensitiveTextApply" IsEnabled="False"
                                         Style="{ThemeResource AccentButtonStyle}" Click="OnSensitiveTextApply"
                                         AutomationProperties.AutomationId="EditorSensitiveTextApply" />
-                                <TextBlock Text="Nothing changes until you apply. Ctrl+Z undoes all masks from this batch."
+                                <TextBlock x:Uid="OverlayUIBatchHint"
                                            TextWrapping="Wrap" Style="{ThemeResource CaptionTextBlockStyle}"
                                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             </StackPanel>
@@ -345,32 +331,32 @@
             <Border Grid.Row="1" Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
                     CornerRadius="{ThemeResource ControlCornerRadius}">
                 <ScrollViewer x:Name="ProposalViewport" IsTabStop="True"
-                              AutomationProperties.AutomationId="EditorProposalViewport" AutomationProperties.Name="Output preview"
+                              AutomationProperties.AutomationId="EditorProposalViewport" x:Uid="OverlayUIOutputPreview"
                               HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
                               HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Disabled">
-                    <Image x:Name="ProposalImage" Stretch="Uniform" AutomationProperties.Name="Proposed output" />
+                    <Image x:Name="ProposalImage" Stretch="Uniform" x:Uid="OverlayUIProposedOutput" />
                 </ScrollViewer>
             </Border>
             <ScrollViewer Grid.Row="1" Grid.Column="1" Width="280" VerticalScrollBarVisibility="Auto"
                           AutomationProperties.AutomationId="EditorProposalDetails">
                 <StackPanel Spacing="12" Padding="0,0,16,0">
-                    <ComboBox x:Name="PlacementPicker" Header="Place existing marks and crop" HorizontalAlignment="Stretch"
+                    <ComboBox x:Name="PlacementPicker" x:Uid="OverlayUIPlacement" HorizontalAlignment="Stretch"
                               AutomationProperties.AutomationId="EditorProposalPlacement" SelectionChanged="OnPlacementChanged">
-                        <x:String>Scale to fit and center</x:String>
-                        <x:String>Keep pixel sizes and positions</x:String>
+                        <ComboBoxItem x:Uid="OverlayUIFit" />
+                        <ComboBoxItem x:Uid="OverlayUIKeepPixels" />
                     </ComboBox>
                     <TextBlock x:Name="ProposalDescription" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"
                                AutomationProperties.AutomationId="EditorProposalDescription" />
-                    <ToggleButton x:Name="ReviewActualSize" Content="Actual size" Click="OnReviewSize"
+                    <ToggleButton x:Name="ReviewActualSize" x:Uid="OverlayUIActualSize" Click="OnReviewSize"
                                   AutomationProperties.AutomationId="EditorReviewActualSize" />
-                    <Button x:Name="ReviewFind" Content="Find sensitive text…" Click="OnReviewFind"
+                    <Button x:Name="ReviewFind" x:Uid="OverlayUIReviewFind" Click="OnReviewFind"
                             AutomationProperties.AutomationId="EditorReviewFind" />
                     <StackPanel x:Name="ProposalWarnings" Spacing="12" />
                 </StackPanel>
             </ScrollViewer>
             <StackPanel Grid.Row="2" Grid.ColumnSpan="2" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
-                <ProgressRing x:Name="ProposalProgress" Width="22" Height="22" IsActive="False" AutomationProperties.Name="Rendering output" />
-                <Button x:Name="CancelProposal" Content="Cancel" Click="OnCancelProposal" AutomationProperties.AutomationId="EditorCancelProposal" />
+                <ProgressRing x:Name="ProposalProgress" Width="22" Height="22" IsActive="False" x:Uid="OverlayUIRendering" />
+                <Button x:Name="CancelProposal" Click="OnCancelProposal" AutomationProperties.AutomationId="EditorCancelProposal" />
                 <Button x:Name="ApplyProposal" Style="{ThemeResource AccentButtonStyle}" Click="OnApplyProposal"
                         AutomationProperties.AutomationId="EditorApplyProposal" />
             </StackPanel>

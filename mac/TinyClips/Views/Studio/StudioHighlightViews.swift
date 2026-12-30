@@ -47,6 +47,15 @@ struct StudioHighlightTag: View {
     }
 }
 
+private extension StudioLaneText {
+    static func highlight(_ item: StudioHighlightItem) -> String {
+        let detail = item.needsReview ? L10n.text("LaneUIReview") : seconds(item.duration)
+        return item.isStep
+            ? L10n.format("LaneUIStepHighlight", item.tag, item.name, detail)
+            : L10n.format("LaneUIHighlightDescription", item.tag, item.name, detail)
+    }
+}
+
 // MARK: - Menus
 
 /// The Highlights lane's + menu: the ways to add a highlight.
@@ -56,23 +65,23 @@ struct StudioHighlightAddCommands: View {
     var body: some View {
         // The shortcut is shown in the title only: the Studio window handles Shift-I itself, and a
         // menu key equivalent would take the key first and run this command instead.
-        Button("Highlight at Playhead  ⇧I") { viewModel.addHighlightAtPlayhead() }
-            .accessibilityLabel("Highlight at Playhead, Shift-I")
-            .help("A highlight of the scene under the playhead, at most 30 seconds. Shift-I starts one at the playhead; Shift-O ends one there.")
-        Button("From Trim Range") { viewModel.addHighlightFromTrimRange() }
+        Button(L10n.text("LaneUIHighlightAtPlayhead")) { viewModel.addHighlightAtPlayhead() }
+            .accessibilityLabel(L10n.text("LaneUIHighlightShortcut"))
+            .help(L10n.text("LaneUIHighlightHelp"))
+        Button(L10n.text("LaneUIFromTrim")) { viewModel.addHighlightFromTrimRange() }
         let chapters = viewModel.highlightChapters
-        Menu("From Chapter") {
+        Menu(L10n.text("LaneUIFromChapter")) {
             ForEach(chapters, id: \.id) { chapter in
-                Button(StudioPlanChapters.publicTitle(chapter.workingTitle) ?? "Untitled Chapter") {
+                Button(StudioPlanChapters.publicTitle(chapter.workingTitle) ?? L10n.text("LaneUIUntitledChapter")) {
                     viewModel.addHighlight(fromChapter: chapter)
                 }
             }
         }
         .disabled(chapters.isEmpty)
         let moments = viewModel.markedMoments
-        Menu("Around a Marked Moment") {
+        Menu(L10n.text("LaneUIAroundMoment")) {
             ForEach(Array(moments.enumerated()), id: \.offset) { index, moment in
-                Button("Moment \(index + 1) at \(VideoTrimRange.formatTime(moment.projectTime))") {
+                Button(L10n.format("LaneUIMoment", index + 1, VideoTrimRange.formatTime(moment.projectTime))) {
                     viewModel.addHighlight(around: moment)
                 }
             }
@@ -89,35 +98,35 @@ struct StudioHighlightCommands: View {
 
     var body: some View {
         if full {
-            Button("Play") { viewModel.playHighlight(item, loop: false) }
+            Button(L10n.text("LaneUIPlay")) { viewModel.playHighlight(item, loop: false) }
                 .disabled(item.needsReview)
-            Button("Loop") { viewModel.playHighlight(item, loop: true) }
-                .disabled(item.needsReview)
-            Divider()
-            Button("Jump to In") { viewModel.jumpToHighlight(item, out: false) }
-                .disabled(item.needsReview)
-            Button("Jump to Out") { viewModel.jumpToHighlight(item, out: true) }
+            Button(L10n.text("StudioLabelLoop")) { viewModel.playHighlight(item, loop: true) }
                 .disabled(item.needsReview)
             Divider()
-            Button("Rename…") { viewModel.renameHighlight(item) }
+            Button(L10n.text("LaneUIJumpIn")) { viewModel.jumpToHighlight(item, out: false) }
+                .disabled(item.needsReview)
+            Button(L10n.text("LaneUIJumpOut")) { viewModel.jumpToHighlight(item, out: true) }
+                .disabled(item.needsReview)
+            Divider()
+            Button(L10n.text("StudioLabelRename")) { viewModel.renameHighlight(item) }
                 .disabled(!viewModel.canEdit(item))
             if item.needsReview {
-                Button("Fix") { viewModel.fixHighlight(item) }
+                Button(L10n.text("StudioLabelFix")) { viewModel.fixHighlight(item) }
                     .disabled(!viewModel.canEdit(item))
             }
             Divider()
-            Button("Make GIF…") {
+            Button(L10n.text("StudioMakeGif")) {
                 viewModel.selectHighlight(item.key)
                 viewModel.makeGif(of: item)
             }
             .disabled(!viewModel.canUseFrame || item.needsReview || item.duration > StudioGifRange.longest + 0.000_001)
         }
-        Button("Export Video…") { viewModel.exportHighlightVideo(item) }
+        Button(L10n.text("StudioExportVideo")) { viewModel.exportHighlightVideo(item) }
             .disabled(!viewModel.canExport || item.needsReview)
-        Button("Duplicate") { viewModel.duplicateHighlight(item) }
+        Button(L10n.text("StudioLabelDuplicate")) { viewModel.duplicateHighlight(item) }
             .disabled(!viewModel.canEdit(item))
         Divider()
-        Button("Remove", role: .destructive) { viewModel.removeHighlight(item) }
+        Button(L10n.text("StudioLabelRemove"), role: .destructive) { viewModel.removeHighlight(item) }
             .disabled(!viewModel.canEdit(item))
     }
 }
@@ -136,20 +145,20 @@ struct StudioHighlightsMenu: View {
                 }
             }
         } label: {
-            Label("Highlights", systemImage: "highlighter")
+            Label(L10n.text("StudioLabelHighlights"), systemImage: "highlighter")
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)
         .buttonStyle(.bordered)
         .fixedSize()
-        .help("Select a highlight")
-        .accessibilityLabel("Highlights")
+        .help(L10n.text("LaneUISelectHighlight"))
+        .accessibilityLabel(L10n.text("StudioLabelHighlights"))
         .accessibilityValue("\(viewModel.highlightItems.count)")
     }
 
     private func menuTitle(_ item: StudioHighlightItem) -> String {
-        let length = item.needsReview ? "Needs review" : StudioHighlightText.lengthText(item.duration)
-        return "\(item.tag)  \(item.name)  (\(length))"
+        let length = item.needsReview ? L10n.text("LaneUIReview") : StudioLaneText.duration(item.duration)
+        return L10n.format("LaneUIHighlightMenuTitle", item.tag, item.name, length)
     }
 }
 
@@ -243,8 +252,8 @@ struct StudioHighlightsLane: View {
             .onChange(of: holding) { _, active in if !active { finish() } }
             .onDisappear { finish() }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Highlights")
-            .accessibilityHint(bands.isEmpty ? StudioHighlightText.emptyLane : "A list of the highlights on the selected clip.")
+            .accessibilityLabel(L10n.text("StudioLabelHighlights"))
+            .accessibilityHint(bands.isEmpty ? L10n.text("LaneUIEmptyHighlights") : L10n.text("LaneUIHighlightsHint"))
         }
         .frame(height: Self.height)
     }
@@ -256,22 +265,22 @@ struct StudioHighlightsLane: View {
             .fill(Color.primary.opacity(0.05))
             .contentShape(Rectangle())
             .gesture(trackGesture(usable: usable))
-            .help("Drag across here to mark a highlight. Hold Option to drag without snapping.")
+            .help(L10n.text("LaneUIDragHighlight"))
             .accessibilityHidden(true)
     }
 
     private var emptyState: some View {
         HStack(spacing: 8) {
-            Text(StudioHighlightText.emptyLane)
+            Text(L10n.text("LaneUIEmptyHighlights"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
                 .allowsHitTesting(false)
-            Button("Set In at Playhead") { viewModel.setHighlightInAtPlayhead() }
+            Button(L10n.text("LaneUISetIn")) { viewModel.setHighlightInAtPlayhead() }
                 .buttonStyle(.link)
                 .font(.caption)
                 .disabled(!viewModel.canEditHighlights)
-                .help("Start a highlight at the playhead (Shift-I)")
+                .help(L10n.text("LaneUISetInHelp"))
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 6)
@@ -326,14 +335,14 @@ struct StudioHighlightsLane: View {
                             .foregroundStyle(.orange)
                     }
                     if bandWidth >= 70 {
-                        Text(item.needsReview ? "\(item.name) · Needs review" : item.name)
+                        Text(item.needsReview ? L10n.format("LaneUIHighlightNeedsReview", item.name) : item.name)
                             .lineLimit(1)
                             .truncationMode(.tail)
                             .layoutPriority(-1)
                     }
                     Spacer(minLength: 0)
                     if bandWidth >= 120, !item.needsReview {
-                        Text(StudioHighlightText.lengthText(length))
+                        Text(StudioLaneText.duration(length))
                             .monospacedDigit()
                     }
                     if band.continuesAfter { notch(left: false, color: foreground) }
@@ -350,17 +359,17 @@ struct StudioHighlightsLane: View {
             .gesture(bandGesture(band, usable: usable))
             .contextMenu { StudioHighlightCommands(viewModel: viewModel, item: item) }
             .help(item.needsReview
-                  ? StudioHighlightText.needsReviewMessage
-                  : "\(item.name). Drag to move it, or select it and drag its ends. Hold Option to drag without snapping.")
+                  ? L10n.text("LaneUIReviewHelp")
+                  : L10n.format("LaneUIMoveHighlight", item.name))
             .accessibilityElement()
-            .accessibilityLabel(StudioHighlightText.accessibilityLabel(item))
+            .accessibilityLabel(StudioLaneText.highlight(item))
             .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction { viewModel.selectHighlight(item.key, revealing: true) }
-            .accessibilityAction(named: "Play") { viewModel.playHighlight(item, loop: false) }
-            .accessibilityAction(named: item.needsReview ? "Fix" : "Make GIF") {
+            .accessibilityAction(named: Text(L10n.text("LaneUIPlay"))) { viewModel.playHighlight(item, loop: false) }
+            .accessibilityAction(named: Text(item.needsReview ? L10n.text("StudioLabelFix") : L10n.text("LaneUIMakeGif"))) {
                 if item.needsReview { viewModel.fixHighlight(item) } else { viewModel.makeGif(of: item) }
             }
-            .accessibilityAction(named: "Remove") { viewModel.removeHighlight(item) }
+            .accessibilityAction(named: Text(L10n.text("StudioLabelRemove"))) { viewModel.removeHighlight(item) }
     }
 
     private func newBand(start: Double, end: Double, usable: CGFloat, height: CGFloat) -> some View {
@@ -418,11 +427,10 @@ struct StudioHighlightsLane: View {
             .contentShape(Rectangle())
             .pointerStyle(.columnResize)
             .gesture(handleGesture(band, isStart: isStart, laneTime: laneTime, usable: usable))
-            .help(isStart ? "Drag to change where this highlight starts (Shift-I sets it at the playhead)"
-                          : "Drag to change where this highlight ends (Shift-O sets it at the playhead)")
+            .help(isStart ? L10n.text("LaneUIHighlightStartHelp") : L10n.text("LaneUIHighlightEndHelp"))
             .accessibilityElement()
-            .accessibilityLabel(isStart ? "\(item.name) In" : "\(item.name) Out")
-            .accessibilityValue(item.range.map { StudioEditorModel.secondsText(isStart ? $0.lowerBound : $0.upperBound) } ?? "")
+            .accessibilityLabel(isStart ? L10n.format("LaneUIHighlightIn", item.name) : L10n.format("LaneUIHighlightOut", item.name))
+            .accessibilityValue(item.range.map { StudioLaneText.seconds(isStart ? $0.lowerBound : $0.upperBound) } ?? "")
             .accessibilityAdjustableAction { direction in
                 let frame = viewModel.highlightFrame
                 switch direction {
@@ -436,7 +444,7 @@ struct StudioHighlightsLane: View {
     private func timing(_ range: Range<Double>, laneEdge: Double, usable: CGFloat) -> some View {
         let x = min(usable, max(0, CGFloat(window.fraction(laneEdge)) * usable))
         let after = x < usable / 2
-        return Text("\(range.lowerBound, specifier: "%.2f") – \(range.upperBound, specifier: "%.2f") s · \(StudioHighlightText.lengthText(range.upperBound - range.lowerBound))")
+        return Text(L10n.format("LaneUIHighlightTiming", range.lowerBound, range.upperBound, StudioLaneText.duration(range.upperBound - range.lowerBound)))
             .font(.caption.monospacedDigit()).foregroundStyle(.primary)
             .padding(.horizontal, 5).padding(.vertical, 1)
             .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 4))
@@ -629,8 +637,8 @@ struct StudioHighlightsGutter: View {
         .buttonStyle(.borderless)
         .frame(width: StudioTimelineMetrics.iconColumnWidth)
         .disabled(!viewModel.canEditHighlights)
-        .help("Highlights: add a highlight")
-        .accessibilityLabel("Add Highlight")
+        .help(L10n.text("LaneUIAddHighlightHelp"))
+        .accessibilityLabel(L10n.text("LaneUIAddHighlight"))
     }
 }
 
@@ -651,41 +659,41 @@ struct StudioHighlightBar: View {
         HStack(spacing: 8) {
             StudioHighlightTag(item: item)
 
-            TextField("Name", text: $name)
+            TextField(L10n.text("StudioLabelName"), text: $name)
                 .textFieldStyle(.roundedBorder)
                 .frame(minWidth: 90, idealWidth: 160, maxWidth: 200)
                 .focused($nameFocused)
                 .disabled(!viewModel.canEdit(item))
                 .onSubmit(commitName)
                 .onChange(of: nameFocused) { _, focused in if !focused { commitName() } }
-                .accessibilityLabel("Highlight name")
+                .accessibilityLabel(L10n.text("StudioLabelHighlightName"))
 
             if item.needsReview {
-                Label("Needs review", systemImage: "exclamationmark.triangle.fill")
+                Label(L10n.text("LaneUIReview"), systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.orange)
                     .font(.callout)
-                    .help(StudioHighlightText.needsReviewMessage)
-                Button("Fix") { viewModel.fixHighlight(item) }
+                    .help(L10n.text("LaneUIReviewHelp"))
+                Button(L10n.text("StudioLabelFix")) { viewModel.fixHighlight(item) }
                     .disabled(!viewModel.canEdit(item))
-                    .help("Keep the end that still resolves and bring the other back inside")
+                    .help(L10n.text("LaneUIFixHighlightHelp"))
             } else {
-                timeField("In", value: $inTime)
-                timeField("Out", value: $outTime)
-                Text(StudioHighlightText.lengthText(item.duration))
+                timeField(L10n.text("TrimIn"), value: $inTime)
+                timeField(L10n.text("TrimOut"), value: $outTime)
+                Text(StudioLaneText.duration(item.duration))
                     .font(.callout.monospacedDigit())
                     .foregroundStyle(.secondary)
                     .fixedSize()
-                    .accessibilityLabel("Length")
-                    .accessibilityValue(StudioEditorModel.secondsText(item.duration))
+                    .accessibilityLabel(L10n.text("LaneUILength"))
+                    .accessibilityValue(StudioLaneText.seconds(item.duration))
             }
 
             Button {
                 viewModel.playHighlight(item, loop: false)
             } label: {
-                Label("Play", systemImage: "play.fill")
+                Label(L10n.text("LaneUIPlay"), systemImage: "play.fill")
             }
             .disabled(item.needsReview)
-            .help("Play from In to Out")
+            .help(L10n.text("LaneUIPlayHighlight"))
 
             Toggle(isOn: Binding(
                 get: { viewModel.isLoopingHighlight },
@@ -693,15 +701,15 @@ struct StudioHighlightBar: View {
                     if looping { viewModel.playHighlight(item, loop: true) } else if viewModel.isLoopingHighlight { viewModel.pause() }
                 }
             )) {
-                Label("Loop", systemImage: "repeat")
+                Label(L10n.text("StudioLabelLoop"), systemImage: "repeat")
             }
             .toggleStyle(.button)
             .disabled(item.needsReview)
-            .help("Play from In to Out on a loop (L)")
+            .help(L10n.text("LaneUILoopHighlight"))
 
-            Button("Make GIF…") { viewModel.makeGif(of: item) }
+            Button(L10n.text("StudioMakeGif")) { viewModel.makeGif(of: item) }
                 .disabled(!viewModel.canUseFrame || viewModel.makeGifReason != nil)
-                .help(viewModel.makeGifReason ?? "Open this highlight in the GIF editor")
+                .help(viewModel.makeGifReason ?? L10n.text("LaneUIGifHelp"))
 
             Menu {
                 StudioHighlightCommands(viewModel: viewModel, item: item, full: false)
@@ -711,8 +719,8 @@ struct StudioHighlightBar: View {
             .menuStyle(.button)
             .menuIndicator(.hidden)
             .fixedSize()
-            .accessibilityLabel("More highlight actions")
-            .help("Export this highlight as a video, duplicate it, or remove it")
+            .accessibilityLabel(L10n.text("LaneUIMoreHighlights"))
+            .help(L10n.text("LaneUIMoreHighlightsHelp"))
 
             Spacer(minLength: 0)
 
@@ -722,15 +730,15 @@ struct StudioHighlightBar: View {
                 Image(systemName: "xmark")
             }
             .buttonStyle(.borderless)
-            .accessibilityLabel("Deselect highlight")
-            .help("Deselect this highlight")
+            .accessibilityLabel(L10n.text("LaneUIDeselect"))
+            .help(L10n.text("LaneUIDeselectHelp"))
         }
         .controlSize(.small)
         .padding(.horizontal, 8)
         .padding(.vertical, 4)
         .background(StudioHighlightPalette.color(for: item).opacity(0.1), in: RoundedRectangle(cornerRadius: 6))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(StudioHighlightText.accessibilityLabel(item))
+        .accessibilityLabel(StudioLaneText.highlight(item))
         .onAppear(perform: sync)
         .onChange(of: item) { _, _ in sync() }
         .onChange(of: viewModel.highlightRenameRequest) { _, _ in nameFocused = true }
@@ -748,8 +756,8 @@ struct StudioHighlightBar: View {
                 .multilineTextAlignment(.trailing)
                 .frame(width: 58)
                 .disabled(!viewModel.canEdit(item))
-                .accessibilityLabel("\(title) in seconds")
-                .help("\(title) in seconds of the finished video")
+                .accessibilityLabel(L10n.format("LaneUITimeField", title))
+                .help(L10n.format("LaneUITimeFieldHelp", title))
         }
     }
 

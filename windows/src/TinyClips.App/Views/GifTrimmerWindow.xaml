@@ -7,7 +7,7 @@
     xmlns:editing="using:TinyClips.Core.Studio.Editing"
     xmlns:local="using:TinyClips.App"
     xmlns:studio="using:TinyClips.App.Controls.Studio"
-    Title="Tiny Clips — Edit GIF">
+    x:Uid="TrimGifWindow">
     <Window.SystemBackdrop>
         <MicaBackdrop />
     </Window.SystemBackdrop>
@@ -17,7 +17,7 @@
             x:Name="AppTitleBar"
             AutomationProperties.AutomationId="GifTrimmerTitleBar"
             IsPaneToggleButtonVisible="False"
-            Title="Edit GIF">
+            x:Uid="TrimGifTitle">
             <TitleBar.IconSource>
                 <ImageIconSource ImageSource="/Assets/AppIcon.ico" />
             </TitleBar.IconSource>
@@ -29,10 +29,9 @@
                     x:Name="CropButton"
                     Padding="8,5"
                     VerticalAlignment="Stretch"
-                    AutomationProperties.Name="Crop the entire loop"
-                    Click="OnCrop"
-                    ToolTipService.ToolTip="Crop the entire loop">
-                    <studio:StudioButtonLabel Glyph="&#xE7A8;" Text="Crop" />
+                    x:Uid="TrimCropButton"
+                    Click="OnCrop">
+                    <studio:StudioButtonLabel Glyph="&#xE7A8;" x:Uid="TrimCropLabel" />
                 </Button>
                 <!--
                     The same Frame menu as the video editor's, for the frame on screen. Ctrl+C copies
@@ -44,48 +43,42 @@
                     Padding="8,5"
                     VerticalAlignment="Stretch"
                     AutomationProperties.AutomationId="GifFrameMenuButton"
-                    AutomationProperties.HelpText="Annotate, copy or save the frame on screen. Ctrl+C copies it."
-                    AutomationProperties.Name="Frame actions"
-                    ToolTipService.ToolTip="Annotate, copy or save the frame on screen">
+                    x:Uid="TrimGifFrames">
                     <DropDownButton.KeyboardAccelerators>
                         <KeyboardAccelerator Key="C" Invoked="OnCopyFrameShortcut" Modifiers="Control" />
                     </DropDownButton.KeyboardAccelerators>
-                    <studio:StudioButtonLabel Glyph="&#xE722;" Text="Frame" />
+                    <studio:StudioButtonLabel Glyph="&#xE722;" x:Uid="TrimFrameLabel" />
                     <DropDownButton.Flyout>
                         <MenuFlyout Placement="BottomEdgeAlignedLeft">
                             <MenuFlyoutItem
                                 x:Name="AnnotateFrameButton"
                                 AutomationProperties.AutomationId="GifAnnotateFrameButton"
-                                AutomationProperties.HelpText="Open the frame on screen in the screenshot editor"
-                                AutomationProperties.Name="Annotate this frame"
+                                x:Uid="TrimGifAnnotate"
                                 Click="OnAnnotateFrame"
                                 Icon="Edit"
-                                IsEnabled="False"
-                                Text="Annotate this frame" />
+                                IsEnabled="False" />
                             <MenuFlyoutSeparator />
                             <MenuFlyoutItem
                                 x:Name="CopyFrameButton"
                                 AutomationProperties.AcceleratorKey="Ctrl+C"
                                 AutomationProperties.AutomationId="GifCopyFrameButton"
-                                AutomationProperties.Name="Copy current frame to clipboard"
+                                x:Uid="TrimCopyItem"
                                 Click="OnCopyFrame"
                                 Icon="Copy"
                                 IsEnabled="False"
-                                KeyboardAcceleratorTextOverride="Ctrl+C"
-                                Text="Copy frame" />
+                                KeyboardAcceleratorTextOverride="Ctrl+C" />
                             <MenuFlyoutItem
                                 x:Name="ExportFrameButton"
                                 AutomationProperties.AutomationId="GifExportFrameButton"
-                                AutomationProperties.Name="Save the frame on screen as a PNG"
+                                x:Uid="TrimGifExport"
                                 Click="OnExportFrame"
                                 Icon="Save"
-                                IsEnabled="False"
-                                Text="Save frame as PNG" />
+                                IsEnabled="False" />
                         </MenuFlyout>
                     </DropDownButton.Flyout>
                 </DropDownButton>
                 <Viewbox Grid.Column="3" VerticalAlignment="Center" MaxWidth="132" StretchDirection="DownOnly">
-                    <TextBlock Text="Output speed" />
+                    <TextBlock x:Uid="TrimOutputLabel" />
                 </Viewbox>
                 <ComboBox
                     x:Name="SpeedCombo"
@@ -93,11 +86,9 @@
                     VerticalAlignment="Center"
                     MinWidth="76"
                     AutomationProperties.AutomationId="GifSpeedCombo"
-                    AutomationProperties.HelpText="Changes the speed of both the preview and the saved GIF."
-                    AutomationProperties.Name="Output speed"
+                    x:Uid="TrimGifSpeed"
                     SelectedIndex="4"
-                    SelectionChanged="OnSpeedChanged"
-                    ToolTipService.ToolTip="Change the speed of the preview and the saved GIF">
+                    SelectionChanged="OnSpeedChanged">
                     <ComboBoxItem Content="0.1x" Tag="0.1" />
                     <ComboBoxItem Content="0.25x" Tag="0.25" />
                     <ComboBoxItem Content="0.5x" Tag="0.5" />
@@ -115,37 +106,37 @@
                 <DropDownButton x:Name="LimitButton" Grid.Column="5" Padding="6,5" MaxWidth="180" VerticalAlignment="Stretch"
                                 AutomationProperties.AutomationId="GifFitLimit">
                     <Viewbox StretchDirection="DownOnly">
-                        <TextBlock x:Name="LimitLabel" MaxWidth="220" Text="File size limit: Off" TextTrimming="CharacterEllipsis" />
+                        <TextBlock x:Name="LimitLabel" MaxWidth="220" x:Uid="TrimLimitLabel" TextTrimming="CharacterEllipsis" />
                     </Viewbox>
                     <DropDownButton.Flyout>
                         <Flyout x:Name="FitFlyout" Placement="BottomEdgeAlignedRight">
                             <StackPanel Width="284" Spacing="12">
-                                <TextBlock Text="File size limit" Style="{StaticResource SubtitleTextBlockStyle}" />
-                                <ComboBox x:Name="LimitCombo" AutomationProperties.Name="File size limit" SelectedIndex="0"
+                                <TextBlock x:Uid="TrimLimitTitle" Style="{StaticResource SubtitleTextBlockStyle}" />
+                                <ComboBox x:Name="LimitCombo" x:Uid="TrimLimits" SelectedIndex="0"
                                           HorizontalAlignment="Stretch" SelectionChanged="OnLimitChanged">
-                                    <ComboBoxItem Content="Off" />
-                                    <ComboBoxItem Content="Under 1 MB" Tag="1" />
-                                    <ComboBoxItem Content="Under 2 MB" Tag="2" />
-                                    <ComboBoxItem Content="Under 5 MB" Tag="5" />
-                                    <ComboBoxItem Content="Under 10 MB" Tag="10" />
-                                    <ComboBoxItem Content="Custom" />
+                                    <ComboBoxItem x:Uid="TrimOffItem" />
+                                    <ComboBoxItem x:Uid="TrimUnder1" Tag="1" />
+                                    <ComboBoxItem x:Uid="TrimUnder2" Tag="2" />
+                                    <ComboBoxItem x:Uid="TrimUnder5" Tag="5" />
+                                    <ComboBoxItem x:Uid="TrimUnder10" Tag="10" />
+                                    <ComboBoxItem x:Uid="TrimCustomItem" />
                                 </ComboBox>
                                 <Grid x:Name="CustomLimit" ColumnDefinitions="*,Auto" ColumnSpacing="6" Visibility="Collapsed">
-                                    <TextBox x:Name="CustomAmount" Text="5" Header="Under" TextChanged="OnCustomChanged" />
+                                    <TextBox x:Name="CustomAmount" Text="5" x:Uid="TrimCustomLimit" TextChanged="OnCustomChanged" />
                                     <ComboBox x:Name="Units" Grid.Column="1" VerticalAlignment="Bottom" SelectedIndex="1"
-                                              AutomationProperties.Name="File size units" SelectionChanged="OnLimitChanged">
+                                              x:Uid="TrimLimitUnits" SelectionChanged="OnLimitChanged">
                                         <ComboBoxItem Content="KB" />
                                         <ComboBoxItem Content="MB" />
                                     </ComboBox>
                                 </Grid>
                                 <TextBlock x:Name="LimitHint" TextWrapping="Wrap" Style="{StaticResource CaptionTextBlockStyle}"
                                            AutomationProperties.LiveSetting="Polite" />
-                                <ComboBox x:Name="PriorityCombo" Header="Prioritize" SelectedIndex="0"
+                                <ComboBox x:Name="PriorityCombo" x:Uid="TrimPriority" SelectedIndex="0"
                                           HorizontalAlignment="Stretch" SelectionChanged="OnLimitChanged">
-                                    <ComboBoxItem Content="Sharp text" />
-                                    <ComboBoxItem Content="Smooth motion" />
+                                    <ComboBoxItem x:Uid="TrimSharpItem" />
+                                    <ComboBoxItem x:Uid="TrimSmoothItem" />
                                 </ComboBox>
-                                <TextBlock Text="Tiny Clips tries fewer frames or smaller dimensions. The loop keeps its length."
+                                <TextBlock x:Uid="TrimLimitHelp"
                                            TextWrapping="Wrap" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                             </StackPanel>
                         </Flyout>
@@ -156,24 +147,21 @@
                     Grid.Column="6"
                     Padding="6,5"
                     VerticalAlignment="Stretch"
-                    AutomationProperties.Name="Original GIF actions"
-                    ToolTipService.ToolTip="Keep or delete the original GIF">
-                    <studio:StudioButtonLabel Glyph="&#xE8A5;" Text="Original" />
+                    x:Uid="TrimOriginalButton">
+                    <studio:StudioButtonLabel Glyph="&#xE8A5;" x:Uid="TrimOriginalLabel" />
                     <DropDownButton.Flyout>
                         <MenuFlyout Placement="BottomEdgeAlignedRight">
                             <MenuFlyoutItem
                                 AutomationProperties.AutomationId="GifSaveOriginalButton"
-                                AutomationProperties.HelpText="Close without saving edits."
+                                x:Uid="TrimKeepOriginal"
                                 Click="OnDone"
-                                Icon="Accept"
-                                Text="Keep original"
-                                ToolTipService.ToolTip="Close without saving edits" />
+                                Icon="Accept" />
                             <MenuFlyoutSeparator />
                             <MenuFlyoutItem
                                 AutomationProperties.AutomationId="GifDeleteButton"
                                 Click="OnDeleteGif"
                                 Icon="Delete"
-                                Text="Delete original…" />
+                                x:Uid="TrimDeleteLabel" />
                         </MenuFlyout>
                     </DropDownButton.Flyout>
                 </DropDownButton>
@@ -183,18 +171,17 @@
                 <StackPanel x:Name="CropInfo" VerticalAlignment="Center">
                     <TextBlock x:Name="CropReadout" AutomationProperties.LiveSetting="Polite"
                                Style="{StaticResource BodyStrongTextBlockStyle}" Typography.NumeralAlignment="Tabular" TextWrapping="Wrap" />
-                    <TextBlock Text="Arrows move · Shift + arrows resize · Esc cancels" TextWrapping="Wrap"
+                    <TextBlock x:Uid="TrimCropKeys" TextWrapping="Wrap"
                                Style="{StaticResource CaptionTextBlockStyle}" Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                 </StackPanel>
                 <StackPanel x:Name="CropActions" Grid.Column="1" Orientation="Horizontal" Spacing="6"
                             VerticalAlignment="Center" SizeChanged="OnActionsSizeChanged">
-                    <Button Click="OnResetCrop" AutomationProperties.Name="Reset crop to full canvas">
-                        <studio:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.ResetCrop}" Text="Reset" />
+                    <Button Click="OnResetCrop" x:Uid="TrimResetCrop">
+                        <studio:StudioButtonLabel Glyph="{x:Bind editing:StudioGlyphs.ResetCrop}" x:Uid="TrimResetCropLabel" />
                     </Button>
-                    <Button Content="Cancel" Click="OnAbandonCrop" AutomationProperties.Name="Cancel crop" />
-                    <Button Click="OnApplyCrop" AutomationProperties.Name="Apply crop"
-                            ToolTipService.ToolTip="Apply crop (Enter)" Style="{StaticResource AccentButtonStyle}">
-                        <studio:StudioButtonLabel Glyph="&#xE73E;" Text="Apply crop" />
+                    <Button x:Uid="TrimCancelCrop" Click="OnAbandonCrop" />
+                    <Button Click="OnApplyCrop" x:Uid="TrimApplyCrop" Style="{StaticResource AccentButtonStyle}">
+                        <studio:StudioButtonLabel Glyph="&#xE73E;" x:Uid="TrimApplyCropLabel" />
                     </Button>
                 </StackPanel>
             </Grid>
@@ -210,7 +197,7 @@
             RowDefinitions="*,Auto">
             <ScrollViewer
                 x:Name="Viewport"
-                AutomationProperties.Name="GIF preview"
+                x:Uid="TrimGifPreview"
                 Background="{ThemeResource SubtleFillColorTertiaryBrush}"
                 HorizontalScrollBarVisibility="Auto"
                 HorizontalScrollMode="Enabled"
@@ -231,7 +218,7 @@
                     PointerReleased="OnPreviewReleased"
                     UseSystemFocusVisuals="True">
                     <Grid Background="Transparent">
-                        <Image x:Name="PreviewImage" AutomationProperties.Name="Current GIF frame" Stretch="Fill" />
+                        <Image x:Name="PreviewImage" x:Uid="TrimGifImage" Stretch="Fill" />
                         <Canvas x:Name="CropLayer" IsHitTestVisible="False" Visibility="Collapsed" />
                     </Grid>
                 </ContentControl>
@@ -240,7 +227,7 @@
             <app:CopiedToast x:Name="CopyToast" />
             <StackPanel x:Name="CropErrorPanel" Margin="16" VerticalAlignment="Center" Spacing="8" Visibility="Collapsed">
                 <TextBlock x:Name="CropError" AutomationProperties.LiveSetting="Polite" TextAlignment="Center" TextWrapping="Wrap" />
-                <Button Content="Retry" HorizontalAlignment="Center" Click="OnRetryCrop" AutomationProperties.Name="Retry crop preview" />
+                <Button x:Uid="TrimRetryCrop" HorizontalAlignment="Center" Click="OnRetryCrop" />
             </StackPanel>
 
             <StackPanel
@@ -258,9 +245,8 @@
                             Height="32"
                             Padding="0"
                             AutomationProperties.AutomationId="GifPrevFrameButton"
-                            AutomationProperties.Name="Previous frame"
-                            Click="OnPrevFrame"
-                            ToolTipService.ToolTip="Previous frame">
+                            x:Uid="TrimGifPrevious"
+                            Click="OnPrevFrame">
                             <FontIcon AutomationProperties.AccessibilityView="Raw" FontSize="14" Glyph="&#xE76B;" />
                         </Button>
                         <ToggleButton
@@ -269,9 +255,8 @@
                             Height="32"
                             Padding="0"
                             AutomationProperties.AutomationId="GifPlayToggle"
-                            AutomationProperties.Name="Play loop"
-                            Click="OnPlayToggled"
-                            ToolTipService.ToolTip="Play loop">
+                            x:Uid="TrimGifPlay"
+                            Click="OnPlayToggled">
                             <FontIcon x:Name="PlayIcon" AutomationProperties.AccessibilityView="Raw" FontSize="14" Glyph="&#xE768;" />
                         </ToggleButton>
                         <Button
@@ -280,9 +265,8 @@
                             Height="32"
                             Padding="0"
                             AutomationProperties.AutomationId="GifNextFrameButton"
-                            AutomationProperties.Name="Next frame"
-                            Click="OnNextFrame"
-                            ToolTipService.ToolTip="Next frame">
+                            x:Uid="TrimGifNext"
+                            Click="OnNextFrame">
                             <FontIcon AutomationProperties.AccessibilityView="Raw" FontSize="14" Glyph="&#xE76C;" />
                         </Button>
                     </StackPanel>
@@ -298,30 +282,24 @@
                     </Viewbox>
                     <StackPanel x:Name="Comparison" Grid.Column="2" Orientation="Horizontal" Spacing="6"
                                 VerticalAlignment="Center" Visibility="Collapsed" SizeChanged="OnPlaybackSizeChanged">
-                        <TextBlock VerticalAlignment="Center" HorizontalAlignment="Center" Text="Preview only"
+                        <TextBlock VerticalAlignment="Center" HorizontalAlignment="Center" x:Uid="TrimPreviewOnlyLabel"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" />
                         <StackPanel Orientation="Horizontal">
-                            <ToggleButton x:Name="EditedButton" Content="Edited" CornerRadius="4,0,0,4" Padding="8,5"
-                                          AutomationProperties.Name="Preview edited frames"
-                                          AutomationProperties.HelpText="Save still writes the measured, fitted GIF."
-                                          ToolTipService.ToolTip="Compare before fitting. Save still writes the fitted GIF."
+                            <ToggleButton x:Name="EditedButton" x:Uid="TrimEditedButton" CornerRadius="4,0,0,4" Padding="8,5"
                                           Click="OnPreviewMode" />
-                            <ToggleButton x:Name="FittedButton" Content="Fitted" CornerRadius="0,4,4,0" Padding="8,5"
-                                          AutomationProperties.Name="Preview the measured GIF"
-                                          ToolTipService.ToolTip="Preview the fitted GIF that Save writes" Click="OnPreviewMode" />
+                            <ToggleButton x:Name="FittedButton" x:Uid="TrimFittedButton" CornerRadius="0,4,4,0" Padding="8,5"
+                                          Click="OnPreviewMode" />
                         </StackPanel>
                     </StackPanel>
                     <StackPanel x:Name="ZoomControls" Grid.Column="3" Orientation="Horizontal" Spacing="6"
                                 VerticalAlignment="Center" SizeChanged="OnPlaybackSizeChanged">
-                        <TextBlock VerticalAlignment="Center" HorizontalAlignment="Center" Text="Zoom"
+                        <TextBlock VerticalAlignment="Center" HorizontalAlignment="Center" x:Uid="TrimZoomLabel"
                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" Style="{StaticResource CaptionTextBlockStyle}" />
                         <StackPanel Orientation="Horizontal">
-                            <ToggleButton x:Name="FitWindowButton" Content="Fit" CornerRadius="4,0,0,4" Padding="10,5"
-                                          AutomationProperties.Name="Fit preview to window" IsChecked="True" Click="OnZoom"
-                                          ToolTipService.ToolTip="Fit the preview to the window without changing the GIF" />
+                            <ToggleButton x:Name="FitWindowButton" x:Uid="TrimFitButton" CornerRadius="4,0,0,4" Padding="10,5"
+                                          IsChecked="True" Click="OnZoom" />
                             <ToggleButton x:Name="ActualSizeButton" Content="1:1" CornerRadius="0,4,4,0" Padding="10,5"
-                                          AutomationProperties.Name="Preview at one display pixel per image pixel" Click="OnZoom"
-                                          ToolTipService.ToolTip="Actual pixels. Drag to pan." />
+                                          x:Uid="TrimActualButton" Click="OnZoom" />
                         </StackPanel>
                     </StackPanel>
                 </Grid>
@@ -330,19 +308,17 @@
                         x:Name="JoinPreviewButton"
                         AutomationProperties.AutomationId="GifJoinPreviewButton"
                         Click="OnJoinPreviewToggled"
-                        Content="Preview loop join"
-                        ToolTipService.ToolTip="Play the end into the start once without changing In or Out." />
+                        x:Uid="TrimJoinButton" />
                     <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
-                        <TextBlock Text="Final frame hold" VerticalAlignment="Center" />
+                        <TextBlock x:Uid="TrimFinalHoldLabel" VerticalAlignment="Center" />
                         <ComboBox
                             x:Name="FinalHoldCombo"
                             AutomationProperties.AutomationId="GifFinalHoldCombo"
-                            AutomationProperties.Name="Final frame hold"
+                            x:Uid="TrimFinalHold"
                             MinWidth="72"
                             SelectedIndex="0"
-                            SelectionChanged="OnFinalHoldChanged"
-                            ToolTipService.ToolTip="Add time to the last frame after applying output speed.">
-                            <ComboBoxItem Content="Off" Tag="0" />
+                            SelectionChanged="OnFinalHoldChanged">
+                            <ComboBoxItem x:Uid="TrimOffItem" Tag="0" />
                             <ComboBoxItem Content="0.5 s" Tag="50" />
                             <ComboBoxItem Content="1 s" Tag="100" />
                             <ComboBoxItem Content="2 s" Tag="200" />
@@ -351,21 +327,21 @@
                 </Grid>
                 <local:TrimBar
                     x:Name="TrimBar"
-                    AutomationLabel="Source playhead and trim range"
+                    x:Uid="TrimGifBar"
                     AutomationProperties.AutomationId="GifTrimBar"
                     EndFractionChanged="OnTrimEndChanged"
                     RangeChanged="OnTrimRangeChanged"
                     SeekRequested="OnTrimSeek"
                     StartFractionChanged="OnTrimStartChanged" />
                 <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8">
-                    <StackPanel Orientation="Horizontal" Spacing="6" ToolTipService.ToolTip="Adjust In with Ctrl + Left or Right Arrow on the trim bar">
+                    <StackPanel Orientation="Horizontal" Spacing="6" x:Uid="TrimGifIn">
                         <FontIcon AutomationProperties.AccessibilityView="Raw" FontSize="14" Glyph="{x:Bind editing:StudioGlyphs.TrimStart}" />
                         <TextBlock x:Name="StartLabel" Typography.NumeralAlignment="Tabular" />
                     </StackPanel>
                     <Viewbox Grid.Column="1" StretchDirection="DownOnly">
                         <TextBlock x:Name="CountLabel" Style="{StaticResource BodyStrongTextBlockStyle}" />
                     </Viewbox>
-                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" ToolTipService.ToolTip="Adjust Out with Shift + Left or Right Arrow on the trim bar">
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" x:Uid="TrimGifOut">
                         <TextBlock x:Name="EndLabel" Typography.NumeralAlignment="Tabular" />
                         <FontIcon AutomationProperties.AccessibilityView="Raw" FontSize="14" Glyph="{x:Bind editing:StudioGlyphs.TrimEnd}" />
                     </StackPanel>
@@ -388,7 +364,7 @@
                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                     Style="{StaticResource CaptionTextBlockStyle}"
                     MaxLines="3"
-                    Text="Opening GIF…"
+                    x:Uid="TrimOpeningLabel"
                     TextTrimming="CharacterEllipsis"
                     TextWrapping="Wrap" />
             </StackPanel>
@@ -402,25 +378,22 @@
                 Spacing="8">
                 <ProgressRing x:Name="BusyRing" Width="20" Height="20" IsActive="False" Visibility="Collapsed" />
                 <Button x:Name="MeasureAction" Click="OnMeasureAction" Visibility="Collapsed" />
-                <DropDownButton x:Name="Recovery" Content="Adjust" Visibility="Collapsed"
-                                AutomationProperties.Name="Adjust the GIF or file size limit">
+                <DropDownButton x:Name="Recovery" x:Uid="TrimAdjustButton" Visibility="Collapsed">
                     <DropDownButton.Flyout>
                         <MenuFlyout Placement="Top">
-                            <MenuFlyoutItem Click="OnCrop" Text="Crop" Icon="Crop" />
-                            <MenuFlyoutItem Click="OnShorten" Text="Shorten selection" Icon="Trim" />
+                            <MenuFlyoutItem Click="OnCrop" x:Uid="TrimCropLabel" Icon="Crop" />
+                            <MenuFlyoutItem Click="OnShorten" x:Uid="TrimShortenItem" Icon="Trim" />
                             <MenuFlyoutSeparator />
-                            <MenuFlyoutItem Click="OnRaiseLimit" Text="Raise limit…" />
-                            <MenuFlyoutItem Click="OnTurnOff" Text="Turn off limit" />
+                            <MenuFlyoutItem Click="OnRaiseLimit" x:Uid="TrimRaiseItem" />
+                            <MenuFlyoutItem Click="OnTurnOff" x:Uid="TrimTurnOffItem" />
                         </MenuFlyout>
                     </DropDownButton.Flyout>
                 </DropDownButton>
                 <Button
                     x:Name="CancelButton"
                     AutomationProperties.AutomationId="GifCancelSelectionButton"
-                    AutomationProperties.Name="Cancel and return to video"
+                    x:Uid="TrimCancelVideo"
                     Click="OnDone"
-                    Content="Cancel"
-                    ToolTipService.ToolTip="Return to the video without saving a GIF"
                     Visibility="Collapsed" />
                 <Button
                     x:Name="SaveTrimmedButton"

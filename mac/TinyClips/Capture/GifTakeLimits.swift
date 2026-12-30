@@ -109,17 +109,24 @@ struct GifCapacity: Equatable, Sendable {
 
     /// "Manual · up to 12 s".
     var manualLabel: String {
-        canRecord ? "Manual · up to \(GifTakeText.seconds(manualLimitSeconds))" : "Manual"
+        guard canRecord else { return L10n.text("SetupManual") }
+        let seconds = Int(manualLimitSeconds.rounded(.down))
+        return seconds < 1 ? L10n.text("SetupManualSubsecond") : L10n.format("SetupManualLimit", seconds)
     }
 
     /// Why a duration can't be chosen, or nil when it can.
     func unavailableReason(for duration: GifTakeDuration) -> String? {
         guard canRecord else {
-            return "This area is too large for even one GIF frame. Select a smaller region or window."
+            // Agent Control starts manual takes and forwards their capacity error verbatim.
+            return duration == .manual
+                ? "This area is too large for even one GIF frame. Select a smaller region or window."
+                : L10n.text("RecoveryUIGIFAreaTooLarge")
         }
         guard !fits(duration), let seconds = duration.seconds else { return nil }
-        return "Up to \(GifTakeText.seconds(manualLimitSeconds)) at \(GifTakeText.fps(framesPerSecond)). "
-            + "For \(GifTakeText.seconds(seconds)), select a smaller region or lower the GIF frame rate."
+        return L10n.format(
+            "RecoveryUIGIFDurationUnavailable",
+            GifTakeText.seconds(manualLimitSeconds), GifTakeText.fps(framesPerSecond), GifTakeText.seconds(seconds)
+        )
     }
 }
 
@@ -146,45 +153,47 @@ enum GifTakeText {
     }
 
     static func seconds(_ seconds: TimeInterval) -> String {
-        if seconds > 0 && seconds < 1 { return "<1 s" }
-        return format(max(0, seconds).rounded(.down), minimumFractionDigits: 0, maximumFractionDigits: 0) + " s"
+        if seconds > 0 && seconds < 1 { return L10n.text("RecoveryUIGIFSubsecond") }
+        return L10n.format("SetupSeconds", Int(max(0, seconds).rounded(.down)))
     }
 
     static func fps(_ fps: Double) -> String {
-        format(fps, minimumFractionDigits: 0, maximumFractionDigits: 1) + " fps"
+        L10n.format("RecoveryUIGIFFPS", format(fps, minimumFractionDigits: 0, maximumFractionDigits: 1))
     }
 
     /// Round the deadline down once, then tick with the elapsed clock, not the fractional deadline.
     static func remainingLabel(elapsed: TimeInterval, plan: GifTakePlan) -> String {
         let seconds = plan.limitSeconds.rounded(.down) - max(0, elapsed).rounded(.down)
-        let text = seconds > 0 ? "\(Int(seconds)) s" : (elapsed < plan.limitSeconds ? "<1 s" : "0 s")
-        return plan.isPreset ? "\(text) left" : "\(text) to limit"
+        let text = seconds <= 0 && elapsed < plan.limitSeconds
+            ? L10n.text("RecoveryUIGIFSubsecond") : Self.seconds(seconds)
+        return plan.isPreset
+            ? L10n.format("RecoveryUIGIFRemaining", text)
+            : L10n.format("RecoveryUIGIFToLimit", text)
     }
 
     static func finishingTitle(reason: GifLimitReason?, duration: GifTakeDuration) -> String {
         switch reason {
         case .duration:
-            if let seconds = duration.seconds { return "\(Self.seconds(seconds)) complete" }
-            return "Processing…"
+            if let seconds = duration.seconds { return L10n.format("RecoveryUIGIFComplete", Self.seconds(seconds)) }
+            return L10n.text("CaptureFeedbackProcessing")
         case .capacity:
-            return "GIF limit reached"
+            return L10n.text("RecoveryUIGIFLimitReached")
         case nil:
-            return "Processing…"
+            return L10n.text("CaptureFeedbackProcessing")
         }
     }
 
     /// "5 seconds", for VoiceOver, which would otherwise read "5 s".
     static func spokenSeconds(_ seconds: TimeInterval) -> String {
-        if seconds > 0 && seconds < 1 { return "less than one second" }
-        let whole = max(0, seconds).rounded(.down)
-        return format(whole, minimumFractionDigits: 0, maximumFractionDigits: 0) + (whole == 1 ? " second" : " seconds")
+        if seconds > 0 && seconds < 1 { return L10n.text("RecoveryUIGIFSubsecondSpoken") }
+        return L10n.count("PickerSeconds", Int(max(0, seconds).rounded(.down)))
     }
 
     static func finishingAnnouncement(reason: GifLimitReason, duration: GifTakeDuration) -> String {
         if reason == .duration, let seconds = duration.seconds {
-            return "\(spokenSeconds(seconds)) complete. Finishing GIF."
+            return L10n.format("RecoveryUIGIFCompleteSpoken", spokenSeconds(seconds))
         }
-        return "GIF limit reached. Finishing GIF."
+        return L10n.text("RecoveryUIGIFLimitReachedSpoken")
     }
 }
 

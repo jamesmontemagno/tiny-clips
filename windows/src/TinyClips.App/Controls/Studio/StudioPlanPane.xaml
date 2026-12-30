@@ -29,7 +29,7 @@
         </Style>
     </UserControl.Resources>
 
-    <Grid x:Name="PaneRoot" AutomationProperties.Name="Plan">
+    <Grid x:Name="PaneRoot" x:Uid="PlanUIPane">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -49,7 +49,7 @@
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
-            <TextBlock VerticalAlignment="Center" Style="{StaticResource StudioPlanTitleStyle}" Text="Plan" />
+            <TextBlock x:Uid="StudioPlan" VerticalAlignment="Center" Style="{StaticResource StudioPlanTitleStyle}" />
             <TextBlock
                 x:Name="SummaryText"
                 Grid.Row="1"
@@ -60,35 +60,30 @@
                 TextTrimming="CharacterEllipsis" />
             <Button
                 x:Name="ReviewChaptersButton"
+                x:Uid="PlanUIChaptersButton"
                 Grid.Column="1"
                 Padding="8,5"
                 VerticalAlignment="Center"
                 AutomationProperties.AutomationId="StudioPlanChaptersButton"
-                AutomationProperties.Name="Review chapters"
-                AutomationProperties.HelpText="Review and copy timestamps. Chapters are not embedded in the video."
-                Click="OnReviewChaptersClick"
-                Content="Chapters"
-                ToolTipService.ToolTip="Review and copy chapter timestamps" />
+                Click="OnReviewChaptersClick" />
             <Button
                 x:Name="AddSegmentButton"
+                x:Uid="PlanUIAdd"
                 Grid.Column="2"
                 VerticalAlignment="Center"
                 AutomationProperties.AutomationId="StudioPlanAddSegmentButton"
-                AutomationProperties.Name="Add segment"
                 Click="OnAddSegmentClick"
-                Style="{StaticResource StudioPlanIconButtonStyle}"
-                ToolTipService.ToolTip="Add segment">
+                Style="{StaticResource StudioPlanIconButtonStyle}">
                 <FontIcon FontSize="16" Glyph="&#xE710;" />
             </Button>
             <DropDownButton
                 x:Name="TemplatesButton"
+                x:Uid="PlanUITemplatesButton"
                 Grid.Column="3"
                 Height="32"
                 Padding="8,0,6,0"
                 VerticalAlignment="Center"
-                AutomationProperties.AutomationId="StudioPlanTemplatesButton"
-                AutomationProperties.Name="Templates"
-                ToolTipService.ToolTip="Templates">
+                AutomationProperties.AutomationId="StudioPlanTemplatesButton">
                 <FontIcon FontSize="16" Glyph="&#xE8A5;" />
                 <DropDownButton.Flyout>
                     <MenuFlyout x:Name="TemplatesMenu" Opening="OnTemplatesMenuOpening" Placement="BottomEdgeAlignedRight" />
@@ -110,9 +105,9 @@
         <Grid Grid.Row="2">
             <ListView
                 x:Name="SegmentList"
+                x:Uid="PlanUISegmentList"
                 AllowDrop="True"
                 AutomationProperties.AutomationId="StudioPlanSegmentList"
-                AutomationProperties.Name="Segments"
                 CanDragItems="True"
                 CanReorderItems="True"
                 ContainerContentChanging="OnSegmentContainerContentChanging"
@@ -170,11 +165,11 @@
             </ListView>
             <TextBlock
                 x:Name="EmptyText"
+                x:Uid="PlanUIEmptyText"
                 Margin="16,8,16,0"
                 VerticalAlignment="Top"
                 AutomationProperties.AutomationId="StudioPlanEmptyText"
                 Style="{StaticResource StudioPlanCaptionStyle}"
-                Text="No segments yet. Add one, or add a template's segments from Templates."
                 TextWrapping="Wrap"
                 Visibility="Collapsed" />
         </Grid>
@@ -207,23 +202,21 @@
                         </StackPanel>
                         <Button
                             x:Name="NextSegmentButton"
+                            x:Uid="PlanUINext"
                             Grid.Column="1"
                             VerticalAlignment="Center"
                             AutomationProperties.AutomationId="StudioPlanNextSegmentButton"
-                            AutomationProperties.Name="Next segment to record"
                             Click="OnNextSegmentClick"
-                            Style="{StaticResource StudioPlanIconButtonStyle}"
-                            ToolTipService.ToolTip="Next segment to record">
+                            Style="{StaticResource StudioPlanIconButtonStyle}">
                             <FontIcon FontSize="16" Glyph="&#xE893;" />
                         </Button>
                         <Button
                             x:Name="SegmentMoreButton"
+                            x:Uid="PlanUIMore"
                             Grid.Column="2"
                             VerticalAlignment="Center"
                             AutomationProperties.AutomationId="StudioPlanSegmentMoreButton"
-                            AutomationProperties.Name="More segment actions"
-                            Style="{StaticResource StudioPlanIconButtonStyle}"
-                            ToolTipService.ToolTip="More segment actions">
+                            Style="{StaticResource StudioPlanIconButtonStyle}">
                             <FontIcon FontSize="16" Glyph="&#xE712;" />
                             <Button.Flyout>
                                 <MenuFlyout x:Name="SegmentMenu" Opening="OnSegmentMenuOpening" Placement="BottomEdgeAlignedRight" />
@@ -233,8 +226,7 @@
 
                     <Button
                         x:Name="HighlightsButton"
-                        AutomationProperties.AutomationId="StudioPlanHighlightsButton"
-                        Content="Highlights">
+                        AutomationProperties.AutomationId="StudioPlanHighlightsButton">
                         <Button.Flyout>
                             <MenuFlyout x:Name="HighlightsMenu" Opening="OnHighlightsMenuOpening" />
                         </Button.Flyout>
@@ -257,34 +249,34 @@
                                     AutomationProperties.AccessibilityView="Raw"
                                     FontSize="14"
                                     Glyph="&#xE7C8;" />
-                                <TextBlock x:Name="RecordSegmentText" AutomationProperties.AccessibilityView="Raw" Text="Record" />
+                                <TextBlock x:Name="RecordSegmentText" AutomationProperties.AccessibilityView="Raw" />
                             </StackPanel>
                         </Button>
                         <DropDownButton
                             x:Name="ImportSegmentButton"
+                            x:Uid="StudioControlImportATakeName"
                             Grid.Column="1"
                             HorizontalAlignment="Stretch"
-                            AutomationProperties.AutomationId="StudioPlanImportButton"
-                            AutomationProperties.Name="Import a take">
+                            AutomationProperties.AutomationId="StudioPlanImportButton">
                             <StackPanel Orientation="Horizontal" Spacing="8">
                                 <FontIcon
                                     AutomationProperties.AccessibilityView="Raw"
                                     FontSize="14"
                                     Glyph="&#xE8E5;" />
-                                <TextBlock AutomationProperties.AccessibilityView="Raw" Text="Import" />
+                                <TextBlock x:Uid="StudioControlImportText" AutomationProperties.AccessibilityView="Raw" />
                             </StackPanel>
                             <DropDownButton.Flyout>
                                 <MenuFlyout Placement="BottomEdgeAlignedLeft">
                                     <MenuFlyoutItem
                                         x:Name="ImportFilesItem"
+                                        x:Uid="PlanUIImportFiles"
                                         AutomationProperties.AutomationId="StudioPlanImportFilesItem"
-                                        Click="OnImportFilesClick"
-                                        Text="From files…" />
+                                        Click="OnImportFilesClick" />
                                     <MenuFlyoutItem
                                         x:Name="ImportLibraryItem"
+                                        x:Uid="StudioControlFromClipsLibraryText"
                                         AutomationProperties.AutomationId="StudioPlanImportLibraryItem"
-                                        Click="OnImportLibraryClick"
-                                        Text="From Clips Library…" />
+                                        Click="OnImportLibraryClick" />
                                 </MenuFlyout>
                             </DropDownButton.Flyout>
                         </DropDownButton>
@@ -292,49 +284,47 @@
 
                     <TextBox
                         x:Name="TitleBox"
+                        x:Uid="PlanUITitleBox"
                         AutomationProperties.AutomationId="StudioPlanSegmentTitle"
-                        Header="Title"
                         KeyDown="OnTitleBoxKeyDown"
                         LostFocus="OnDetailBoxLostFocus" />
                     <TextBox
                         x:Name="NotesBox"
+                        x:Uid="PlanUINotesBox"
                         MinHeight="64"
                         MaxHeight="160"
                         AcceptsReturn="True"
                         AutomationProperties.AutomationId="StudioPlanSegmentNotes"
-                        Header="Notes"
                         LostFocus="OnDetailBoxLostFocus"
-                        PlaceholderText="What to show or say"
                         TextWrapping="Wrap" />
 
                     <Expander
                         x:Name="DetailsExpander"
+                        x:Uid="PlanUIExpander"
                         HorizontalAlignment="Stretch"
                         HorizontalContentAlignment="Stretch"
-                        AutomationProperties.AutomationId="StudioPlanSegmentDetails"
-                        Header="Script, capture and layout">
+                        AutomationProperties.AutomationId="StudioPlanSegmentDetails">
                         <StackPanel Spacing="12">
                             <TextBox
                                 x:Name="ScriptBox"
+                                x:Uid="PlanUIScriptBox"
                                 MinHeight="96"
                                 MaxHeight="240"
                                 AcceptsReturn="True"
                                 AutomationProperties.AutomationId="StudioPlanSegmentScript"
-                                Header="Script"
                                 LostFocus="OnDetailBoxLostFocus"
-                                PlaceholderText="Words to read while recording"
                                 TextWrapping="Wrap" />
                             <ComboBox
                                 x:Name="CaptureChoice"
+                                x:Uid="PlanUICaptureChoice"
                                 HorizontalAlignment="Stretch"
                                 AutomationProperties.AutomationId="StudioPlanSegmentCapture"
-                                Header="Capture"
                                 SelectionChanged="OnCaptureChoiceChanged" />
                             <ComboBox
                                 x:Name="LayoutChoice"
+                                x:Uid="PlanUILayoutChoice"
                                 HorizontalAlignment="Stretch"
                                 AutomationProperties.AutomationId="StudioPlanSegmentLayout"
-                                Header="Layout"
                                 SelectionChanged="OnLayoutChoiceChanged" />
                         </StackPanel>
                     </Expander>

@@ -18,16 +18,14 @@
             <StackPanel Spacing="8">
                 <TextBox
                     x:Name="StyleName"
-                    AutomationProperties.AutomationId="ScreenshotStyleName"
-                    AutomationProperties.Name="Style name"
-                    Header="Style name"
-                    PlaceholderText="e.g. Product docs" />
-                <TextBlock Margin="0,6,0,0" Style="{StaticResource BodyStrongTextBlockStyle}" Text="Live preview" />
+                    x:Uid="SavedStyleNameBox"
+                    AutomationProperties.AutomationId="ScreenshotStyleName" />
+                <TextBlock x:Uid="SavedStylePreview" Margin="0,6,0,0" Style="{StaticResource BodyStrongTextBlockStyle}" />
                 <Border
                     x:Name="SampleHost"
+                    x:Uid="SavedStyleWindow"
                     Height="194"
                     Padding="8"
-                    AutomationProperties.Name="Live sample window"
                     Background="{ThemeResource LayerFillColorDefaultBrush}"
                     BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
                     BorderThickness="1"
@@ -39,8 +37,8 @@
                     TextWrapping="Wrap" />
             </StackPanel>
             <StackPanel x:Name="Options" Grid.Row="1" Margin="0,12,0,0" Spacing="12">
-                <ComboBox x:Name="ToolChoice" Header="Tool defaults" HorizontalAlignment="Stretch"
-                          AutomationProperties.AutomationId="ScreenshotStyleTool" AutomationProperties.Name="Tool defaults"
+                <ComboBox x:Name="ToolChoice" x:Uid="SavedStyleToolChoice" HorizontalAlignment="Stretch"
+                          AutomationProperties.AutomationId="ScreenshotStyleTool"
                           SelectionChanged="OnToolChanged" />
                 <editor:EditorInspector x:Name="Inspector" Height="240"
                                         AutomationProperties.AutomationId="ScreenshotStyleInspector" />
@@ -49,9 +47,9 @@
         <TextBlock x:Name="SaveError" AutomationProperties.LiveSetting="Assertive"
                    Foreground="{ThemeResource SystemFillColorCriticalBrush}" TextWrapping="Wrap" Visibility="Collapsed" />
         <StackPanel HorizontalAlignment="Right" Orientation="Horizontal" Spacing="8">
-            <Button x:Name="CancelButton" AutomationProperties.AutomationId="CancelScreenshotStyle" Click="OnCancel" Content="Cancel" />
-            <Button x:Name="SaveButton" AutomationProperties.AutomationId="SaveScreenshotStyle" Click="OnSave"
-                    Content="Save style" Style="{StaticResource AccentButtonStyle}" />
+            <Button x:Name="CancelButton" x:Uid="EditorControlCancelContent" AutomationProperties.AutomationId="CancelScreenshotStyle" Click="OnCancel" />
+            <Button x:Name="SaveButton" x:Uid="SavedStyleSave" AutomationProperties.AutomationId="SaveScreenshotStyle" Click="OnSave"
+                    Style="{StaticResource AccentButtonStyle}" />
         </StackPanel>
     </StackPanel>
 </UserControl>

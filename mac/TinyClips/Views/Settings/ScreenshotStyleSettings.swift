@@ -15,16 +15,17 @@ struct ScreenshotStyleSettings: View {
     @State private var errorMessage: String?
 
     var body: some View {
-        SettingsFormSection("Screenshot styles", icon: "camera",
-                            footer: "Choose a style in the screenshot editor to apply it to the canvas and your next mark.") {
+        SettingsFormSection(L10n.text("SearchScreenshotStyles"), searchID: "SearchScreenshotStyles", icon: "camera",
+                            footer: L10n.text("SavedStyleScreenshotHelp")) {
             StyleListHeaderRow(count: catalog.looks.count) {
-                Button("New style…") { draft = ScreenshotStyleDraft() }
+                Button(L10n.text("SavedStyleNewAction")) { draft = ScreenshotStyleDraft() }
+                    .accessibilityLabel(L10n.text("SavedStyleNewScreenshot"))
                     .focused($focusedRow, equals: "new-style")
             }
             .disabled(errorMessage != nil)
             .id("new-style")
             if catalog.looks.isEmpty && errorMessage == nil {
-                StyleListEmptyRow(message: "No saved screenshot styles yet. Choose New style… to create one.")
+                StyleListEmptyRow(message: L10n.text("SavedStyleScreenshotEmpty"))
             }
             ForEach(catalog.looks) { look in
                 StyleListRow(
@@ -59,22 +60,22 @@ struct ScreenshotStyleSettings: View {
             ScreenshotStyleEditor(catalog: catalog, draft: value)
         }
         .sheet(item: $renaming) { look in
-            StudioStyleNameSheet(title: "Rename style", confirmTitle: "Rename", name: look.name) { name in
+            StudioStyleNameSheet(title: L10n.text("SavedStyleRenameTitle"), confirmTitle: L10n.text("SavedStyleRename"), name: look.name) { name in
                 try catalog.rename(look, to: name)
             }
         }
         .confirmationDialog(
-            "Delete “\(deleting?.name ?? "")”?",
+            L10n.format("SavedStyleDeleteQuestion", deleting?.name ?? ""),
             isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
             titleVisibility: .visible, presenting: deleting
         ) { look in
-            Button("Delete style", role: .destructive) {
+            Button(L10n.text("EditorLabelDeleteStyle"), role: .destructive) {
                 run { try catalog.delete(look) }
             }
-            Button("Cancel", role: .cancel) {}
+            Button(L10n.text("EditorCancel"), role: .cancel) {}
                 .keyboardShortcut(.defaultAction)
         } message: { _ in
-            Text("Open screenshots keep their current style.")
+            Text(L10n.text("SavedStyleScreenshotDeleteHelp"))
         }
     }
 
@@ -92,8 +93,9 @@ struct ScreenshotStyleSettings: View {
     }
 
     private func report(_ error: Error) {
-        errorMessage = error.localizedDescription
-        AccessibilityAnnouncementService.shared.announce(error.localizedDescription, priority: .medium)
+        let message = SavedStyleError.message(error)
+        errorMessage = message
+        AccessibilityAnnouncementService.shared.announce(message, priority: .medium)
     }
 }
 
@@ -134,11 +136,11 @@ private struct ScreenshotStyleEditor: View {
     var body: some View {
         VStack(spacing: 16) {
             HStack {
-                Text(draft.original == nil ? "New style" : "Edit style").font(.headline)
-                TextField("Style name", text: $draft.name, prompt: Text("e.g. Product docs"))
+                Text(draft.original == nil ? L10n.text("SavedStyleNew") : L10n.text("SavedStyleEdit")).font(.headline)
+                TextField(L10n.text("EditorLabelStyleName"), text: $draft.name, prompt: Text(L10n.text("SavedStyleDocsExample")))
                     .textFieldStyle(.roundedBorder)
                     .focused($nameFocused)
-                    .accessibilityLabel("Style name")
+                    .accessibilityLabel(L10n.text("EditorLabelStyleName"))
             }
             ScreenshotStyleWorkspace(inspector: draft.inspector)
             Divider()
@@ -147,9 +149,9 @@ private struct ScreenshotStyleEditor: View {
                     Text(errorMessage).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }
+                Button(L10n.text("EditorCancel"), role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button("Save style", action: save)
+                Button(L10n.text("EditorLabelSaveStyle"), action: save)
                     .keyboardShortcut(.defaultAction)
             }
         }
@@ -163,8 +165,9 @@ private struct ScreenshotStyleEditor: View {
             try draft.save(to: catalog)
             dismiss()
         } catch {
-            errorMessage = error.localizedDescription
-            AccessibilityAnnouncementService.shared.announce(error.localizedDescription, priority: .medium)
+            let message = SavedStyleError.message(error)
+            errorMessage = message
+            AccessibilityAnnouncementService.shared.announce(message, priority: .medium)
         }
     }
 }
@@ -176,8 +179,8 @@ private struct ScreenshotStyleWorkspace: View {
 
     private var title: String {
         if let shape = inspector.inspectorShapeKind { return shape.label }
-        if let callout = inspector.inspectorCalloutShape { return "Callout: \(callout.label)" }
-        return inspector.selectedTool == .background ? "Canvas" : inspector.selectedTool.label
+        if let callout = inspector.inspectorCalloutShape { return L10n.format("SavedStyleCalloutName", StyleSummary.calloutShape(callout)) }
+        return inspector.selectedTool == .background ? L10n.text("StudioCanvas") : inspector.selectedTool.label
     }
 
     var body: some View {
@@ -190,7 +193,7 @@ private struct ScreenshotStyleWorkspace: View {
                     ScreenshotStyleSample(editor: inspector, title: title)
                         .frame(maxWidth: .infinity, maxHeight: wide ? .infinity : 145)
                     if wide {
-                        Text("Sample window only. Styles never replace image backgrounds.")
+                        Text(L10n.text("SavedStyleSampleHelp"))
                             .settingsDescription()
                     }
                     toolPicker(wide: wide)
@@ -219,14 +222,14 @@ private struct ScreenshotStyleWorkspace: View {
                     else { inspector.selectedTool = tool }
                 } label: {
                     ScreenshotToolTile(tool: tool, shape: inspector.toolbarShapeKind, isSelected: selected,
-                                       title: tool == .background ? "Canvas" : tool.label)
+                                       title: tool == .background ? L10n.text("StudioCanvas") : tool.label)
                 }
                 .buttonStyle(.plain)
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Style tools")
+        .accessibilityLabel(L10n.text("SavedStyleTools"))
     }
 }
 
@@ -255,9 +258,9 @@ struct ScreenshotStyleSample: View {
         Group {
             if let preview {
                 Image(decorative: preview, scale: 1).resizable().scaledToFit()
-                    .accessibilityElement().accessibilityLabel("Live preview: \(title) on a sample window")
+                    .accessibilityElement().accessibilityLabel(L10n.format("SavedStylePreviewTool", title))
             } else {
-                Text("Could not preview \(title). Try a different size.").foregroundStyle(.secondary)
+                Text(L10n.format("SavedStylePreviewFailed", title)).foregroundStyle(.secondary)
             }
         }
         .onChange(of: request, initial: true) { _, value in
@@ -278,11 +281,14 @@ struct ScreenshotStyleSample: View {
             context.fill(Path(ellipseIn: CGRect(x: x, y: 18, width: 14, height: 14)), with: .color(muted))
         }
         context.fill(Path(roundedRect: CGRect(x: 200, y: 14, width: 240, height: 22), cornerRadius: 11), with: .color(.white))
-        context.draw(Text("Project files").font(.system(size: 34, weight: .bold)).foregroundColor(dark),
+        context.draw(Text(L10n.text("SavedStyleProjectFiles")).font(.system(size: 34, weight: .bold)).foregroundColor(dark),
                      at: CGPoint(x: 44, y: 100), anchor: .leading)
         context.fill(Path(roundedRect: CGRect(x: 44, y: 139, width: 270, height: 10), cornerRadius: 5), with: .color(muted))
         context.fill(Path(roundedRect: CGRect(x: 44, y: 164, width: 192, height: 10), cornerRadius: 5), with: .color(bar))
         context.fill(Path(roundedRect: CGRect(x: 424, y: 96, width: 154, height: 60), cornerRadius: 12), with: .color(dark))
-        context.draw(Text("Share").font(.system(size: 29, weight: .semibold)).foregroundColor(.white), at: CGPoint(x: 501, y: 126))
+        let share = Text(L10n.text("EditorLabelShare")).foregroundColor(.white)
+        let width = context.resolve(share.font(.system(size: 29, weight: .semibold))).measure(in: CGSize(width: 640, height: 60)).width
+        let shareSize = 29 * min(1, 136 / max(width, 1))
+        context.draw(share.font(.system(size: shareSize, weight: .semibold)), at: CGPoint(x: 501, y: 126))
     }
 }

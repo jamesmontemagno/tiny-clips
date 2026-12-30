@@ -82,19 +82,19 @@ public sealed partial class StudioTimeline
         menu.Items.Clear();
         var canAdd = ViewModel.CanAddHighlight;
 
-        menu.Items.Add(MenuItem("Highlight at playhead", "StudioHighlightAtPlayheadItem", StudioGlyphs.Highlight, canAdd,
+        menu.Items.Add(MenuItem(AppText.Get("LaneUIHighlightAtPlayhead"), "StudioHighlightAtPlayheadItem", StudioGlyphs.Highlight, canAdd,
             () => _ = AddAndFocusAsync(ViewModel.AddHighlightAtPlayheadAsync()), "Shift+I"));
-        menu.Items.Add(MenuItem("From trim range", "StudioHighlightFromTrimItem", "\uE78A", canAdd,
+        menu.Items.Add(MenuItem(AppText.Get("LaneUIFromTrim"), "StudioHighlightFromTrimItem", "\uE78A", canAdd,
             () => _ = AddAndFocusAsync(ViewModel.AddHighlightFromTrimAsync())));
 
         if (ViewModel.HighlightChapters is { Count: > 0 } chapters)
         {
-            var chapterMenu = new MenuFlyoutSubItem { Text = "From chapter", IsEnabled = canAdd };
+            var chapterMenu = new MenuFlyoutSubItem { Text = AppText.Get("LaneUIFromChapter"), IsEnabled = canAdd };
             AutomationProperties.SetAutomationId(chapterMenu, "StudioHighlightFromChapterItem");
             foreach (var (index, chapter) in chapters.Index())
             {
-                var title = StudioPlanChapters.PublicTitle(chapter.WorkingTitle) ?? $"Step {index + 1}";
-                var item = new MenuFlyoutItem { Text = $"{title} ({Format(chapter.Start)}–{Format(chapter.End)})" };
+                var title = StudioPlanChapters.PublicTitle(chapter.WorkingTitle) ?? AppText.Format("LaneUIStep", index + 1);
+                var item = new MenuFlyoutItem { Text = AppText.Format("LaneUIChapterRange", title, Format(chapter.Start), Format(chapter.End)) };
                 item.Click += (_, _) => _ = AddAndFocusAsync(ViewModel.AddHighlightFromChapterAsync(chapter));
                 chapterMenu.Items.Add(item);
             }
@@ -104,11 +104,11 @@ public sealed partial class StudioTimeline
 
         if (ViewModel.HighlightMoments is { Count: > 0 } moments)
         {
-            var momentMenu = new MenuFlyoutSubItem { Text = "Around moment", IsEnabled = canAdd };
+            var momentMenu = new MenuFlyoutSubItem { Text = AppText.Get("LaneUIAroundMoment"), IsEnabled = canAdd };
             AutomationProperties.SetAutomationId(momentMenu, "StudioHighlightAroundMomentItem");
             foreach (var (index, moment) in moments.Index())
             {
-                var item = new MenuFlyoutItem { Text = $"Moment {index + 1} at {Format(moment.ProjectTime)}" };
+                var item = new MenuFlyoutItem { Text = AppText.Format("LaneUIMoment", index + 1, Format(moment.ProjectTime)) };
                 item.Click += (_, _) => _ = AddAndFocusAsync(ViewModel.AddHighlightAroundMomentAsync(moment));
                 momentMenu.Items.Add(item);
             }
@@ -123,8 +123,8 @@ public sealed partial class StudioTimeline
         foreach (var highlight in highlights)
         {
             var text = highlight.Range is { } range
-                ? $"{highlight.Tag}  {highlight.Name}  ({Format(range.Start)}–{Format(range.End)})"
-                : $"{highlight.Tag}  {highlight.Name}  (needs review)";
+                ? AppText.Format("LaneUIHighlightRange", highlight.Tag, highlight.Name, Format(range.Start), Format(range.End))
+                : AppText.Format("LaneUIHighlightNeedsReview", highlight.Tag, highlight.Name);
             var item = new ToggleMenuFlyoutItem
             {
                 Text = text,
@@ -156,26 +156,26 @@ public sealed partial class StudioTimeline
             menu.Items.Clear();
             if (!ViewModel.HasSelectedHighlight)
             {
-                menu.Items.Add(MenuItem("Highlight at playhead", "StudioLaneHighlightAtPlayheadItem", StudioGlyphs.Highlight,
+                menu.Items.Add(MenuItem(AppText.Get("LaneUIHighlightAtPlayhead"), "StudioLaneHighlightAtPlayheadItem", StudioGlyphs.Highlight,
                     ViewModel.CanAddHighlight, () => _ = AddAndFocusAsync(ViewModel.AddHighlightAtPlayheadAsync()), "Shift+I"));
                 return;
             }
 
             var resolved = ViewModel.IsSelectedHighlightResolved;
-            menu.Items.Add(MenuItem(ViewModel.IsPlayingHighlight ? "Pause" : "Play highlight", "StudioLanePlayHighlightItem",
+            menu.Items.Add(MenuItem(ViewModel.IsPlayingHighlight ? AppText.Get("TrimPause") : AppText.Get("LaneUIPlay"), "StudioLanePlayHighlightItem",
                 ViewModel.IsPlayingHighlight ? "\uE769" : "\uE768", resolved, ViewModel.PlaySelectedHighlight));
-            menu.Items.Add(MenuItem(ViewModel.IsLoopingHighlight ? "Stop looping" : "Loop highlight", "StudioLaneLoopHighlightItem",
+            menu.Items.Add(MenuItem(ViewModel.IsLoopingHighlight ? AppText.Get("LaneUIStopLoop") : AppText.Get("LaneUILoop"), "StudioLaneLoopHighlightItem",
                 "\uE8EE", resolved, ViewModel.LoopSelectedHighlight, "L"));
             menu.Items.Add(new MenuFlyoutSeparator());
-            menu.Items.Add(MenuItem("Make GIF…", "StudioLaneMakeGifItem", "\uE91B", ViewModel.CanMakeHighlightGif,
+            menu.Items.Add(MenuItem(AppText.Get("StudioMakeGif.Text"), "StudioLaneMakeGifItem", "\uE91B", ViewModel.CanMakeHighlightGif,
                 () => HighlightActionRequested?.Invoke(this, StudioHighlightAction.MakeGif)));
-            menu.Items.Add(MenuItem("Export highlight video…", "StudioLaneExportHighlightItem", "\uE898", resolved,
+            menu.Items.Add(MenuItem(AppText.Get("StudioExportHighlight.Text"), "StudioLaneExportHighlightItem", "\uE898", resolved,
                 () => HighlightActionRequested?.Invoke(this, StudioHighlightAction.ExportVideo)));
             menu.Items.Add(new MenuFlyoutSeparator());
-            menu.Items.Add(MenuItem("Rename", "StudioLaneRenameHighlightItem", "\uE8AC", true, () => FocusHighlightName(), "F2"));
-            menu.Items.Add(MenuItem("Duplicate", "StudioLaneDuplicateHighlightItem", "\uE8C8", true,
+            menu.Items.Add(MenuItem(AppText.Get("LibraryRename"), "StudioLaneRenameHighlightItem", "\uE8AC", true, () => FocusHighlightName(), "F2"));
+            menu.Items.Add(MenuItem(AppText.Get("StudioControlDuplicateText.Text"), "StudioLaneDuplicateHighlightItem", "\uE8C8", true,
                 () => ViewModel.DuplicateSelectedHighlight()));
-            menu.Items.Add(MenuItem("Remove highlight", "StudioLaneRemoveHighlightItem", StudioGlyphs.Delete, true,
+            menu.Items.Add(MenuItem(AppText.Get("LaneUIRemoveHighlight.Text"), "StudioLaneRemoveHighlightItem", StudioGlyphs.Delete, true,
                 RemoveSelectedHighlight, "Delete"));
         };
         return menu;

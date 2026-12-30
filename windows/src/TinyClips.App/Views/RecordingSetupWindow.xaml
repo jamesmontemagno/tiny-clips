@@ -30,7 +30,7 @@
 
             <StackPanel Spacing="8">
                 <StackPanel x:Name="CameraCard" Spacing="8" Visibility="Collapsed">
-                    <TextBlock Text="Camera only" Style="{StaticResource SubtitleTextBlockStyle}"
+                    <TextBlock x:Uid="DeviceSetupCameraOnly" Style="{StaticResource SubtitleTextBlockStyle}"
                                AutomationProperties.HeadingLevel="Level1" />
                     <TextBlock x:Name="CameraCue" Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                TextWrapping="Wrap" />
@@ -43,9 +43,8 @@
                         <FontIcon Glyph="&#xE8A5;" FontSize="14" VerticalAlignment="Top" Margin="0,2,0,0"
                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                                   AutomationProperties.AccessibilityView="Raw" />
-                        <TextBlock Grid.Column="1" Style="{StaticResource CaptionTextBlockStyle}"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap"
-                                   Text="Your script scrolls in the teleprompter once recording starts. It isn't recorded." />
+                        <TextBlock x:Uid="DeviceSetupScriptHint" Grid.Column="1" Style="{StaticResource CaptionTextBlockStyle}"
+                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextWrapping="Wrap" />
                     </Grid>
                     <Grid ColumnSpacing="12">
                         <Grid.ColumnDefinitions>
@@ -53,11 +52,11 @@
                             <ColumnDefinition Width="*" />
                         </Grid.ColumnDefinitions>
                         <StackPanel Spacing="2">
-                            <TextBlock Text="Camera" Style="{StaticResource CaptionTextBlockStyle}" />
+                            <TextBlock x:Uid="DeviceSetupCamera" Style="{StaticResource CaptionTextBlockStyle}" />
                             <ContentPresenter x:Name="CameraDeviceHost" />
                         </StackPanel>
                         <StackPanel Grid.Column="1" Spacing="2">
-                            <TextBlock Text="Microphone" Style="{StaticResource CaptionTextBlockStyle}" />
+                            <TextBlock x:Uid="DeviceSetupMicrophone" Style="{StaticResource CaptionTextBlockStyle}" />
                             <ContentPresenter x:Name="CameraMicHost" />
                         </StackPanel>
                     </Grid>
@@ -72,23 +71,21 @@
                     VerticalAlignment="Center">
                     <StackPanel
                         x:Name="WindowAreaSummary"
+                        x:Uid="DeviceSetupWindowArea"
                         AutomationProperties.AutomationId="WindowAreaSummary"
-                        AutomationProperties.Name="Window area target"
-                        AutomationProperties.HelpText="Captures visible content inside this fixed area, including unrelated overlays. The area does not follow the window."
                         MaxWidth="260"
                         Spacing="1"
-                        ToolTipService.ToolTip="Includes anything visible inside this area, including unrelated overlays. Does not follow the window."
                         Visibility="Collapsed">
                         <TextBlock
                             x:Name="WindowAreaSize"
                             AutomationProperties.AccessibilityView="Raw"
                             Style="{StaticResource BodyStrongTextBlockStyle}" />
                         <TextBlock
+                            x:Uid="DeviceSetupFixedArea"
                             AutomationProperties.AccessibilityView="Raw"
                             Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                             MaxLines="2"
                             Style="{StaticResource CaptionTextBlockStyle}"
-                            Text="Fixed area · visible overlays are included"
                             TextWrapping="Wrap" />
                     </StackPanel>
 
@@ -103,10 +100,8 @@
                         MinWidth="0"
                         Padding="0"
                         AutomationProperties.AutomationId="SetupMouseClicksButton"
-                        AutomationProperties.Name="Mouse click visuals"
                         Checked="OnMouseClicksToggled"
-                        Unchecked="OnMouseClicksToggled"
-                        ToolTipService.ToolTip="Mouse click visuals">
+                        Unchecked="OnMouseClicksToggled">
                         <FontIcon
                             FontFamily="Segoe Fluent Icons"
                             FontSize="16"
@@ -115,31 +110,27 @@
 
                     <DropDownButton
                         x:Name="RecordingSettingsButton"
+                        x:Uid="DeviceSetupSettings"
                         Height="34"
                         MinWidth="0"
                         Padding="9,0"
                         AccessKey="S"
                         AutomationProperties.AutomationId="SetupRecordingSettingsButton"
-                        AutomationProperties.Name="Recording settings"
-                        ToolTipService.ToolTip="Recording settings"
                         Visibility="Collapsed">
                         <FontIcon FontSize="16" Glyph="&#xE713;" AutomationProperties.AccessibilityView="Raw" />
                         <DropDownButton.Flyout>
                             <MenuFlyout x:Name="RecordingSettings" Placement="Bottom">
                                 <MenuFlyoutSubItem
                                     x:Name="MicrophoneMenu"
-                                    AutomationProperties.AutomationId="SetupMicrophoneDeviceButton"
-                                    Text="Microphone">
+                                    AutomationProperties.AutomationId="SetupMicrophoneDeviceButton">
                                     <MenuFlyoutSubItem.Icon>
                                         <FontIcon Glyph="&#xE720;" />
                                     </MenuFlyoutSubItem.Icon>
                                 </MenuFlyoutSubItem>
                                 <ToggleMenuFlyoutItem
                                     x:Name="StudioShortcuts"
+                                    x:Uid="DeviceSetupShortcuts"
                                     AutomationProperties.AutomationId="SetupStudioShortcuts"
-                                    AutomationProperties.HelpText="For this take only. Records system-wide shortcuts, not regular typing."
-                                    Text="Show keyboard shortcuts"
-                                    ToolTipService.ToolTip="For this take only. Records system-wide shortcuts, not regular typing."
                                     Visibility="Collapsed">
                                     <ToggleMenuFlyoutItem.Icon>
                                         <FontIcon Glyph="&#xE765;" />
@@ -153,12 +144,11 @@
                     <!-- GIF only: how long the take runs. Unavailable choices say why below. -->
                     <DropDownButton
                         x:Name="GifDurationButton"
+                        x:Uid="DeviceSetupGifDurationButton"
                         Height="34"
                         MinWidth="112"
                         HorizontalContentAlignment="Left"
                         AutomationProperties.AutomationId="SetupGifDurationButton"
-                        AutomationProperties.Name="GIF duration"
-                        ToolTipService.ToolTip="How long this GIF records"
                         Visibility="Collapsed">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <FontIcon
@@ -166,7 +156,7 @@
                                 FontFamily="Segoe Fluent Icons"
                                 FontSize="14"
                                 Glyph="&#xE916;" />
-                            <TextBlock x:Name="GifDurationText" Text="Manual" />
+                            <TextBlock x:Name="GifDurationText" />
                         </StackPanel>
                         <DropDownButton.Flyout>
                             <MenuFlyout x:Name="GifDurationMenu" Placement="Bottom">
@@ -176,22 +166,19 @@
                                     Click="OnGifDurationClick"
                                     GroupName="GifDuration"
                                     IsChecked="True"
-                                    Tag="Manual"
-                                    Text="Manual" />
+                                    Tag="Manual" />
                                 <RadioMenuFlyoutItem
                                     x:Name="GifFiveItem"
                                     AutomationProperties.AutomationId="SetupGifDurationFive"
                                     Click="OnGifDurationClick"
                                     GroupName="GifDuration"
-                                    Tag="FiveSeconds"
-                                    Text="5 s" />
+                                    Tag="FiveSeconds" />
                                 <RadioMenuFlyoutItem
                                     x:Name="GifTenItem"
                                     AutomationProperties.AutomationId="SetupGifDurationTen"
                                     Click="OnGifDurationClick"
                                     GroupName="GifDuration"
-                                    Tag="TenSeconds"
-                                    Text="10 s" />
+                                    Tag="TenSeconds" />
                             </MenuFlyout>
                         </DropDownButton.Flyout>
                     </DropDownButton>
@@ -202,11 +189,11 @@
                     -->
                     <StackPanel
                         x:Name="StudioRecordingLabel"
+                        x:Uid="DeviceSetupStudioLabel"
                         Margin="4,0"
                         VerticalAlignment="Center"
                         Orientation="Horizontal"
                         Spacing="6"
-                        ToolTipService.ToolTip="A Studio recording: the screen and camera are kept as separate layers, and Tiny Clips Studio opens when recording ends."
                         Visibility="Collapsed">
                         <FontIcon
                             AutomationProperties.AccessibilityView="Raw"
@@ -215,10 +202,10 @@
                             Glyph="&#xE81E;" />
                         <TextBlock
                             x:Name="StudioRecordingText"
+                            x:Uid="DeviceSetupStudio"
                             MaxWidth="240"
                             VerticalAlignment="Center"
                             AutomationProperties.AutomationId="SetupStudioRecordingLabel"
-                            AutomationProperties.Name="Studio recording"
                             Style="{StaticResource BodyStrongTextBlockStyle}"
                             Text="Studio"
                             TextTrimming="CharacterEllipsis"
@@ -244,7 +231,7 @@
                         <Button.Flyout>
                             <Flyout Placement="Bottom">
                                 <StackPanel MaxWidth="320" Spacing="8">
-                                    <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="This segment needs a choice" />
+                                    <TextBlock x:Uid="DeviceSetupSegmentChoice" Style="{StaticResource BodyStrongTextBlockStyle}" TextWrapping="Wrap" />
                                     <TextBlock
                                         x:Name="SegmentNoticeText"
                                         AutomationProperties.AutomationId="SetupSegmentNoticeText"
@@ -266,29 +253,26 @@
                         x:Name="StartButton"
                         VerticalAlignment="Center"
                         AutomationProperties.AutomationId="StartRecordingButton"
-                        AutomationProperties.Name="Start recording"
                         Click="OnStart"
-                        Style="{StaticResource AccentButtonStyle}"
-                        ToolTipService.ToolTip="Start recording (Enter)">
+                        Style="{StaticResource AccentButtonStyle}">
                         <StackPanel Orientation="Horizontal" Spacing="6">
                             <Ellipse
                                 Width="10"
                                 Height="10"
                                 Fill="{ThemeResource SystemFillColorCriticalBrush}" />
-                            <TextBlock Text="Record" />
+                            <TextBlock x:Uid="StudioControlRecordText" />
                         </StackPanel>
                     </Button>
 
                     <Button
                         x:Name="CancelButton"
+                        x:Uid="DeviceSetupCancel"
                         Width="34"
                         Height="34"
                         MinWidth="0"
                         Padding="0"
                         AutomationProperties.AutomationId="CancelRecordingSetupButton"
-                        AutomationProperties.Name="Cancel recording setup"
-                        Click="OnCancel"
-                        ToolTipService.ToolTip="Cancel (Esc)">
+                        Click="OnCancel">
                         <FontIcon FontFamily="Segoe Fluent Icons" FontSize="12" Glyph="&#xE711;" />
                     </Button>
                 </StackPanel>

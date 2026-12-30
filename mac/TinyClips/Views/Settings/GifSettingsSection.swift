@@ -6,33 +6,36 @@ struct GifSettingsSection: View {
     let gifMouseClickToggleBinding: Binding<Bool>
 
     var body: some View {
-        SettingsFormSection("GIF Quality", icon: "photo.on.rectangle.angled") {
+        SettingsFormSection(L10n.text("VidPrefGifQuality"), searchID: "VidPrefGifQuality", icon: "photo.on.rectangle.angled") {
             SettingsSliderRow(
-                title: "Frame rate",
+                title: L10n.text("VidPrefFrameRate"),
+                searchID: "VidPrefFrameRate",
                 value: $settings.gifFrameRate,
                 range: 5...30,
                 step: 1,
-                valueText: "\(Int(settings.gifFrameRate)) fps",
-                help: "Choose the frame rate for GIF recording."
+                valueText: L10n.format("VidPrefFps", Int(settings.gifFrameRate)),
+                help: L10n.text("VidPrefGifFrameRateHelp")
             )
             SettingsSliderRow(
-                title: "Max width",
+                title: L10n.text("VidPrefMaxWidth"),
+                searchID: "VidPrefMaxWidth",
                 value: Binding(
                     get: { Double(settings.gifMaxWidth) },
                     set: { settings.gifMaxWidth = Int($0) }
                 ),
                 range: 320...1920,
                 step: 40,
-                valueText: "\(settings.gifMaxWidth) px",
-                help: "Limit GIF output width to reduce file size."
+                valueText: L10n.format("VidPrefPixels", settings.gifMaxWidth),
+                help: L10n.text("VidPrefMaxWidthHelp")
             )
         }
 
-        SettingsFormSection("Before Recording", icon: "timer") {
+        SettingsFormSection(L10n.text("VidPrefBefore"), searchID: "VidPrefBefore", icon: "timer") {
             SettingsToggleRow(
-                title: "Show capture picker before recording",
+                title: L10n.text("VidPrefPickerBefore"),
+                searchID: "VidPrefPickerBefore",
                 isOn: $settings.showGifCapturePicker,
-                help: "When disabled, GIF recording goes straight to region selection."
+                help: L10n.text("VidPrefGifPickerHelp")
             )
             .onChange(of: settings.showGifCapturePicker) { _, isEnabled in
                 if !isEnabled {
@@ -41,68 +44,75 @@ struct GifSettingsSection: View {
             }
 
             SettingsToggleRow(
-                title: "Countdown before recording",
+                title: L10n.text("VidPrefCountdown"),
+                searchID: "VidPrefCountdown",
                 isOn: $settings.gifCountdownEnabled,
-                help: "Wait before recording starts so you can prepare the screen."
+                help: L10n.text("VidPrefCountdownHelp")
             )
             if settings.gifCountdownEnabled {
                 SettingsSliderRow(
-                    title: "Countdown duration",
+                    title: L10n.text("VidPrefCountdownDuration"),
+                    searchID: "VidPrefCountdownDuration",
                     value: $settings.gifCountdownDuration.doubleValue,
                     range: 1...10,
                     step: 1,
-                    valueText: "\(settings.gifCountdownDuration)s",
-                    help: "Set the countdown duration in seconds."
+                    valueText: L10n.format("VidPrefSeconds", settings.gifCountdownDuration),
+                    help: L10n.text("VidPrefCountdownDurationHelp")
                 )
             }
         }
 
-        SettingsFormSection("During Recording", icon: "record.circle") {
+        SettingsFormSection(L10n.text("VidPrefDuring"), searchID: "VidPrefDuring", icon: "record.circle") {
             SettingsToggleRow(
-                title: "Show capture region during recording",
+                title: L10n.text("VidPrefRegion"),
+                searchID: "VidPrefRegion",
                 isOn: $settings.showRegionIndicator,
-                help: "Show a visible border around the selected capture area while recording."
+                help: L10n.text("VidPrefRegionHelp")
             )
             SettingsToggleRow(
-                title: "Prevent display sleep while recording",
+                title: L10n.text("VidPrefAwake"),
+                searchID: "VidPrefAwake",
                 isOn: $settings.preventDisplaySleepWhileRecording,
-                help: "Keep the display awake and prevent the screen saver while recording video or GIFs.",
-                accessibilityHint: "When enabled, TinyClips keeps the display awake while recording video or GIFs."
+                help: L10n.text("VidPrefAwakeHelp"),
+                accessibilityHint: L10n.text("VidPrefAwakeHint")
             )
             SettingsToggleRow(
-                title: "Show mouse clicks in recording",
+                title: L10n.text("VidPrefClicks"),
+                searchID: "VidPrefClicks",
                 description: settings.gifMouseClicksUseVideoSettings
-                    ? "Mirrors the Video setting."
+                    ? L10n.text("VidPrefGifClicksDetail")
                     : nil,
                 isOn: gifMouseClickToggleBinding,
                 help: settings.gifMouseClicksUseVideoSettings
-                    ? "Uses the Video mouse click on/off setting for GIF recordings."
-                    : "Adds a subtle pulse at click positions in saved GIF recordings.",
+                    ? L10n.text("VidPrefGifFollowHelp")
+                    : L10n.text("VidPrefGifClicksHelp"),
                 accessibilityHint: settings.gifMouseClicksUseVideoSettings
-                    ? "When enabled, GIF recordings use the same mouse click visibility setting as Video recordings."
-                    : "When enabled, mouse clicks are shown as a pulse effect in saved GIF recordings."
+                    ? L10n.text("VidPrefGifFollowHint")
+                    : L10n.text("VidPrefGifClicksHint")
             )
 
-            SettingsActionRow(title: "Mouse click effect") {
-                Button("Customize…") {
+            SettingsActionRow(title: L10n.text("VidPrefClickEffect"), searchID: "VidPrefClickEffect") {
+                Button(L10n.text("VidPrefCustomize")) {
                     selectedTab.wrappedValue = .mouseClicks
                 }
-                .accessibilityLabel("Customize mouse click effect")
+                .accessibilityLabel(L10n.text("VidPrefCustomizeLabel"))
             }
         }
 
-        SettingsFormSection("After Recording", icon: "arrow.right.square") {
+        SettingsFormSection(L10n.text("VidPrefAfter"), searchID: "VidPrefAfter", icon: "arrow.right.square") {
             SettingsToggleRow(
-                title: "Show capture picker after recording",
+                title: L10n.text("VidPrefPickerAfter"),
+                searchID: "VidPrefPickerAfter",
                 isOn: $settings.showGifCapturePickerAfterCapture,
-                help: "Reopen the capture picker after each recording so you can quickly start another.",
+                help: L10n.text("VidPrefPickerAfterHelp"),
                 disabled: !settings.showGifCapturePicker
             )
 
             SettingsToggleRow(
-                title: "Open trimmer after recording",
+                title: L10n.text("VidPrefTrimmer"),
+                searchID: "VidPrefTrimmer",
                 isOn: $settings.showGifTrimmer,
-                help: "Open the trimmer when recording ends so you can trim before saving."
+                help: L10n.text("VidPrefTrimmerHelp")
             )
             .onChange(of: settings.showGifTrimmer) { _, isEnabled in
                 if !isEnabled {
@@ -111,15 +121,17 @@ struct GifSettingsSection: View {
             }
 
             SettingsToggleRow(
-                title: "Save immediately",
+                title: L10n.text("VidPrefSave"),
+                searchID: "VidPrefSave",
                 isOn: $settings.saveImmediatelyGif,
-                help: "Save immediately instead of waiting for actions in the trimmer.",
+                help: L10n.text("VidPrefSaveHelp"),
                 disabled: !settings.showGifTrimmer
             )
             SettingsToggleRow(
-                title: "Copy to clipboard",
+                title: L10n.text("VidPrefCopy"),
+                searchID: "VidPrefCopy",
                 isOn: $settings.copyGifToClipboard,
-                help: "Copy saved GIFs to the clipboard as a file URL."
+                help: L10n.text("VidPrefCopyGifHelp")
             )
         }
     }

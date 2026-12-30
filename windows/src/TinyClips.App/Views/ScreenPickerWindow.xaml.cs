@@ -27,12 +27,12 @@ public sealed partial class ScreenPickerItem(MonitorInfo monitor, string title, 
     private ImageSource? preview;
 
     [ObservableProperty]
-    private string previewStatus = "Loading preview...";
+    private string previewStatus = AppText.Get("PickerLoadingPreview");
 
     public MonitorInfo Monitor { get; } = monitor;
     public string Title { get; } = title;
     public string Subtitle { get; } = subtitle;
-    public string AccessibleName => $"{Title}, {Subtitle}";
+    public string AccessibleName => AppText.Format("PickerAccessibleDetails", Title, Subtitle);
     public Visibility PreviewPlaceholderVisibility => Preview is null ? Visibility.Visible : Visibility.Collapsed;
 }
 
@@ -64,7 +64,9 @@ public sealed partial class ScreenPickerWindow : Window
         for (var i = 0; i < monitors.Count; i++)
         {
             var m = monitors[i];
-            var title = m.IsPrimary ? $"Display {i + 1} (Primary)" : $"Display {i + 1}";
+            var title = m.IsPrimary
+                ? AppText.Format("PickerPrimaryDisplay", i + 1)
+                : AppText.Format("PickerDisplayNumber", i + 1);
             _items.Add(new ScreenPickerItem(m, title, $"{m.Width} × {m.Height}"));
         }
 
@@ -88,7 +90,7 @@ public sealed partial class ScreenPickerWindow : Window
                 }
                 else
                 {
-                    item.PreviewStatus = "Preview unavailable";
+                    item.PreviewStatus = AppText.Get("PickerPreviewUnavailable");
                 }
             }
         }
@@ -106,7 +108,7 @@ public sealed partial class ScreenPickerWindow : Window
                 Debug.WriteLine($"Display previews skipped: could not exclude the picker (Win32 {Marshal.GetLastWin32Error()}).");
                 foreach (var item in window._items)
                 {
-                    item.PreviewStatus = "Preview unavailable";
+                    item.PreviewStatus = AppText.Get("PickerPreviewUnavailable");
                 }
             }
         }
@@ -152,7 +154,7 @@ public sealed partial class ScreenPickerWindow : Window
             if (!_result.Task.IsCompleted)
             {
                 Debug.WriteLine($"Preview unavailable for {item.Title}: {ex}");
-                item.PreviewStatus = "Preview unavailable";
+                item.PreviewStatus = AppText.Get("PickerPreviewUnavailable");
             }
         }
     }
@@ -170,7 +172,7 @@ public sealed partial class ScreenPickerWindow : Window
             if (!_result.Task.IsCompleted)
             {
                 Debug.WriteLine($"Frozen preview unavailable for {item.Title}: {ex}");
-                item.PreviewStatus = "Preview unavailable";
+                item.PreviewStatus = AppText.Get("PickerPreviewUnavailable");
             }
         }
     }

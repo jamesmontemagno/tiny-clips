@@ -40,6 +40,9 @@ public enum StudioSaveTargetKind
 /// </param>
 public sealed record StudioSaveTarget(StudioSaveTargetKind Kind, string Folder, string Message)
 {
+    public string? UnrelatedFileName { get; init; }
+    public bool IsUnreadableProject { get; init; }
+
     /// <summary>Whether a save may go ahead: at once, or once the question has been answered with yes.</summary>
     public bool CanSave => Kind is StudioSaveTargetKind.Free or StudioSaveTargetKind.SavedProject;
 
@@ -203,13 +206,14 @@ public static class StudioProjectFolderText
             { Problem: StudioProjectFolderProblem.DestinationHasOtherFiles } refusal => new StudioSaveTarget(
                 StudioSaveTargetKind.SavedProjectWithOtherFiles,
                 target,
-                refusal.Message),
+                refusal.Message) { UnrelatedFileName = refusal.FileName },
 
             // One project file, which cannot be read as a project: nobody can say what belongs to it.
             _ => new StudioSaveTarget(
                 StudioSaveTargetKind.Taken,
                 target,
-                "There is already a folder with that name, and its project file cannot be read, so it was not replaced. Choose another name."),
+                "There is already a folder with that name, and its project file cannot be read, so it was not replaced. Choose another name.")
+                { IsUnreadableProject = true },
         };
     }
 

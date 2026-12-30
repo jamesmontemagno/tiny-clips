@@ -39,7 +39,7 @@ public sealed partial class OnboardingWindow : Window
         ViewModel = new OnboardingViewModel(App.Services.GetRequiredService<ILaunchAtLoginService>(), _settings);
 
         InitializeComponent();
-        Title = $"Welcome to {BuildFlavor.DisplayName}";
+        Title = AppText.Format("WelcomeTitle", BuildFlavor.DisplayName);
         WindowCaptureVisibility.Register(this);
 
         ExtendsContentIntoTitleBar = true;
@@ -175,7 +175,7 @@ public sealed partial class OnboardingWindow : Window
 
         BackButton.Visibility = _step > 0 ? Visibility.Visible : Visibility.Collapsed;
         SkipButton.Visibility = _step >= LastStep ? Visibility.Collapsed : Visibility.Visible;
-        NextButton.Content = _step >= LastStep ? "Get started" : "Next";
+        NextButton.Content = _step >= LastStep ? AppText.Get("WelcomeStart") : AppText.Get("WelcomeNext");
 
         var active = (Style)RootGrid.Resources["DotActiveStyle"];
         var inactive = (Style)RootGrid.Resources["DotInactiveStyle"];
@@ -193,15 +193,18 @@ public sealed partial class OnboardingWindow : Window
         var row = new StackPanel { Spacing = 8 };
         row.Children.Add(label);
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        var edit = new Button { Content = "Edit" };
-        var reset = new Button { Content = "Reset" };
-        var clear = new Button { Content = "Clear" };
-        foreach (var button in new[] { edit, reset, clear })
+        var actionName = HotKeyEditOperation.ActionName(action);
+        Button AddButton(string id, string content, string accessibleName)
         {
-            AutomationProperties.SetName(button, $"{button.Content} {HotKeyEditOperation.ActionName(action)} shortcut");
-            AutomationProperties.SetAutomationId(button, $"Onboarding{action}{button.Content}Shortcut");
+            var button = new Button { Content = content };
+            AutomationProperties.SetName(button, accessibleName);
+            AutomationProperties.SetAutomationId(button, $"Onboarding{action}{id}Shortcut");
             buttons.Children.Add(button);
+            return button;
         }
+        var edit = AddButton("Edit", AppText.Get("WelcomeEdit"), AppText.Format("WelcomeEditShortcut", actionName));
+        var reset = AddButton("Reset", AppText.Get("WelcomeReset"), AppText.Format("WelcomeResetShortcut", actionName));
+        var clear = AddButton("Clear", AppText.Get("WelcomeClear"), AppText.Format("WelcomeClearShortcut", actionName));
         edit.Click += (_, _) => HotKeyRecorder.Show(edit, _hotKeys, _hotKeyEdit, action, ReportShortcut);
         reset.Click += (_, _) => ApplyShortcut(action, _hotKeys.DefaultFor(action));
         clear.Click += (_, _) => ApplyShortcut(action, new HotKeyDefinition(HotKeyModifiers.None, 0));
@@ -213,7 +216,7 @@ public sealed partial class OnboardingWindow : Window
     {
         if (_hotKeyEdit.TryApply(action, candidate, out var error))
         {
-            ReportShortcut($"{HotKeyEditOperation.ActionName(action)} shortcut: {candidate.DisplayString}.", InfoBarSeverity.Success);
+            ReportShortcut(AppText.Format("WelcomeShortcutResult", HotKeyEditOperation.ActionName(action), ShortcutText(candidate)), InfoBarSeverity.Success);
         }
         else
         {
@@ -232,16 +235,19 @@ public sealed partial class OnboardingWindow : Window
         peer?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
     }
 
+    private static string ShortcutText(HotKeyDefinition binding) =>
+        binding.IsUnbound ? AppText.Get("WelcomeNotSet") : binding.DisplayString;
+
     private void RefreshShortcuts()
     {
         foreach (var (action, label) in _shortcutLabels)
         {
-            label.Text = $"{HotKeyEditOperation.ActionName(action)}: {_hotKeys.GetBinding(action).DisplayString}";
+            label.Text = AppText.Format("WelcomeShortcutLabel", HotKeyEditOperation.ActionName(action), ShortcutText(_hotKeys.GetBinding(action)));
         }
-        ScreenshotShortcut.Text = _hotKeys.GetBinding(HotKeyAction.Screenshot).DisplayString;
-        VideoShortcut.Text = _hotKeys.GetBinding(HotKeyAction.RecordVideo).DisplayString;
-        StudioRecordingShortcut.Text = _hotKeys.GetBinding(HotKeyAction.StudioRecording).DisplayString;
-        GifShortcut.Text = _hotKeys.GetBinding(HotKeyAction.RecordGif).DisplayString;
+        ScreenshotShortcut.Text = ShortcutText(_hotKeys.GetBinding(HotKeyAction.Screenshot));
+        VideoShortcut.Text = ShortcutText(_hotKeys.GetBinding(HotKeyAction.RecordVideo));
+        StudioRecordingShortcut.Text = ShortcutText(_hotKeys.GetBinding(HotKeyAction.StudioRecording));
+        GifShortcut.Text = ShortcutText(_hotKeys.GetBinding(HotKeyAction.RecordGif));
     }
 
     private void RefreshNotificationStatus()
@@ -249,14 +255,27 @@ public sealed partial class OnboardingWindow : Window
         try
         {
             var setting = AppNotificationManager.Default.Setting;
-            NotificationStatus.Text = setting == AppNotificationSetting.Enabled
-                ? "Windows allows notifications. Do not disturb can still silence alerts."
-                : $"Windows notification availability: {setting}. Turning on save notifications does not override Windows settings.";
+            if (setting == AppNotificationSetting.Enabled)
+            {
+                NotificationStatus.Text = AppText.Get("WelcomeNotificationsEnabled");
+                return;
+            }
+
+            var reason = setting switch
+            {
+                AppNotificationSetting.DisabledForApplication => AppText.Get("WelcomeNotificationsApp"),
+                AppNotificationSetting.DisabledForUser => AppText.Get("WelcomeNotificationsUser"),
+                AppNotificationSetting.DisabledByGroupPolicy => AppText.Get("WelcomeNotificationsPolicy"),
+                AppNotificationSetting.DisabledByManifest => AppText.Get("WelcomeNotificationsManifest"),
+                AppNotificationSetting.Unsupported => AppText.Get("WelcomeNotificationsUnsupported"),
+                _ => setting.ToString(),
+            };
+            NotificationStatus.Text = AppText.Format("WelcomeNotificationsDisabled", reason);
         }
         catch (System.Runtime.InteropServices.COMException ex)
         {
             System.Diagnostics.Debug.WriteLine($"Unable to read notification availability: {ex}");
-            NotificationStatus.Text = "Couldn't check Windows notification availability. Check Windows notification settings.";
+            NotificationStatus.Text = AppText.Get("WelcomeNotificationsCheckError");
         }
     }
 
@@ -264,7 +283,7 @@ public sealed partial class OnboardingWindow : Window
     {
         if (!await Windows.System.Launcher.LaunchUriAsync(new Uri("ms-settings:notifications")))
         {
-            NotificationStatus.Text = "Couldn't open Windows notification settings. Open Windows Settings → System → Notifications.";
+            NotificationStatus.Text = AppText.Get("WelcomeNotificationsOpenError");
         }
     }
 }

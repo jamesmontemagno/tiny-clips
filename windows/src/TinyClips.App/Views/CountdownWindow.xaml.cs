@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Media.Animation;
 using TinyClips.Core.Capture;
 using Windows.Graphics;
@@ -111,6 +112,7 @@ public sealed partial class CountdownWindow : Window
     {
         var finalSecond = remaining == 1;
         CountText.Text = remaining.ToString();
+        AutomationProperties.SetName(CountText, AppText.Count("PickerCountdownSeconds", remaining));
         CountText.Opacity = 0;
         CountScale.ScaleX = CountScale.ScaleY = 0.94;
         var scale = finalSecond ? 1.2 : 1;

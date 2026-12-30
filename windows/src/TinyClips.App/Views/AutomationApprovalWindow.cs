@@ -29,7 +29,7 @@ internal sealed partial class AutomationApprovalWindow : Window
 
     private AutomationApprovalWindow(AutomationApprovalContent content)
     {
-        Title = "Tiny Clips — Agent request";
+        Title = AppText.Get("ApprovalWindow");
         SystemBackdrop = new MicaBackdrop();
         WindowCaptureVisibility.Register(this, alwaysExcluded: true);
         WindowIcon.Apply(AppWindow);
@@ -61,7 +61,9 @@ internal sealed partial class AutomationApprovalWindow : Window
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
-        var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+        var header = new Grid { ColumnSpacing = 12 };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.Children.Add(new FontIcon
         {
             Glyph = "\uE99A",
@@ -77,6 +79,7 @@ internal sealed partial class AutomationApprovalWindow : Window
             VerticalAlignment = VerticalAlignment.Center,
         };
         AutomationProperties.SetHeadingLevel(title, Microsoft.UI.Xaml.Automation.Peers.AutomationHeadingLevel.Level1);
+        Grid.SetColumn(title, 1);
         header.Children.Add(title);
         root.Children.Add(header);
 
@@ -87,6 +90,7 @@ internal sealed partial class AutomationApprovalWindow : Window
             body.Children.Add(new TextBlock
             {
                 Text = listHeader,
+                TextWrapping = TextWrapping.Wrap,
                 Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
                 Margin = new Thickness(0, 4, 0, 0),
             });
@@ -145,8 +149,9 @@ internal sealed partial class AutomationApprovalWindow : Window
             UpdateAllow();
         }
 
-        _denyButton = new Button { Content = "Deny", MinWidth = 96 };
-        AutomationProperties.SetName(_denyButton, "Deny");
+        var deny = AppText.Get("ApprovalDeny");
+        _denyButton = new Button { Content = deny, MinWidth = 96 };
+        AutomationProperties.SetName(_denyButton, deny);
         AutomationProperties.SetAutomationId(_denyButton, "AgentApprovalDenyButton");
         _denyButton.Click += (_, _) => Finish(null);
 
@@ -184,9 +189,11 @@ internal sealed partial class AutomationApprovalWindow : Window
     private CheckBox CreateScopeCheckBox(AutomationScopeChoice choice)
     {
         var label = new StackPanel();
+        var name = choice.IsSensitive ? AppText.Format("AgentPrefSensitive", choice.Name) : choice.Name;
         label.Children.Add(new TextBlock
         {
-            Text = choice.IsSensitive ? $"{choice.Name} (asks every time)" : choice.Name,
+            Text = name,
+            TextWrapping = TextWrapping.Wrap,
             Style = (Style)Application.Current.Resources["BodyStrongTextBlockStyle"],
         });
         label.Children.Add(new TextBlock
@@ -197,7 +204,7 @@ internal sealed partial class AutomationApprovalWindow : Window
             Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
         });
         var box = new CheckBox { Content = label, IsChecked = choice.IsRequested };
-        AutomationProperties.SetName(box, $"{choice.Name}: {choice.Description}");
+        AutomationProperties.SetName(box, AppText.Format("AgentPrefScopeName", name, choice.Description));
         AutomationProperties.SetAutomationId(box, $"AgentApprovalScope_{choice.Name}");
         _scopeBoxes.Add((choice.Name, box));
         return box;

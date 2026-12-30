@@ -4,14 +4,12 @@
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:canvas="using:Microsoft.Graphics.Canvas.UI.Xaml"
     xmlns:local="using:TinyClips.App"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    Title="Choose a region to capture">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <local:FocusableOverlaySurface
         x:Name="FocusSurface"
         AutomationProperties.AutomationId="RegionPickerOverlay"
-        AutomationProperties.HelpText="Move the virtual crosshair with the arrow keys. Hold Shift to move ten capture pixels. Press Space to start a keyboard region, move to the opposite corner, then press Space again or click to finish. When Confirm region selection is enabled, press Enter to capture; otherwise finishing captures immediately. Press Escape to cancel. Drag with the mouse or click a snapped region to select."
-        AutomationProperties.Name="Choose a region to capture"
+        x:Uid="OverlayUIRegionSurface"
         PreviewKeyDown="OnKeyDown"
         PreviewKeyUp="OnKeyUp">
         <Grid
@@ -35,7 +33,7 @@
                                 FontSize="10"
                                 FontWeight="Medium"
                                 Foreground="#FFBFBFBF"
-                                Text="PIXEL EDGE" />
+                                x:Uid="OverlayUIEdge" />
                             <TextBlock
                                 Grid.Column="1"
                                 HorizontalAlignment="Right"
@@ -130,7 +128,7 @@
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center"
                                 Foreground="White"
-                                Text="Magnifier unavailable"
+                                x:Uid="OverlayUINoMagnifier"
                                 TextAlignment="Center"
                                 TextWrapping="Wrap"
                                 Visibility="Collapsed" />
@@ -185,7 +183,7 @@
                     Style="{StaticResource CaptionTextBlockStyle}"
                     TextAlignment="Center"
                     TextWrapping="Wrap"
-                    Text="Drag or use arrows · Space to start · Esc to cancel" />
+                    x:Uid="OverlayUIInitialHint" />
             </Border>
             <Border
                 x:Name="SelectionReadoutPanel"
@@ -198,7 +196,7 @@
                 <TextBlock
                     x:Name="SelectionReadout"
                     AutomationProperties.AutomationId="RegionSelectionReadout"
-                    AutomationProperties.Name="Region selection coordinates"
+                    x:Uid="OverlayUIReadout"
                     FontFamily="Consolas"
                     Style="{StaticResource CaptionTextBlockStyle}"
                     Text="X 0 · Y 0 · 0 × 0 px" />

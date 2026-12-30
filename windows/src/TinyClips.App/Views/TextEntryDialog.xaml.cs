@@ -61,8 +61,8 @@ public sealed partial class TextEntryDialog : ContentDialog
         _minimumHeight = minimumHeight;
         InitializeComponent();
 
-        Title = isEdit ? "Edit text" : "Add text";
-        PrimaryButtonText = isEdit ? "Apply" : "Add text";
+        Title = isEdit ? AppText.Get("ShotToolsEditText") : AppText.Get("ShotToolsAddText");
+        PrimaryButtonText = isEdit ? AppText.Get("ShotToolsApply") : AppText.Get("ShotToolsAddText");
         AppearancePicker.Configure("TextDialog", showNames: true);
         AppearancePicker.ShapePicked += OnShapePicked;
         AppearancePicker.StylePicked += OnPresetPicked;
@@ -340,7 +340,7 @@ public sealed partial class TextEntryDialog : ContentDialog
         }
 
         var text = EntryBox.Text;
-        PreviewText.Text = string.IsNullOrEmpty(text) ? "Preview" : text;
+        PreviewText.Text = string.IsNullOrEmpty(text) ? AppText.Get("ShotToolsPreview") : text;
         PreviewText.Foreground = new SolidColorBrush(ResultColor);
         PreviewText.FontSize = PreviewFontSize;
         PreviewText.FontFamily = new FontFamily(ResultFont);

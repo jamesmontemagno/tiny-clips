@@ -88,6 +88,49 @@ final class SettingsSearchTests: XCTestCase {
         XCTAssertEqual(ids.count, Set(ids).count)
     }
 
+    func testLocalizedTitlesCanCoincideWithoutChangingSearchTargets() {
+        let entries = ["first", "second"].map { key in
+            SettingsSearchEntry(destination: .tab(.general), group: "表示言語設定", title: "表示言語設定",
+                                detail: nil, keywords: [], anchorsRow: true, groupID: "display", rowID: key)
+        }
+        let matches = SettingsSearchIndex(entries: entries).search("言語")
+        XCTAssertEqual(Set(matches.map(\.entry.rowAnchor)), Set(["first", "second"]))
+        XCTAssertFalse(matches.contains { $0.entry.isGroup })
+        XCTAssertEqual(Set(matches.map(\.entry.id)).count, 2)
+    }
+
+    func testCompiledLanguageChoicesIncludeSettingsAndPrivacyPrompts() throws {
+        for tag in L10n.languages {
+            let url = try XCTUnwrap(Bundle.main.url(forResource: tag, withExtension: "lproj"), tag)
+            let bundle = try XCTUnwrap(Bundle(url: url), tag)
+            let title = bundle.localizedString(forKey: "GeneralLanguage", value: nil, table: "AppStrings")
+            XCTAssertFalse(title.isEmpty || title == "GeneralLanguage", tag)
+            if tag == "de" { XCTAssertEqual(title, "Sprache") }
+            if tag == "ja" { XCTAssertEqual(title, "言語") }
+            for key in ["NSCameraUsageDescription", "NSMicrophoneUsageDescription"] {
+                let description = bundle.localizedString(forKey: key, value: nil, table: "InfoPlist")
+                XCTAssertFalse(description.isEmpty || description == key, "\(tag): \(key)")
+            }
+        }
+    }
+
+    func testLanguageUsesStableAnchorsAndResetsIndependentlyOfCaptions() throws {
+        let entry = try XCTUnwrap(index.search(L10n.text("GeneralLanguage")).first?.entry)
+        XCTAssertEqual(entry.groupAnchor, "GeneralBehavior")
+        XCTAssertEqual(entry.rowAnchor, "GeneralLanguage")
+        XCTAssertEqual(L10n.resolve("de", preferred: ["ja"]), "de")
+        XCTAssertEqual(L10n.resolve("", preferred: ["ja-JP"]), "ja")
+        XCTAssertEqual(L10n.resolve("retired", preferred: ["es-MX"]), "es")
+
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("de", forKey: L10n.preferenceKey)
+        XCTAssertNil(defaults.string(forKey: CaptureSettings.studioCaptionLanguageKey))
+        CaptureSettings.resetStoredDefaults(defaults)
+        XCTAssertNil(defaults.string(forKey: L10n.preferenceKey))
+    }
+
     // MARK: - Catalog matches the Settings views
 
     /// Every title and group in the catalog must appear in the view that shows it, so a renamed
@@ -95,11 +138,11 @@ final class SettingsSearchTests: XCTestCase {
     func testCatalogMatchesSettingsSource() throws {
         for entry in index.entries where !entry.isTab {
             let source = try sourceText(for: entry.destination)
-            if let group = entry.group {
-                if group == "Advanced" {
+            if let group = entry.groupAnchor {
+                if group == "SettingsAdvanced" {
                     XCTAssertTrue(source.contains("SettingsAdvancedSection("), "No Advanced group for \(entry.id)")
                 } else if entry.destination == .clipsLibrary {
-                    XCTAssertTrue(source.contains("Section(\"\(group)\")"), "Missing group for \(entry.id)")
+                    XCTAssertTrue(source.contains("Section(L10n.text(\"\(group)\"))"), "Missing group for \(entry.id)")
                 } else {
                     XCTAssertTrue(source.contains("\"\(group)\""), "Missing group for \(entry.id)")
                 }
@@ -109,7 +152,7 @@ final class SettingsSearchTests: XCTestCase {
                 XCTAssertTrue(HotKeyAction.allCases.contains { $0.displayName == entry.title }, entry.id)
                 continue
             }
-            XCTAssertTrue(source.contains("\"\(entry.title)\""), "Missing title for \(entry.id)")
+            XCTAssertTrue(source.contains("\"\(entry.rowAnchor)\""), "Missing title for \(entry.id)")
         }
     }
 
@@ -118,6 +161,10 @@ final class SettingsSearchTests: XCTestCase {
         for entry in index.entries where entry.anchorsRow {
             guard case .tab = entry.destination, entry.destination != .tab(.shortcuts) else { continue }
             let source = try sourceText(for: entry.destination)
+            if let key = entry.rowID {
+                XCTAssertTrue(source.contains("searchID: \"\(key)\"") || source.contains(".settingsSearchAnchor(\"\(key)\")"), entry.id)
+                continue
+            }
             let isHelperRow = ["SettingsToggleRow(", "SettingsSliderRow(", "SettingsActionRow("].contains { helper in
                 let pattern = NSRegularExpression.escapedPattern(for: helper)
                     + "\\s*title:\\s*\"" + NSRegularExpression.escapedPattern(for: entry.title) + "\""

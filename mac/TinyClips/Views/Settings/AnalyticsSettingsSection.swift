@@ -31,24 +31,25 @@ struct AnalyticsSettingsSection: View {
 
     var body: some View {
         SettingsFormSection(
-            "Capture Stats",
+            L10n.text("ExtraPrefStats"),
+            searchID: "ExtraPrefStats",
             icon: "chart.bar",
             footer: summaries.allSatisfy({ $0.counts.totalCount == 0 })
-                ? "No captures yet for this range. Take a screenshot, video, or GIF to start the chart."
-                : "Daily totals are stored locally on this device and roll over automatically after 30 days."
+                ? L10n.text("ExtraPrefStartChart")
+                : L10n.text("ExtraPrefStatsFooter")
         ) {
-            Picker("Time range", selection: $selectedRange) {
-                Text("Last 7 Days").tag(7)
-                Text("Last 30 Days").tag(30)
+            Picker(L10n.text("ExtraPrefRange"), selection: $selectedRange) {
+                Text(L10n.text("LibraryLastWeek")).tag(7)
+                Text(L10n.text("LibraryLastMonth")).tag(30)
             }
             .pickerStyle(.segmented)
-            .settingsSearchAnchor("Time range")
+            .settingsSearchAnchor("ExtraPrefRange")
 
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     ForEach(CaptureType.allCases, id: \.self) { type in
                         TypeToggleChip(
-                            title: type.label,
+                            title: type.statsLabel,
                             color: type.color,
                             isOn: !hiddenTypes.contains(type),
                             action: { toggleType(type) }
@@ -63,85 +64,91 @@ struct AnalyticsSettingsSection: View {
                 analyticsChart
             }
             .padding(.vertical, 4)
+            .settingsSearchAnchor("ExtraPrefChart")
 
             HStack(spacing: 12) {
-                AnalyticsTotalCard(title: "Screenshots", count: store.totalCount(for: .screenshot, days: selectedRange), color: .blue)
-                AnalyticsTotalCard(title: "Videos", count: store.totalCount(for: .video, days: selectedRange), color: .red)
-                AnalyticsTotalCard(title: "GIFs", count: store.totalCount(for: .gif, days: selectedRange), color: .green)
+                AnalyticsTotalCard(title: L10n.text("LibraryScreenshots"), count: store.totalCount(for: .screenshot, days: selectedRange), color: .blue)
+                AnalyticsTotalCard(title: L10n.text("LibraryVideos"), count: store.totalCount(for: .video, days: selectedRange), color: .red)
+                AnalyticsTotalCard(title: L10n.text("LibraryGifs"), count: store.totalCount(for: .gif, days: selectedRange), color: .green)
             }
             .padding(.vertical, 4)
+            .settingsSearchAnchor("ExtraPrefTotals")
 
             SettingsActionRow(
-                title: "Reset stats",
-                description: "Clears all local counts, including lifetime totals."
+                title: L10n.text("ExtraPrefResetStats"),
+                searchID: "ExtraPrefResetStats",
+                description: L10n.text("ExtraPrefResetStatsDetail")
             ) {
-                Button("Reset…", role: .destructive) {
+                Button(L10n.text("GeneralResetButton"), role: .destructive) {
                     showResetConfirmation = true
                 }
-                .accessibilityLabel("Reset capture stats")
+                .accessibilityLabel(L10n.text("ExtraPrefResetStatsLabel"))
             }
         }
         .confirmationDialog(
-            "Reset capture stats?",
+            L10n.text("ExtraPrefResetQuestion"),
             isPresented: $showResetConfirmation,
             titleVisibility: .visible
         ) {
-            Button("Reset") {
+            Button(L10n.text("GeneralReset")) {
                 store.clear()
             }
-            Button("Cancel", role: .cancel) {}
+            Button(L10n.text("GeneralCancel"), role: .cancel) {}
                 .keyboardShortcut(.defaultAction)
         } message: {
-            Text("This clears all local screenshot, video, and GIF counts — including lifetime totals. This can't be undone.")
+            Text(L10n.text("ExtraPrefResetWarning"))
         }
 
         SettingsFormSection(
-            "Lifetime Totals",
+            L10n.text("ExtraPrefLifetime"),
+            searchID: "ExtraPrefLifetime",
             icon: "sum",
-            footer: "\(store.lifetimeTotals.totalCount) captures since you started using Tiny Clips."
+            footer: L10n.format("ExtraPrefSinceStart", store.lifetimeTotals.totalCount)
         ) {
             HStack(spacing: 12) {
-                AnalyticsTotalCard(title: "Screenshots", count: store.lifetimeTotal(for: .screenshot), color: .blue)
-                AnalyticsTotalCard(title: "Videos", count: store.lifetimeTotal(for: .video), color: .red)
-                AnalyticsTotalCard(title: "GIFs", count: store.lifetimeTotal(for: .gif), color: .green)
+                AnalyticsTotalCard(title: L10n.text("LibraryScreenshots"), count: store.lifetimeTotal(for: .screenshot), color: .blue)
+                AnalyticsTotalCard(title: L10n.text("LibraryVideos"), count: store.lifetimeTotal(for: .video), color: .red)
+                AnalyticsTotalCard(title: L10n.text("LibraryGifs"), count: store.lifetimeTotal(for: .gif), color: .green)
             }
             .padding(.vertical, 4)
+            .settingsSearchAnchor("ExtraPrefLifetimeBreakdown")
         }
 
-        SettingsFormSection("Insights", icon: "sparkles") {
+        SettingsFormSection(L10n.text("ExtraPrefInsights"), searchID: "ExtraPrefInsights", icon: "sparkles") {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Busiest day (\(selectedRange == 7 ? "last 7 days" : "last 30 days"))")
+                Text(L10n.format("ExtraPrefBusiestRange", selectedRange))
                     .settingsDescription()
                 Text(busiestWeekdayText)
                     .font(.body.weight(.medium))
 
                 Chart(weekdayTotals) { item in
                     BarMark(
-                        x: .value("Weekday", item.shortSymbol),
-                        y: .value("Captures", item.count)
+                        x: .value(L10n.text("ExtraPrefWeekday"), item.shortSymbol),
+                        y: .value(L10n.text("ExtraPrefCaptures"), item.count)
                     )
                     .foregroundStyle(item.weekday == store.busiestWeekday(days: selectedRange)?.weekday ? Color.accentColor : Color.accentColor.opacity(0.35))
                     .accessibilityLabel(item.fullSymbol)
-                    .accessibilityValue("\(item.count) captures")
+                    .accessibilityValue(L10n.format("ExtraPrefCaptureCount", item.count))
                 }
                 .frame(height: 100)
-                .accessibilityLabel("Captures by day of week")
+                .accessibilityLabel(L10n.text("ExtraPrefWeekChart"))
             }
+            .settingsSearchAnchor("ExtraPrefWeekChart")
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("Most active hour (all-time)")
+                Text(L10n.text("ExtraPrefActiveHour"))
                     .settingsDescription()
                 Text(mostActiveHourText)
                     .font(.body.weight(.medium))
 
                 Chart(hourlyTotals) { item in
                     BarMark(
-                        x: .value("Hour", item.hour),
-                        y: .value("Captures", item.count)
+                        x: .value(L10n.text("ExtraPrefHour"), item.hour),
+                        y: .value(L10n.text("ExtraPrefCaptures"), item.count)
                     )
                     .foregroundStyle(item.hour == store.mostActiveHour()?.hour ? Color.accentColor : Color.accentColor.opacity(0.35))
                     .accessibilityLabel(item.label)
-                    .accessibilityValue("\(item.count) captures")
+                    .accessibilityValue(L10n.format("ExtraPrefCaptureCount", item.count))
                 }
                 .chartXAxis {
                     AxisMarks(values: .stride(by: 4)) { value in
@@ -155,23 +162,25 @@ struct AnalyticsSettingsSection: View {
                     }
                 }
                 .frame(height: 100)
-                .accessibilityLabel("Captures by hour of day, all-time")
+                .accessibilityLabel(L10n.text("ExtraPrefHourChart"))
             }
+            .settingsSearchAnchor("ExtraPrefActiveHour")
         }
 
-        SettingsFormSection("Share", icon: "square.and.arrow.up") {
+        SettingsFormSection(L10n.text("ExtraPrefShare"), searchID: "ExtraPrefShare", icon: "square.and.arrow.up") {
             SettingsActionRow(
-                title: "Share a summary",
-                description: "A quick text summary of your capture activity for the selected range."
+                title: L10n.text("ExtraPrefShareSummary"),
+                searchID: "ExtraPrefShareSummary",
+                description: L10n.text("ExtraPrefShareSummaryDetail")
             ) {
                 Button {
                     copySummaryToClipboard()
                 } label: {
-                    CopyFeedbackLabel("Copy Summary", isCopied: copyFeedback.isCopied())
+                    CopyFeedbackLabel("\(L10n.text("ExtraPrefCopySummary"))", isCopied: copyFeedback.isCopied())
                 }
 
                 ShareLink(item: summaryText) {
-                    Label("Share…", systemImage: "square.and.arrow.up")
+                    Label(L10n.text("LibraryShareAction"), systemImage: "square.and.arrow.up")
                 }
             }
         }
@@ -180,12 +189,12 @@ struct AnalyticsSettingsSection: View {
     private var analyticsChart: some View {
         Chart(chartEntries) { entry in
             BarMark(
-                x: .value("Day", entry.date, unit: .day),
-                y: .value("Captures", entry.count)
+                x: .value(L10n.text("ExtraPrefDay"), entry.date, unit: .day),
+                y: .value(L10n.text("ExtraPrefCaptures"), entry.count)
             )
             .foregroundStyle(entry.type.color)
-            .accessibilityLabel("\(entry.type.label) on \(entry.date.formatted(date: .abbreviated, time: .omitted))")
-            .accessibilityValue("\(entry.count)")
+            .accessibilityLabel(L10n.format("ExtraPrefChartLabel", entry.type.statsLabel, entry.date.formatted(date: .abbreviated, time: .omitted)))
+            .accessibilityValue(entry.count.formatted())
         }
         .chartXAxis {
             AxisMarks(values: .stride(by: .day, count: selectedRange == 7 ? 1 : 5)) { value in
@@ -202,7 +211,7 @@ struct AnalyticsSettingsSection: View {
         }
         .chartYScale(domain: 0...maxDailyTotal)
         .frame(height: 220)
-        .accessibilityLabel("Capture stats chart")
+        .accessibilityLabel(L10n.text("ExtraPrefChart"))
         .chartOverlay { proxy in
             GeometryReader { geometry in
                 Rectangle()
@@ -247,47 +256,45 @@ struct AnalyticsSettingsSection: View {
 
     private var hoverDetailText: Text {
         guard let hoveredSummary else {
-            return Text("Hover over the chart for exact daily counts.")
+            return Text(L10n.text("ExtraPrefHover"))
         }
         let counts = hoveredSummary.counts
         let dateText = hoveredSummary.date.formatted(date: .abbreviated, time: .omitted)
-        return Text("\(dateText): \(counts.screenshotCount) screenshots, \(counts.videoCount) videos, \(counts.gifCount) GIFs")
+        return Text(L10n.format("ExtraPrefDailyCounts", dateText, counts.screenshotCount, counts.videoCount, counts.gifCount))
     }
 
     private var busiestWeekdayText: String {
         guard let busiest = store.busiestWeekday(days: selectedRange) else {
-            return "No captures yet for this range."
+            return L10n.text("ExtraPrefNoRange")
         }
-        return "\(WeekdayTotalDisplay(busiest).fullSymbol) · \(busiest.count) capture\(busiest.count == 1 ? "" : "s")"
+        return L10n.format("ExtraPrefPeak", WeekdayTotalDisplay(busiest).fullSymbol, busiest.count)
     }
 
     private var mostActiveHourText: String {
         guard let busiest = store.mostActiveHour() else {
-            return "No captures yet."
+            return L10n.text("ExtraPrefNoCaptures")
         }
-        return "\(HourTotalDisplay.label(for: busiest.hour)) · \(busiest.count) capture\(busiest.count == 1 ? "" : "s")"
+        return L10n.format("ExtraPrefPeak", HourTotalDisplay.label(for: busiest.hour), busiest.count)
     }
 
     private var summaryText: String {
         let screenshotCount = store.totalCount(for: .screenshot, days: selectedRange)
         let videoCount = store.totalCount(for: .video, days: selectedRange)
         let gifCount = store.totalCount(for: .gif, days: selectedRange)
-        let rangeLabel = selectedRange == 7 ? "the last 7 days" : "the last 30 days"
-
         var lines = [
-            "📊 Tiny Clips capture activity — \(rangeLabel)",
-            "📸 \(screenshotCount) screenshot\(screenshotCount == 1 ? "" : "s")",
-            "🎥 \(videoCount) video\(videoCount == 1 ? "" : "s")",
-            "🎞️ \(gifCount) GIF\(gifCount == 1 ? "" : "s")",
+            L10n.format("ExtraPrefSummaryTitle", selectedRange),
+            L10n.format("ExtraPrefSummaryShots", screenshotCount),
+            L10n.format("ExtraPrefSummaryVideos", videoCount),
+            L10n.format("ExtraPrefSummaryGifs", gifCount),
         ]
 
         if let busiestDay = store.busiestWeekday(days: selectedRange) {
-            lines.append("Busiest day: \(WeekdayTotalDisplay(busiestDay).fullSymbol) (\(busiestDay.count) captures)")
+            lines.append(L10n.format("ExtraPrefSummaryDay", WeekdayTotalDisplay(busiestDay).fullSymbol, busiestDay.count))
         }
         if let busiestHour = store.mostActiveHour() {
-            lines.append("Most active hour (all-time): \(HourTotalDisplay.label(for: busiestHour.hour))")
+            lines.append(L10n.format("ExtraPrefSummaryHour", HourTotalDisplay.label(for: busiestHour.hour)))
         }
-        lines.append("Lifetime total: \(store.lifetimeTotals.totalCount) captures")
+        lines.append(L10n.format("ExtraPrefSummaryTotal", store.lifetimeTotals.totalCount))
 
         return lines.joined(separator: "\n")
     }
@@ -305,7 +312,7 @@ struct AnalyticsSettingsSection: View {
 
     private func copySummaryToClipboard() {
         guard SaveService.shared.copyTextToClipboard(summaryText) else {
-            SaveService.shared.showError("Could not copy the summary to the clipboard.")
+            SaveService.shared.showError(L10n.text("ExtraPrefSummaryError"))
             return
         }
         copyFeedback.didCopy()
@@ -331,7 +338,7 @@ private struct TypeToggleChip: View {
         .background(isOn ? color.opacity(0.18) : Color.gray.opacity(0.12), in: Capsule())
         .foregroundStyle(isOn ? color : .secondary)
         .accessibilityAddTraits(isOn ? [.isSelected] : [])
-        .accessibilityHint(isOn ? "Activate to hide \(title) from the chart." : "Activate to show \(title) in the chart.")
+        .accessibilityHint(isOn ? L10n.format("ExtraPrefHideType", title) : L10n.format("ExtraPrefShowType", title))
     }
 }
 
@@ -345,7 +352,7 @@ struct AnalyticsTotalCard: View {
             Label(title, systemImage: "circle.fill")
                 .font(.caption)
                 .foregroundStyle(color)
-            Text("\(count)")
+            Text(count.formatted())
                 .font(.title2.weight(.semibold))
                 .monospacedDigit()
         }
@@ -354,7 +361,7 @@ struct AnalyticsTotalCard: View {
         .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
-        .accessibilityValue("\(count)")
+        .accessibilityValue(count.formatted())
     }
 }
 
@@ -383,17 +390,23 @@ private struct WeekdayTotalDisplay: Identifiable {
 
     /// `Calendar` weekday is 1-based (1 = Sunday); `shortWeekdaySymbols` is 0-based.
     var shortSymbol: String {
-        let symbols = Calendar.current.shortWeekdaySymbols
+        let symbols = calendar.shortWeekdaySymbols
         let index = weekday - 1
         guard symbols.indices.contains(index) else { return "" }
         return symbols[index]
     }
 
     var fullSymbol: String {
-        let symbols = Calendar.current.weekdaySymbols
+        let symbols = calendar.weekdaySymbols
         let index = weekday - 1
         guard symbols.indices.contains(index) else { return "" }
         return symbols[index]
+    }
+
+    private var calendar: Calendar {
+        var result = Calendar.current
+        result.locale = L10n.locale
+        return result
     }
 }
 
@@ -430,6 +443,14 @@ extension CaptureType: CaseIterable {
 }
 
 extension CaptureType {
+    fileprivate var statsLabel: String {
+        switch self {
+        case .screenshot: return L10n.text("LibraryScreenshot")
+        case .video: return L10n.text("LibraryVideo")
+        case .gif: return "GIF"
+        }
+    }
+
     var color: Color {
         switch self {
         case .screenshot:

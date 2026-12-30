@@ -55,6 +55,9 @@ form: it has no header and does not look like the other groups.
 
 ## Text
 
+- Follow [localization](localization.instructions.md). Use the same resource keys for
+  visible labels and search entries, with stable `searchID` values for groups and rows.
+  Verify localized results scroll to the right setting even when titles collide.
 - Add a description under a title only when the title does not say what the setting does, or the
   setting has a consequence worth knowing. Most switches need none. Keep the detail in `.help`.
 - Text about a whole group goes in the section `footer`, not in a row.

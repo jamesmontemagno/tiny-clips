@@ -31,7 +31,7 @@ final class CameraTakeSetupPanel: CaptureBarPanel {
         )
         self.onRecord = onRecord
         self.onCancel = onCancel
-        self.title = "Camera take setup"
+        self.title = L10n.text("DeviceSetupCameraTitle")
         self.isReleasedWhenClosed = false
         self.level = .floating
         self.isOpaque = false
@@ -105,7 +105,7 @@ private struct CameraTakeSetupView: View {
     }
 
     private static let contentWidth: CGFloat = 320
-    private static let microphoneDeniedNotice = "Microphone access is off for TinyClips, so this take records without sound."
+    private static let microphoneDeniedNotice = L10n.text("NoticeMicrophoneDenied")
 
     let cue: String
     let hasScript: Bool
@@ -176,7 +176,7 @@ private struct CameraTakeSetupView: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 CapturePanelDragArea().frame(width: 22, height: 24)
-                Label("Camera only", systemImage: "video")
+                Label(L10n.text("DeviceSetupCameraOnly"), systemImage: "video")
                     .font(.headline)
                     .accessibilityAddTraits(.isHeader)
             }
@@ -185,7 +185,7 @@ private struct CameraTakeSetupView: View {
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
                 .help(cue)
-                .accessibilityLabel("Camera take for \(cue)")
+                .accessibilityLabel(L10n.format("DeviceSetupCameraCue", cue))
 
             ForEach(notices, id: \.self) { notice in
                 Label(notice, systemImage: "exclamationmark.triangle.fill")
@@ -194,7 +194,7 @@ private struct CameraTakeSetupView: View {
                     .lineLimit(3)
                     .frame(width: Self.contentWidth, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityLabel("Unavailable: \(notice)")
+                    .accessibilityLabel(L10n.format("SetupUnavailable", notice))
             }
 
             VStack(alignment: .leading, spacing: 8) {
@@ -204,7 +204,7 @@ private struct CameraTakeSetupView: View {
             }
 
             if hasScript {
-                Label("The teleprompter is ready while you prepare. It starts scrolling after the countdown, when recording begins. It isn't recorded.",
+                Label(L10n.text("DeviceSetupScriptHint"),
                       systemImage: "text.alignleft")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -219,11 +219,11 @@ private struct CameraTakeSetupView: View {
                         .foregroundStyle(.orange)
                         .lineLimit(3)
                         .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityLabel("Microphone: \(microphoneNotice)")
-                    Button("Open System Settings") {
+                        .accessibilityLabel(L10n.format("DeviceSetupMicNotice", microphoneNotice))
+                    Button(L10n.text("NoticeOpenSystemSettings")) {
                         PermissionManager.shared.openMicrophoneSettings()
                     }
-                    .accessibilityHint("Opens the Microphone privacy settings.")
+                    .accessibilityHint(L10n.text("DeviceSetupMicPrivacyHint"))
                 }
                 .frame(width: Self.contentWidth, alignment: .leading)
             }
@@ -274,7 +274,7 @@ private struct CameraTakeSetupView: View {
                 .frame(width: Self.contentWidth, height: 180)
                 .background(.black)
                 .clipShape(RoundedRectangle(cornerRadius: 8))
-                .accessibilityLabel("Camera preview")
+                .accessibilityLabel(L10n.text("DeviceSetupCameraPreview"))
         } else {
             VStack(spacing: 8) {
                 Image(systemName: "video.slash.fill")
@@ -286,10 +286,10 @@ private struct CameraTakeSetupView: View {
                     .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
                 if cameraAccess == .denied {
-                    Button("Open System Settings") {
+                    Button(L10n.text("NoticeOpenSystemSettings")) {
                         PermissionManager.shared.openCameraSettings()
                     }
-                    .accessibilityHint("Opens the Camera privacy settings.")
+                    .accessibilityHint(L10n.text("NoticeCameraSettingsHint"))
                 }
             }
             .padding(12)
@@ -305,22 +305,22 @@ private struct CameraTakeSetupView: View {
     private var previewMessage: String {
         switch cameraAccess {
         case .denied:
-            return "Camera access is off for TinyClips. Allow it in System Settings to record this segment."
+            return L10n.text("NoticeEnableMacCamera")
         case .unknown:
-            return "Waiting for camera access…"
+            return L10n.text("NoticeWaitingForCamera")
         case .granted:
-            return "No camera is connected. Connect one to record this segment."
+            return L10n.text("NoticeNoCamera")
         }
     }
 
     private var cameraRow: some View {
         HStack(spacing: 8) {
-            Text("Camera")
+            Text(L10n.text("VidPrefCamera"))
                 .font(.system(size: 12, weight: .medium))
                 .frame(width: 64, alignment: .leading)
                 .accessibilityHidden(true)
-            Picker("Camera", selection: $selectedCameraID) {
-                Text("System Default").tag("")
+            Picker(L10n.text("VidPrefCamera"), selection: $selectedCameraID) {
+                Text(L10n.text("SetupSystemDefault")).tag("")
                 ForEach(cameras) { device in
                     Text(device.name).tag(device.id)
                 }
@@ -328,37 +328,37 @@ private struct CameraTakeSetupView: View {
             .labelsHidden()
             .pickerStyle(.menu)
             .frame(maxWidth: .infinity)
-            .help("Choose the camera for this take.")
-            .accessibilityLabel("Camera")
+            .help(L10n.text("DeviceSetupCameraHelp"))
+            .accessibilityLabel(L10n.text("VidPrefCamera"))
         }
         .frame(width: Self.contentWidth)
     }
 
     private var microphoneRow: some View {
         HStack(spacing: 8) {
-            Toggle("Microphone", isOn: microphoneBinding)
+            Toggle(L10n.text("SetupMicrophone"), isOn: microphoneBinding)
                 .toggleStyle(.checkbox)
                 .font(.system(size: 12, weight: .medium))
                 .fixedSize(horizontal: true, vertical: false)
                 .frame(minWidth: 108, alignment: .leading)
-                .help(microphoneEnabled ? "Microphone: ON" : "Microphone: OFF")
-                .accessibilityHint("Records sound from the microphone with this take.")
+                .help(microphoneEnabled ? L10n.text("SetupMicrophoneOn") : L10n.text("SetupMicrophoneOff"))
+                .accessibilityHint(L10n.text("DeviceSetupMicRecordHint"))
             if microphoneEnabled {
                 MicrophoneInputMeter(monitor: microphonePreview)
-                Picker("Microphone input", selection: $selectedMicrophoneID) {
-                    Text("System Default").tag("")
+                Picker(L10n.text("VidPrefMicInput"), selection: $selectedMicrophoneID) {
+                    Text(L10n.text("SetupSystemDefault")).tag("")
                     ForEach(microphones) { device in
                         Text(device.name).tag(device.id)
                     }
                     if !selectedMicrophoneID.isEmpty, !microphones.contains(where: { $0.id == selectedMicrophoneID }) {
-                        Text("Unavailable microphone").tag(selectedMicrophoneID)
+                        Text(L10n.text("DeviceSetupMicUnavailable")).tag(selectedMicrophoneID)
                     }
                 }
                 .labelsHidden()
                 .pickerStyle(.menu)
                 .frame(maxWidth: .infinity)
-                .help("Choose the microphone input device.")
-                .accessibilityLabel("Microphone input")
+                .help(L10n.text("DeviceSetupMicHelp"))
+                .accessibilityLabel(L10n.text("VidPrefMicInput"))
             } else {
                 Spacer(minLength: 0)
             }
@@ -370,17 +370,17 @@ private struct CameraTakeSetupView: View {
         HStack(spacing: 8) {
             Spacer(minLength: 0)
 
-            Button("Cancel", action: onCancel)
+            Button(L10n.text("SetupCancel"), action: onCancel)
                 .keyboardShortcut(.cancelAction)
-                .accessibilityHint("Closes this panel without recording.")
+                .accessibilityHint(L10n.text("SetupCancelHint"))
 
             Button(action: record) {
-                Label("Record", systemImage: "record.circle")
+                Label(L10n.text("SetupRecord"), systemImage: "record.circle")
             }
             .buttonStyle(.borderedProminent)
             .keyboardShortcut(.defaultAction)
             .disabled(!canRecord)
-            .accessibilityHint("Opens the recording panel and records the camera for this segment after the countdown. The recording becomes the segment's active take.")
+            .accessibilityHint(L10n.text("DeviceSetupRecordHint"))
         }
         .controlSize(.large)
     }

@@ -15,36 +15,36 @@
                 Margin="4,8,0,4"
                 AutomationProperties.HeadingLevel="Level1"
                 Style="{StaticResource SubtitleTextBlockStyle}"
-                Text="General" />
+                x:Uid="GeneralHeading" />
 
             <TextBlock
                 Margin="4,4,0,0"
                 AutomationProperties.HeadingLevel="Level2"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="Appearance" />
+                x:Uid="GeneralAppearance" />
 
             <controls:SettingsCard
-                Description="Choose how Tiny Clips windows are themed."
-                Header="Theme"
+                x:Name="GeneralTheme"
+                x:Uid="GeneralTheme"
                 HeaderIcon="{ui:FontIcon Glyph=&#xE771;}">
                 <ComboBox
                     AutomationProperties.AutomationId="ThemeComboBox"
-                    AutomationProperties.Name="Application theme"
+                    x:Uid="GeneralThemePicker"
                     SelectedIndex="{x:Bind ViewModel.ThemeIndex, Mode=TwoWay}">
-                    <ComboBoxItem Content="Use system setting" />
-                    <ComboBoxItem Content="Light" />
-                    <ComboBoxItem Content="Dark" />
+                    <ComboBoxItem x:Uid="GeneralSystemTheme" />
+                    <ComboBoxItem x:Uid="GeneralLight" />
+                    <ComboBoxItem x:Uid="GeneralDark" />
                 </ComboBox>
             </controls:SettingsCard>
 
             <controls:SettingsCard
-                Description="Choose how many saved captures and Studio drafts appear in the tray's Recent captures flyout."
-                Header="Recent captures to show"
+                x:Name="GeneralRecent"
+                x:Uid="GeneralRecent"
                 HeaderIcon="{ui:FontIcon Glyph=&#xE81C;}">
                 <NumberBox
                     MinWidth="120"
                     AutomationProperties.AutomationId="LibraryRecentCapturesLimitBox"
-                    AutomationProperties.Name="Recent captures to show"
+                    x:Uid="GeneralRecentLimit"
                     LargeChange="5"
                     Maximum="30"
                     Minimum="5"
@@ -53,18 +53,36 @@
                     Value="{x:Bind ViewModel.RecentCapturesLimit, Mode=TwoWay}" />
             </controls:SettingsCard>
 
+            <controls:SettingsCard
+                x:Name="GeneralLanguage"
+                x:Uid="GeneralLanguage"
+                HeaderIcon="{ui:FontIcon Glyph=&#xF2B7;}">
+                <controls:SettingsCard.Description>
+                    <TextBlock
+                        x:Name="LanguageNotice"
+                        AutomationProperties.LiveSetting="Polite"
+                        TextWrapping="Wrap"
+                        Visibility="Collapsed" />
+                </controls:SettingsCard.Description>
+                <ComboBox
+                    x:Name="LanguagePicker"
+                    x:Uid="GeneralLanguagePicker"
+                    AutomationProperties.AutomationId="AppLanguageComboBox" />
+            </controls:SettingsCard>
+
             <TextBlock
                 Margin="4,16,0,0"
                 AutomationProperties.HeadingLevel="Level2"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="Startup" />
+                x:Uid="GeneralStartup" />
 
             <controls:SettingsCard
-                Header="Launch at login"
+                x:Name="GeneralLogin"
+                x:Uid="GeneralLogin"
                 HeaderIcon="{ui:FontIcon Glyph=&#xE7E8;}">
                 <controls:SettingsCard.Description>
                     <StackPanel>
-                        <TextBlock Text="Start Tiny Clips when I sign in to Windows." TextWrapping="Wrap" />
+                        <TextBlock x:Uid="GeneralLoginDetail" TextWrapping="Wrap" />
                         <TextBlock
                             Margin="0,4,0,0"
                             Foreground="{ThemeResource SystemFillColorCautionBrush}"
@@ -75,7 +93,7 @@
                 </controls:SettingsCard.Description>
                 <ToggleSwitch
                     AutomationProperties.AutomationId="LaunchAtLoginToggle"
-                    AutomationProperties.Name="Launch at login"
+                    x:Uid="GeneralLoginToggle"
                     IsEnabled="{x:Bind ViewModel.LaunchAtLoginToggleEnabled, Mode=OneWay}"
                     IsOn="{x:Bind ViewModel.LaunchAtLogin, Mode=TwoWay}" />
             </controls:SettingsCard>
@@ -84,15 +102,15 @@
                 Margin="4,16,0,0"
                 AutomationProperties.HeadingLevel="Level2"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="Editors" />
+                x:Uid="GeneralEditors" />
 
             <controls:SettingsCard
-                Description="Ask before Esc closes the screenshot editor, video trimmer, or GIF trimmer. Turn off to close them right away, discarding anything unsaved."
-                Header="Confirm before closing editors with Esc"
+                x:Name="GeneralEscape"
+                x:Uid="GeneralEscape"
                 HeaderIcon="{ui:FontIcon Glyph=&#xE711;}">
                 <ToggleSwitch
                     AutomationProperties.AutomationId="ConfirmEditorEscapeToggle"
-                    AutomationProperties.Name="Confirm before closing editors with Esc"
+                    x:Uid="GeneralEscapeToggle"
                     IsOn="{x:Bind ViewModel.ConfirmEditorEscape, Mode=TwoWay}" />
             </controls:SettingsCard>
 
@@ -100,9 +118,8 @@
                 Margin="0,12,4,0"
                 HorizontalAlignment="Left"
                 AutomationProperties.AutomationId="ResetAllSettingsButton"
-                AutomationProperties.Name="Reset all settings to defaults"
-                Click="OnResetAllSettings"
-                Content="Reset all settings to defaults&#x2026;" />
+                x:Uid="GeneralResetButton"
+                Click="OnResetAllSettings" />
         </StackPanel>
     </Border>
 </UserControl>

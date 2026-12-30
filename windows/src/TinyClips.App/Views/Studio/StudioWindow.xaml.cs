@@ -164,7 +164,7 @@ public sealed partial class StudioWindow : Window
         }
         catch (Exception exception)
         {
-            ViewModel.ShowError($"Could not access the annotation clipboard: {exception.Message}");
+            ViewModel.ShowError(AppText.Format("ProjectUIClipboardError", exception.Message));
         }
 
         // Queued, so the window is on screen saying "Opening" before the project is read. When the
@@ -417,7 +417,7 @@ public sealed partial class StudioWindow : Window
         {
             _previewView = null;
             _boundPreview = null;
-            ViewModel.ShowError($"The preview could not be shown: {ex.Message}");
+            ViewModel.ShowError(AppText.Format("ProjectUIPreviewError", ex.Message));
         }
     }
 
@@ -536,7 +536,7 @@ public sealed partial class StudioWindow : Window
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or FileNotFoundException)
         {
-            ViewModel.ShowError($"The audio could not be opened: {ex.Message}");
+            ViewModel.ShowError(AppText.Format("ProjectUIAudioError", ex.Message));
         }
     }
 
@@ -963,10 +963,10 @@ public sealed partial class StudioWindow : Window
     {
         var dialog = new ContentDialog
         {
-            Title = "An export is still running.",
-            Content = "Closing the window stops the export. Your edits are kept.",
-            PrimaryButtonText = "Stop and close",
-            CloseButtonText = "Keep exporting",
+            Title = AppText.Get("ProjectUIExportRunning"),
+            Content = AppText.Get("ProjectUICloseExport"),
+            PrimaryButtonText = AppText.Get("ProjectUIStopCloseButton"),
+            CloseButtonText = AppText.Get("ProjectUIKeepExportingButton"),
             DefaultButton = ContentDialogButton.Close,
         };
         AutomationProperties.SetAutomationId(dialog, "StudioExportCloseDialog");
@@ -976,9 +976,9 @@ public sealed partial class StudioWindow : Window
             if (_isClosed || ViewModel.IsExporting || !dialog.IsPrimaryButtonEnabled) return;
 
             // Keep the dialog and its keyboard focus, even if the export failed or was cancelled.
-            dialog.Title = "The export has ended.";
-            dialog.Content = "Your edits are kept.";
-            dialog.CloseButtonText = "Back to Studio";
+            dialog.Title = AppText.Get("ProjectUIExportEnded");
+            dialog.Content = AppText.Get("ProjectUIEditsKept");
+            dialog.CloseButtonText = AppText.Get("ProjectUIBack");
             dialog.IsPrimaryButtonEnabled = false;
             dialog.PrimaryButtonText = string.Empty;
         }
@@ -1069,7 +1069,7 @@ public sealed partial class StudioWindow : Window
         }
         catch (Exception ex)
         {
-            Say($"Studio could not save this project: {ex.Message}");
+            Say(AppText.Format("ProjectUISaveError", ex.Message));
             return;
         }
 

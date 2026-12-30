@@ -41,8 +41,8 @@ public sealed partial class AgentControlSettingsViewModel : ObservableObject
     public string InstallCommand => "dotnet tool install -g TinyClips";
 
     public string PairInstructions => AgentControlSetup.Current.IsNightly
-        ? "Run in PowerShell. Launch your agent from the same shell to use Nightly, or use the manual MCP configuration below."
-        : "After installing either plugin option, pair this agent once from a terminal.";
+        ? AppText.Get("AgentPrefNightlyHelp")
+        : AppText.Get("AgentPrefTerminalHelp");
 
     public string PairCommand => AgentControlSetup.Current.Command("dnx TinyClips --yes -- pair --name \"My agent\"");
 
@@ -67,7 +67,7 @@ public sealed partial class AgentControlSettingsViewModel : ObservableObject
         catch (Exception ex)
         {
             Debug.WriteLine($"Copying agent setup text failed: {ex}");
-            SetupCopyStatus = "Could not copy the setup text. Select the text and copy it manually.";
+            SetupCopyStatus = AppText.Get("AgentPrefCopyError");
             return false;
         }
     }
@@ -126,7 +126,7 @@ public sealed partial class AgentControlSettingsViewModel : ObservableObject
         catch (Exception ex)
         {
             Debug.WriteLine($"Copying the agent endpoint failed: {ex}");
-            SetupCopyStatus = "Could not copy the endpoint. Select it and copy it manually.";
+            SetupCopyStatus = AppText.Get("AgentPrefEndpointError");
             return false;
         }
     }
@@ -200,10 +200,10 @@ public sealed partial class AgentControlSettingsViewModel : ObservableObject
     private void RefreshState()
     {
         StatusText = !_service.IsEnabled
-            ? "Off. Agents cannot connect."
+            ? AppText.Get("AgentPrefDisabled")
             : _service.IsRunning
-                ? "On. Paired agents can control Tiny Clips."
-                : "On, but not listening.";
+                ? AppText.Get("AgentPrefEnabled")
+                : AppText.Get("AgentPrefOffline");
         ErrorText = _service.IsEnabled ? _service.LastError ?? string.Empty : string.Empty;
         ErrorVisibility = string.IsNullOrEmpty(ErrorText) ? Visibility.Collapsed : Visibility.Visible;
     }
@@ -245,8 +245,8 @@ public sealed partial class AgentClientItem : ObservableObject
         _store = store;
         Id = client.Id;
         Name = client.Name;
-        RevokeName = $"Revoke {client.Name}";
-        PermissionsName = $"Change permissions for {client.Name}";
+        RevokeName = AppText.Format("AgentPrefRevokeName", client.Name);
+        PermissionsName = AppText.Format("AgentPrefPermissionsName", client.Name);
         RevokeCommand = new RelayCommand(() => _store.Revoke(Id));
         var contract = AutomationContract.Default;
         ScopeOptions = contract.Scopes
@@ -280,11 +280,11 @@ public sealed partial class AgentClientItem : ObservableObject
     internal void Update(AutomationClient client)
     {
         var shown = client.Scopes.Where(AutomationContract.Default.Scopes.ContainsKey).ToArray();
-        ScopesText = shown.Length == 0 ? "No permissions" : "Can: " + string.Join(", ", shown);
-        var paired = $"Paired {client.CreatedAt.ToLocalTime():d}";
+        ScopesText = shown.Length == 0 ? AppText.Get("AgentPrefNone") : AppText.Format("AgentPrefCan", string.Join(", ", shown));
+        var paired = client.CreatedAt.ToLocalTime();
         UsageText = client.LastUsedAt is { } lastUsed
-            ? $"{paired} · Last used {lastUsed.ToLocalTime():g}"
-            : $"{paired} · Never used";
+            ? AppText.Format("AgentPrefUsage", paired, lastUsed.ToLocalTime())
+            : AppText.Format("AgentPrefUnused", paired);
 
         _updating = true;
         try
@@ -321,7 +321,7 @@ public sealed partial class AgentClientItem : ObservableObject
             if (!_store.UpdateScopes(Id, selected))
             {
                 RestoreSavedScopes();
-                PermissionErrorText = "This agent is no longer paired. Its permissions were not changed.";
+                PermissionErrorText = AppText.Get("AgentPrefUnpaired");
                 return;
             }
 
@@ -331,7 +331,7 @@ public sealed partial class AgentClientItem : ObservableObject
         {
             Debug.WriteLine($"Updating agent permissions failed: {ex}");
             RestoreSavedScopes();
-            PermissionErrorText = "Could not save permissions. The change was not applied. Check disk space and access, then try again.";
+            PermissionErrorText = AppText.Get("AgentPrefWriteError");
         }
     }
 
@@ -363,9 +363,9 @@ public sealed partial class AgentScopeOption : ObservableObject
     internal AgentScopeOption(string name, string description, bool isSensitive, Action toggled)
     {
         Name = name;
-        Description = description;
-        Label = isSensitive ? $"{name} (asks every time)" : name;
-        AccessibleName = $"{name}: {description}";
+        Description = AutomationScopeChoice.Describe(name, description);
+        Label = isSensitive ? AppText.Format("AgentPrefSensitive", name) : name;
+        AccessibleName = AppText.Format("AgentPrefScopeName", Label, Description);
         _toggled = toggled;
     }
 

@@ -107,13 +107,24 @@ internal sealed class RecentCapturesFlyout : Flyout
 
     public int Count => _retained.Items.Count;
 
+    internal static string EntryTitle(RecentMenuEntry entry)
+    {
+        if (entry.Capture is { } capture)
+        {
+            return Path.GetFileName(capture.Path);
+        }
+
+        var project = entry.StudioDraft!;
+        return string.IsNullOrWhiteSpace(project.Name) ? AppText.Get("MenuUntitledRecording") : project.LibraryName;
+    }
+
     private Grid CreateHeader()
     {
         var history = new FontIcon { Glyph = "\uE81C", FontSize = 16 };
         AutomationProperties.SetAccessibilityView(history, AccessibilityView.Raw);
         var title = new TextBlock
         {
-            Text = "Recent captures",
+            Text = AppText.Get("MenuRecentCaptures"),
             FontWeight = Microsoft.UI.Text.FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
@@ -124,7 +135,7 @@ internal sealed class RecentCapturesFlyout : Flyout
         }
         AutomationProperties.SetHeadingLevel(title, AutomationHeadingLevel.Level1);
 
-        const string closeLabel = "Close recent captures";
+        var closeLabel = AppText.Get("MenuCloseRecent");
         var close = new Button
         {
             Content = new FontIcon { Glyph = "\uE711", FontSize = 12 },
@@ -308,11 +319,11 @@ internal sealed class RecentCaptureCard : UserControl
         _metadata.Opacity = 0.72;
         body.Children.Add(_metadata);
         _mainButton.Content = body;
-        _copyButton = CreateActionButton("\uE8C8", "Copy", RecentCaptureCardAction.Copy);
-        _editButton = CreateActionButton("\uE70F", "Edit", RecentCaptureCardAction.Edit);
-        _pinButton = CreateActionButton("\uE718", "Pin to screen", RecentCaptureCardAction.Pin);
-        _revealButton = CreateActionButton("\uE8B7", "Show in File Explorer", RecentCaptureCardAction.Reveal);
-        _deleteButton = CreateActionButton("\uE74D", "Delete", RecentCaptureCardAction.Delete);
+        _copyButton = CreateActionButton("\uE8C8", AppText.Get("MenuCopy"), RecentCaptureCardAction.Copy);
+        _editButton = CreateActionButton("\uE70F", AppText.Get("MenuEdit"), RecentCaptureCardAction.Edit);
+        _pinButton = CreateActionButton("\uE718", AppText.Get("MenuPinToScreen"), RecentCaptureCardAction.Pin);
+        _revealButton = CreateActionButton("\uE8B7", AppText.Get("MenuShowInExplorer"), RecentCaptureCardAction.Reveal);
+        _deleteButton = CreateActionButton("\uE74D", AppText.Get("MenuDelete"), RecentCaptureCardAction.Delete);
 
         var layout = new Grid();
         layout.Children.Add(_mainButton);
@@ -337,26 +348,24 @@ internal sealed class RecentCaptureCard : UserControl
     {
         var changed = !_entry.Equals(entry) || !_thumbnailRequested;
         _entry = entry;
-        var title = entry.Capture is { } capture
-            ? Path.GetFileName(capture.Path)
-            : entry.StudioDraft!.LibraryName;
-        var kind = entry.Capture is { } saved ? TypeLabel(saved.Type) : "Studio project";
+        var title = RecentCapturesFlyout.EntryTitle(entry);
+        var kind = entry.Capture is { } saved ? TypeLabel(saved.Type) : AppText.Get("MenuStudioProject");
         var date = entry.Date.ToLocalTime().ToString("g");
         _title.Text = title;
         _metadata.Text = date;
         _fallback.Glyph = entry.Capture is { } item ? TypeGlyph(item.Type) : StudioGlyph;
         _typeIcon.Glyph = _fallback.Glyph;
         AutomationProperties.SetAutomationId(this, AutomationId(entry));
-        AutomationProperties.SetName(this, $"{title}, {kind}, {date}");
+        AutomationProperties.SetName(this, AppText.Format("MenuCardDescription", title, kind, date));
         AutomationProperties.SetAutomationId(_mainButton, $"{AutomationId(entry)}Open");
-        AutomationProperties.SetName(_mainButton, $"Open {title}, {kind}, {date}");
-        AutomationProperties.SetHelpText(_mainButton, $"Opens {title}.");
-        AutomationProperties.SetName(_copyButton, $"Copy {title}");
-        AutomationProperties.SetName(_editButton, $"Edit {title}");
-        AutomationProperties.SetName(_pinButton, $"Pin {title} to screen");
-        AutomationProperties.SetName(_revealButton, $"Show {title} in File Explorer");
-        AutomationProperties.SetName(_deleteButton, $"Delete {title}");
-        ToolTipService.SetToolTip(_title, $"{title}\n{kind} · {date}");
+        AutomationProperties.SetName(_mainButton, AppText.Format("MenuCardOpen", title, kind, date));
+        AutomationProperties.SetHelpText(_mainButton, AppText.Format("MenuCardOpenHint", title));
+        AutomationProperties.SetName(_copyButton, AppText.Format("MenuCardCopy", title));
+        AutomationProperties.SetName(_editButton, AppText.Format("MenuCardEdit", title));
+        AutomationProperties.SetName(_pinButton, AppText.Format("MenuCardPin", title));
+        AutomationProperties.SetName(_revealButton, AppText.Format("MenuCardReveal", title));
+        AutomationProperties.SetName(_deleteButton, AppText.Format("MenuCardDelete", title));
+        ToolTipService.SetToolTip(_title, AppText.Format("MenuCardTip", title, kind, date));
 
         _copyButton.Visibility = entry.Capture is null ? Visibility.Collapsed : Visibility.Visible;
         var isScreenshot = entry.Capture is { Type: CaptureType.Screenshot };
@@ -503,9 +512,9 @@ internal sealed class RecentCaptureCard : UserControl
 
     private static string TypeLabel(CaptureType type) => type switch
     {
-        CaptureType.Screenshot => "Screenshot",
-        CaptureType.Video => "Video",
-        CaptureType.Gif => "GIF",
+        CaptureType.Screenshot => AppText.Get("MenuScreenshot"),
+        CaptureType.Video => AppText.Get("MenuVideo"),
+        CaptureType.Gif => AppText.Get("MenuGif"),
         _ => type.ToString(),
     };
 

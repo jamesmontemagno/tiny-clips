@@ -43,7 +43,6 @@
                     HorizontalAlignment="Center"
                     VerticalAlignment="Center"
                     AutomationProperties.LiveSetting="Assertive"
-                    AutomationProperties.Name="Countdown"
                     FontSize="48"
                     FontWeight="Bold"
                     Foreground="{ThemeResource CountdownText}"
@@ -57,19 +56,17 @@
         </Viewbox>
         <Button
             x:Name="CancelButton"
-            Width="62"
+            x:Uid="DeviceSetupCancelCountdown"
+            MinWidth="62"
             Height="28"
             Margin="0,46,0,0"
             Padding="0"
             HorizontalAlignment="Center"
             VerticalAlignment="Center"
             AutomationProperties.AutomationId="CancelRecordingCountdownButton"
-            AutomationProperties.Name="Cancel recording countdown"
-            Content="Cancel"
             FontSize="13"
             Foreground="{ThemeResource CountdownText}"
             Style="{StaticResource SubtleButtonStyle}"
-            ToolTipService.ToolTip="Cancel recording countdown (Esc)"
             Visibility="Collapsed">
             <Button.KeyboardAccelerators>
                 <KeyboardAccelerator Key="Escape" Modifiers="None" />

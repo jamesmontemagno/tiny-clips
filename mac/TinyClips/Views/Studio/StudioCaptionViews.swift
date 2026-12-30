@@ -48,7 +48,7 @@ struct StudioCaptionNotice: Identifiable, Equatable {
 
     /// What VoiceOver says for it.
     var spokenText: String {
-        title.map { "\($0). \(message)" } ?? message
+        title.map { L10n.format("StudioSpeechNotice", $0, message) } ?? message
     }
 }
 
@@ -94,21 +94,21 @@ enum StudioCaptionSearch {
 
 /// What only the Mac's Captions panel says. What both editors say is in `StudioCaptionText`.
 enum StudioCaptionPanelText {
-    static let noSpeechTitle = "No Speech Found"
-    static let tryAnotherLanguage = "Try Another Language\u{2026}"
-    static let deletedMessage = "Caption deleted."
-    static let splitMessage = "Caption split at the playhead."
-    static let mergedMessage = "Captions merged."
-    static let stale = "Audio changed — review captions"
-    static let finishedConflict = "The audio or finished captions changed. Keep your current captions and generate or import again."
+    static let noSpeechTitle = L10n.text("StudioSpeechNoSpeech")
+    static let tryAnotherLanguage = L10n.text("StudioSpeechTryLanguage")
+    static let deletedMessage = L10n.text("StudioSpeechDeleted")
+    static let splitMessage = L10n.text("StudioSpeechSplit")
+    static let mergedMessage = L10n.text("StudioSpeechMerged")
+    static let stale = L10n.text("StudioSpeechStale")
+    static let finishedConflict = L10n.text("StudioSpeechConflict")
 
     static func upgradeMessage(_ project: StudioProject) -> String? {
         guard project.schemaVersion < 4 else { return nil }
-        var message = "Applying finished captions upgrades this project to version 4. Older versions of Tiny Clips won’t open it."
+        var message = L10n.text("StudioSpeechUpgrade")
         if project.schemaVersion == 1 {
-            message += " This recording becomes a one-clip timeline."
+            message += " " + L10n.text("StudioSpeechOneClip")
             if project.sources.screen.external {
-                message += " Studio will copy the original video into the project. The original stays where it is."
+                message += " " + L10n.text("StudioSpeechCopyOriginal")
             }
         }
         return message
@@ -116,43 +116,55 @@ enum StudioCaptionPanelText {
 
     /// Said when generating heard nobody speak, in the language it listened for when it is known.
     static func noSpeechMessage(languageName: String?, hasCaptions: Bool, finished: Bool = false) -> String {
-        let input = finished ? "the finished video" : "this recording"
-        let heard = languageName.map { "No speech was found in \(input) when listening for \($0)." }
-            ?? "No speech was found in \(input)."
-        let message = "\(heard) If people speak another language in it, try that one."
-        return hasCaptions ? "\(message) The captions are as they were." : message
+        let heard: String
+        if let languageName {
+            heard = finished ? L10n.format("StudioSpeechNoFinishedLanguage", languageName)
+                : L10n.format("StudioSpeechNoRecordingLanguage", languageName)
+        } else {
+            heard = finished ? L10n.text("StudioSpeechNoFinished") : L10n.text("StudioSpeechNoRecording")
+        }
+        let message = heard + " " + L10n.text("StudioSpeechTrySpoken")
+        return hasCaptions ? message + " " + L10n.text("StudioSpeechUnchanged") : message
     }
 
     /// The title of the notification sent when generating ends while Studio is behind.
     static func notificationTitle(for notice: StudioCaptionNotice) -> String {
         switch notice.kind {
-        case .done: return "Captions Ready"
-        case .info: return "Captions"
+        case .done: return L10n.text("StudioSpeechReady")
+        case .info: return L10n.text("StudioLabelCaptions")
         case .noSpeech: return notice.title ?? noSpeechTitle
-        case .problem: return "Captions Not Generated"
+        case .problem: return L10n.text("StudioSpeechNotGenerated")
         }
     }
 
     static func notificationMessage(for notice: StudioCaptionNotice, clipName: String) -> String {
-        clipName.isEmpty ? notice.message : "\(clipName): \(notice.message)"
+        clipName.isEmpty ? notice.message : L10n.format("StudioSpeechNamedMessage", clipName, notice.message)
     }
 
     /// What the checks found in one cue.
     static func problemText(_ kind: StudioCaptionFindingKind) -> String {
         switch kind {
-        case .invalidTiming: return "Invalid time"
-        case .overlap: return "Overlaps the caption before"
-        case .empty: return "Empty"
-        case .whitespace: return "Extra spaces"
-        case .longLine: return "Line too long"
-        case .tooManyLines: return "Too many lines"
-        case .shortDuration: return "Too short to read"
-        case .readingSpeed: return "Too fast to read"
+        case .invalidTiming: return L10n.text("StudioSpeechInvalidTime")
+        case .overlap: return L10n.text("StudioSpeechOverlap")
+        case .empty: return L10n.text("StudioSpeechEmpty")
+        case .whitespace: return L10n.text("StudioSpeechSpaces")
+        case .longLine: return L10n.text("StudioSpeechLongLine")
+        case .tooManyLines: return L10n.text("StudioSpeechManyLines")
+        case .shortDuration: return L10n.text("StudioSpeechShort")
+        case .readingSpeed: return L10n.text("StudioSpeechFast")
         }
     }
 
     static func problemsText(_ kinds: [StudioCaptionFindingKind]) -> String {
-        kinds.map(problemText).joined(separator: ", ")
+        kinds.map(problemText).formatted(.list(type: .and).locale(L10n.locale))
+    }
+
+    // The Agent's StudioCaptionQuality.summary is an invariant part of the automation response.
+    static func problemSummary(_ findings: [StudioCaptionFinding]) -> String {
+        StudioCaptionFindingKind.allCases.compactMap { kind -> String? in
+            let count = findings.filter { $0.kind == kind }.count
+            return count > 0 ? L10n.format("StudioSpeechFindingCount", problemText(kind), count) : nil
+        }.formatted(.list(type: .and).locale(L10n.locale))
     }
 
     /// A time as a clock shows it, to a tenth of a second: `1:05.3`.
@@ -160,7 +172,7 @@ enum StudioCaptionPanelText {
         // Capped like `formattedTime`: a hand-edited cue time past Int.max would trap.
         let clamped = seconds.isFinite ? min(max(0, seconds), 359_999) : 0
         let tenths = Int((clamped * 10).rounded())
-        return String(format: "%d:%04.1f", tenths / 600, Double(tenths % 600) / 10)
+        return String(format: "%d:%04.1f", locale: .current, tenths / 600, Double(tenths % 600) / 10)
     }
 
     /// When a cue starts and ends, as a clock shows it: `0:12.0 – 0:16.5`.
@@ -170,24 +182,24 @@ enum StudioCaptionPanelText {
 
     /// How many cues a search found: `3 of 12`.
     static func searchCountText(found: Int, total: Int) -> String {
-        "\(found) of \(total)"
+        L10n.format("StudioSpeechFound", found, total)
     }
 
     /// Which cue the editor has open, in time order from 1: `Caption 3 of 12`.
     static func positionText(_ position: Int, of total: Int) -> String {
-        "Caption \(position) of \(total)"
+        L10n.format("StudioSpeechPosition", position, total)
     }
 
     static func noMatchesText(_ query: String) -> String {
-        "No captions contain \u{201C}\(query)\u{201D}."
+        L10n.format("StudioSpeechNoMatches", query)
     }
 
     static func lookName(_ appearance: StudioCaptionAppearance) -> String {
         switch appearance {
-        case .classicOutline: return "Classic outline"
-        case .contrastPanel: return "Contrast panel"
-        case .boldImpact: return "Bold impact"
-        case .cleanShadow: return "Clean shadow"
+        case .classicOutline: return L10n.text("StudioSpeechOutline")
+        case .contrastPanel: return L10n.text("StudioSpeechPanel")
+        case .boldImpact: return L10n.text("StudioSpeechBold")
+        case .cleanShadow: return L10n.text("StudioSpeechShadow")
         }
     }
 }
@@ -198,7 +210,7 @@ enum StudioCaptionPanelText {
 enum StudioCaptionLookTile {
     static let size = CGSize(width: 140, height: 52)
     static let scale = 2.0
-    static let sampleText = "Your captions"
+    static let sampleText = L10n.text("StudioSpeechSample")
 
     private static var images: [StudioCaptionAppearance: CGImage] = [:]
 
@@ -343,7 +355,7 @@ struct StudioCaptionsInspectorSection: View {
                     subtitlesMenu.frame(maxWidth: .infinity)
                 }
                 footnote(viewModel.usesFinishedCaptions
-                         ? "SRT and WebVTT use the whole edited video."
+                         ? L10n.text("StudioSpeechWholeVideo")
                          : StudioCaptionText.exportNote)
             }
         }
@@ -355,7 +367,7 @@ struct StudioCaptionsInspectorSection: View {
                 captionStyle
             }
             checks
-            StudioInspectorSection(title: "All Captions") {
+            StudioInspectorSection(title: L10n.text("StudioSpeechAll")) {
                 transcript(all: rows)
                     .id(viewModel.usesFinishedCaptions)
             }
@@ -366,7 +378,7 @@ struct StudioCaptionsInspectorSection: View {
 
     private var trackPicker: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Picker("Caption track", selection: Binding(
+            Picker(L10n.text("StudioSpeechTrack"), selection: Binding(
                 get: { viewModel.usesFinishedCaptions },
                 set: { finished in
                     if finished {
@@ -376,23 +388,23 @@ struct StudioCaptionsInspectorSection: View {
                     }
                 }
             )) {
-                Text("Clip captions").tag(false)
-                Text("Finished video").tag(true)
+                Text(L10n.text("StudioSpeechClipCaptions")).tag(false)
+                Text(L10n.text("StudioLabelFinishedVideo")).tag(true)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
             .disabled(!viewModel.canAssemble)
-            .accessibilityLabel("Caption track for editing, drawing and export")
-            .alert("Use clip captions?", isPresented: $isReturningToClips) {
-                Button("Cancel", role: .cancel) {}
-                Button("Use clip captions") { viewModel.setFinishedCaptionsActive(false) }
+            .accessibilityLabel(L10n.text("StudioSpeechTrackName"))
+            .alert(L10n.text("StudioSpeechSwitch"), isPresented: $isReturningToClips) {
+                Button(L10n.text("StudioCancel"), role: .cancel) {}
+                Button(L10n.text("StudioLabelUseClipCaptions")) { viewModel.setFinishedCaptionsActive(false) }
             } message: {
-                Text("Clip captions can include words you muted or replaced with narration. Studio keeps your finished captions so you can switch back.")
+                Text(L10n.text("StudioSpeechSwitchNote"))
             }
             if viewModel.usesFinishedCaptions {
-                footnote("Clip captions stay hidden throughout the video.")
+                footnote(L10n.text("StudioSpeechClipHidden"))
             } else {
-                footnote("Each clip uses its own captions and look.")
+                footnote(L10n.text("StudioSpeechClipLook"))
             }
         }
     }
@@ -405,12 +417,12 @@ struct StudioCaptionsInspectorSection: View {
                 .accessibilityAddTraits(.isHeader)
             if viewModel.finishedCaptionDraft == nil {
                 if viewModel.usesFinishedCaptions {
-                    footnote("Check the words and timing below. Drawing and subtitle export are paused until you mark these captions reviewed or apply new ones.")
-                    Button("Mark reviewed") { viewModel.markFinishedCaptionsReviewed() }
+                    footnote(L10n.text("StudioSpeechReviewNote"))
+                    Button(L10n.text("StudioLabelMarkReviewed")) { viewModel.markFinishedCaptionsReviewed() }
                         .disabled(!viewModel.canAssemble)
-                        .accessibilityHint("Confirms these finished captions match the current audio")
+                        .accessibilityHint(L10n.text("StudioSpeechReviewHint"))
                 } else {
-                    footnote("Choose Finished video to review its captions. Clip captions are still in use.")
+                    footnote(L10n.text("StudioSpeechChooseFinished"))
                 }
             }
         }
@@ -428,7 +440,7 @@ struct StudioCaptionsInspectorSection: View {
                 .background(Color.accentColor.opacity(0.14), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(viewModel.usesFinishedCaptions ? "Finished video" : "Selected clip")
+                Text(viewModel.usesFinishedCaptions ? L10n.text("StudioLabelFinishedVideo") : L10n.text("StudioSpeechSelectedClip"))
                     .font(.headline)
                 Text(StudioCaptionText.countText(count))
                     .font(.caption)
@@ -442,7 +454,7 @@ struct StudioCaptionsInspectorSection: View {
                     Label(name, systemImage: "globe")
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                        .accessibilityLabel("Language: \(name)")
+                        .accessibilityLabel(L10n.format("StudioSpeechLanguage", name))
                 }
             }
             Spacer(minLength: 0)
@@ -451,14 +463,14 @@ struct StudioCaptionsInspectorSection: View {
     }
 
     private var emptyHint: String {
-        guard StudioAppleSpeech.isAvailable else { return StudioCaptionText.needsNewerMac }
+        guard StudioAppleSpeech.isAvailable else { return L10n.text("StudioSpeechNewerMac") }
         return viewModel.usesFinishedCaptions
-            ? "Listen to all audible clips and narration, or import finished subtitles."
+            ? L10n.text("StudioSpeechFinishedHint")
             : StudioCaptionText.emptyHint
     }
 
     private var captionLanguageName: String? {
-        viewModel.editor?.editingCaptions.language.flatMap { Locale.current.localizedString(forIdentifier: $0) }
+        viewModel.editor?.editingCaptions.language.flatMap { L10n.locale.localizedString(forIdentifier: $0) }
     }
 
     // MARK: Generating
@@ -471,19 +483,19 @@ struct StudioCaptionsInspectorSection: View {
     private func generateButton(isFirst: Bool) -> some View {
         Group {
             if viewModel.usesFinishedCaptions {
-                generateLabel(title: "Caption finished video…")
+                generateLabel(title: L10n.text("StudioSpeechFinishedAction"))
                     .buttonStyle(.bordered)
             } else if isFirst {
-                generateLabel(title: "Generate Captions\u{2026}")
+                generateLabel(title: L10n.text("StudioSpeechGenerateAction"))
                     .buttonStyle(.borderedProminent)
             } else {
-                generateLabel(title: "Generate Again\u{2026}")
+                generateLabel(title: L10n.text("StudioSpeechAgainAction"))
                     .buttonStyle(.bordered)
             }
         }
         .controlSize(.large)
         .disabled(!viewModel.canGenerateCaptions)
-        .help("Listen on this Mac to the selected recording or to the finished video, including narration")
+        .help(L10n.text("StudioSpeechListenHelp"))
         .popover(isPresented: $isChoosingLanguage, arrowEdge: .bottom) {
             languagePopover
         }
@@ -500,43 +512,43 @@ struct StudioCaptionsInspectorSection: View {
 
     private var languagePopover: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label(generationInput == .finishedVideo ? "Caption finished video" : "Generate Captions",
+            Label(generationInput == .finishedVideo ? L10n.text("StudioSpeechFinishedTitle") : L10n.text("StudioSpeechGenerateTitle"),
                   systemImage: StudioSymbol.generateCaptions)
                 .font(.headline)
             if !viewModel.usesFinishedCaptions {
-                Picker("Listen to", selection: $generationInput) {
-                    Text("Selected recording").tag(StudioCaptionInput.selectedRecording)
-                    Text("Finished video").tag(StudioCaptionInput.finishedVideo)
+                Picker(L10n.text("StudioLabelListenTo"), selection: $generationInput) {
+                    Text(L10n.text("StudioLabelSelectedRecording")).tag(StudioCaptionInput.selectedRecording)
+                    Text(L10n.text("StudioLabelFinishedVideo")).tag(StudioCaptionInput.finishedVideo)
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .accessibilityLabel("Listen to")
+                .accessibilityLabel(L10n.text("StudioLabelListenTo"))
             }
             if generationInput == .finishedVideo {
-                footnote("Includes all audible clips and narration, after edits. Review the draft before changing any captions.")
+                footnote(L10n.text("StudioSpeechFinishedInput"))
             } else {
-                footnote("Listens to the selected recording before cuts, silences and narration.")
+                footnote(L10n.text("StudioSpeechRecordingInput"))
                 if !(viewModel.editor?.editingCaptions.cues.isEmpty ?? true) {
                     footnote(StudioCaptionText.replaceNote)
                 }
             }
             if isLoadingLanguages {
-                ProgressView("Checking languages…").controlSize(.small)
+                ProgressView(L10n.text("StudioSpeechChecking")).controlSize(.small)
             } else if languages.isEmpty {
-                footnote("Apple Speech has no supported languages available. You can still import an SRT or WebVTT file.")
+                footnote(L10n.text("StudioSpeechNoLanguages"))
             } else {
-                Picker("Language", selection: Binding(get: { language?.id ?? "" }, set: { languageID = $0 })) {
+                Picker(L10n.text("StudioLabelLanguage"), selection: Binding(get: { language?.id ?? "" }, set: { languageID = $0 })) {
                     ForEach(languages) { language in
-                        Text(language.name).tag(language.id)
+                        Text(L10n.locale.localizedString(forIdentifier: language.id) ?? language.name).tag(language.id)
                     }
                 }
-                .help("Choose the language spoken in the video. It is not detected.")
+                .help(L10n.text("StudioSpeechLanguageHelp"))
                 footnote(StudioCaptionText.languageNote(isInstalled: isLanguageReady))
             }
             footnote(StudioCaptionText.privacyNote)
             HStack {
                 Spacer()
-                Button("Cancel") {
+                Button(L10n.text("StudioCancel")) {
                     isChoosingLanguage = false
                 }
                 .keyboardShortcut(.cancelAction)
@@ -559,7 +571,7 @@ struct StudioCaptionsInspectorSection: View {
 
     private var generationProgress: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(viewModel.captionJob?.input == .finishedVideo ? "Finished video" : "Selected recording")
+            Text(viewModel.captionJob?.input == .finishedVideo ? L10n.text("StudioLabelFinishedVideo") : L10n.text("StudioLabelSelectedRecording"))
                 .font(.callout.weight(.semibold))
             HStack(spacing: 8) {
                 Image(systemName: StudioSymbol.generateCaptions)
@@ -571,13 +583,13 @@ struct StudioCaptionsInspectorSection: View {
                     .lineLimit(2)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 4)
-                Button("Cancel") {
+                Button(L10n.text("StudioCancel")) {
                     viewModel.cancelCaptionGeneration()
                 }
                 .controlSize(.small)
                 .disabled(!viewModel.canCancelCaptionGeneration)
-                .help("Stop generating. The captions stay as they were.")
-                .accessibilityLabel("Cancel caption generation")
+                .help(L10n.text("StudioLabelStopGeneratingTheCaptionsStayAsThey"))
+                .accessibilityLabel(L10n.text("StudioSpeechCancelGeneration"))
             }
             Group {
                 if !viewModel.isStoppingCaptionGeneration, let fraction = viewModel.captionGenerationProgress.fraction {
@@ -587,7 +599,7 @@ struct StudioCaptionsInspectorSection: View {
                 }
             }
             .progressViewStyle(.linear)
-            .accessibilityLabel("Generating captions")
+            .accessibilityLabel(L10n.text("StudioLabelGeneratingCaptions"))
         }
         .padding(10)
         .background(StudioCaptionCard.fill, in: StudioCaptionCard.shape)
@@ -598,30 +610,30 @@ struct StudioCaptionsInspectorSection: View {
 
     private var subtitlesMenu: some View {
         Menu {
-            Button("Import for Finished Video…") {
+            Button(L10n.text("StudioLabelImportForFinishedVideo")) {
                 viewModel.importFinishedSubtitles()
             }
             .disabled(!viewModel.canGenerateCaptions)
             if !viewModel.usesFinishedCaptions {
-                Menu("Import for Selected Clip") {
-                    Button("Timed to the Recording…") { viewModel.importCaptions(timing: .recording) }
-                    Button("Timed to the Edited Video…") { viewModel.importCaptions(timing: .editedVideo) }
+                Menu(L10n.text("StudioSpeechImportClip")) {
+                    Button(L10n.text("StudioLabelTimedToTheRecording")) { viewModel.importCaptions(timing: .recording) }
+                    Button(L10n.text("StudioLabelTimedToTheEditedVideo")) { viewModel.importCaptions(timing: .editedVideo) }
                 }
                 .disabled(!viewModel.canGenerateCaptions)
             }
             Divider()
-            Button("Export SubRip (.srt)…") { viewModel.exportCaptions(.srt) }
+            Button(L10n.text("StudioLabelExportSubripSrt")) { viewModel.exportCaptions(.srt) }
                 .disabled(!viewModel.canExportCaptions)
-            Button("Export WebVTT (.vtt)…") { viewModel.exportCaptions(.vtt) }
+            Button(L10n.text("StudioLabelExportWebvttVtt")) { viewModel.exportCaptions(.vtt) }
                 .disabled(!viewModel.canExportCaptions)
         } label: {
-            Label("Subtitles", systemImage: StudioSymbol.importCaptions)
+            Label(L10n.text("StudioLabelSubtitles"), systemImage: StudioSymbol.importCaptions)
                 .frame(maxWidth: .infinity)
         }
         .controlSize(.large)
         .disabled(!viewModel.canGenerateCaptions && !viewModel.canExportCaptions)
-        .help(viewModel.activeCaptionsStale ? StudioCaptionPanelText.stale : "Import or export SRT or WebVTT subtitles")
-        .accessibilityHint(viewModel.usesFinishedCaptions ? "Export scope: finished video" : "Export scope: selected clip")
+        .help(viewModel.activeCaptionsStale ? StudioCaptionPanelText.stale : L10n.text("StudioSpeechSubtitlesHelp"))
+        .accessibilityHint(viewModel.usesFinishedCaptions ? L10n.text("StudioSpeechScopeFinished") : L10n.text("StudioSpeechScopeClip"))
     }
 
     // MARK: In the Video
@@ -632,23 +644,23 @@ struct StudioCaptionsInspectorSection: View {
 
     private var videoVisibility: some View {
         let note = viewModel.activeCaptionsStale
-            ? "Hidden until you review the audio change."
-            : (overlay.enabled ? StudioCaptionText.drawnNote : "Hidden in preview and video export. Subtitle files are separate.")
+            ? L10n.text("StudioSpeechHiddenStale")
+            : (overlay.enabled ? StudioCaptionText.drawnNote : L10n.text("StudioSpeechHidden"))
         return VStack(alignment: .leading, spacing: 4) {
-            Toggle("Show in video", isOn: Binding(
+            Toggle(L10n.text("StudioLabelShowInVideo"), isOn: Binding(
                 get: { overlay.enabled },
                 set: { viewModel.setCaptionsDrawn($0) }
             ))
             .toggleStyle(.checkbox)
             .disabled(!viewModel.isEditable || viewModel.finishedCaptionDraft != nil)
-            .help("Include these captions in the preview and permanently in the exported video")
+            .help(L10n.text("StudioLabelIncludeTheseCaptionsInThePreviewAnd"))
             .accessibilityHint(note)
             footnote(note)
         }
     }
 
     private var captionStyle: some View {
-        DisclosureGroup("Caption style") {
+        DisclosureGroup(L10n.text("StudioSpeechStyle")) {
             VStack(alignment: .leading, spacing: 10) {
                 LazyVGrid(columns: Self.lookColumns, spacing: 8) {
                     ForEach(Self.looks, id: \.self) { look in
@@ -659,33 +671,33 @@ struct StudioCaptionsInspectorSection: View {
                 }
                 .disabled(!viewModel.isEditable)
                 .accessibilityElement(children: .contain)
-                .accessibilityLabel("Look")
+                .accessibilityLabel(L10n.text("StudioSpeechLook"))
                 VStack(alignment: .leading, spacing: 10) {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Size")
+                        Text(L10n.text("StudioLabelSize"))
                             .foregroundStyle(.secondary)
                             .accessibilityHidden(true)
-                        Picker("Size", selection: Binding(
+                        Picker(L10n.text("StudioLabelSize"), selection: Binding(
                             get: { overlay.size },
                             set: { viewModel.setCaptionSize($0) }
                         )) {
-                            Text("Small").tag(StudioCaptionSize.small)
-                            Text("Medium").tag(StudioCaptionSize.medium)
-                            Text("Large").tag(StudioCaptionSize.large)
+                            Text(L10n.text("StudioLabelSmall")).tag(StudioCaptionSize.small)
+                            Text(L10n.text("StudioLabelMedium")).tag(StudioCaptionSize.medium)
+                            Text(L10n.text("StudioLabelLarge")).tag(StudioCaptionSize.large)
                         }
                         .labelsHidden()
                         .pickerStyle(.segmented)
                     }
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Position")
+                        Text(L10n.text("StudioLabelPosition"))
                             .foregroundStyle(.secondary)
                             .accessibilityHidden(true)
-                        Picker("Position", selection: Binding(
+                        Picker(L10n.text("StudioLabelPosition"), selection: Binding(
                             get: { overlay.position },
                             set: { viewModel.setCaptionPosition($0) }
                         )) {
-                            Text("Bottom").tag(StudioCaptionPosition.bottom)
-                            Text("Top").tag(StudioCaptionPosition.top)
+                            Text(L10n.text("StudioLabelBottom")).tag(StudioCaptionPosition.bottom)
+                            Text(L10n.text("StudioLabelTop")).tag(StudioCaptionPosition.top)
                         }
                         .labelsHidden()
                         .pickerStyle(.segmented)
@@ -765,7 +777,7 @@ struct StudioCaptionsInspectorSection: View {
                     }
                 }
                 .accessibilityElement(children: .contain)
-                .accessibilityLabel("Captions")
+                .accessibilityLabel(L10n.text("StudioLabelCaptions"))
             }
         }
         .animation(motion, value: selected)
@@ -776,15 +788,15 @@ struct StudioCaptionsInspectorSection: View {
             Image(systemName: StudioSymbol.searchCaptions)
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
-            TextField("Search captions", text: $query)
+            TextField(L10n.text("StudioLabelSearchCaptions"), text: $query)
                 .textFieldStyle(.plain)
                 .onExitCommand { query = "" }
-                .accessibilityLabel("Search captions")
+                .accessibilityLabel(L10n.text("StudioLabelSearchCaptions"))
             if isSearching {
                 Text(StudioCaptionPanelText.searchCountText(found: found, total: total))
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(.secondary)
-                    .accessibilityLabel("\(found) of \(total) captions found")
+                    .accessibilityLabel(L10n.format("StudioSpeechSearchResults", found, total))
                 Button {
                     query = ""
                 } label: {
@@ -792,8 +804,8 @@ struct StudioCaptionsInspectorSection: View {
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(.tertiary)
-                .help("Clear the search")
-                .accessibilityLabel("Clear search")
+                .help(L10n.text("StudioSpeechClearSearch"))
+                .accessibilityLabel(L10n.text("StudioSpeechClearSearch"))
             }
         }
         .padding(.horizontal, 8)
@@ -808,13 +820,13 @@ struct StudioCaptionsInspectorSection: View {
         let findings = viewModel.captionFindings
         let isClean = findings.isEmpty
         let fixable = findings.filter(\.canFix).count
-        return StudioInspectorSection(title: "Checks") {
+        return StudioInspectorSection(title: L10n.text("StudioSpeechChecks")) {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Image(systemName: isClean ? "checkmark.seal.fill" : StudioSymbol.captionProblem)
                         .foregroundStyle(isClean ? Color.green : Color.orange)
                         .accessibilityHidden(true)
-                    Text(isClean ? StudioCaptionText.noProblems : StudioCaptionQuality.summary(findings))
+                    Text(isClean ? StudioCaptionText.noProblems : StudioCaptionPanelText.problemSummary(findings))
                         .font(.callout)
                         .fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
@@ -828,17 +840,17 @@ struct StudioCaptionsInspectorSection: View {
                             Button {
                                 viewModel.fixCaptions()
                             } label: {
-                                Label("Auto Fix", systemImage: StudioSymbol.autoFixCaptions)
+                                Label(L10n.text("StudioLabelAutoFix"), systemImage: StudioSymbol.autoFixCaptions)
                             }
-                            .help("Tidy text, wrap long lines, and give fast captions more time, from the gaps around them or by joining them to a neighbor. Undo takes it back.")
+                            .help(L10n.text("StudioSpeechAutoFixHelp"))
                         }
                         Button {
                             viewModel.selectNextCaptionProblem()
                         } label: {
-                            Label("Next Problem", systemImage: StudioSymbol.nextCaptionProblem)
+                            Label(L10n.text("StudioLabelNextProblem"), systemImage: StudioSymbol.nextCaptionProblem)
                         }
-                        .help("Open the next caption with a problem, to edit it")
-                        .accessibilityHint("Opens the next caption the checks found a problem in")
+                        .help(L10n.text("StudioSpeechNextProblemHelp"))
+                        .accessibilityHint(L10n.text("StudioSpeechNextProblemHelp"))
                     }
                     .labelStyle(.titleOnly)
                     .disabled(!viewModel.isEditable)
@@ -867,10 +879,10 @@ private struct StudioFinishedCaptionReview: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label("Review finished captions", systemImage: "captions.bubble")
+            Label(L10n.text("StudioLabelReviewFinishedCaptions"), systemImage: "captions.bubble")
                 .font(.headline)
                 .accessibilityAddTraits(.isHeader)
-            Text("This draft isn’t saved or exported until you apply it.")
+            Text(L10n.text("StudioLabelThisDraftIsnTSavedOrExported"))
                 .font(.caption)
                 .foregroundStyle(.secondary)
             comparison
@@ -886,24 +898,24 @@ private struct StudioFinishedCaptionReview: View {
         let previous = StudioCaptionEditing.position(at: time, in: draft.previous)
         let proposed = StudioCaptionEditing.position(at: time, in: draft.cues)
         return VStack(alignment: .leading, spacing: 8) {
-            Label("Playhead: \(StudioCaptionPanelText.clockText(time))", systemImage: "clock")
+            Label(L10n.format("StudioSpeechPlayhead", StudioCaptionPanelText.clockText(time)), systemImage: "clock")
                 .font(.callout.monospacedDigit().weight(.semibold))
-                .accessibilityLabel("Project playhead: \(StudioEditorModel.secondsText(time))")
+                .accessibilityLabel(L10n.format("StudioSpeechProjectPlayhead", time.isFinite ? time : 0))
             if !viewModel.usesFinishedCaptions {
-                currentText("Clip caption", text: viewModel.clipCaptionAtPlayhead, canUse: proposed == draft.selection)
+                currentText(L10n.text("StudioSpeechClipCaption"), text: viewModel.clipCaptionAtPlayhead, canUse: proposed == draft.selection)
             }
             if draft.isReplacement {
-                currentText("Current finished caption", text: previous.map { draft.previous[$0].text },
+                currentText(L10n.text("StudioSpeechCurrentCaption"), text: previous.map { draft.previous[$0].text },
                             canUse: proposed == draft.selection)
             }
             Divider()
             HStack {
-                Text("Proposed").font(.caption.weight(.semibold))
+                Text(L10n.text("StudioSpeechProposed")).font(.caption.weight(.semibold))
                 Spacer()
                 if let proposed, proposed != draft.selection {
-                    Button("Edit this") { viewModel.selectProposedCaption(at: proposed, in: draft) }
+                    Button(L10n.text("StudioSpeechEditThis")) { viewModel.selectProposedCaption(at: proposed, in: draft) }
                         .controlSize(.small)
-                        .accessibilityLabel("Edit proposed caption at playhead")
+                        .accessibilityLabel(L10n.text("StudioSpeechEditProposed"))
                 }
             }
             comparisonText(proposed.map { draft.text(at: $0) })
@@ -912,7 +924,7 @@ private struct StudioFinishedCaptionReview: View {
         .background(StudioCaptionCard.fill, in: StudioCaptionCard.shape)
         .overlay(StudioCaptionCard.shape.strokeBorder(StudioCaptionCard.stroke))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Compare captions at the playhead")
+        .accessibilityLabel(L10n.text("StudioSpeechCompare"))
     }
 
     private func currentText(_ title: String, text: String?, canUse: Bool) -> some View {
@@ -921,13 +933,13 @@ private struct StudioFinishedCaptionReview: View {
                 Text(title).font(.caption.weight(.semibold))
                 Spacer()
                 if canUse, let text {
-                    Button("Use text") {
+                    Button(L10n.text("StudioSpeechUseText")) {
                         viewModel.pause()
                         draft.setText(text, at: draft.selection)
                     }
                     .controlSize(.small)
-                    .help("Copy this text to the proposed caption, keeping its new timing")
-                    .accessibilityLabel("Use \(title.lowercased()) text in proposal")
+                    .help(L10n.text("StudioSpeechUseTextHelp"))
+                    .accessibilityLabel(L10n.format("StudioSpeechUseTextName", title))
                 }
             }
             comparisonText(text)
@@ -935,7 +947,7 @@ private struct StudioFinishedCaptionReview: View {
     }
 
     private func comparisonText(_ text: String?) -> some View {
-        Text(text ?? "No caption")
+        Text(text ?? L10n.text("StudioSpeechNoCaption"))
             .font(.callout)
             .foregroundStyle(text == nil ? Color.secondary : Color.primary)
             .textSelection(.enabled)
@@ -951,8 +963,8 @@ private struct StudioFinishedCaptionReview: View {
                 } label: { Image(systemName: "chevron.left") }
                 .disabled(index == 0)
                 .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
-                .accessibilityLabel("Previous proposed caption")
-                .help("Previous proposed caption (Option-Command-Left Arrow)")
+                .accessibilityLabel(L10n.text("StudioLabelPreviousProposedCaption"))
+                .help(L10n.text("StudioSpeechPreviousHelp"))
                 Text(position)
                     .font(.callout.weight(.semibold))
                     .frame(maxWidth: .infinity)
@@ -961,8 +973,8 @@ private struct StudioFinishedCaptionReview: View {
                 } label: { Image(systemName: "chevron.right") }
                 .disabled(index + 1 >= draft.cues.count)
                 .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
-                .accessibilityLabel("Next proposed caption")
-                .help("Next proposed caption (Option-Command-Right Arrow)")
+                .accessibilityLabel(L10n.text("StudioLabelNextProposedCaption"))
+                .help(L10n.text("StudioSpeechNextHelp"))
             }
             HStack {
                 Button(StudioCaptionPanelText.clockRangeText(cue)) {
@@ -970,13 +982,13 @@ private struct StudioFinishedCaptionReview: View {
                 }
                 .buttonStyle(.link)
                 .font(.caption.monospacedDigit())
-                .accessibilityLabel("Go to \(StudioCaptionText.rangeText(cue))")
-                .help("Move the playhead to the start of this caption")
+                .accessibilityLabel(L10n.format("StudioSpeechGoTo", StudioCaptionText.rangeText(cue)))
+                .help(L10n.text("StudioSpeechGoToHelp"))
                 Spacer()
-                Button("Replay", systemImage: "gobackward") { viewModel.replayCaption(cue) }
+                Button(L10n.text("StudioLabelReplay"), systemImage: "gobackward") { viewModel.replayCaption(cue) }
                     .keyboardShortcut("r", modifiers: [.command, .option])
-                    .accessibilityLabel("Replay proposed caption in the finished video")
-                    .help("Replay this passage (Option-Command-R)")
+                    .accessibilityLabel(L10n.text("StudioSpeechReplayProposed"))
+                    .help(L10n.text("StudioSpeechReplayHelp"))
             }
             TextEditor(text: Binding(
                 get: { draft.text(at: index) },
@@ -992,7 +1004,7 @@ private struct StudioFinishedCaptionReview: View {
             .frame(height: 66)
             .background(Color(nsColor: .textBackgroundColor), in: StudioCaptionCard.shape)
             .overlay(StudioCaptionCard.shape.strokeBorder(editing ? Color.accentColor : StudioCaptionCard.stroke))
-            .accessibilityLabel("Proposed text, \(position)")
+            .accessibilityLabel(L10n.format("StudioSpeechProposedText", position))
             .onExitCommand { editing = false }
             .id(index)
         }
@@ -1004,8 +1016,8 @@ private struct StudioFinishedCaptionReview: View {
     private var actions: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(draft.isReplacement
-                 ? "Replacing removes previous finished captions and manual corrections. Their style and Show in video setting stay the same."
-                 : "Apply selects the finished captions. Show in video starts off. Your clip captions are kept.")
+                 ? L10n.text("StudioSpeechReplaceNote")
+                 : L10n.text("StudioSpeechApplyNote"))
                 .font(.caption)
             if let project = viewModel.manifest, let upgrade = StudioCaptionPanelText.upgradeMessage(project) {
                 Text(upgrade).font(.caption).foregroundStyle(.secondary)
@@ -1013,30 +1025,30 @@ private struct StudioFinishedCaptionReview: View {
             Button {
                 viewModel.applyFinishedCaptions(draft, confirmUpgrade: confirmUpgrade)
             } label: {
-                Text(draft.isReplacement ? "Replace finished captions" : "Apply")
+                Text(draft.isReplacement ? L10n.text("StudioSpeechReplaceFinished") : L10n.text("StudioCanvasApply"))
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .disabled(!viewModel.canAssemble)
-            .help("Use this draft as the finished track. Undo brings the previous captions back.")
+            .help(L10n.text("StudioSpeechApplyHelp"))
             Button {
                 viewModel.keepCurrentCaptions(draft)
             } label: {
-                Text("Keep current").frame(maxWidth: .infinity)
+                Text(L10n.text("StudioLabelKeepCurrent")).frame(maxWidth: .infinity)
             }
-            .help("Discard this draft and keep your current captions")
-            .accessibilityHint("Discards the draft without changing the project")
+            .help(L10n.text("StudioSpeechDiscardHelp"))
+            .accessibilityHint(L10n.text("StudioSpeechDiscardHint"))
         }
     }
 
     private func confirmUpgrade(_ message: String) -> Bool {
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Upgrade this Studio project?"
+        alert.messageText = L10n.text("StudioSpeechUpgradeQuestion")
         alert.informativeText = message
-        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: L10n.text("StudioCancel"))
         let copy = viewModel.manifest?.sources.screen.external == true
-        alert.addButton(withTitle: copy ? "Copy and Apply" : "Upgrade and Apply")
+        alert.addButton(withTitle: copy ? L10n.text("StudioSpeechCopyApply") : L10n.text("StudioSpeechUpgradeApply"))
         return alert.runModal() == .alertSecondButtonReturn
     }
 }
@@ -1071,7 +1083,7 @@ private struct StudioCaptionNoticeBanner: View {
                     .foregroundStyle(notice.title == nil ? .primary : .secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let retry {
-                    Button(notice.kind == .noSpeech ? StudioCaptionPanelText.tryAnotherLanguage : "Try Again…", action: retry)
+                    Button(notice.kind == .noSpeech ? StudioCaptionPanelText.tryAnotherLanguage : L10n.text("StudioSpeechTryAgain"), action: retry)
                         .controlSize(.small)
                         .padding(.top, 2)
                 }
@@ -1083,8 +1095,8 @@ private struct StudioCaptionNoticeBanner: View {
             }
             .buttonStyle(.plain)
             .foregroundStyle(.secondary)
-            .help("Dismiss")
-            .accessibilityLabel("Dismiss message")
+            .help(L10n.text("StudioLabelDismiss"))
+            .accessibilityLabel(L10n.text("StudioLabelDismissMessage"))
         }
         .padding(10)
         .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -1154,9 +1166,9 @@ private struct StudioCaptionLookButton: View {
         }
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
-        .help("Draw captions with the \(name.lowercased()) look")
+        .help(L10n.format("StudioSpeechLookHelp", name))
         .accessibilityLabel(name)
-        .accessibilityValue(isSelected ? "Selected" : "Not selected")
+        .accessibilityValue(isSelected ? L10n.text("EditorSelected") : L10n.text("EditorNotSelected"))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
 }
@@ -1177,7 +1189,7 @@ private struct StudioCaptionProblemBadge: View {
         .foregroundStyle(.orange)
         .help(StudioCaptionPanelText.problemsText(problems))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Problems: \(StudioCaptionPanelText.problemsText(problems))")
+        .accessibilityLabel(L10n.format("StudioSpeechProblems", StudioCaptionPanelText.problemsText(problems)))
     }
 }
 
@@ -1248,20 +1260,20 @@ private struct StudioCaptionRowButton: View, Equatable {
         .buttonStyle(.plain)
         .onHover { isHovered = $0 }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(StudioCaptionText.rangeText(row.cue)): \(text)")
+        .accessibilityLabel(L10n.format("StudioSpeechNamedMessage", StudioCaptionText.rangeText(row.cue), text))
         .accessibilityValue(accessibilityValue)
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
-        .accessibilityHint("Edits this caption and moves the playhead to it")
+        .accessibilityHint(L10n.text("StudioSpeechEditHint"))
     }
 
     private var accessibilityValue: String {
         [
-            isSelected ? "Open for editing" : nil,
-            isAtPlayhead ? "At the playhead" : nil,
-            problems.isEmpty ? nil : "Problems: \(StudioCaptionPanelText.problemsText(problems))",
+            isSelected ? L10n.text("StudioSpeechOpenForEditing") : nil,
+            isAtPlayhead ? L10n.text("StudioSpeechAtPlayhead") : nil,
+            problems.isEmpty ? nil : L10n.format("StudioSpeechProblems", StudioCaptionPanelText.problemsText(problems)),
         ]
         .compactMap { $0 }
-        .joined(separator: ". ")
+        .formatted(.list(type: .and).locale(L10n.locale))
     }
 }
 
@@ -1292,8 +1304,8 @@ private struct StudioCaptionEditorCard: View {
                     Image(systemName: "chevron.left")
                 }
                 .disabled(!viewModel.canSelectCaption(by: -1))
-                .help("Previous caption")
-                .accessibilityLabel("Previous caption")
+                .help(L10n.text("StudioSpeechPrevious"))
+                .accessibilityLabel(L10n.text("StudioSpeechPrevious"))
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(title)
@@ -1311,14 +1323,14 @@ private struct StudioCaptionEditorCard: View {
                     Image(systemName: "chevron.right")
                 }
                 .disabled(!viewModel.canSelectCaption(by: 1))
-                .help("Next caption")
-                .accessibilityLabel("Next caption")
+                .help(L10n.text("StudioSpeechNext"))
+                .accessibilityLabel(L10n.text("StudioSpeechNext"))
 
-                Button("Done") {
+                Button(L10n.text("StudioLabelDone")) {
                     viewModel.selectCaption(at: nil)
                 }
                 .buttonStyle(.borderedProminent)
-                .help("Close this caption (Esc)")
+                .help(L10n.text("StudioLabelCloseThisCaptionEsc"))
             }
             .controlSize(.small)
 
@@ -1340,7 +1352,7 @@ private struct StudioCaptionEditorCard: View {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .strokeBorder(isEditing ? Color.accentColor : Color(nsColor: .separatorColor), lineWidth: isEditing ? 2 : 1)
             )
-            .accessibilityLabel("Caption text")
+            .accessibilityLabel(L10n.text("StudioLabelCaptionText"))
 
             if !problems.isEmpty {
                 Label(StudioCaptionPanelText.problemsText(problems), systemImage: StudioSymbol.captionProblem)
@@ -1359,34 +1371,34 @@ private struct StudioCaptionEditorCard: View {
                     Button {
                         viewModel.replayCaption(row.cue)
                     } label: { Image(systemName: "gobackward") }
-                    .accessibilityLabel("Replay finished caption")
-                    .help("Replay this passage of the finished video")
+                    .accessibilityLabel(L10n.text("StudioSpeechReplayFinished"))
+                    .help(L10n.text("StudioLabelReplayThisPassageOfTheFinishedVideo"))
                 }
                 Button {
                     viewModel.splitSelectedCaptionAtPlayhead()
                 } label: {
-                    Label("Split", systemImage: StudioSymbol.splitCaption)
+                    Label(L10n.text("StudioLabelSplit"), systemImage: StudioSymbol.splitCaption)
                 }
                 .disabled(!viewModel.canSplitSelectedCaption)
-                .help("Split this caption in two at the playhead, or in the middle when the playhead isn't inside it")
-                .accessibilityLabel("Split caption")
+                .help(L10n.text("StudioLabelSplitThisCaptionInTwoAtThe"))
+                .accessibilityLabel(L10n.text("StudioLabelSplitCaption"))
                 Button {
                     viewModel.mergeSelectedCaptionWithNext()
                 } label: {
-                    Label("Merge", systemImage: StudioSymbol.mergeCaption)
+                    Label(L10n.text("StudioLabelMerge"), systemImage: StudioSymbol.mergeCaption)
                 }
                 .disabled(!viewModel.canMergeSelectedCaption)
-                .help("Put this caption together with the one after it")
-                .accessibilityLabel("Merge with next caption")
+                .help(L10n.text("StudioLabelPutThisCaptionTogetherWithTheOne"))
+                .accessibilityLabel(L10n.text("StudioLabelMergeWithNextCaption"))
                 Spacer(minLength: 0)
                 Button(role: .destructive) {
                     viewModel.removeSelectedCaption()
                 } label: {
-                    Label("Delete", systemImage: StudioSymbol.delete)
+                    Label(L10n.text("StudioLabelDelete"), systemImage: StudioSymbol.delete)
                         .labelStyle(.iconOnly)
                 }
-                .help("Delete this caption")
-                .accessibilityLabel("Delete caption")
+                .help(L10n.text("StudioLabelDeleteCaption"))
+                .accessibilityLabel(L10n.text("StudioLabelDeleteCaption"))
             }
             .controlSize(.small)
             .disabled(!viewModel.isEditable)
@@ -1411,17 +1423,17 @@ private struct StudioCaptionEditorCard: View {
             viewModel.selectCaption(at: nil)
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Editing \(title)")
+        .accessibilityLabel(L10n.format("StudioSpeechEditing", title))
     }
 
     private func timeRow(_ edge: StudioCaptionEdge) -> some View {
         let time = edge == .start ? row.cue.start : row.cue.end
-        let name = edge == .start ? "Start" : "End"
+        let name = edge == .start ? L10n.text("StudioSpeechStart") : L10n.text("StudioSpeechEnd")
         return HStack(spacing: 6) {
             Text(name)
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .frame(width: 34, alignment: .leading)
+                .frame(minWidth: 34, alignment: .leading)
             Text(StudioCaptionPanelText.clockText(time))
                 .font(.callout.monospacedDigit())
                 .accessibilityHidden(true)
@@ -1432,15 +1444,15 @@ private struct StudioCaptionEditorCard: View {
                 onDecrement: { viewModel.nudgeSelectedCaption(edge, by: -0.1) }
             )
             .labelsHidden()
-            .help("Move the \(name.lowercased()) by a tenth of a second")
-            .accessibilityLabel("Caption \(name.lowercased())")
-            .accessibilityValue(StudioEditorModel.secondsText(time))
-            Button("At Playhead") {
+            .help(edge == .start ? L10n.text("StudioSpeechMoveStart") : L10n.text("StudioSpeechMoveEnd"))
+            .accessibilityLabel(edge == .start ? L10n.text("StudioSpeechCaptionStart") : L10n.text("StudioSpeechCaptionEnd"))
+            .accessibilityValue(L10n.format("StudioSpeechTimeValue", time.isFinite ? time : 0))
+            Button(L10n.text("StudioLabelAtPlayhead")) {
                 viewModel.setSelectedCaptionAtPlayhead(edge)
             }
             .controlSize(.small)
-            .help(edge == .start ? "Start this caption at the playhead" : "End this caption at the playhead")
-            .accessibilityLabel(edge == .start ? "Start caption at playhead" : "End caption at playhead")
+            .help(edge == .start ? L10n.text("StudioSpeechStartHere") : L10n.text("StudioSpeechEndHere"))
+            .accessibilityLabel(edge == .start ? L10n.text("StudioSpeechStartHere") : L10n.text("StudioSpeechEndHere"))
         }
         .disabled(!viewModel.isEditable)
     }

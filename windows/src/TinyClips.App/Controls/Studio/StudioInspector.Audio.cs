@@ -25,6 +25,17 @@ public sealed partial class StudioInspector
 
     private StudioAudioClip[] _soundChoices = [];
 
+    private string SoundLabel(StudioAudioClip item)
+    {
+        var title = string.IsNullOrEmpty(item.Name)
+            ? item.Music is null ? AppText.Get("InspectorAudioClipHeading.Text") : AppText.Get("StudioSpeechMusic")
+            : item.Music is null ? item.Name : AppText.Format("StudioSpeechNamedMusic", item.Name);
+        var label = $"{title} · {StudioEditorModel.FormatTime(item.ProjectStart)}";
+        if (item.Muted) label += " · " + AppText.Get("StudioSpeechMuted");
+        if (item.ProjectEnd > ViewModel.ProjectDuration) label += " · " + AppText.Get("StudioSpeechPastEnd");
+        return label;
+    }
+
     private void SyncAudio()
     {
         _syncingSound = true;
@@ -37,9 +48,7 @@ public sealed partial class StudioInspector
             SoundChoice.Visibility = voices.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             if (voices.Length > 0)
             {
-                string[] choices = ["Original audio", .. voices.Select(item =>
-                    (item.Music is null ? "" : "Music: ") + $"{StudioViewModel.NarrationTitle(item)} \u00b7 {StudioEditorModel.FormatTime(item.ProjectStart)}"
-                    + (item.Muted ? " \u00b7 Muted" : "") + (item.ProjectEnd > ViewModel.ProjectDuration ? " \u00b7 Past end" : ""))];
+                string[] choices = [AppText.Get("InspectorOriginalAudioLabel.Text"), .. voices.Select(SoundLabel)];
                 if (SoundChoice.ItemsSource is not string[] previous || !choices.SequenceEqual(previous)) SoundChoice.ItemsSource = choices;
                 SoundChoice.SelectedIndex = voice is null ? 0 : Array.IndexOf(voices, voice) + 1;
             }
@@ -48,14 +57,13 @@ public sealed partial class StudioInspector
             if (voice is not null)
             {
                 var music = voice.Music;
-                var kind = music is null ? "narration" : "music";
-                AudioClipHeading.Text = music is null ? "Narration" : "Music";
-                AudioClipMute.Content = $"Mute {kind}";
+                AudioClipHeading.Text = music is null ? AppText.Get("InspectorAudioClipHeading.Text") : AppText.Get("StudioSpeechMusic");
+                AudioClipMute.Content = music is null ? AppText.Get("InspectorMuteNarration.Content") : AppText.Get("StudioSpeechMuteMusic");
                 AutomationProperties.SetAutomationId(AudioClipMute, music is null ? "StudioMuteNarration" : "StudioMuteMusic");
-                NarrationVolumeRow.Title = music is null ? "Narration volume" : "Music volume";
+                NarrationVolumeRow.Title = music is null ? AppText.Get("InspectorNarrationVolume.Title") : AppText.Get("StudioSpeechMusicVolume");
                 MusicFades.Visibility = ReplaceMusicButton.Visibility = music is null ? Visibility.Collapsed : Visibility.Visible;
-                RemoveAudioClipButton.Content = $"Remove {kind}";
-                ToolTipService.SetToolTip(RemoveAudioClipButton, $"Remove this {kind} from the mix, not the project files");
+                RemoveAudioClipButton.Content = music is null ? AppText.Get("InspectorRemoveAudioClipButton.Content") : AppText.Get("StudioSpeechRemoveMusic");
+                ToolTipService.SetToolTip(RemoveAudioClipButton, music is null ? AppText.Get("StudioSpeechRemoveVoiceHelp") : AppText.Get("StudioSpeechRemoveMusicHelp"));
                 if (music is not null)
                 {
                     MusicFadeIn.Value = music.FadeIn;
@@ -66,14 +74,14 @@ public sealed partial class StudioInspector
                 VoiceOut.Value = voice.SourceEnd;
                 NarrationVolumeRow.IsEnabled = !voice.Muted;
                 NarrationNote.Text = voice.ProjectEnd > ViewModel.ProjectDuration
-                    ? "Audio past the end of the video is kept but not played."
-                    : music is null ? "Video start stays fixed when you edit the picture."
-                    : "Video start stays fixed when you edit the picture. Fades end where the music or the video ends.";
+                    ? AppText.Get("StudioSpeechPastEndNote")
+                    : music is null ? AppText.Get("StudioSpeechVideoStartNote")
+                    : AppText.Get("StudioSpeechMusicNote");
             }
             var ranges = ViewModel.Silences;
             if (ranges.Length == 0) return;
             var index = ViewModel.SelectedSilenceIndex ?? 0;
-            var labels = ranges.Select((range, i) => $"Silence {i + 1} \u00b7 {StudioEditorModel.FormatTime(range.Start)}").ToArray();
+            var labels = ranges.Select((range, i) => AppText.Format("StudioSpeechSilence", i + 1, StudioEditorModel.FormatTime(range.Start))).ToArray();
             if (SilenceChoice.ItemsSource is not string[] old || !labels.SequenceEqual(old)) SilenceChoice.ItemsSource = labels;
             SilenceChoice.SelectedIndex = index;
             // Tab through rounded fields without writing their displayed values back over exact intervals.

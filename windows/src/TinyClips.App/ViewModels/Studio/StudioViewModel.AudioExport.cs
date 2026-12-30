@@ -27,14 +27,15 @@ public sealed partial class StudioViewModel
     /// <summary>What Export audio does, or why it cannot now.</summary>
     public string ExportAudioToolTip => _session.Model switch
     {
-        { IsPlanOnly: true } => "Record a segment of the plan before exporting audio",
-        { } when !HasExportableSound => StudioAudioExportPresets.NoSoundMessage,
-        _ => "Save only the sound as M4A, MP3 or WAV, with narration and every edit",
+        { IsPlanOnly: true } => AppText.Get("StudioPlanOnlyHelp"),
+        { } when !HasExportableSound => AppText.Get("StudioNoSound"),
+        _ => AppText.Get("StudioExportAudioHelp"),
     };
 
     /// <summary>What the export overlay says while a file is being written.</summary>
     public string ExportingText =>
-        _exportFlow is { Phase: StudioExportPhase.Rendering, Kind: StudioExportKind.Audio } ? "Exporting audio…" : "Exporting…";
+        _exportFlow is { Phase: StudioExportPhase.Rendering, Kind: StudioExportKind.Audio }
+            ? AppText.Get("SoundVMExportingAudio") : AppText.Get("SoundVMExporting");
 
     /// <summary>Whether the bar that says where the audio went is open. Its close button turns it off.</summary>
     public bool IsAudioExportedOpen
@@ -52,7 +53,7 @@ public sealed partial class StudioViewModel
 
     public string? AudioExportedPath => _audioExportedPath;
 
-    public string AudioExportedMessage => _audioExportedPath is { } path ? $"Saved {Path.GetFileName(path)}" : string.Empty;
+    public string AudioExportedMessage => _audioExportedPath is { } path ? AppText.Format("SoundVMFileSaved", Path.GetFileName(path)) : string.Empty;
 
     /// <summary>
     /// Asks for the format and quality, then for the filename and folder, and writes only the
@@ -82,13 +83,13 @@ public sealed partial class StudioViewModel
                 var folder = saved is not null ? Path.GetDirectoryName(saved)! : _storage.OutputDirectory(CaptureType.Video);
                 if (saved is not null && !Directory.Exists(folder))
                 {
-                    ShowExportError("The project folder is unavailable. Choose another folder for this export.");
+                    ShowExportError(AppText.Get("SoundVMFolderUnavailable"));
                     folder = _storage.OutputDirectory(CaptureType.Video);
                 }
 
                 if (ChooseAudioExportFile is null)
                 {
-                    throw new InvalidOperationException("The Studio audio export file picker is not available.");
+                    throw new InvalidOperationException(AppText.Get("SoundVMPickerUnavailable"));
                 }
 
                 var filename = StudioProjectFolder.FolderName(ClipName) + StudioAudioExportPresets.Extension(options.Format);
@@ -98,7 +99,7 @@ public sealed partial class StudioViewModel
             }
             catch (Exception ex)
             {
-                ShowExportError($"The export destination could not be chosen: {ex.Message}");
+                ShowExportError(AppText.Format("SoundVMExportDestinationFailed", ex.Message));
                 return StudioExportOutcome.Failed;
             }
 
@@ -109,7 +110,7 @@ public sealed partial class StudioViewModel
             var export = _session.ExportAudioAsync(path, quality);
             if (!wasExporting && _session.IsExporting)
             {
-                Announce("Audio export started.", "StudioExportStarted", StudioAnnouncementKind.Information);
+                Announce(AppText.Get("SoundVMAudioExportStarted"), "StudioExportStarted", StudioAnnouncementKind.Information);
             }
 
             // Finishing is said by the bar that shows where the audio went, and a failure by the bar
@@ -121,7 +122,7 @@ public sealed partial class StudioViewModel
                 OnPropertyChanged(nameof(ExportingText));
                 if (outcome == StudioExportOutcome.Cancelled)
                 {
-                    Announce("Export cancelled.", "StudioExportCancelled", StudioAnnouncementKind.Stopped);
+                    Announce(AppText.Get("SoundVMExportCancelled"), "StudioExportCancelled", StudioAnnouncementKind.Stopped);
                 }
             }
 

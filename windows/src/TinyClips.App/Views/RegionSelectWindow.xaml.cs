@@ -35,8 +35,6 @@ public sealed partial class RegionSelectWindow : Window
     private const double MagnifierSize = 160;
     private const double MagnifierWidth = 180;
     private const double SnapClickSlop = 4;
-    private const string DefaultHint = "Drag or use arrows · Space to start · Esc to cancel";
-    private const string SnapHint = "Click to capture the highlighted area · Scroll or ↑ ↓ for larger or smaller · Drag for a custom region · S to stop snapping · Esc to cancel";
 
     private readonly MonitorInfo _monitor;
     private readonly Task<CapturedFrame?> _backdropTask;
@@ -142,6 +140,7 @@ public sealed partial class RegionSelectWindow : Window
         }
 
         InitializeComponent();
+        Title = AutomationProperties.GetName(FocusSurface);
         WindowCaptureVisibility.Register(this);
 
         ConfigurePresenter();
@@ -158,7 +157,7 @@ public sealed partial class RegionSelectWindow : Window
 
     internal static Action ShowCaptureHelper(MonitorInfo monitor)
     {
-        var helper = new Window { Title = "Tiny Clips capture helper", Content = new Grid() };
+        var helper = new Window { Title = AppText.Get("OverlayUIHelper"), Content = new Grid() };
         WindowCaptureVisibility.Register(helper, alwaysExcluded: true);
         try
         {
@@ -311,7 +310,13 @@ public sealed partial class RegionSelectWindow : Window
             SetWindowAlpha(_hwnd, 255);
             if (_requireFrozenBackdrop && _isInputOwner)
             {
-                Announce("Screen frozen. Select a region to capture.");
+                Announce(_precisionTool switch
+                {
+                    PrecisionTool.Color => AppText.Get("OverlayUIFrozenColor"),
+                    PrecisionTool.Measure => AppText.Get("OverlayUIFrozenMeasure"),
+                    PrecisionTool.Barcode => AppText.Get("OverlayUIFrozenScan"),
+                    _ => AppText.Get("OverlayUIFrozenCapture"),
+                });
             }
             CaptureFlowTrace.Mark("region: overlay revealed");
         });
@@ -510,7 +515,7 @@ public sealed partial class RegionSelectWindow : Window
     {
         _aspect = RegionDragGeometry.AspectRatios[index];
         _settings.RegionAspectRatio = _aspect.Id;
-        Announce($"Shift locks the region to {_aspect.Id}");
+        Announce(AppText.Format("OverlayUILockRatio", _aspect.Id));
         if (IsMouseDragging)
         {
             UpdateDrag();
@@ -749,9 +754,9 @@ public sealed partial class RegionSelectWindow : Window
         var point = EffectiveEdge;
         var width = region?.Width ?? 0;
         var height = region?.Height ?? 0;
-        var dimensions = _precisionTool == PrecisionTool.Measure && region is { } measurement
-            ? PrecisionCapture.Measure(measurement, CurrentScale)
-            : $"{width} × {height} capture px";
+        var dimensions = _precisionTool == PrecisionTool.Measure && region is not null
+            ? MeasurementReadout(width, height, CurrentScale)
+            : AppText.Format("OverlayUICapturePixels", width, height);
         if (IsMouseDragging && IsKeyDown(VirtualKey.Shift))
         {
             dimensions += $" · {_aspect.Id}";
@@ -760,6 +765,14 @@ public sealed partial class RegionSelectWindow : Window
         SelectionReadout.Text = edgeInMagnifier || (_precisionTool == PrecisionTool.Measure && region is not null)
             ? dimensions : text;
         AutomationProperties.SetName(SelectionReadout, text);
+    }
+
+    private static string MeasurementReadout(int width, int height, double scale)
+    {
+        var area = (long)width * height;
+        var diagonal = Math.Sqrt((double)width * width + (double)height * height);
+        return AppText.Format("OverlayUIMeasureReadout", width, height, area, width / scale, height / scale,
+            area / (scale * scale), diagonal, diagonal / scale);
     }
 
     private void UpdateCrosshair()
@@ -779,35 +792,64 @@ public sealed partial class RegionSelectWindow : Window
     private void UpdateSelectionHint()
     {
         HintPanel.Visibility = _showInstructions ? Visibility.Visible : Visibility.Collapsed;
-        var verb = _precisionTool switch { PrecisionTool.Measure => "measure", PrecisionTool.Barcode => "scan", _ => "capture" };
-        var text = _precisionTool == PrecisionTool.Color
-            ? "Click or press Enter to copy color · Arrows to aim · Esc to cancel"
-            : _snapMode
-            ? SnapHint
-            : _interaction.State switch
-            {
-                RegionSelectionState.Anchored =>
-                    _confirmRegionSelection
-                        ? "Move to the other corner · Space or click to finish · Enter to capture · Esc to cancel"
-                        : $"Move to the other corner · Space or click to {verb} · Esc to cancel",
-                RegionSelectionState.Ready =>
-                    "Enter to capture · Esc to cancel",
-                _ when _dragging =>
-                    $"Space moves · Shift locks {_aspect.Id} (1–5 change) · Hold C for center · Arrows nudge · Ctrl slows · "
-                    + (_confirmRegionSelection ? "Release to review · Enter to capture" : $"Release to {verb}") + " · Esc cancels",
-                _ when _interaction.IsKeyboardOwned =>
-                    "Arrows to move · Shift for 10 px · Space to start · Esc to cancel",
-                _ => (_precisionTool is null ? "" : $"Select an area to {verb} · ")
-                    + DefaultHint + $" · Ctrl to slow · Shift locks {_aspect.Id} (1–5) · S to snap · M to magnify",
-            };
-        if (_requireFrozenBackdrop)
+        var hints = new List<string>();
+        if (_requireFrozenBackdrop) hints.Add(AppText.Get("OverlayUIFrozen"));
+        if (_precisionTool == PrecisionTool.Color)
         {
-            text = "Screen frozen · " + text;
+            hints.Add(AppText.Get("OverlayUIColorHint"));
         }
+        else if (_snapMode)
+        {
+            hints.Add(_precisionTool switch
+            {
+                PrecisionTool.Measure => AppText.Get("OverlayUISnapMeasure"),
+                PrecisionTool.Barcode => AppText.Get("OverlayUISnapScan"),
+                _ => _confirmRegionSelection ? AppText.Get("OverlayUISnapReview") : AppText.Get("OverlayUISnapCapture"),
+            });
+            hints.Add(AppText.Get("OverlayUISnapHint"));
+        }
+        else if (_interaction.State == RegionSelectionState.Anchored)
+        {
+            hints.Add(AppText.Get("OverlayUIMoveCorner"));
+            hints.Add(_precisionTool switch
+            {
+                PrecisionTool.Measure => AppText.Get("OverlayUIFinishMeasure"),
+                PrecisionTool.Barcode => AppText.Get("OverlayUIFinishScan"),
+                _ => _confirmRegionSelection ? AppText.Get("OverlayUIFinishReview") : AppText.Get("OverlayUIFinishCapture"),
+            });
+            if (_confirmRegionSelection) hints.Add(AppText.Get("OverlayUIConfirmCapture"));
+        }
+        else if (_interaction.State == RegionSelectionState.Ready)
+        {
+            hints.Add(AppText.Get("OverlayUIConfirmCapture"));
+        }
+        else if (_dragging)
+        {
+            hints.Add(AppText.Format("OverlayUIDragHint", _aspect.Id));
+            hints.Add(_precisionTool switch
+            {
+                PrecisionTool.Measure => AppText.Get("OverlayUIReleaseMeasure"),
+                PrecisionTool.Barcode => AppText.Get("OverlayUIReleaseScan"),
+                _ => _confirmRegionSelection ? AppText.Get("OverlayUIReleaseReview") : AppText.Get("OverlayUIReleaseCapture"),
+            });
+            if (_confirmRegionSelection) hints.Add(AppText.Get("OverlayUIConfirmCapture"));
+        }
+        else if (_interaction.IsKeyboardOwned)
+        {
+            hints.Add(AppText.Get("OverlayUIAim"));
+        }
+        else
+        {
+            if (_precisionTool == PrecisionTool.Measure) hints.Add(AppText.Get("OverlayUISelectMeasure"));
+            if (_precisionTool == PrecisionTool.Barcode) hints.Add(AppText.Get("OverlayUISelectScan"));
+            hints.Add(AppText.Format("OverlayUIStartHint", _aspect.Id));
+        }
+        hints.Add(AppText.Get("OverlayUIEsc"));
+        var text = string.Join(" · ", hints);
         HintText.Text = text;
         var readout = _isInputOwner ? AutomationProperties.GetName(SelectionReadout) : string.Empty;
         AutomationProperties.SetHelpText(FocusSurface,
-            $"{text} Arrow keys move one capture pixel, also while dragging; hold Shift to move ten. Hold Ctrl to slow the mouse pointer. {readout}".Trim());
+            AppText.Format("OverlayUIKeyboardHelp", text, readout).Trim());
     }
 
     private Point PointForEdge((int X, int Y) edge) =>
@@ -831,7 +873,7 @@ public sealed partial class RegionSelectWindow : Window
                 || Math.Abs((OverlayCanvas.ActualHeight * CurrentScale) - current.Height) <= 2);
         if (!valid)
         {
-            Announce("Display geometry changed. The region was cancelled so its capture-pixel coordinates are not reused on a different display.");
+            Announce(AppText.Get("OverlayUIGeometryChanged"));
         }
 
         return valid;
@@ -920,7 +962,7 @@ public sealed partial class RegionSelectWindow : Window
     {
         _freeform = false;
         UpdateInteractionVisual();
-        Announce($"Region ready: {region.X}, {region.Y}, {region.Width} by {region.Height} capture pixels. Press Enter to capture or Escape to cancel.");
+        Announce(AppText.Format("OverlayUIReady", region.X, region.Y, region.Width, region.Height));
     }
 
     private void FinishKeyboardSelection()
@@ -1043,7 +1085,7 @@ public sealed partial class RegionSelectWindow : Window
             _onSnapKeyDown(repeat);
             if (!repeat)
             {
-                Announce(_snapMode ? "Snapping on" : "Snapping off");
+                Announce(_snapMode ? AppText.Get("OverlayUISnapOn") : AppText.Get("OverlayUISnapOff"));
             }
             return;
         }
@@ -1117,18 +1159,18 @@ public sealed partial class RegionSelectWindow : Window
             if (!e.KeyStatus.WasKeyDown && priorState == RegionSelectionState.Aiming
                 && _interaction.State == RegionSelectionState.Anchored)
             {
-                Announce($"First corner set at {_interaction.Aim.X}, {_interaction.Aim.Y} capture pixels. Move to the opposite corner and press Space.");
+                Announce(AppText.Format("OverlayUIStartSet", _interaction.Aim.X, _interaction.Aim.Y));
             }
             else if (!e.KeyStatus.WasKeyDown && priorState == RegionSelectionState.Anchored)
             {
                 if (_interaction.State == RegionSelectionState.Ready)
                 {
                     var region = _interaction.Region!.Value;
-                    Announce($"Region ready: {region.X}, {region.Y}, {region.Width} by {region.Height} capture pixels. Press Enter to capture or Escape to cancel.");
+                    Announce(AppText.Format("OverlayUIReady", region.X, region.Y, region.Width, region.Height));
                 }
                 else if (!changed)
                 {
-                    Announce("The selection is zero-size. Move the crosshair at least one pixel on both axes before setting the second corner.");
+                    Announce(AppText.Get("OverlayUIChangeCorner"));
                 }
             }
             return;
@@ -1366,7 +1408,7 @@ public sealed partial class RegionSelectWindow : Window
             peer?.RaiseNotificationEvent(
                 AutomationNotificationKind.ActionCompleted,
                 AutomationNotificationProcessing.ImportantMostRecent,
-                "Magnifier unavailable. You can still select a region.",
+                AppText.Get("OverlayUIMagnifierFallback"),
                 "TinyClipsRegionMagnifier");
         }
 

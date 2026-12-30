@@ -10,6 +10,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\TinyClips.Core\TinyClips.Core.csproj" />
+    <Compile Include="..\AppText.cs" Link="AppText.cs" />
+    <Compile Include="..\..\src\TinyClips.App\Services\AppText.Count.cs" Link="AppText.Count.cs" />
+    <EmbeddedResource Include="..\..\src\TinyClips.App\Strings\en-US\Resources.resw" LogicalName="English.resw" WithCulture="false" />
     <!-- Exercise the UI-free diagnostic/coalescing helpers without loading WinUI in Core tests. -->
     <Compile Include="..\..\src\TinyClips.App\Infrastructure\CoalescedAction.cs" Link="AppInfrastructure\CoalescedAction.cs" />
     <Compile Include="..\..\src\TinyClips.App\Models\BackgroundGalleryItem.cs" Link="AppModels\BackgroundGalleryItem.cs" />
@@ -19,6 +22,7 @@
     <Compile Include="..\..\src\TinyClips.App\Infrastructure\RegionSelectController.cs" Link="AppInfrastructure\RegionSelectController.cs" />
     <Compile Include="..\..\src\TinyClips.App\Infrastructure\RegionSnapSelection.cs" Link="AppInfrastructure\RegionSnapSelection.cs" />
     <Compile Include="..\..\src\TinyClips.App\Views\ClipsLibrary\StudioLibraryRow.cs" Link="Library\StudioLibraryRow.cs" />
+    <Compile Include="..\..\src\TinyClips.App\Models\Studio\StudioProjectDisplay.cs" Link="Studio\StudioProjectDisplay.cs" />
     <EmbeddedResource Include="..\..\src\TinyClips.App\Views\ClipsLibrary\ClipsLibraryWindow.xaml" LogicalName="Library.Window.xaml" />
     <EmbeddedResource Include="..\..\src\TinyClips.App\Views\SettingsWindow.xaml" LogicalName="SettingsSearch.SettingsWindow.xaml" />
     <EmbeddedResource Include="..\..\src\TinyClips.App\Controls\Settings\*SettingsSection.xaml" LogicalName="SettingsSearch.%(Filename).xaml" />

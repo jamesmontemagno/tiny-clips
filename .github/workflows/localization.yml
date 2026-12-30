@@ -1,0 +1,40 @@
+name: Localization
+
+on:
+  pull_request:
+    paths:
+      - 'mac/TinyClips/**'
+      - 'windows/src/**'
+      - 'shared/localization/**'
+      - 'scripts/*localization.py'
+      - '.github/workflows/localization.yml'
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Require a complete migration with no remaining UI literals
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  localization:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+      - run: python3 -m unittest discover -s scripts -p test_localization.py
+      - name: Validate native resources and check new interface text
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          if [[ "$RELEASE" == true ]]; then
+            python3 scripts/check_localization.py --release
+          elif [[ -n "$BASE" ]]; then
+            python3 scripts/check_localization.py --base "$BASE"
+          else
+            python3 scripts/check_localization.py
+          fi

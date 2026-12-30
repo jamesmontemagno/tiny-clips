@@ -18,38 +18,38 @@
             <TextBlock
                 Margin="4,8,0,4"
                 Style="{StaticResource SubtitleTextBlockStyle}"
-                Text="Mouse clicks" />
+                x:Uid="ClicksTitleLabel" />
 
             <TextBlock
                 Margin="4,4,0,0"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="Video" />
+                x:Uid="NavVideoLabel" />
 
             <controls:SettingsExpander
-                Description="Draw an animated highlight at each mouse click while recording video. A Studio recording keeps clicks as a layer instead, and starts with it on or off to match this."
-                Header="Show clicks in video"
+                x:Name="ClicksVideoCard"
+                x:Uid="ClicksVideoCard"
                 HeaderIcon="{ui:FontIcon Glyph=&#xE7C9;}"
                 IsExpanded="True">
                 <ToggleSwitch
                     AutomationProperties.AutomationId="ShowMouseClicksInVideoToggle"
-                    AutomationProperties.Name="Show mouse clicks in video"
+                    x:Uid="ClicksVideoNameControl"
                     IsOn="{x:Bind ViewModel.ShowMouseClicksInVideo, Mode=TwoWay}" />
                 <controls:SettingsExpander.Items>
-                    <controls:SettingsCard Header="Highlight size">
+                    <controls:SettingsCard x:Name="ClicksRingVideoSizeCard" x:Uid="ClicksRingVideoSizeCard">
                         <NumberBox
                             Width="120"
                             AutomationProperties.AutomationId="VideoMouseClickSizeNumberBox"
-                            AutomationProperties.Name="Video mouse click highlight size"
+                            x:Uid="ClicksVideoSizeControl"
                             Maximum="200"
                             Minimum="20"
                             SpinButtonPlacementMode="Inline"
                             Value="{x:Bind ViewModel.VideoMouseClickSize, Mode=TwoWay}" />
                     </controls:SettingsCard>
-                    <controls:SettingsCard Header="Highlight opacity">
+                    <controls:SettingsCard x:Name="ClicksRingVideoOpacityCard" x:Uid="ClicksRingVideoOpacityCard">
                         <NumberBox
                             Width="120"
                             AutomationProperties.AutomationId="VideoMouseClickOpacityNumberBox"
-                            AutomationProperties.Name="Video mouse click highlight opacity"
+                            x:Uid="ClicksVideoOpacityControl"
                             LargeChange="0.1"
                             Maximum="1.0"
                             Minimum="0.1"
@@ -58,11 +58,11 @@
                             Value="{x:Bind ViewModel.VideoMouseClickOpacity, Mode=TwoWay}" />
                     </controls:SettingsCard>
                     <controls:SettingsCard
-                        Description="Choose the color used for the click pulse ring."
-                        Header="Highlight color">
+                        x:Name="ClicksRingVideoColorCard"
+                        x:Uid="ClicksRingVideoColorCard">
                         <DropDownButton
                             AutomationProperties.AutomationId="VideoMouseClickColorButton"
-                            AutomationProperties.Name="Pick video mouse click color">
+                            x:Uid="ClicksVideoColorControl">
                             <Grid Width="28" Height="28">
                                 <Ellipse Fill="{ThemeResource ControlFillColorDefaultBrush}" />
                                 <Ellipse
@@ -90,44 +90,45 @@
             <TextBlock
                 Margin="4,16,0,0"
                 Style="{StaticResource BodyStrongTextBlockStyle}"
-                Text="GIF" />
+                x:Uid="MenuGifLabel" />
 
             <controls:SettingsExpander
-                Description="Draw an animated highlight at each mouse click while recording a GIF."
-                Header="Show clicks in GIF"
+                x:Name="ClicksGifCard"
+                x:Uid="ClicksGifCard"
                 HeaderIcon="{ui:FontIcon Glyph=&#xE7C9;}"
                 IsExpanded="True">
                 <ToggleSwitch
                     AutomationProperties.AutomationId="ShowMouseClicksInGifToggle"
-                    AutomationProperties.Name="Show mouse clicks in GIF"
+                    x:Uid="ClicksGifNameControl"
                     IsOn="{x:Bind ViewModel.ShowMouseClicksInGif, Mode=TwoWay}" />
                 <controls:SettingsExpander.Items>
                     <controls:SettingsCard ContentAlignment="Left">
                         <CheckBox
                             AutomationProperties.AutomationId="GifUsesVideoClickSettingsToggle"
-                            AutomationProperties.Name="GIF uses video click settings"
-                            Content="Use video click settings"
+                            x:Uid="ClicksMatchWindowsOption"
                             IsChecked="{x:Bind ViewModel.GifMouseClicksUseVideoSettings, Mode=TwoWay}" />
                     </controls:SettingsCard>
                     <controls:SettingsCard
-                        Header="Highlight size"
+                        x:Name="ClicksRingGifSizeCard"
+                        x:Uid="ClicksRingGifSizeCard"
                         IsEnabled="{x:Bind ViewModel.GifClicksEditable, Mode=OneWay}">
                         <NumberBox
                             Width="120"
                             AutomationProperties.AutomationId="GifMouseClickSizeNumberBox"
-                            AutomationProperties.Name="GIF mouse click highlight size"
+                            x:Uid="ClicksGifSizeControl"
                             Maximum="200"
                             Minimum="20"
                             SpinButtonPlacementMode="Inline"
                             Value="{x:Bind ViewModel.GifMouseClickSize, Mode=TwoWay}" />
                     </controls:SettingsCard>
                     <controls:SettingsCard
-                        Header="Highlight opacity"
+                        x:Name="ClicksRingGifOpacityCard"
+                        x:Uid="ClicksRingGifOpacityCard"
                         IsEnabled="{x:Bind ViewModel.GifClicksEditable, Mode=OneWay}">
                         <NumberBox
                             Width="120"
                             AutomationProperties.AutomationId="GifMouseClickOpacityNumberBox"
-                            AutomationProperties.Name="GIF mouse click highlight opacity"
+                            x:Uid="ClicksGifOpacityControl"
                             LargeChange="0.1"
                             Maximum="1.0"
                             Minimum="0.1"
@@ -136,12 +137,12 @@
                             Value="{x:Bind ViewModel.GifMouseClickOpacity, Mode=TwoWay}" />
                     </controls:SettingsCard>
                     <controls:SettingsCard
-                        Description="Choose the color used for the GIF click pulse ring."
-                        Header="Highlight color"
+                        x:Name="ClicksRingGifColorCard"
+                        x:Uid="ClicksRingGifColorCard"
                         IsEnabled="{x:Bind ViewModel.GifClicksEditable, Mode=OneWay}">
                         <DropDownButton
                             AutomationProperties.AutomationId="GifMouseClickColorButton"
-                            AutomationProperties.Name="Pick GIF mouse click color">
+                            x:Uid="ClicksGifColorControl">
                             <Grid Width="28" Height="28">
                                 <Ellipse Fill="{ThemeResource ControlFillColorDefaultBrush}" />
                                 <Ellipse

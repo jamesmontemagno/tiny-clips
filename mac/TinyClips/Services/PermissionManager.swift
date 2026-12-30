@@ -34,13 +34,13 @@ struct NotificationPermissionState {
 
     var summary: String {
         switch authorizationStatus {
-        case .notDetermined: return "Not requested"
-        case .denied: return "Disabled in macOS"
-        case .provisional: return "Delivered quietly"
+        case .notDetermined: return L10n.text("NoticeNotRequested")
+        case .denied: return L10n.text("NoticeDisabledInMacOS")
+        case .provisional: return L10n.text("NoticeDeliveredQuietly")
         case .authorized, .ephemeral:
-            if alertSetting != .enabled { return "Enabled without alerts" }
-            return alertStyle == .none ? "Enabled without banners" : "Enabled"
-        @unknown default: return "Unknown"
+            if alertSetting != .enabled { return L10n.text("NoticeWithoutAlerts") }
+            return alertStyle == .none ? L10n.text("NoticeWithoutBanners") : L10n.text("NoticeEnabled")
+        @unknown default: return L10n.text("NoticeUnknown")
         }
     }
 }

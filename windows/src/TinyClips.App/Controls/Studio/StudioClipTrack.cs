@@ -87,9 +87,9 @@ public sealed partial class StudioClipTrack : UserControl
             IsTabStop = false,
         };
         Content = _scroll;
-        AutomationProperties.SetName(this, "Clips");
+        AutomationProperties.SetName(this, AppText.Get("LaneUIClips"));
         AutomationProperties.SetAutomationId(this, "StudioClipTrack");
-        AutomationProperties.SetHelpText(this, "The clips of the timeline, in order. Choose one to edit it.");
+        AutomationProperties.SetHelpText(this, AppText.Get("LaneUIClipsHelp"));
 
         SizeChanged += (_, e) =>
         {
@@ -153,6 +153,16 @@ public sealed partial class StudioClipTrack : UserControl
         {
             DispatcherQueue.TryEnqueue(() => selected.StartBringIntoView());
         }
+    }
+
+    internal string DisplayName(StudioClipStripItem item)
+    {
+        // Check the source, not the generated fallback: "Clip 1" may be the user's actual name.
+        var clips = _viewModel.Manifest?.Timeline?.Clips;
+        return clips is not null && item.Index < clips.Length && clips[item.Index].Id == item.Id
+            && string.IsNullOrWhiteSpace(clips[item.Index].Name)
+            ? AppText.Format("LaneUIClipNumber", item.Index + 1)
+            : item.Name;
     }
 
     /// <summary>Selects a clip, and keeps the keyboard's focus on it if it was on a clip.</summary>
@@ -256,7 +266,7 @@ public sealed partial class StudioClipTrack : UserControl
         var canEdit = _viewModel.CanEditClips;
         var split = new MenuFlyoutItem
         {
-            Text = "Split clip at playhead",
+            Text = AppText.Get("LaneUISplitClip"),
             Icon = new FontIcon { Glyph = StudioGlyphs.SplitScene },
             IsEnabled = canEdit && _viewModel.CanSplitClip,
         };
@@ -266,7 +276,7 @@ public sealed partial class StudioClipTrack : UserControl
 
         var earlier = new MenuFlyoutItem
         {
-            Text = "Move earlier",
+            Text = AppText.Get("LaneUIMoveEarlier"),
             KeyboardAcceleratorTextOverride = "Alt+Shift+Left",
             IsEnabled = canEdit && item.Index > 0,
         };
@@ -276,7 +286,7 @@ public sealed partial class StudioClipTrack : UserControl
 
         var later = new MenuFlyoutItem
         {
-            Text = "Move later",
+            Text = AppText.Get("LaneUIMoveLater"),
             KeyboardAcceleratorTextOverride = "Alt+Shift+Right",
             IsEnabled = canEdit && item.Index < item.Count - 1,
         };
@@ -288,18 +298,18 @@ public sealed partial class StudioClipTrack : UserControl
         // Only a clip recorded with Record another segment has a take draft, and only while it is still in the Library.
         var originalTake = new MenuFlyoutItem
         {
-            Text = "Show original take",
+            Text = AppText.Get("LaneUIOriginal"),
             IsEnabled = _viewModel.GetOriginalTakeId(item.Id) is not null,
         };
         AutomationProperties.SetAutomationId(originalTake, "StudioClipShowOriginalTakeItem");
-        AutomationProperties.SetHelpText(originalTake, "Show the draft this clip was recorded as in the Clips Library.");
+        AutomationProperties.SetHelpText(originalTake, AppText.Get("LaneUIOriginalHelp"));
         originalTake.Click += (_, _) => _ = _viewModel.ShowOriginalTakeAsync(item.Id);
         flyout.Items.Add(originalTake);
 
         flyout.Items.Add(new MenuFlyoutSeparator());
         var remove = new MenuFlyoutItem
         {
-            Text = "Remove from timeline",
+            Text = AppText.Get("LaneUIRemoveClip"),
             KeyboardAcceleratorTextOverride = "Delete",
             Icon = new FontIcon { Glyph = StudioGlyphs.Delete },
             IsEnabled = canEdit && item.Count > 1,
@@ -401,12 +411,20 @@ public sealed partial class StudioClipTrack : UserControl
                 Glyph = StudioClipStrip.GetTransitionGlyph(StudioClipTransition.Cut),
             },
         };
-        AutomationProperties.SetHelpText(join, "Choose how the next clip comes in: a cut, a fade, or a cross-dissolve.");
+        AutomationProperties.SetHelpText(join, AppText.Get("LaneUIJoinHelp"));
         var menu = new MenuFlyout { Placement = Microsoft.UI.Xaml.Controls.Primitives.FlyoutPlacementMode.Bottom };
         menu.Opening += (_, _) => FillJoinMenu(menu, join);
         join.Flyout = menu;
         return join;
     }
+
+    private static string TransitionName(StudioClipTransition transition) => transition switch
+    {
+        StudioClipTransition.FadeThroughBlack => AppText.Get("LaneUIFadeBlack"),
+        StudioClipTransition.FadeThroughWhite => AppText.Get("LaneUIFadeWhite"),
+        StudioClipTransition.CrossDissolve => AppText.Get("LaneUIDissolve"),
+        _ => AppText.Get("LaneUICutTransition"),
+    };
 
     private void UpdateJoin(Button join, StudioClipStripItem previous, StudioClipStripItem next, bool canEdit)
     {
@@ -414,10 +432,8 @@ public sealed partial class StudioClipTrack : UserControl
         join.Tag = next;
         join.IsEnabled = canEdit;
         ((FontIcon)join.Content).Glyph = StudioClipStrip.GetTransitionGlyph(transition);
-        var name = StudioClipStrip.GetTransitionName(transition);
-        AutomationProperties.SetName(
-            join,
-            $"{StudioClipStrip.GetJoinAccessibleName(previous.Name, next.Name)}, {name}");
+        var name = TransitionName(transition);
+        AutomationProperties.SetName(join, AppText.Format("LaneUIJoinDescription", DisplayName(previous), DisplayName(next), name));
         AutomationProperties.SetAutomationId(
             join,
             string.Create(CultureInfo.InvariantCulture, $"StudioClipJoin_{next.Index}"));
@@ -434,10 +450,10 @@ public sealed partial class StudioClipTrack : UserControl
 
         foreach (var (transition, text) in new (StudioClipTransition, string)[]
         {
-            (StudioClipTransition.Cut, StudioClipStrip.GetTransitionName(StudioClipTransition.Cut)),
-            (StudioClipTransition.FadeThroughBlack, StudioClipStrip.GetTransitionName(StudioClipTransition.FadeThroughBlack)),
-            (StudioClipTransition.FadeThroughWhite, StudioClipStrip.GetTransitionName(StudioClipTransition.FadeThroughWhite)),
-            (StudioClipTransition.CrossDissolve, StudioClipStrip.CrossDissolveHint),
+            (StudioClipTransition.Cut, TransitionName(StudioClipTransition.Cut)),
+            (StudioClipTransition.FadeThroughBlack, TransitionName(StudioClipTransition.FadeThroughBlack)),
+            (StudioClipTransition.FadeThroughWhite, TransitionName(StudioClipTransition.FadeThroughWhite)),
+            (StudioClipTransition.CrossDissolve, AppText.Get("LaneUIDissolveHelp")),
         })
         {
             var choice = new RadioMenuFlyoutItem
@@ -483,13 +499,13 @@ public sealed partial class StudioClipTrack : UserControl
         if (_dragClipId is not null && _viewModel.CanEditClips)
         {
             e.AcceptedOperation = DataPackageOperation.Move;
-            e.DragUIOverride.Caption = "Move clip";
+            e.DragUIOverride.Caption = AppText.Get("LaneUIDragClip");
         }
         else if (_dragClipId is null && _viewModel.CanAddClips && !_viewModel.IsAddingClips
             && e.DataView.Contains(StandardDataFormats.StorageItems))
         {
             e.AcceptedOperation = DataPackageOperation.Copy;
-            e.DragUIOverride.Caption = "Add to timeline";
+            e.DragUIOverride.Caption = AppText.Get("LaneUIDragAdd");
         }
         else
         {
@@ -596,8 +612,8 @@ public sealed partial class StudioClipTrack : UserControl
             if (videos.Count == 0)
             {
                 _viewModel.ShowError(paths.Count == 0
-                    ? "Drop video files from File Explorer to add them to the timeline."
-                    : "Studio adds MP4 and MOV videos to the timeline.");
+                    ? AppText.Get("LaneUIDropExplorer")
+                    : AppText.Get("LaneUIDropFormats"));
                 return;
             }
 
@@ -608,7 +624,7 @@ public sealed partial class StudioClipTrack : UserControl
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException or System.Runtime.InteropServices.COMException)
         {
-            _viewModel.ShowError($"The dropped files could not be read: {ex.Message}");
+            _viewModel.ShowError(AppText.Format("LaneUIDropError", ex.Message));
         }
         finally
         {

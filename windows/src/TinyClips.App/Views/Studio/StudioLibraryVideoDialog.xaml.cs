@@ -134,8 +134,8 @@ public sealed partial class StudioLibraryVideoDialog : ContentDialog
             : _videos.Where(video => video.Name.Contains(filter, StringComparison.CurrentCultureIgnoreCase)).ToList();
         VideoList.ItemsSource = shown;
         EmptyText.Text = _videos.Count == 0
-            ? "There are no videos in your Clips Library yet."
-            : "No video matches the filter.";
+            ? AppText.Get("ProjectUIEmptyLibrary")
+            : AppText.Get("ProjectUIEmptyFilter");
         EmptyText.Visibility = shown.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         VideoList.Visibility = shown.Count == 0 ? Visibility.Collapsed : Visibility.Visible;
         IsPrimaryButtonEnabled = false;

@@ -30,6 +30,14 @@ Do not mix platform-specific implementation patterns:
 - mac: Swift/SwiftUI/AppKit, `#if APPSTORE`, `#if canImport(Sparkle)`
 - windows: C#/XAML/WinUI 3, `TinyClipsStoreBuild` MSBuild property for Store flavor
 
+## Localization (both apps)
+
+Read [localization.instructions.md](instructions/localization.instructions.md) before changing
+app-owned text. In the same PR, update the native English resources and **all eight**
+translations, including search terms, help, accessibility, errors and notifications.
+Never use translated labels as identifiers or translate user data, persisted values or
+Agent responses. Check the other app for equivalent wording.
+
 ## Agent API Coverage
 
 - Do not assume that every new or changed app capability belongs in Agent Control or the Agent CLI. First evaluate whether agent access is safe, meaningful, and likely to help an autonomous agent; consider security, least-privilege scopes, approvals, OS permissions, platform support, and whether UI-only configuration is intentional.
@@ -105,6 +113,8 @@ dotnet test windows/tests/TinyClips.Core.Tests/TinyClips.Core.Tests.csproj -c De
 
 ## PR Checklist
 
+- Run `python scripts/check_localization.py --base origin/main` for app copy or resource
+  changes. Report languages, layout and accessibility checks, and explain invariant text.
 - Build/test only what changed at minimum, and both platforms when cross-platform files are touched.
 - Update changelog for the affected platform:
   - root [CHANGELOG.md](../CHANGELOG.md) for mac/shared changes
