@@ -362,7 +362,7 @@ public sealed partial class StudioSceneRenderer : IDisposable
                     _context.BeginDraw();
                     began = true;
                 }
-                DrawAnnotations(width, height, target, project, request.ProjectDirectory, request.Quality);
+                DrawAnnotations(width, height, target, project, request.ProjectDirectory, request.Quality, ref began);
 
                 if (project.Overlays.Branding)
                 {
