@@ -28,14 +28,17 @@ internal static class Cli
           tinyclips doctor [--command <name>]     Read-only connection and capability checks
           tinyclips <command> [key=value ...]    Run a command, e.g. tinyclips capture.screenshot mode=screen
           tinyclips call <command> [--params '{"{"}"k":"v"{"}"}'] [key=value ...]
-          tinyclips mcp                          Run the MCP server on stdio
+          tinyclips mcp [--toolsets all|a,b] [--read-only] [--skills on|off]
+                                                 Run the MCP server on stdio. Toolsets: {string.Join(", ", Contract.Current.Toolsets.Select(t => t.Id))}
+                                                 (core is always on; default all)
 
         Default pairing scopes: {string.Join(", ", DefaultScopes)}.
         Sensitive scopes (delete, discard) always ask for approval in the app.
         Results print as JSON. Exit codes: 0 success, 1 usage error, 2 command error.
 
         Environment: TINYCLIPS_TOKEN, TINYCLIPS_AUTOMATION_ENDPOINT, TINYCLIPS_AGENT_CONFIG,
-                     TINYCLIPS_REQUEST_TIMEOUT_SECONDS (0 disables the request deadline).
+                     TINYCLIPS_REQUEST_TIMEOUT_SECONDS (0 disables the request deadline),
+                     TINYCLIPS_MCP_TOOLSETS, TINYCLIPS_MCP_READ_ONLY, TINYCLIPS_MCP_SKILLS (mcp options).
         """;
 
     public static async Task<int> RunAsync(string[] args, CliEnvironment env, CancellationToken cancellationToken = default)
@@ -85,7 +88,7 @@ internal static class Cli
                     {
                         var item = new JsonObject
                         {
-                            ["name"] = c.Name, ["scope"] = c.Scope, ["description"] = c.Description,
+                            ["name"] = c.Name, ["title"] = c.Title, ["toolset"] = c.Toolset, ["scope"] = c.Scope, ["description"] = c.Description,
                             ["inputSchema"] = Contract.InputSchema(c),
                         };
                         if (c.AdditionalScopes.Count > 0)
@@ -106,7 +109,7 @@ internal static class Cli
                     return report["ready"]!.GetValue<bool>() ? Success : CommandError;
                 }
                 case "mcp":
-                    await McpServer.RunAsync(env, cancellationToken);
+                    await McpServer.RunAsync(env, McpSettings.Parse(flags, rest, env), cancellationToken);
                     return Success;
                 case "call":
                     if (rest.Count == 0) throw new UsageException("Usage: tinyclips call <command> [key=value ...]");
@@ -211,43 +214,11 @@ internal static class Cli
             throw new UsageException($"Unknown scope(s): {string.Join(", ", unknown)}. Known: {string.Join(", ", Contract.Current.Scopes.Keys)}.");
 
         var clientName = flags.GetValueOrDefault("name") ?? $"tinyclips CLI on {Environment.MachineName}";
-        var pairing = await AutomationClient.SendAsync(env, "session.pair", new JsonObject
+        await PrintAsync(env, await Pairing.PairAsync(env, clientName, scopes, async (attempt, _) =>
         {
-            ["clientName"] = clientName,
-            ["scopes"] = new JsonArray(scopes.Select(s => (JsonNode)s).ToArray()),
-        }, useToken: false, cancellationToken);
-        var pairingId = pairing["pairingId"]?.GetValue<string>() ?? throw new AutomationException("protocol", "Tiny Clips did not return a pairing id.");
-
-        await env.Error.WriteLineAsync("Approve the request in Tiny Clips…");
-        var deadline = DateTime.UtcNow + env.PairTimeout;
-        while (DateTime.UtcNow < deadline)
-        {
-            var status = await AutomationClient.SendAsync(env, "session.pairStatus", new JsonObject { ["pairingId"] = pairingId }, useToken: false, cancellationToken);
-            switch (status["status"]?.GetValue<string>())
-            {
-                case "approved":
-                {
-                    var granted = status["scopes"]?.DeepClone() ?? new JsonArray(scopes.Select(s => (JsonNode)s).ToArray());
-                    var config = AgentConfig.Read(env);
-                    config["token"] = status["token"]?.GetValue<string>() ?? throw new AutomationException("protocol", "Tiny Clips did not return a token.");
-                    config["scopes"] = granted.DeepClone();
-                    config["clientName"] = clientName;
-                    AgentConfig.Write(env, config);
-                    await PrintAsync(env, new JsonObject
-                    {
-                        ["paired"] = true,
-                        ["clientName"] = clientName,
-                        ["scopes"] = granted,
-                        ["config"] = env.ConfigPath(),
-                    });
-                    return Success;
-                }
-                case "denied":
-                    throw new AutomationException("approval_denied", "Pairing was declined in Tiny Clips.");
-            }
-            await Task.Delay(env.PollInterval, cancellationToken);
-        }
-        throw new AutomationException("approval_denied", "Pairing was not approved in time.");
+            if (attempt == 0) await env.Error.WriteLineAsync("Approve the request in Tiny Clips…");
+        }, cancellationToken));
+        return Success;
     }
 
     private static Task PrintAsync(CliEnvironment env, JsonNode value) =>

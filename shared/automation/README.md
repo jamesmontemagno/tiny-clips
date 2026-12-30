@@ -13,6 +13,12 @@ covers the `voiceCleanup` and `systemCleanup` arguments of `studio.timeline.audi
 The root `resultSchemas` map describes verified core result shapes by command name, including
 `session.hello`. The CLI catalog and modern MCP tools publish success-or-error output schemas;
 legacy protocols retain text-only results. Native parsers tolerate this additive metadata.
+The root `toolsets` map groups commands for MCP clients. Each entry has a `title` and `description`,
+and every command names exactly one `toolset` and has a short display `title`. `tinyclips mcp --toolsets`
+lists only the chosen toolsets (`core` is always on), and MCP tools use the command `title`. A command
+may set `"idempotent": true` when repeating it with the same parameters has no further effect; MCP
+reports that as `idempotentHint`. Put a new command in the toolset an agent would turn on for that
+work. These fields don't affect scopes or app behavior, and both apps' parsers ignore them.
 The root `lifecycles` map describes the stateful flows agents poll: `recording` (`recording.status`),
 `scrollingCapture` (`capture.scrolling.status`), and `studioExport` (`studio.export.status`). Each
 lifecycle names its status command, its `initial`, `states` and optional `terminal` states, the error

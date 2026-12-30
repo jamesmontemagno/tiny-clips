@@ -37,7 +37,7 @@ CLI and MCP requests normally time out after 150 seconds; `studio.export` and `e
 
 ## MCP
 
-In a client that supports official MCP Registry listings for local NuGet servers, look for `io.github.jamesmontemagno/tinyclips` after a Registry-enabled stable release. The listing installs only the MCP server, not the desktop app or Skills. Install the .NET 10 SDK and pair from the same OS account as the local client. Use the plugin below for bundled Skills, or use the manual configuration if your client can't install from the listing.
+In a client that supports official MCP Registry listings for local NuGet servers, look for `io.github.jamesmontemagno/tinyclips` after a Registry-enabled stable release. The listing installs only the MCP server, not the desktop app. Its server offers the workflow Skills to clients that support MCP Skills. Install the .NET 10 SDK and pair from the same OS account as the local client. Use the plugin below for Skills in other clients, or use the manual configuration if your client can't install from the listing.
 
 The package is also an MCP server (`tinyclips mcp`, stdio):
 
@@ -45,11 +45,19 @@ The package is also an MCP server (`tinyclips mcp`, stdio):
 { "mcpServers": { "tinyclips": { "command": "dotnet", "args": ["dnx", "TinyClips@<plugin-version>", "--verbosity", "quiet", "--yes", "--", "mcp"] } } }
 ```
 
-Each platform contract command becomes a `tinyclips_<domain>_<verb>` tool, plus `tinyclips_status` (hello) and `tinyclips_doctor` (diagnostics). The tool list stays stable when the app is closed, older, or unpaired; inspect live hello `commands` and optional `features`. Pair with the CLI first; the MCP server uses the same saved token.
+Each platform contract command becomes a `tinyclips_<domain>_<verb>` tool, plus `tinyclips_status` (hello), `tinyclips_doctor` (diagnostics), and `tinyclips_pair` (pairing approved in the app; the token is saved, never returned). The tool list stays stable when the app is closed, older, or unpaired; inspect live hello `commands` and optional `features`. The MCP server and CLI share the saved token.
+
+Options, fixed for the server process (each also has an environment variable for an MCP `env` block):
+
+- `--toolsets capture,library` (`TINYCLIPS_MCP_TOOLSETS`) lists only those toolsets: `core` (always on), `capture`, `record`, `library`, `editor`, `styles`, `studio`, `studio-plan`, or `all` (default). Each command's toolset is in `commands.json` and `tinyclips commands`.
+- `--read-only` (`TINYCLIPS_MCP_READ_ONLY=on`) lists only `read` tools and `library.preview`. It isn't access control; pairing scopes still decide what the app allows.
+- `--skills off` (`TINYCLIPS_MCP_SKILLS=off`) stops serving the workflow Skills through the MCP Skills extension. The plugin turns them off because it installs them as files.
+
+The server also offers prompts (`setup`, `screenshot`, `record-demo`, `find-capture`, `polish-studio-project`) with their Skill attached. Tools carry titles and read-only, destructive, and idempotent annotations. Long media commands report progress to clients that ask for it, and `tinyclips_studio_export` then runs as a cancellable app export job. See [Choose MCP toolsets](../docs/agent-integration.md#choose-mcp-toolsets).
 
 On MCP protocols from 2025-06-18 onward, JSON-object results also appear in `structuredContent`, with legacy JSON text retained. Legacy scalar/array results keep their text and are wrapped as `{"result":...}` only in structured content. Older protocols retain text-only results and omit `outputSchema`. Core output schemas include error envelopes; remaining commands do not publish placeholder schemas. Preview text/structured content contain metadata only, never a duplicate base64 field.
 
-`dotnet dnx` avoids the Windows `dnx.cmd` wrapper, and quiet restore keeps NuGet text out of MCP's stdout. MCP uses the official [`modelcontextprotocol/csharp-sdk`](https://github.com/modelcontextprotocol/csharp-sdk), through its `ModelContextProtocol.Core` package. The SDK owns stdio framing, lifecycle, version negotiation, request cancellation, and protocol errors. Tiny Clips supplies contract-driven tools and forwards calls to the app; SDK logs go to stderr, never protocol stdout.
+`dotnet dnx` avoids the Windows `dnx.cmd` wrapper, and quiet restore keeps NuGet text out of MCP's stdout. MCP uses the official [`modelcontextprotocol/csharp-sdk`](https://github.com/modelcontextprotocol/csharp-sdk), through its `ModelContextProtocol` package and the experimental `ModelContextProtocol.Extensions.Skills` package. The SDK owns stdio framing, lifecycle, version negotiation (through protocol 2026-07-28), request cancellation, and protocol errors. Tiny Clips supplies contract-driven tools and forwards calls to the app; SDK logs go to stderr, never protocol stdout.
 
 The plugin pins `TinyClips@<plugin-version>` to prevent an older cached CLI from supplying outdated tools. For manual setup, replace `<plugin-version>` with the exact pin in the installed plugin's `mcp.json`; the placeholder is not executable. Update the plugin with `copilot plugin update tinyclips`, then restart its MCP connection or start a fresh agent session. Unversioned standalone `dnx` commands above are convenient but do not guarantee a new release; use the same explicit pin when you need matching commands. Configured NuGet feeds are preserved. If a proxy has not mirrored the pinned version, wait for it to synchronize or deliberately configure an approved source; do not downgrade silently or clear all caches.
 

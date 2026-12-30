@@ -28,6 +28,13 @@ internal sealed class FakeApp : IAsyncDisposable
     public Func<CancellationToken, Task>? BeforeReply { get; init; }
     public string Endpoint { get; }
     public Dictionary<string, JsonNode> Replies { get; } = [];
+    /// <summary>Commands left out of session.hello, as an older app would.</summary>
+    public HashSet<string> Unadvertised { get; } = [];
+    /// <summary>studio.export.status polls before an export job ends.</summary>
+    public int ExportJobPolls { get; init; } = 2;
+    /// <summary>When set, export jobs end failed with this error code instead of succeeded.</summary>
+    public string? ExportJobFailure { get; init; }
+    private readonly Dictionary<string, (JsonObject Job, int Polls)> _exports = [];
 
     public FakeApp(string? unixEndpoint = null, bool useNamedPipe = false)
     {
@@ -166,7 +173,8 @@ internal sealed class FakeApp : IAsyncDisposable
                     ["app"] = "TinyClips", ["version"] = "test", ["build"] = "direct",
                     ["platform"] = Contract.CurrentPlatform ?? "macos", ["protocolVersion"] = 1,
                     ["automationEnabled"] = Enabled,
-                    ["commands"] = new JsonArray(Contract.Current.Commands.Select(c => (JsonNode)JsonValue.Create(c.Name)).ToArray()),
+                    ["commands"] = new JsonArray(Contract.Current.Commands.Where(c => !Unadvertised.Contains(c.Name))
+                        .Select(c => (JsonNode)JsonValue.Create(c.Name)).ToArray()),
                     ["features"] = new JsonArray(Discovery.LibraryQueryFeature),
                 });
             case "session.pair":
@@ -197,6 +205,48 @@ internal sealed class FakeApp : IAsyncDisposable
                 return Ok(JsonNode.Parse("""
                     {"closed":["clean"],"remaining":[{"id":"dirty","path":"/tmp/dirty.png","canCloseSafely":false,"reason":"unsavedChanges"}]}
                     """)!.AsObject());
+            case "studio.export.start":
+                lock (_exports)
+                {
+                    if (_exports.Values.Any(entry => entry.Job["state"]!.GetValue<string>() == "running")) return Fail("busy");
+                    var job = new JsonObject
+                    {
+                        ["jobId"] = $"job{_exports.Count + 1}", ["projectId"] = parameters["projectId"]?.DeepClone(),
+                        ["outputPath"] = parameters["outputPath"]?.DeepClone(), ["state"] = "running",
+                        ["progress"] = 0.0, ["cancelRequested"] = false,
+                    };
+                    _exports[job["jobId"]!.GetValue<string>()] = (job, 0);
+                    return Ok((JsonObject)job.DeepClone());
+                }
+            case "studio.export.status":
+            case "studio.export.cancel":
+                lock (_exports)
+                {
+                    if (!_exports.TryGetValue(parameters["jobId"]!.GetValue<string>(), out var entry)) return Fail("not_found");
+                    var job = entry.Job;
+                    if (job["state"]!.GetValue<string>() == "running")
+                    {
+                        if (command == "studio.export.cancel") job["cancelRequested"] = true;
+                        else if (job["cancelRequested"]!.GetValue<bool>()) job["state"] = "cancelled";
+                        else if (++entry.Polls >= ExportJobPolls)
+                        {
+                            if (ExportJobFailure is { } failure)
+                            {
+                                job["state"] = "failed";
+                                job["error"] = new JsonObject { ["code"] = failure, ["message"] = failure };
+                            }
+                            else
+                            {
+                                job["state"] = "succeeded";
+                                job["progress"] = 1.0;
+                                job["result"] = new JsonObject { ["path"] = job["outputPath"]?.DeepClone(), ["format"] = "mp4" };
+                            }
+                        }
+                        else job["progress"] = (double)entry.Polls / ExportJobPolls;
+                        _exports[job["jobId"]!.GetValue<string>()] = entry;
+                    }
+                    return Ok((JsonObject)job.DeepClone());
+                }
             default:
                 return Ok(new JsonObject { ["command"] = command, ["params"] = parameters.DeepClone() });
         }

@@ -4,9 +4,20 @@ All notable changes to the Tiny Clips Agent CLI, MCP server, Agent Plugin, and s
 
 ## Unreleased
 
+### Added
+- `tinyclips mcp` can list a smaller set of tools. `--toolsets` (or `TINYCLIPS_MCP_TOOLSETS`) takes a comma-separated list of `core`, `capture`, `record`, `library`, `editor`, `styles`, `studio`, and `studio-plan`, or `all` (the default, so existing setups are unchanged). `core` is always on. For example, `--toolsets capture` lists 14 tools in about 3K tokens instead of about 90 tools in 28K. `--read-only` (or `TINYCLIPS_MCP_READ_ONLY=on`) lists only `read` tools and `library.preview`. Both are fixed when the server starts, and neither changes what pairing allows. The server's instructions name the toolsets that aren't enabled, and hidden tools return the unknown-tool protocol error.
+- The MCP tool `tinyclips_pair` pairs from an MCP client. The agent passes the scopes it needs, the user approves or declines in Tiny Clips, and the token is saved to the same config as `tinyclips pair`. The token is never returned. It refuses with `invalid_config` when `TINYCLIPS_TOKEN` is set, and read-only mode hides it.
+- The MCP server serves the five workflow Skills through the MCP Skills extension (`skill://<name>/SKILL.md`) to clients that support it, so Registry and manual installs get them too. It serves only Skills for enabled toolsets. `--skills off` (or `TINYCLIPS_MCP_SKILLS=off`) turns them off; the Agent Plugin's `mcp.json` does, because the plugin installs them as files.
+- MCP prompts `setup`, `screenshot`, `record-demo`, `find-capture`, and `polish-studio-project` start a workflow with its Skill attached.
+- When an MCP client asks for progress, long media commands report progress every 10 seconds. `tinyclips_studio_export` then runs as an app export job with 0–1 progress, and cancelling the call cancels the export. Older apps and tokens without `read` keep the one-request export.
+
 ### Changed
 - Studio music is UI-only on macOS and Windows. `studio.timeline.get` leaves music clips out of `audioClips`, and `studio.timeline.audio` returns `not_found` for a music clip ID. Narration is unchanged.
 - `editor.list` and `editor.closeAll` now work on Windows as well as macOS, and the CLI and MCP server advertise them for both platforms. They keep the macOS shape, scopes (`read` and `edit`), and safe-only behavior: `editor.closeAll` never prompts, saves, or discards, and frames grabbed from a video are neither listed nor closed. On Windows, `path` is `null` while a screenshot exists only as an unsaved temporary file. (#879)
+- The shared contract has a root `toolsets` map, and each command has a `title` and a `toolset`. Commands that can safely be repeated set `idempotent`. App parsers ignore these fields, and no commands, parameters, or scopes changed. `tinyclips commands` includes each command's `title` and `toolset`.
+- MCP tools have display titles and `readOnlyHint`, `destructiveHint`, `idempotentHint`, and `openWorldHint` annotations. The server reports its title, description, website, and icon, plus cache hints for its tool and prompt lists.
+- The MCP server uses the official C# SDK 2.5.0 (`ModelContextProtocol` and `ModelContextProtocol.Extensions.Skills`), up from `ModelContextProtocol.Core` 2.3.0, and negotiates MCP protocol versions through 2026-07-28.
+- The MCP Registry listing documents the `TINYCLIPS_MCP_TOOLSETS`, `TINYCLIPS_MCP_READ_ONLY`, and `TINYCLIPS_MCP_SKILLS` environment variables.
 
 ## 3.0.0 - 2026-12-27
 
