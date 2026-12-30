@@ -165,7 +165,11 @@ def windows_catalog(load, reviews=None):
 
 
 def check_xaml(path, groups):
-    for element in ET.parse(path).iter():
+    root = ET.parse(path).getroot()
+    if root.get(UID) and root.tag.split("}")[-1].endswith("Window"):
+        # WinUI cannot apply x:Uid resources to Window, which is not a DependencyObject.
+        yield f"{path.name}: set the window title with AppText, not x:Uid"
+    for element in root.iter():
         uid = element.get(UID)
         if uid is None:
             continue

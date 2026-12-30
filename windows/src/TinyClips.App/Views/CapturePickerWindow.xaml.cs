@@ -59,6 +59,7 @@ public sealed partial class CapturePickerWindow : Window
     private CapturePickerWindow()
     {
         InitializeComponent();
+        Title = AppText.Get("PickerCaptureWindow.Title");
         WindowCaptureVisibility.Register(this);
 
         BuildTimerFlyout();

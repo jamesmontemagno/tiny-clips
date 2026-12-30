@@ -10083,11 +10083,20 @@ CLI / MCP</value>
   <data name="ProjectUIClose.Title" xml:space="preserve">
     <value>保留此录制内容？</value>
   </data>
+  <data name="ProjectUICloseDescription" xml:space="preserve">
+    <value>编辑内容随项目一起保存，可从剪辑库重新打开项目。可在“设置”→“通用”中关闭此确认。</value>
+  </data>
   <data name="ProjectUICloseExport" xml:space="preserve">
     <value>关闭窗口将停止导出。编辑内容会保留。</value>
   </data>
   <data name="ProjectUICloseSave" xml:space="preserve">
     <value>关闭窗口将停止保存并删除正在创建的文件夹。你的编辑内容会保留。</value>
+  </data>
+  <data name="ProjectUICloseStudio" xml:space="preserve">
+    <value>关闭 Studio</value>
+  </data>
+  <data name="ProjectUIConfirmClose" xml:space="preserve">
+    <value>关闭 Studio？</value>
   </data>
   <data name="ProjectUIConvertAdd" xml:space="preserve">
     <value>转换并添加</value>

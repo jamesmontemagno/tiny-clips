@@ -117,3 +117,10 @@ class LocalizationTests(unittest.TestCase):
                             'x:Uid="Title" Text="{x:Bind Title}"/>', encoding="utf-8")
             self.assertIn("overwrites", next(check_xaml(path, {"Title": ["Text"]})))
             self.assertIn("missing", next(check_xaml(path, {})))
+
+    def test_root_window_cannot_use_uid(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "Test.xaml"
+            path.write_text('<Window xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Uid="Picker"/>',
+                            encoding="utf-8")
+            self.assertIn("window title", next(check_xaml(path, {"Picker": ["Title"]})))

@@ -10083,11 +10083,20 @@ Per riutilizzarlo, apri Tiny Clips nell’area di notifica, scegli “{0}” (pu
   <data name="ProjectUIClose.Title" xml:space="preserve">
     <value>Conservare questa registrazione?</value>
   </data>
+  <data name="ProjectUICloseDescription" xml:space="preserve">
+    <value>Le modifiche sono salvate con il progetto, che puoi riaprire dalla libreria clip. Puoi disattivare questa conferma in Impostazioni → Generali.</value>
+  </data>
   <data name="ProjectUICloseExport" xml:space="preserve">
     <value>Chiudendo la finestra interrompi l’esportazione. Le modifiche vengono conservate.</value>
   </data>
   <data name="ProjectUICloseSave" xml:space="preserve">
     <value>Se chiudi la finestra, il salvataggio si interrompe e la cartella in fase di creazione viene eliminata. Le modifiche vengono conservate.</value>
+  </data>
+  <data name="ProjectUICloseStudio" xml:space="preserve">
+    <value>Chiudi Studio</value>
+  </data>
+  <data name="ProjectUIConfirmClose" xml:space="preserve">
+    <value>Chiudere Studio?</value>
   </data>
   <data name="ProjectUIConvertAdd" xml:space="preserve">
     <value>Converti e aggiungi</value>

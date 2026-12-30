@@ -10083,11 +10083,20 @@ Pour réutiliser la capture, ouvrez Tiny Clips dans la zone de notification, cho
   <data name="ProjectUIClose.Title" xml:space="preserve">
     <value>Conserver cet enregistrement ?</value>
   </data>
+  <data name="ProjectUICloseDescription" xml:space="preserve">
+    <value>Vos modifications sont enregistrées avec le projet. Vous pouvez le rouvrir depuis la bibliothèque de clips et désactiver cette confirmation dans Paramètres → Général.</value>
+  </data>
   <data name="ProjectUICloseExport" xml:space="preserve">
     <value>Fermer la fenêtre arrête l’exportation. Vos modifications seront conservées.</value>
   </data>
   <data name="ProjectUICloseSave" xml:space="preserve">
     <value>Fermer la fenêtre interrompt l’enregistrement et supprime le dossier en cours de création. Vos modifications sont conservées.</value>
+  </data>
+  <data name="ProjectUICloseStudio" xml:space="preserve">
+    <value>Fermer Studio</value>
+  </data>
+  <data name="ProjectUIConfirmClose" xml:space="preserve">
+    <value>Fermer Studio ?</value>
   </data>
   <data name="ProjectUIConvertAdd" xml:space="preserve">
     <value>Convertir et ajouter</value>

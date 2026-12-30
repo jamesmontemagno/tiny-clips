@@ -7,7 +7,18 @@ enum L10n {
     static let languages = ["en", "es", "fr", "de", "pt-BR", "it", "ja", "zh-Hans", "ko"]
     static let launchPreference = validated(UserDefaults.standard.string(forKey: preferenceKey))
     static let language = resolve(launchPreference, preferred: Bundle.main.preferredLocalizations)
-    static let locale = Locale(identifier: language)
+    static let locale = interfaceLocale(for: launchPreference, current: .current)
+    private static let pluralLocale = Locale(identifier: language)
+
+    static func interfaceLocale(for preference: String, current: Locale) -> Locale {
+        guard !preference.isEmpty else { return current }
+        // Keep both the user's region and their overrides, even for tags such as pt-BR.
+        let selected = Locale.Language.Components(identifier: preference)
+        var components = Locale.Components(locale: current)
+        components.languageComponents.languageCode = selected.languageCode
+        components.languageComponents.script = selected.script
+        return Locale(components: components)
+    }
 
     static func validated(_ preference: String?) -> String {
         guard let preference, !preference.isEmpty else { return "" }
@@ -52,6 +63,6 @@ enum L10n {
 
     static func count(_ key: String, _ number: Int) -> String {
         // String Catalog plural selection follows the interface language, not the region.
-        String(format: text(key), locale: locale, arguments: [number])
+        String(format: text(key), locale: pluralLocale, arguments: [number])
     }
 }

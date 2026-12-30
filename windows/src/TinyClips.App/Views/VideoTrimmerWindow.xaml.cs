@@ -89,6 +89,7 @@ public sealed partial class VideoTrimmerWindow : Window
         _recordingMoments = recordingMoments ?? [];
 
         InitializeComponent();
+        Title = AppText.Get("TrimVideoWindow.Title");
         WindowCaptureVisibility.Register(this);
 
         ExtendsContentIntoTitleBar = true;

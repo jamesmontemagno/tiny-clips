@@ -8,7 +8,10 @@ In Settings > General > Language choose System or a language in its own spelling
 Quit from the menu bar or tray and reopen to apply it. Closing the settings window
 does not restart the app. Resetting settings returns the choice to System. Changing
 the UI language does not change transcription, OCR, existing projects or Agent Control.
-System-owned dialogs and Store content may follow different preferences.
+On Mac, System uses the current locale. An override changes the language and
+script, not the user's region or formatting preferences. The selected catalog
+language still determines plural forms. System-owned dialogs and Store content
+may follow different preferences.
 
 ## Changing a message
 
@@ -27,6 +30,9 @@ System-owned dialogs and Store content may follow different preferences.
    For dynamic text use `AppText.Format("SettingsWindowTitle", displayName)`.
    Do not put `x:Uid` properties over live bindings. Keep WinUI resource lookup in
    App, not Core. The test harness uses the English resources without loading WinUI.
+   Never put `x:Uid` on a root `Window`: WinUI cannot assign `Window.Title` from
+   resources and the window fails to open in every language. Set
+   `Title = AppText.Get("PickerCaptureWindow.Title")` after `InitializeComponent`.
 4. Update **all** [locales](../shared/localization/locales.json) in the same PR.
    Preserve the meaning of controls, shortcut keys, thresholds, deletion warnings,
    consent, billing and restore language. `%@` and `%ld` are not interchangeable.

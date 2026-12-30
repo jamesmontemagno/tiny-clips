@@ -10083,11 +10083,20 @@ CLI / MCP</value>
   <data name="ProjectUIClose.Title" xml:space="preserve">
     <value>この録画を残しますか？</value>
   </data>
+  <data name="ProjectUICloseDescription" xml:space="preserve">
+    <value>編集内容はプロジェクトに保存され、クリップ ライブラリから再び開けます。この確認は「設定」→「一般」でオフにできます。</value>
+  </data>
   <data name="ProjectUICloseExport" xml:space="preserve">
     <value>ウインドウを閉じると書き出しが停止します。編集内容は保持されます。</value>
   </data>
   <data name="ProjectUICloseSave" xml:space="preserve">
     <value>ウィンドウを閉じると保存が中断され、作成中のフォルダーは削除されます。編集内容は保持されます。</value>
+  </data>
+  <data name="ProjectUICloseStudio" xml:space="preserve">
+    <value>Studio を閉じる</value>
+  </data>
+  <data name="ProjectUIConfirmClose" xml:space="preserve">
+    <value>Studio を閉じますか？</value>
   </data>
   <data name="ProjectUIConvertAdd" xml:space="preserve">
     <value>変換して追加</value>

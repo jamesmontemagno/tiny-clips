@@ -10083,11 +10083,20 @@ Um ihn wieder zu bedienen, öffnen Sie Tiny Clips im Infobereich, wählen Sie �
   <data name="ProjectUIClose.Title" xml:space="preserve">
     <value>Diese Aufnahme behalten?</value>
   </data>
+  <data name="ProjectUICloseDescription" xml:space="preserve">
+    <value>Deine Änderungen werden mit dem Projekt gespeichert. Du kannst es über die Clip-Mediathek wieder öffnen und diese Bestätigung unter Einstellungen → Allgemein deaktivieren.</value>
+  </data>
   <data name="ProjectUICloseExport" xml:space="preserve">
     <value>Wenn du das Fenster schließt, wird der Export gestoppt. Deine Änderungen bleiben erhalten.</value>
   </data>
   <data name="ProjectUICloseSave" xml:space="preserve">
     <value>Beim Schließen des Fensters wird der Speichervorgang abgebrochen und der gerade erstellte Ordner gelöscht. Deine Änderungen bleiben erhalten.</value>
+  </data>
+  <data name="ProjectUICloseStudio" xml:space="preserve">
+    <value>Studio schließen</value>
+  </data>
+  <data name="ProjectUIConfirmClose" xml:space="preserve">
+    <value>Studio schließen?</value>
   </data>
   <data name="ProjectUIConvertAdd" xml:space="preserve">
     <value>Umwandeln und hinzufügen</value>

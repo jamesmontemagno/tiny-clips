@@ -10083,11 +10083,20 @@ CLI / MCP</value>
   <data name="ProjectUIClose.Title" xml:space="preserve">
     <value>이 녹화를 보관할까요?</value>
   </data>
+  <data name="ProjectUICloseDescription" xml:space="preserve">
+    <value>편집 내용이 프로젝트에 저장되며 클립 라이브러리에서 다시 열 수 있습니다. 설정 → 일반에서 이 확인을 끌 수 있습니다.</value>
+  </data>
   <data name="ProjectUICloseExport" xml:space="preserve">
     <value>창을 닫으면 내보내기가 중지됩니다. 편집 내용은 유지됩니다.</value>
   </data>
   <data name="ProjectUICloseSave" xml:space="preserve">
     <value>창을 닫으면 저장이 중단되고 만들고 있던 폴더가 삭제됩니다. 편집 내용은 유지됩니다.</value>
+  </data>
+  <data name="ProjectUICloseStudio" xml:space="preserve">
+    <value>Studio 닫기</value>
+  </data>
+  <data name="ProjectUIConfirmClose" xml:space="preserve">
+    <value>Studio를 닫을까요?</value>
   </data>
   <data name="ProjectUIConvertAdd" xml:space="preserve">
     <value>변환 및 추가</value>

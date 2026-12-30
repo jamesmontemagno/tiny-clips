@@ -59,8 +59,9 @@ public sealed class CapturePickerTests
         Assert.Contains("CaptureWindowOnlyMenuItem", automationIds);
         Assert.Contains("CaptureWindowAreaMenuItem", automationIds);
         Assert.Contains("CaptureScrollButton", automationIds);
-        var windowUid = (string?)document.Root?.Attribute(x + "Uid");
-        Assert.Equal("Tiny Clips capture picker", AppText.Get($"{windowUid}.Title"));
+        // WinUI cannot assign Window.Title from x:Uid; the code-behind sets it.
+        Assert.Null(document.Root?.Attribute(x + "Uid"));
+        Assert.Equal("Tiny Clips capture picker", AppText.Get("PickerCaptureWindow.Title"));
         Assert.DoesNotContain("RecognizeTextButton", automationIds);
         Assert.DoesNotContain("RecognizeTextButton", names);
     }

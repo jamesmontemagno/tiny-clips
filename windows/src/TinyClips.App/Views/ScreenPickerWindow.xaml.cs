@@ -55,6 +55,7 @@ public sealed partial class ScreenPickerWindow : Window
     private ScreenPickerWindow(IReadOnlyList<MonitorInfo> monitors)
     {
         InitializeComponent();
+        Title = AppText.Get("PickerDisplayWindow.Title");
         WindowCaptureVisibility.Register(this, alwaysExcluded: true);
         ConfigurePresenter();
         RootGrid.KeyDown += OnKeyDown;

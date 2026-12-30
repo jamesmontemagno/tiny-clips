@@ -6,8 +6,7 @@
     xmlns:app="using:TinyClips.App.Controls"
     xmlns:editing="using:TinyClips.Core.Studio.Editing"
     xmlns:local="using:TinyClips.App"
-    xmlns:studio="using:TinyClips.App.Controls.Studio"
-    x:Uid="TrimVideoWindow">
+    xmlns:studio="using:TinyClips.App.Controls.Studio">
     <Window.SystemBackdrop>
         <MicaBackdrop />
     </Window.SystemBackdrop>

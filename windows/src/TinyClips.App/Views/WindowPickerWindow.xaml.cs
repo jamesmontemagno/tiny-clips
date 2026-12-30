@@ -50,6 +50,7 @@ public sealed partial class WindowPickerWindow : Window
         _controller = controller;
 
         InitializeComponent();
+        Title = AppText.Get("PickerTargetWindow.Title");
         WindowCaptureVisibility.Register(this);
 
         ConfigurePresenter();

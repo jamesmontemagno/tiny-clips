@@ -114,6 +114,21 @@ final class SettingsSearchTests: XCTestCase {
         }
     }
 
+    func testInterfaceLanguageKeepsRegionalFormattingPreferences() {
+        let british = Locale(identifier: "en-GB-u-fw-sun-hc-h12")
+        XCTAssertEqual(L10n.interfaceLocale(for: "", current: british), british)
+
+        let portuguese = L10n.interfaceLocale(for: "pt-BR", current: british)
+        XCTAssertEqual(portuguese.language.languageCode, "pt")
+        XCTAssertEqual(portuguese.region, british.region)
+        XCTAssertEqual(portuguese.firstDayOfWeek, .sunday)
+        XCTAssertEqual(portuguese.hourCycle, .oneToTwelve)
+
+        let chinese = L10n.interfaceLocale(for: "zh-Hans", current: Locale(identifier: "zh-Hant-TW"))
+        XCTAssertEqual(chinese.language.script, "Hans")
+        XCTAssertEqual(chinese.region, "TW")
+    }
+
     func testLanguageUsesStableAnchorsAndResetsIndependentlyOfCaptions() throws {
         let entry = try XCTUnwrap(index.search(L10n.text("GeneralLanguage")).first?.entry)
         XCTAssertEqual(entry.groupAnchor, "GeneralBehavior")

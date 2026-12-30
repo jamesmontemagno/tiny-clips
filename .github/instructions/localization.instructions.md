@@ -16,7 +16,8 @@ applyTo: "mac/TinyClips/**/*.swift, mac/TinyClips/*.plist, mac/TinyClips/*.xcstr
   messages in `InfoPlist.xcstrings`. Keep search IDs independent of visible labels.
 - WinUI: use `x:Uid` for static properties, `AppText.Get` / `AppText.Format` in code,
   `ms-resource:` in manifests. Do not override bindings in resources. For searchable
-  settings, keep `x:Name`, parent names and navigation tags stable.
+  settings, keep `x:Name`, parent names and navigation tags stable. Never put `x:Uid`
+  on a root `Window`; set `Title` with `AppText` after `InitializeComponent`.
 - Translate complete messages, not sentence fragments. Preserve argument indexes,
   types and shortcuts. Use locale-aware counts and regional formatting.
   Never translate user content, stored keys, identifiers, file formats, automation

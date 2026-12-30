@@ -3,8 +3,7 @@
     x:Class="TinyClips.App.WindowPickerWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:local="using:TinyClips.App"
-    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    x:Uid="PickerTargetWindow">
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
     <local:FocusableOverlaySurface
         x:Name="FocusSurface"

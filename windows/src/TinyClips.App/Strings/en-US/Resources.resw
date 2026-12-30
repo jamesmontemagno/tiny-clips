@@ -10083,11 +10083,20 @@ To use the pin again, open Tiny Clips from the system tray. Select {0} (the pin 
   <data name="ProjectUIClose.Title" xml:space="preserve">
     <value>Keep this recording?</value>
   </data>
+  <data name="ProjectUICloseDescription" xml:space="preserve">
+    <value>Your edits are saved with the project, and you can reopen it from the Clips Library. You can turn off this confirmation in General settings.</value>
+  </data>
   <data name="ProjectUICloseExport" xml:space="preserve">
     <value>Closing the window stops the export. Your edits are kept.</value>
   </data>
   <data name="ProjectUICloseSave" xml:space="preserve">
     <value>Closing the window stops the save, and nothing is left of the folder that was being written. Your edits are kept.</value>
+  </data>
+  <data name="ProjectUICloseStudio" xml:space="preserve">
+    <value>Close Studio</value>
+  </data>
+  <data name="ProjectUIConfirmClose" xml:space="preserve">
+    <value>Close Studio?</value>
   </data>
   <data name="ProjectUIConvertAdd" xml:space="preserve">
     <value>Convert and add</value>

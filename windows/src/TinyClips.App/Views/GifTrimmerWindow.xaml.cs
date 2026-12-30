@@ -81,6 +81,7 @@ public sealed partial class GifTrimmerWindow : Window
         _filePath = path;
         _selection = selection;
         InitializeComponent();
+        Title = AppText.Get("TrimGifWindow.Title");
         WindowCaptureVisibility.Register(this);
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(AppTitleBar);
